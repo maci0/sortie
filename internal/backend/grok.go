@@ -311,18 +311,19 @@ func (grok) Status(ctx context.Context, s *session.Session) Status {
 // StatusErr is Status with the RPC cause on Unknown, so ls/status/Release
 // can name why the provider could not be read (no login, 401, timeout).
 func (grok) StatusErr(ctx context.Context, s *session.Session) (Status, error) {
-	st, _, err := grokStatus(ctx, s)
+	st, _, _, err := grokStatus(ctx, s)
 	return st, err
 }
 
 // grokStatus is StatusErr plus whether the agent is paused: Release archives a paused agent, which
 // Status reports as Stopped like the states that need no archive.
-func grokStatus(ctx context.Context, s *session.Session) (Status, bool, error) {
+func grokStatus(ctx context.Context, s *session.Session) (Status, bool, string, error) {
 	c, err := readGrokComposer(ctx, s)
 	if err != nil {
-		return Unknown, false, err
+		return Unknown, false, "", err
 	}
-	return grokStatusOf(s.Agent, c.Status, c.IsArchived)
+	st, paused, err := grokStatusOf(s.Agent, c.Status, c.IsArchived)
+	return st, paused, c.Status, err
 }
 
 // grokStatusOf maps a provider status to a Status, plus whether the agent is paused.
@@ -375,11 +376,18 @@ func grokConversation(ctx context.Context, agent string) ([]grokMessage, error) 
 func (grok) LastMessage(ctx context.Context, s *session.Session) (string, error) {
 	conv, err := grokConversation(ctx, s.Agent)
 	if err != nil {
-		return "", err
+		if status, ok := errors.AsType[*rpcStatusError](err); ok {
+			return "", fmt.Errorf("HTTP %d", status.Code)
+		}
+		return "", fmt.Errorf("read conversation: %s", textbound.TruncateBytes([]byte(textbound.SingleLine(textbound.RedactHome(err.Error()))), maxAgentMessageBytes))
 	}
 	for _, m := range slices.Backward(conv) {
 		if m.Type == "MESSAGE_TYPE_AI" {
-			if t := textbound.TruncateBytes([]byte(textbound.SingleLine(m.Text)), maxAgentMessageBytes); t != "" {
+			text := textbound.SingleLine(m.Text)
+			if s.Topic != "" {
+				text = strings.ReplaceAll(text, s.Topic, "[redacted]")
+			}
+			if t := textbound.TruncateBytes([]byte(text), maxAgentMessageBytes); t != "" {
 				return t, nil
 			}
 		}
@@ -509,7 +517,7 @@ func (grok) Release(ctx context.Context, s *session.Session) error {
 	if s.Agent == "" {
 		return nil
 	}
-	st, paused, serr := grokStatus(ctx, s)
+	st, paused, _, serr := grokStatus(ctx, s)
 	switch {
 	case st == Stopped && !paused:
 		return nil

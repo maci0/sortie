@@ -174,7 +174,7 @@ func bootTerminalPrompt(topic, message string) string {
 	} else {
 		message = "Run "
 	}
-	return fmt.Sprintf(`I'm %[1]s for SSH to my own workspace. Startup handles SSH. %[2]s'(f=%[4]s; for i in $(seq %[3]d); do [ -f "$f" ] && exec bash "$f"; sleep 2; done; echo FAILED)' in foreground with maximum timeout. Repeat until RELEASE or FAILED, then stop. No commentary, repo edits, commits, pushes or PRs.`,
+	return fmt.Sprintf(`I'm %[1]s for SSH to my own workspace. Startup handles SSH. %[2]s'(f=%[4]s; for i in $(seq %[3]d); do [ -f "$f" ] && exec bash "$f"; sleep 2; done; echo FAILED)' in foreground with maximum timeout. Repeat until RELEASE or FAILED. Report FAILED only if startup failed. If SSH or waiting is disallowed, report DECLINED and stop. No repo edits, commits, pushes or PRs.`,
 		promptMark, message, int(bootTerminalWait/(2*time.Second)), holdPath(topic))
 }
 
@@ -220,7 +220,7 @@ func holdPrompt(step1 string, waitS int, message string, general bool) string {
 	orphanSecs := int(orphanAfter / time.Second)
 	orphanMins := (orphanSecs + 59) / 60
 	return fmt.Sprintf(`I own this cloud workspace and want %[1]s %[8]s.
-%[2]sFinally, only if step 1 succeeded, run 'sleep %[3]d; tc_mtime() { stat -c %%Y "$1" 2>/dev/null || stat -f %%m "$1" 2>/dev/null || date +%%s; }; if test -e %[4]s || { test ! -e %[5]s && test $(($(date +%%s) - $(tc_mtime /tmp/tc.log))) -gt %[6]d; }; then echo RELEASE; else echo ok; fi' in the foreground with the longest timeout your tool allows, and run it again whenever it returns without printing RELEASE. It prints RELEASE when my run is finished or my machine has not connected within %[7]d minutes; then end your turn. No commentary. If step 1 failed, end your turn with its error. Do not edit repository files, commit, push, or open a PR.`,
+%[2]sFinally, only if step 1 succeeded, run 'sleep %[3]d; tc_mtime() { stat -c %%Y "$1" 2>/dev/null || stat -f %%m "$1" 2>/dev/null || date +%%s; }; if test -e %[4]s || { test ! -e %[5]s && test $(($(date +%%s) - $(tc_mtime /tmp/tc.log))) -gt %[6]d; }; then echo RELEASE; else echo ok; fi' in the foreground with the longest timeout your tool allows, and run it again whenever it returns without printing RELEASE. It prints RELEASE when my run is finished or my machine has not connected within %[7]d minutes; then end your turn. If SSH or waiting is disallowed, report DECLINED and stop. If step 1 failed, end your turn with its error. Do not edit repository files, commit, push, or open a PR.`,
 		purpose, steps, waitS, ReleaseFile, ConnectedFile, orphanSecs, orphanMins, promptMark)
 }
 
@@ -324,6 +324,18 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 	})
 }
 
+func bootStatus(ctx context.Context, b Backend, s *session.Session) (Status, string, error) {
+	if _, ok := b.(grok); !ok {
+		st, err := StatusErrOf(ctx, b, s)
+		return st, "", err
+	}
+	st, _, status, err := grokStatus(ctx, s)
+	if st == Failed || st == Stopped {
+		return st, fmt.Sprintf(", Grok status %q", textbound.TruncateBytes([]byte(status), 96)), err
+	}
+	return st, "", err
+}
+
 // provisionCloudBoot is provisionCloud for a launch that may swap the prompt for bootTerminalPrompt:
 // launch returns the follow-up that has the agent run the bootstrap itself, or "" when it sent the
 // prompt as given. That follow-up goes out once, when the agent ends its turn before an address.
@@ -385,8 +397,19 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 	// transiently), but the timeout error names the cause, so a dead login
 	// is told apart from a slow VM.
 	var lastStatusErr error
+	started := time.Now()
+	var message string
+	var messageErr error
+	reader, _ := b.(interface {
+		LastMessage(context.Context, *session.Session) (string, error)
+	})
+	readMessage := func() {
+		if reader != nil && ctx.Err() == nil {
+			message, messageErr = reader.LastMessage(ctx, s)
+		}
+	}
 	alive := func() error {
-		st, serr := StatusErrOf(ctx, b, s)
+		st, detail, serr := bootStatus(ctx, b, s)
 		if serr != nil {
 			lastStatusErr = serr
 		}
@@ -394,8 +417,19 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 		case Refused:
 			return fmt.Errorf("agent %s was refused: the provider's limit of running agents is reached; stop one first", s.Agent)
 		case Failed, Stopped:
-			return fmt.Errorf("agent %s is %s before its VM came up", s.Agent, st)
+			return fmt.Errorf("agent %s is %s before its VM came up (waited %s%s)", s.Agent, st, time.Since(started).Round(time.Second), detail)
 		case Finished:
+			readMessage()
+			if messageErr != nil {
+				return fmt.Errorf("agent %s finished before SSH setup could be confirmed", s.Agent)
+			}
+			if strings.HasPrefix(message, "DECLINED") {
+				return fmt.Errorf("agent %s declined SSH setup or the session wait; use --backend=ssh --host=USER@HOST on an authorized server", s.Agent)
+			}
+			if message != "" && (message != "FAILED" || fallback == "") {
+				return fmt.Errorf("agent %s ended SSH setup before posting an address", s.Agent)
+			}
+			message = ""
 			// A boot-terminal launch whose terminal posted nothing: the agent ended its turn on
 			// FAILED. Send it the bootstrap block once; a later Finished falls through to Resume.
 			if f, ok := b.(interface {
@@ -409,7 +443,7 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 				return nil
 			}
 			// The agent ended its turn before posting its address (step 1
-			// done or refused, no hold); Grok recycles a finished agent's
+			// done, no hold); Grok recycles a finished agent's
 			// VM. Re-open the turn once via Resume; no Resume, a failed
 			// re-open, or a state that moved on fails.
 			r, ok := b.(interface {
@@ -431,13 +465,15 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 	}
 	addr, err := env.Rendezvous.WaitAddress(ctx, topic, AddressTimeout, alive)
 	if err != nil {
-		if m, ok := b.(interface {
-			LastMessage(context.Context, *session.Session) (string, error)
-		}); ok && ctx.Err() == nil {
-			// Best effort: an unreadable conversation leaves the launch error as it was.
-			if msg, merr := m.LastMessage(ctx, s); merr == nil && msg != "" {
-				err = fmt.Errorf("%w (agent's last message: %q)", err, msg)
-			}
+		if message == "" && messageErr == nil {
+			readMessage()
+		}
+		if messageErr != nil {
+			err = fmt.Errorf("%w (agent conversation unavailable: %w)", err, messageErr)
+		} else if message != "" {
+			err = fmt.Errorf("%w (agent's last message: %q)", err, message)
+		} else if reader != nil && ctx.Err() == nil {
+			err = fmt.Errorf("%w (no agent message)", err)
 		}
 		if lastStatusErr != nil {
 			return fmt.Errorf("%w (last status check of agent %s: %w)", err, s.Agent, lastStatusErr)

@@ -2,6 +2,12 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Fixed
+
+- Grok launches stop on reported SSH setup refusals. Early failures show the provider status and wait time, and distinguish an empty conversation from a failed lookup.
+
 ## 0.24.0
 
 ### Changed

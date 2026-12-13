@@ -59,3 +59,43 @@ func TestGrokLaunchFailureQuotesAgentMessage(t *testing.T) {
 		t.Fatalf("error carries the whole %d-byte message; want it capped at %d", len(long), maxAgentMessageBytes)
 	}
 }
+
+func TestGrokBootDiagnostics(t *testing.T) {
+	for _, tc := range []struct{ status, message, want string }{
+		{"ERROR", "", "no agent message"},
+		{"ERROR", "unavailable", "agent conversation unavailable: HTTP 403"},
+		{"FINISHED", "DECLINED", "declined SSH setup"},
+		{"FINISHED", "I can't keep this turn open for that loop", "I can't keep this turn open"},
+		{"FINISHED", "unavailable", "agent conversation unavailable: HTTP 403"},
+	} {
+		t.Run(tc.status+tc.message, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/GetBackgroundComposerInfo"):
+					fmt.Fprintf(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_%s"}}}`, tc.status)
+				case strings.HasSuffix(r.URL.Path, "/GetBackgroundComposerConversation"):
+					if tc.message == "unavailable" {
+						http.Error(w, "private response", http.StatusForbidden)
+						return
+					}
+					fmt.Fprintf(w, `{"conversation":[{"type":"MESSAGE_TYPE_AI","text":%q}]}`, tc.message)
+				case r.Method == http.MethodGet:
+				default:
+					t.Errorf("unexpected follow-up: %s", r.URL.Path)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			defer srv.Close()
+			stubRPC(t, srv)
+			s := &session.Session{Agent: "bc-1", Backend: "grok"}
+			env := Env{Rendezvous: NtfyRendezvous{&ntfy.Client{Base: srv.URL + "/", HTTP: srv.Client(), PollEvery: time.Millisecond}}}
+			err := provisionCloud(context.Background(), grok{}, s, env, grokWaitS, nil)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private response") {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+			if tc.status == "ERROR" && !strings.Contains(err.Error(), "BACKGROUND_COMPOSER_STATUS_ERROR") {
+				t.Fatalf("missing provider status: %v", err)
+			}
+		})
+	}
+}

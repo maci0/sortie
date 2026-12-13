@@ -12,6 +12,12 @@ sortie ssh desk
 
 Use a clean, pushed GitHub branch and an unencrypted SSH file key. Sortie uses your local Grok login to start a Cloud Agent for the repo and branch. The VM starts tailcat with the launcher's public key and posts its WireGuard address to a random ntfy topic, a hidden ref in your private GitHub repository (`--rendezvous=gitref`), or your tailnet (`--rendezvous=tailnet`, needs a `TS_AUTHKEY` runtime secret in the Grok dashboard); see [rendezvous](../rendezvous/README.md). Git ref preflight checks the repository’s visibility for every profile. Sortie reads the address and connects over SSH. Keep secrets out of `--message`, which Grok receives as prompt text.
 
+## If SSH setup stops
+
+If Grok reports an error before publishing the address, Sortie shows the provider status and elapsed wait. An empty conversation and a failed conversation lookup produce different diagnostics. Neither establishes a provider timeout.
+
+If the agent declines SSH or the session wait, Sortie stops the launch without requesting another turn. To use a server you control, follow the [direct SSH guide](ssh.md). For example, run `sortie doctor --backend=ssh --host=user@worker --profile=shell` before launching.
+
 ## Keep a detached VM reachable
 
 Use the built-in foreground command on a host that stays online. It accepts multiple IDs or names. Stop it with Ctrl-C before removal.
