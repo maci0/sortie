@@ -66,7 +66,12 @@ func newFixture(t *testing.T) *fixture {
 	// Fixture sessions carry no DeployKeyID, so rm needs no token client.
 	t.Setenv("SORTIE_SSH_KEY", "")
 	t.Setenv("SSH_AUTH_SOCK", "")
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	// Detached maintenance can still write objects during TempDir cleanup.
+	fixtureConfig := filepath.Join(work, "fixture.gitconfig")
+	if err := os.WriteFile(fixtureConfig, []byte("[maintenance]\n\tautoDetach = false\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", fixtureConfig)
 	srv := sshtest.Start(t, client, server)
 
 	origin := filepath.Join(work, "origin.git")
