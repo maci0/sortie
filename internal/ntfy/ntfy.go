@@ -121,8 +121,7 @@ func Default() *Client {
 }
 
 // defaultHTTPClient is shared by Default and pollClient's zero-value
-// fallback, so one Transport pools connections across the address wait
-// (up to 10 minutes).
+// fallback, so one Transport pools connections across the address wait.
 var defaultHTTPClient = &http.Client{Timeout: pollTimeout, Transport: &http.Transport{MaxIdleConns: 2, MaxIdleConnsPerHost: 1, IdleConnTimeout: 90 * time.Second}}
 
 // WithSleep sets the poll wait (nil keeps the real timer) and returns c.

@@ -39,7 +39,7 @@ var bootTerminalWait = 3 * time.Minute
 
 // AddressTimeout bounds boot, tailcat start and the address report (with its ntfy retries).
 // A var so tests can shrink it (like vm.DialRetry).
-var AddressTimeout = 10 * time.Minute
+var AddressTimeout = 30 * time.Minute
 
 // BootWindow is how long an addressless launch may still be waiting for its
 // address, for cli's soleLaunch (per-repo boot-terminal gating): longer than
@@ -426,7 +426,8 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			if strings.HasPrefix(message, "DECLINED") {
 				return fmt.Errorf("agent %s declined SSH setup or the session wait; use --backend=ssh --host=USER@HOST on an authorized server", s.Agent)
 			}
-			if message != "" && (message != "FAILED" || fallback == "") {
+			marker, _, _ := strings.Cut(message, " ")
+			if message != "" && (marker != "FAILED" || fallback == "") {
 				return fmt.Errorf("agent %s ended SSH setup before posting an address", s.Agent)
 			}
 			message = ""

@@ -21,10 +21,18 @@ type finishedCloud struct {
 	mu        *sync.Mutex
 	followups *[]string
 	resumes   *int
+	message   string
 }
 
 func (finishedCloud) StatusErr(context.Context, *session.Session) (Status, error) {
 	return Finished, nil
+}
+
+func (c finishedCloud) LastMessage(context.Context, *session.Session) (string, error) {
+	if len(*c.followups) == 0 {
+		return c.message, nil
+	}
+	return "", nil
 }
 
 func (c finishedCloud) Followup(_ context.Context, _ *session.Session, text string) error {
@@ -56,6 +64,9 @@ func TestProvisionBootFallbackSentOnce(t *testing.T) {
 		var followups []string
 		resumes := 0
 		c := finishedCloud{mu: &sync.Mutex{}, followups: &followups, resumes: &resumes}
+		if fallback != "" {
+			c.message = "FAILED  Startup did not create the SSH hold script"
+		}
 		env := Env{PubKey: key, Log: io.Discard,
 			Rendezvous: NtfyRendezvous{&ntfy.Client{Base: srv.URL + "/", HTTP: srv.Client(), PollEvery: time.Millisecond}}}
 		s := &session.Session{ID: "1207-150000", Backend: "grok", Dir: t.TempDir(), Repo: "o/r"}
