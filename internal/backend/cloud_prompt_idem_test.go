@@ -182,7 +182,7 @@ exit 0
 		}
 	}
 
-	// The boot terminal and the agent's step 1 can run the block at once:
+	// A retry can overlap the original bootstrap:
 	// flock makes the second wait and reuse the first one's server.
 	var wg sync.WaitGroup
 	errs := make([]error, 2)

@@ -46,34 +46,24 @@ func (grok) Cloud() bool { return true }
 func (grok) Workdir() string { return "/workspace" }
 
 func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error {
-	restore := func() {}
 	err := provisionCloudBoot(ctx, g, s, env, grokWaitS, func(ctx context.Context, s *session.Session, prompt string) (string, error) {
 		fallback := ""
-		switch {
-		case env.BootTailcat == nil:
-		case env.BootTailcat():
-			r, err := bootTailcat(ctx, s, env)
-			if err != nil {
-				if env.Log != nil {
-					fmt.Fprintf(env.Log, "warning: tailcat will not start at boot, the agent starts it: %s\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
+		if env.PrepareGrok != nil {
+			sole := env.PrepareGrok()
+			if err := prepareGrokEnv(ctx, "github.com/"+s.Repo, sole); err != nil {
+				if !sole {
+					return "", fmt.Errorf("remove another launch's boot terminal from the Grok environment: %w", err)
 				}
-			} else {
-				restore = r
-				// The boot terminal runs the block: the prompt only waits for it, and the block
-				// goes out as a follow-up if the terminal posted nothing.
-				prompt, fallback = bootTerminalPrompt(s.Topic, env.Message), bootFallback(prompt)
-			}
-		default:
-			// A peer launch's boot terminal would start the peer's tailcat block on this VM and post
-			// this VM's address to the peer's topic. Strip it; the peer's agent starts tailcat itself.
-			if err := restoreGrokEnv(ctx, "github.com/"+s.Repo, ""); err != nil {
-				return "", fmt.Errorf("remove another launch's boot terminal from the Grok environment: %w", err)
+				if env.Log != nil {
+					fmt.Fprintf(env.Log, "warning: could not prepare the Grok environment: %s\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
+				}
+			} else if sole && env.Message == "" {
+				// A retry must never replay user instructions.
+				fallback = "Retry the SSH bootstrap once.\n" + prompt
 			}
 		}
 		return fallback, g.launch(ctx, s, prompt)
 	})
-	// The VM has booted once the address is in, and a failed launch boots nothing more of ours.
-	restore()
 	if err != nil {
 		return err
 	}

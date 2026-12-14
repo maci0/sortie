@@ -2,12 +2,8 @@ package backend
 
 import (
 	"github.com/maci0/sortie/internal/ntfy"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/maci0/sortie/internal/session"
 )
@@ -230,71 +226,6 @@ func TestCloudPromptMessageAndNoInstall(t *testing.T) {
 		if at < 0 || at > hold || !strings.Contains(p, ReleaseFile) || strings.Contains(p, "general-purpose VM") != general {
 			t.Errorf("general=%v: message at %d, hold at %d:\n%s", general, at, hold, p)
 		}
-	}
-}
-
-// With a boot terminal the prompt is one command waiting for the hold script: no bootstrap block,
-// no hold logic. The fallback follow-up carries the full prompt.
-func TestBootTerminalPromptIsShort(t *testing.T) {
-	t.Parallel()
-	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-	full, err := cloudPrompt(NtfyRendezvous{&ntfy.Client{Base: "https://ntfy.sh/"}}, "sortie-abc", key, 540, "", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	short := bootTerminalPrompt("sortie-abc", "")
-	if strings.Contains(short, "tailcat") || strings.Contains(short, "sleep 540") ||
-		!strings.Contains(short, holdPath("sortie-abc")) || len(short) >= len(full)/3 {
-		t.Errorf("boot-terminal prompt (%d bytes, full %d):\n%s", len(short), len(full), short)
-	}
-	// The hold command's own FAILED is the startup verdict: an agent told to report it "only if
-	// startup failed" reran the wait or went checking instead of ending its turn, so the fallback
-	// bootstrap never went out before the address timeout.
-	if !strings.Contains(short, "If it prints FAILED, startup failed: reply FAILED and end your turn.") ||
-		strings.Contains(short, "only if startup failed") {
-		t.Errorf("boot-terminal prompt must end the turn on FAILED:\n%s", short)
-	}
-	msg := "Also install wine64."
-	if p := bootTerminalPrompt("sortie-abc", msg); !strings.Contains(p, msg) || strings.Index(p, msg) > strings.Index(p, holdPath("sortie-abc")) {
-		t.Errorf("message missing or after the hold command:\n%s", p)
-	}
-	if !strings.Contains(bootFallback(full), full) {
-		t.Error("fallback lacks the full prompt")
-	}
-}
-
-// The hold script prints FAILED when no address was posted in time, and RELEASE once the release
-// file exists.
-func TestHoldScript(t *testing.T) {
-	old := bootTerminalWait
-	bootTerminalWait = 4 * time.Second
-	defer func() { bootTerminalWait = old }()
-	home := t.TempDir()
-	topic := "sortie-holdtest" + strings.ReplaceAll(filepath.Base(home), "-", "")
-	run := func() string {
-		t.Helper()
-		cmd := exec.Command("bash", "-c", holdScript(topic))
-		cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
-		out, _ := cmd.CombinedOutput()
-		return strings.TrimSpace(string(out))
-	}
-	if got := run(); got != "FAILED" {
-		t.Fatalf("no posted address: %q, want FAILED", got)
-	}
-	dir := t.TempDir()
-	link := "/tmp/sortie-tailcat-" + topic + ".current"
-	if err := os.Symlink(dir, link); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Remove(link) })
-	if err := os.WriteFile(filepath.Join(dir, "posted"), []byte("tcADDR"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, ".sortie-release"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := run(); got != "RELEASE" {
-		t.Fatalf("released: %q, want RELEASE", got)
 	}
 }
 

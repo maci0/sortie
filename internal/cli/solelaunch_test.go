@@ -32,14 +32,14 @@ func TestSoleLaunch(t *testing.T) {
 		}
 	}
 	if !app.soleLaunch(me) {
-		t.Error("old, addressed and other-repo sessions block the boot terminal")
+		t.Error("old, addressed and other-repo sessions block the Grok install")
 	}
 	pending := &session.Session{ID: "20261208-005700", Backend: "grok", Repo: "o/r", Created: now.Add(-3 * time.Minute)}
 	if err := st.Save(pending); err != nil {
 		t.Fatal(err)
 	}
 	if app.soleLaunch(me) {
-		t.Error("a pending launch for the same repo does not block the boot terminal")
+		t.Error("a pending launch for the same repo does not block the Grok install")
 	}
 	// A zero Created (legacy/minimal) counts as a crashed launch, not a
 	// forever-pending one that blocks every later launch of the repo
@@ -49,7 +49,7 @@ func TestSoleLaunch(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !app.soleLaunch(&session.Session{ID: "20261208-005900", Backend: "grok", Repo: "o/zero", Created: now}) {
-		t.Error("a zero-Created addressless session blocks the boot terminal")
+		t.Error("a zero-Created addressless session blocks the Grok install")
 	}
 	// A future Created (clock stepped back) clamps to pending, like
 	// sessionAgeAt: a negative age must not read as long-expired.
@@ -58,6 +58,6 @@ func TestSoleLaunch(t *testing.T) {
 		t.Fatal(err)
 	}
 	if app.soleLaunch(&session.Session{ID: "20261208-010100", Backend: "grok", Repo: "o/future", Created: now}) {
-		t.Error("a future-Created addressless session does not block the boot terminal")
+		t.Error("a future-Created addressless session does not block the Grok install")
 	}
 }

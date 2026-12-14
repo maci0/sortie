@@ -46,6 +46,6 @@ Reauthenticate with `grok login` if the login expires. Explicit `sortie rm` rele
 
 Cloud setup honors an exact `X.Y.Z` in `.bun-version` before installing locked dependencies.
 
-Sortie writes the repo's personal environment (`SetPersonalEnvironmentJson`): an `install` command that caches the pinned tailcat and Tailscale tarballs and runs `toolchains.sh`, so Builds snapshot them, and the boot terminal. Grok runtime secrets reach the VM as environment variables, redacted from the transcript; sortie does not set them. The dashboard's other calls, including secrets CRUD, are mapped in the [dashboard API lab](../labs/grok-dashboard-api.md).
+Sortie writes the repo's personal environment (`SetPersonalEnvironmentJson`): an `install` command that caches the pinned tailcat and Tailscale tarballs and runs `toolchains.sh`, so Builds snapshot them. Each launch sends its SSH bootstrap in the initial prompt. Grok can boot a snapshot built before the latest environment change. Grok runtime secrets reach the VM as environment variables, redacted from the transcript; sortie does not set them. The dashboard's other calls, including secrets CRUD, are mapped in the [dashboard API lab](../labs/grok-dashboard-api.md).
 
 [Observed capacity](../labs/vm-benchmarks.md) · [Keepalive service](../labs/grok-tailscale-kubernetes.md#keep-grok-sessions-active)

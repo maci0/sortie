@@ -460,7 +460,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	}
 	perr := l.backend.Provision(ctx, s, backend.Env{
 		PubKey: string(l.pubKey), Rendezvous: a.rendezvous(s, l.gh), Log: a.errWriter(), Persist: a.Store.Save,
-		TopicReader: a.TopicReader, Now: a.Now, Message: l.flags.message, BootTailcat: func() bool { return a.soleLaunch(s) },
+		TopicReader: a.TopicReader, Now: a.Now, Message: l.flags.message, PrepareGrok: func() bool { return a.soleLaunch(s) },
 	})
 	if err := a.Store.Save(s); err != nil { // records the agent even when Provision failed, for cleanup
 		return s, errors.Join(perr, err)
@@ -695,16 +695,12 @@ func newDeployKey(id string) (privPEM []byte, pub string, err error) {
 	return pem.EncodeToMemory(block), strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sp))), nil
 }
 
-// soleLaunch reports whether s is the only launch for its repo still waiting for an address. A Grok
-// environment is per repo, so only then may provisioning put s's tailcat start in it. The window is
-// backend.BootWindow (AddressTimeout + 5m), so the two bounds cannot drift apart.
+// Only the sole pending launch refreshes the repo's shared toolchain install.
 func (a *App) soleLaunch(s *session.Session) bool {
 	all, err := a.Store.List()
 	if err != nil {
-		// Fail closed (no boot terminal) but warn with List's error (it
-		// names corrupt files); silently it would read as "grok is slow".
 		if a.Err != nil && !errors.Is(err, os.ErrNotExist) {
-			a.writeErrLocked(fmt.Sprintf("warning: cannot list sessions to gate the Grok boot terminal (%s); the agent will start tailcat instead\n", textbound.SingleLine(textbound.RedactHome(err.Error()))))
+			a.writeErrLocked(fmt.Sprintf("warning: cannot list sessions to refresh the Grok install (%s)\n", textbound.SingleLine(textbound.RedactHome(err.Error()))))
 		}
 		return false
 	}

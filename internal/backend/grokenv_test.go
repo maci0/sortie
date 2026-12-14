@@ -5,9 +5,9 @@ package backend
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -32,26 +32,12 @@ func TestWithBootTerminal(t *testing.T) {
 		}
 		return obj.Terminals
 	}
-	for _, original := range []string{"", "{}", "null"} {
-		got, err := withBootTerminal(original, "run-me")
-		if err != nil {
-			t.Fatalf("%q: %v", original, err)
-		}
-		if ts := terminals(t, got); len(ts) != 1 || ts[0]["name"] != bootTerminal || ts[0]["command"] != "run-me" {
-			t.Errorf("%q: terminals = %v", original, ts)
-		}
-		if !strings.Contains(got, `"start": "true # sortie"`) {
-			t.Errorf("%q: no start command, so grok would not run the terminal:\n%s", original, got)
-		}
-	}
-
-	// The user's own keys and terminals survive; a stale boot terminal is replaced, not duplicated.
 	user := `{"install":"make deps","terminals":[{"name":"db","command":"pg_ctl start"},{"name":"` + bootTerminal + `","command":"old"}]}`
-	got, err := withBootTerminal(user, "new")
+	got, err := launchEnvironment(user, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	userStart, err := withBootTerminal(`{"start":"make up"}`, "new")
+	userStart, err := launchEnvironment(`{"start":"make up"}`, true)
 	if err != nil || !strings.Contains(userStart, `"start": "make up"`) {
 		t.Errorf("user start replaced: %v\n%s", err, userStart)
 	}
@@ -59,12 +45,11 @@ func TestWithBootTerminal(t *testing.T) {
 		t.Errorf("install key lost:\n%s", got)
 	}
 	ts := terminals(t, got)
-	if len(ts) != 2 || ts[0]["name"] != "db" || ts[1]["name"] != bootTerminal || ts[1]["command"] != "new" {
-		t.Errorf("terminals = %v, want db then the new boot terminal", ts)
+	if len(ts) != 1 || ts[0]["name"] != "db" {
+		t.Fatalf("unexpected terminals: %v", ts)
 	}
-
 	// Removing it leaves an explicit empty list: grok env deploy ignores {}.
-	got, err = withBootTerminal(`{"terminals":[{"name":"`+bootTerminal+`","command":"old"}]}`, "")
+	got, err = launchEnvironment(`{"terminals":[{"name":"`+bootTerminal+`","command":"old"}]}`, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,16 +58,16 @@ func TestWithBootTerminal(t *testing.T) {
 	}
 
 	// A crashed launch's leftovers (its start and terminal) both go; the user's start stays.
-	left, _ := withBootTerminal(`{"start":"`+bootStart+`","terminals":[{"name":"`+bootTerminal+`","command":"old"}]}`, "")
+	left, _ := launchEnvironment(`{"start":"`+bootStart+`","terminals":[{"name":"`+bootTerminal+`","command":"old"}]}`, false)
 	if !sameJSON(left, `{"terminals":[]}`) {
 		t.Errorf("crash leftovers not removed: %s", left)
 	}
-	if kept, _ := withBootTerminal(`{"start":"make up"}`, ""); !sameJSON(kept, `{"start":"make up","terminals":[]}`) {
+	if kept, _ := launchEnvironment(`{"start":"make up"}`, false); !sameJSON(kept, `{"start":"make up","terminals":[]}`) {
 		t.Errorf("user start removed: %s", kept)
 	}
 
 	for _, bad := range []string{"[1]", `{"terminals":"x"}`, "{"} {
-		if _, err := withBootTerminal(bad, "x"); err == nil {
+		if _, err := launchEnvironment(bad, true); err == nil {
 			t.Errorf("%q: no error", bad)
 		}
 	}
@@ -108,12 +93,17 @@ func fakeGrok(t *testing.T, envJSON string) (log string) {
 	seen := map[string]bool{envJSON: true}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]string
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		data, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(data, &body)
 		mu.Lock()
 		defer mu.Unlock()
 		logf("rpc " + r.URL.Path)
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/"+grokStartMethod):
+			prompt := string(protoBytesField(protoBytesField(protoBytesField(data, 44), 1), 1))
+			if !strings.Contains(prompt, "tailcat serve") || strings.Contains(prompt, "sortie-hold-") {
+				t.Error("first prompt must bootstrap SSH without a hold file")
+			}
 			logf("start agent")
 			if got := r.Header.Get("Content-Type"); got != "application/proto" {
 				t.Errorf("start Content-Type = %q", got)
@@ -148,17 +138,16 @@ func provisionNoAddress(t *testing.T, s *session.Session, boot bool) (Env, error
 	AddressTimeout = 20 * time.Millisecond
 	t.Cleanup(func() { AddressTimeout = old })
 	env := Env{PubKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me",
-		Log: &bytes.Buffer{}, BootTailcat: func() bool { return boot },
+		Log: &bytes.Buffer{}, PrepareGrok: func() bool { return boot },
 		Rendezvous: NtfyRendezvous{&ntfy.Client{Base: srv.URL + "/", HTTP: srv.Client(), PollEvery: time.Millisecond}}}
 	return env, (grok{}).Provision(context.Background(), s, env)
 }
 
-// Provision with BootTailcat writes the boot terminal before launching the agent and restores the
-// user's environment afterwards, here after the address wait timed out.
-func TestGrokProvisionBootsAndRestoresEnvironment(t *testing.T) {
-	log := fakeGrok(t, `{"install":"make deps"}`)
+// The active snapshot can predate the most recent successful environment write.
+func TestGrokSoleLaunchUsesAgentBootstrap(t *testing.T) {
+	log := fakeGrok(t, `{"start":"true # sortie","terminals":[{"name":"sortie-tailcat","command":"old"}]}`)
 	s := &session.Session{ID: "20261208-010203", Backend: "grok", Repo: "o/r", Dir: t.TempDir()}
-	env, err := provisionNoAddress(t, s, true)
+	_, err := provisionNoAddress(t, s, true)
 	if err == nil {
 		t.Fatal("Provision succeeded without an address")
 	}
@@ -166,74 +155,29 @@ func TestGrokProvisionBootsAndRestoresEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	allSteps := strings.Split(strings.TrimSuffix(strings.TrimPrefix(string(b), "--- "), "\n"), "\n--- ")
-	// Both deploy callers hold the value they read under the per-repo
-	// lock, so a deploy must not re-read it: exactly one environment Get
-	// precedes each Set (caller read + write readback), never a second
-	// between a caller's read and its write. Address-wait alive polls
-	// (GetBackgroundComposerInfo) share the log and count for neither.
-	{
-		gets := 0
-		for _, step := range allSteps {
-			if strings.HasPrefix(step, "rpc /GetPersonalEnvironmentJson") {
-				gets++
-			}
-		}
-		if gets != 4 {
-			t.Fatalf("steps carry %d environment reads, want 4 (caller read + readback per deploy):\n%s", gets, b)
-		}
+	steps := string(b)
+	if strings.Count(steps, "--- set ") != 1 || strings.Index(steps, "--- start agent") < strings.Index(steps, "--- set ") {
+		t.Fatal("expected one environment update before launch")
 	}
-	var steps []string
-	for _, step := range allSteps {
-		if strings.HasPrefix(step, "set ") || step == "start agent" {
-			steps = append(steps, step)
-		}
-	}
-	if len(steps) != 3 || !strings.HasPrefix(steps[0], "set ") || steps[1] != "start agent" || !strings.HasPrefix(steps[2], "set ") {
-		t.Fatalf("steps = %q, want set, start agent, set", steps)
-	}
-	var boot struct {
-		Install   string              `json:"install"`
-		Start     string              `json:"start"`
-		Terminals []map[string]string `json:"terminals"`
-	}
-	if err := json.Unmarshal([]byte(strings.TrimPrefix(steps[0], "set ")), &boot); err != nil {
-		t.Fatal(err)
-	}
-	if boot.Install != "make deps" || boot.Start == "" || len(boot.Terminals) != 1 || boot.Terminals[0]["name"] != bootTerminal {
-		t.Fatalf("boot environment lacks the user's keys, a start command or the terminal: %+v", boot)
-	}
-	// Grok expands the command once before running it: nothing in it may be expandable.
-	cmd := boot.Terminals[0]["command"]
-	if strings.ContainsAny(cmd, "$`\"'\\") {
-		t.Errorf("terminal command has shell-expandable characters: %s", cmd)
-	}
-	// The terminal writes the hold script, then runs the tailcat block.
-	hold, rest, ok1 := strings.Cut(strings.TrimPrefix(cmd, "echo "), " | base64 -d > "+holdPath(s.Topic)+" && echo ")
-	enc, ok2 := strings.CutSuffix(rest, " | base64 -d | bash")
-	holdText, err1 := base64.StdEncoding.DecodeString(hold)
-	block, err2 := base64.StdEncoding.DecodeString(enc)
-	want, _ := tailcatBlock(env.Rendezvous, s.Topic, env.PubKey)
-	if !ok1 || !ok2 || err1 != nil || err2 != nil || string(holdText) != holdScript(s.Topic) || string(block) != want {
-		t.Errorf("terminal command does not decode to this session's hold script and tailcat block: %s", cmd)
-	}
-	if restored := strings.TrimPrefix(steps[2], "set "); !sameJSON(restored, `{"install":"make deps","terminals":[]}`) {
-		t.Errorf("restored %q, want the user's keys and no boot terminal", restored)
+	got, err := grokEnvJSON(context.Background(), "github.com/o/r")
+	want, _ := json.Marshal(map[string]any{"install": toolchainsInstall(), "terminals": []string{}})
+	if err != nil || !sameJSON(got, string(want)) {
+		t.Fatal("expected reusable install only", err)
 	}
 }
 
-// Without BootTailcat the environment is not touched.
+// A concurrent launch leaves a clean environment untouched.
 func TestGrokProvisionWithoutBootLeavesEnvironment(t *testing.T) {
 	log := fakeGrok(t, "{}")
 	s := &session.Session{ID: "20261208-010204", Backend: "grok", Repo: "o/r", Dir: t.TempDir()}
 	_, _ = provisionNoAddress(t, s, false)
 	b, _ := os.ReadFile(log)
 	if strings.Contains(string(b), "set ") {
-		t.Errorf("environment written without BootTailcat:\n%s", b)
+		t.Errorf("concurrent launch changed a clean environment:\n%s", b)
 	}
 }
 
-func TestGrokProvisionRestoresEveryLaunch(t *testing.T) {
+func TestGrokProvisionPreservesInstall(t *testing.T) {
 	fakeGrok(t, `{"install":"make deps"}`)
 	for i, id := range []string{"20261208-010206", "20261208-010207"} {
 		s := &session.Session{ID: id, Backend: "grok", Repo: "o/r", Dir: t.TempDir()}
@@ -248,12 +192,9 @@ func TestGrokProvisionRestoresEveryLaunch(t *testing.T) {
 	}
 }
 
-// A launch that may not boot tailcat (a peer launch for the repo is still
-// waiting) must strip the peer's boot terminal before its agent starts,
-// else its VM runs the peer's block and posts this VM's address to the
-// peer's topic. The peer's agent still starts tailcat.
+// Strip legacy terminals even when another launch is pending.
 func TestGrokProvisionStripsPeerBootTerminal(t *testing.T) {
-	peer, _ := withBootTerminal(`{"install":"make deps"}`, "echo cGVlcg== | base64 -d | bash")
+	peer := `{"install":"make deps","start":"true # sortie","terminals":[{"name":"sortie-tailcat","command":"old"}]}`
 	log := fakeGrok(t, peer)
 	s := &session.Session{ID: "20261208-010205", Backend: "grok", Repo: "o/r", Dir: t.TempDir()}
 	_, _ = provisionNoAddress(t, s, false)
@@ -276,8 +217,6 @@ func TestGrokProvisionStripsPeerBootTerminal(t *testing.T) {
 	}
 }
 
-// Deploying the boot terminal adds sortie's install command (Builds run it, so it stays after
-// restore) and replaces an older one of sortie's, but keeps an install the user set.
 func TestWithBootTerminalInstall(t *testing.T) {
 	t.Parallel()
 	install := func(envJSON string) string {
@@ -294,11 +233,11 @@ func TestWithBootTerminalInstall(t *testing.T) {
 		{"older sortie install", `{"install":"echo old | bash` + toolchainsMark + `"}`, toolchainsInstall()},
 		{"user install", `{"install":"make deps"}`, "make deps"},
 	} {
-		deployed, err := withBootTerminal(tc.env, "true")
+		deployed, err := launchEnvironment(tc.env, true)
 		if err != nil {
 			t.Fatal(err)
 		}
-		restored, err := withBootTerminal(deployed, "")
+		restored, err := launchEnvironment(deployed, false)
 		if err != nil {
 			t.Fatal(err)
 		}

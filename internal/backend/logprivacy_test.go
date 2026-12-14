@@ -19,7 +19,7 @@ import (
 // env.Log is cli's Err (shareable stderr,
 // pasted into bug reports), so an intermediate backend warning gets cli's
 // SingleLine+RedactHome shaping: no username-bearing home path, no forged
-// lines. Reachable instance: bootTailcat fails at the env RPC (grok login
+// lines. Reachable instance: prepareGrokEnv fails at the env RPC (grok login
 // read), and Grok Provision warns and launches without it.
 func TestGrokBootWarningRedactsLog(t *testing.T) {
 	home := t.TempDir()
@@ -53,12 +53,12 @@ func TestGrokBootWarningRedactsLog(t *testing.T) {
 	s := &session.Session{ID: "20261208-120000", Backend: "grok", Repo: "o/r", Dir: t.TempDir(), Topic: "sortie-abc"}
 	env := Env{
 		PubKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-		Log:    log, BootTailcat: func() bool { return true },
+		Log:    log, PrepareGrok: func() bool { return true },
 		Rendezvous: NtfyRendezvous{&ntfy.Client{Base: ntfySrv.URL + "/", HTTP: ntfySrv.Client(), PollEvery: time.Millisecond}},
 	}
 	_ = (grok{}).Provision(context.Background(), s, env)
 	got := log.String()
-	if !strings.Contains(got, "tailcat will not start at boot") {
+	if !strings.Contains(got, "could not prepare the Grok environment") {
 		t.Fatalf("boot warning missing; log:\n%s", got)
 	}
 	if strings.Contains(got, home) {

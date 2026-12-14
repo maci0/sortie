@@ -6,7 +6,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ### Fixed
 
-- Grok boot-terminal launches tell the agent that `FAILED` from the hold command means startup failed, so it ends its turn at once and sortie sends the SSH bootstrap instead of the agent rerunning the wait until the address times out.
+- Sole Grok launches now send the SSH bootstrap immediately, so a VM booted from an older snapshot can connect without waiting for a missing hold script.
 
 ## 0.25.1
 

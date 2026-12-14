@@ -33,16 +33,12 @@ const (
 	MaxMessage = 4000
 )
 
-// bootTerminalWait bounds how long the hold script and bootTerminalPrompt's command wait for the boot
-// terminal: the posted address, and the hold script file. A var so tests can shrink it.
-var bootTerminalWait = 3 * time.Minute
-
 // AddressTimeout bounds boot, tailcat start and the address report (with its ntfy retries).
 // A var so tests can shrink it (like vm.DialRetry).
 var AddressTimeout = 30 * time.Minute
 
 // BootWindow is how long an addressless launch may still be waiting for its
-// address, for cli's soleLaunch (per-repo boot-terminal gating): longer than
+// address, for cli's soleLaunch (per-repo install gating): longer than
 // AddressTimeout, so a still-waiting launch blocks, while an older addressless
 // session is a crashed launch. Derived here so the two bounds cannot drift.
 func BootWindow() time.Duration { return AddressTimeout + 5*time.Minute }
@@ -164,45 +160,6 @@ func cloudPrompt(rv Rendezvous, topic, pubkey string, waitS int, message string,
 	return holdPrompt(step1, waitS, message, general), nil
 }
 
-// bootTerminalPrompt is the launch prompt when the Grok environment's boot terminal runs the
-// bootstrap (bootTailcat): the agent runs one command, the hold script the terminal writes
-// (holdScript), so the prompt carries no shell logic beyond waiting for that file. FAILED (no
-// terminal ran) ends the turn and provisionCloudBoot sends bootFallback.
-func bootTerminalPrompt(topic, message string) string {
-	if message != "" {
-		message = "First:\n" + message + "\nThen run "
-	} else {
-		message = "Run "
-	}
-	return fmt.Sprintf(`I'm %[1]s for SSH to my own workspace. Startup handles SSH. %[2]s'(f=%[4]s; for i in $(seq %[3]d); do [ -f "$f" ] && exec bash "$f"; sleep 2; done; echo FAILED)' in foreground with maximum timeout. Repeat until it prints RELEASE or FAILED. If it prints FAILED, startup failed: reply FAILED and end your turn. If SSH or waiting is disallowed, report DECLINED and stop. No repo edits, commits, pushes or PRs.`,
-		promptMark, message, int(bootTerminalWait/(2*time.Second)), holdPath(topic))
-}
-
-// holdPath locates the boot terminal's hold script for topic.
-func holdPath(topic string) string { return "/tmp/sortie-hold-" + topic + ".sh" }
-
-// holdScript waits for the boot terminal's posted address, then returns RELEASE once the run is
-// finished (ReleaseFile) or no machine connected within orphanAfter of tailcat's start, checking
-// every 30 s with no upper bound: the agent's tool may cut it off, and the agent reruns it.
-// FAILED means the terminal posted no address within bootTerminalWait.
-func holdScript(topic string) string {
-	return fmt.Sprintf(`posted=/tmp/sortie-tailcat-%[1]s.current/posted
-i=0
-until [ -s "$posted" ]; do i=$((i + 1)); [ "$i" -gt %[2]d ] && { echo FAILED; exit 1; }; sleep 2; done
-tc_mtime() { stat -c %%Y "$1" 2>/dev/null || date +%%s; }
-while :; do
-  if [ -e %[3]s ] || { [ ! -e %[4]s ] && [ $(($(date +%%s) - $(tc_mtime /tmp/tc.log))) -gt %[5]d ]; }; then echo RELEASE; exit 0; fi
-  sleep 30
-done
-`, topic, int(bootTerminalWait/(2*time.Second)), ReleaseFile, ConnectedFile, int(orphanAfter/time.Second))
-}
-
-// bootFallback is the follow-up sent when the boot terminal did not run: the full launch prompt,
-// whose step 1 runs the bootstrap block itself.
-func bootFallback(prompt string) string {
-	return "The startup terminal did not run. Follow these steps instead:\n" + prompt
-}
-
 // holdPrompt is the launch prompt around step 1: step 2 adds message, step 3 holds the VM until
 // release.
 func holdPrompt(step1 string, waitS int, message string, general bool) string {
@@ -224,19 +181,7 @@ func holdPrompt(step1 string, waitS int, message string, general bool) string {
 		purpose, steps, waitS, ReleaseFile, ConnectedFile, orphanSecs, orphanMins, promptMark)
 }
 
-// tailcatBlock is the shell that starts tailcat on a cloud VM and posts its address to topic. Rerunning
-// it converges on the running server, and flock serializes concurrent runs, so the boot terminal
-// grok's environment starts and the agent's step 1 can both run it.
-func tailcatBlock(rv Rendezvous, topic, pubkey string) (string, error) {
-	key, err := validPubkey(pubkey)
-	if err != nil {
-		return "", err
-	}
-	return tailcatBlockValidated(rv, topic, key)
-}
-
-// tailcatBlockValidated is tailcatBlock for callers that already hold the
-// validPubkey-normalized key (cloudPrompt), so the pubkey parse runs once.
+// The validated bootstrap reuses a running server and serializes retries with flock.
 func tailcatBlockValidated(rv Rendezvous, topic, key string) (string, error) {
 	// topic is spliced unquoted into the shell block and the post command: a shell metacharacter,
 	// whitespace or newline is command injection on the VM. Production uses NewTopicFrom's shape.
@@ -336,9 +281,7 @@ func bootStatus(ctx context.Context, b Backend, s *session.Session) (Status, str
 	return st, "", err
 }
 
-// provisionCloudBoot is provisionCloud for a launch that may swap the prompt for bootTerminalPrompt:
-// launch returns the follow-up that has the agent run the bootstrap itself, or "" when it sent the
-// prompt as given. That follow-up goes out once, when the agent ends its turn before an address.
+// A Grok launch may supply one retry prompt if the agent finishes before posting.
 func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env Env, waitS int,
 	launch func(ctx context.Context, s *session.Session, prompt string) (fallback string, err error)) error {
 	fallback := ""
@@ -431,15 +374,14 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 				return fmt.Errorf("agent %s ended SSH setup before posting an address", s.Agent)
 			}
 			message = ""
-			// A boot-terminal launch whose terminal posted nothing: the agent ended its turn on
-			// FAILED. Send it the bootstrap block once; a later Finished falls through to Resume.
+			// Retry once before falling through to Resume on a later empty turn.
 			if f, ok := b.(interface {
 				Followup(context.Context, *session.Session, string) error
 			}); ok && fallback != "" {
 				msg := fallback
 				fallback = ""
 				if err := f.Followup(ctx, s, msg); err != nil {
-					return fmt.Errorf("agent %s found no boot terminal, and sending it the bootstrap failed: %w", s.Agent, err)
+					return fmt.Errorf("agent %s SSH bootstrap retry failed: %w", s.Agent, err)
 				}
 				return nil
 			}

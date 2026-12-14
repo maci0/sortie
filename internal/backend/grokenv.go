@@ -16,10 +16,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
-	"time"
 
 	"github.com/maci0/sortie/internal/remote"
-	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
 )
 
@@ -27,7 +25,7 @@ var grokEnvMarkCounter atomic.Uint64
 
 // grokEnvMark returns a whitespace-only nonce line, new on every call: a
 // process counter plus random bytes. Grok drops a write whose text matches
-// an earlier version, so the boot terminal would never deploy; a wall-clock
+// an earlier version. A wall-clock
 // stamp repeats after a backward clock step or a fixed simulator App.Now.
 // The counter repeats across processes (each starts at 1), so the random
 // half is read until full; on persistent rand failure the counter still
@@ -73,15 +71,9 @@ func markLine(n uint64, b [8]byte) string {
 }
 
 const (
-	// bootTerminal names the terminal sortie adds to a repo's Grok environment. Grok runs every
-	// environment terminal when a VM boots, before the agent acts, so tailcat starts and posts its
-	// address without the agent's help.
+	// Older versions wrote these into the shared environment.
 	bootTerminal = "sortie-tailcat"
-	// bootStart is the no-op start command added for the boot terminal; the comment marks it as
-	// sortie's, so a restore after a crashed launch removes it too.
-	bootStart = "true # sortie"
-	// grokEnvTimeout bounds restoring the environment after the launch context ended.
-	grokEnvTimeout = time.Minute
+	bootStart    = "true # sortie"
 )
 
 // grokEnvLockTarget names the per-repo trust-lock target serializing a Grok
@@ -112,61 +104,9 @@ func acquireGrokEnvLock(repo string) (*trustLock, error) {
 	return acquireTrustLock(target)
 }
 
-// bootTailcat puts this session's tailcat block into the repo's personal Grok environment as a boot
-// terminal, so the VM the next launch creates starts tailcat on its own. The returned restore puts
-// the environment back as it was; call it once the address is in (the VM has booted) or the launch
-// failed. The agent's step 1 stays as the fallback when the environment does not apply (a team
-// environment, an older grok).
-func bootTailcat(ctx context.Context, s *session.Session, env Env) (restore func(), err error) {
-	block, err := tailcatBlock(env.Rendezvous, s.Topic, env.PubKey)
-	if err != nil {
-		return nil, err
-	}
-	// Grok types a terminal's command into a shell after one round of shell expansion, which empties
-	// every $variable in the block; base64 has no character a shell expands.
-	command := "echo " + base64.StdEncoding.EncodeToString([]byte(holdScript(s.Topic))) + " | base64 -d > " + holdPath(s.Topic) +
-		" && echo " + base64.StdEncoding.EncodeToString([]byte(block)) + " | base64 -d | bash"
-	repo := "github.com/" + s.Repo
-	// Serialize the read-modify-write: unlocked, two launches for one repo
-	// read the same original and each deploys over the other's terminal.
-	// The restore re-reads under the same lock (restoreGrokEnv) instead of
-	// replaying this snapshot.
-	lock, lerr := acquireGrokEnvLock(repo)
-	if lerr != nil {
-		return nil, fmt.Errorf("lock the Grok environment of %s: %w", repo, lerr)
-	}
-	lctx, cancel := lock.bound(ctx)
-	defer cancel()
-	original, err := grokEnvJSON(lctx, repo)
-	if err != nil {
-		lock.release()
-		return nil, err
-	}
-	withBoot, err := withBootTerminal(original, command)
-	if err != nil {
-		lock.release()
-		return nil, err
-	}
-	if err := deployGrokEnvFrom(lctx, repo, withBoot, original); err != nil {
-		lock.release()
-		return nil, err
-	}
-	lock.release()
-	return func() {
-		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), grokEnvTimeout)
-		defer cancel()
-		if rerr := restoreGrokEnv(rctx, repo, command); rerr != nil && env.Log != nil {
-			fmt.Fprintf(env.Log, "warning: could not restore the Grok environment of %s (it still starts tailcat on boot; rerun a launch to clean it): %s\n", repo, textbound.SingleLine(textbound.RedactHome(rerr.Error())))
-		}
-	}, nil
-}
-
-// restoreGrokEnv removes the boot terminal only if its command is still
-// command (compare-and-strip, re-read under the per-repo lock). One a peer
-// launch replaced is left for that peer's restore; a crashed launch's is
-// replaced by the next launch's deploy and stripped by its restore. An
-// empty command strips whatever boot terminal is there (a peer's included).
-func restoreGrokEnv(ctx context.Context, repo, command string) error {
+// Grok boots the last successful build, even after a newer environment reads back.
+// Keep only reusable setup in snapshots. Session topics belong in the launch prompt.
+func prepareGrokEnv(ctx context.Context, repo string, install bool) error {
 	lock, err := acquireGrokEnvLock(repo)
 	if err != nil {
 		return fmt.Errorf("lock the Grok environment of %s: %w", repo, err)
@@ -178,18 +118,16 @@ func restoreGrokEnv(ctx context.Context, repo, command string) error {
 	if err != nil {
 		return err
 	}
-	if got := bootEnvCommand(current); got == "" || command != "" && got != command {
+	if !install && bootEnvCommand(current) == "" {
 		return nil
 	}
-	back, err := withBootTerminal(current, "")
+	next, err := launchEnvironment(current, install)
 	if err != nil {
 		return err
 	}
-	return deployGrokEnvFrom(ctx, repo, back, current)
+	return deployGrokEnvFrom(ctx, repo, next, current)
 }
 
-// bootEnvCommand is restoreGrokEnv's read of the stored document: the
-// boot terminal's command under it, "" when absent or unreadable.
 // toolchainsMark ends the install command sortie writes, so a later write replaces only its own.
 const toolchainsMark = " # sortie toolchains"
 
@@ -214,9 +152,7 @@ func bootEnvCommand(envJSON string) string {
 	return ""
 }
 
-// withBootTerminal returns envJSON with the boot terminal set to command, or removed when command is
-// empty. Other keys and terminals are kept.
-func withBootTerminal(envJSON, command string) (string, error) {
+func launchEnvironment(envJSON string, installTools bool) (string, error) {
 	var obj map[string]json.RawMessage
 	if strings.TrimSpace(envJSON) != "" {
 		if err := json.Unmarshal([]byte(envJSON), &obj); err != nil {
@@ -232,7 +168,7 @@ func withBootTerminal(envJSON, command string) (string, error) {
 			return "", fmt.Errorf("environment.json terminals is not a list of objects: %w", err)
 		}
 	}
-	kept := make([]map[string]json.RawMessage, 0, len(terms)+1)
+	kept := make([]map[string]json.RawMessage, 0, len(terms))
 	for _, t := range terms {
 		var name string
 		if json.Unmarshal(t["name"], &name) == nil && name == bootTerminal {
@@ -240,21 +176,13 @@ func withBootTerminal(envJSON, command string) (string, error) {
 		}
 		kept = append(kept, t)
 	}
-	if command != "" {
-		// The install command stays after restore: Builds run it, so later VMs boot with the
-		// toolchains. One the user set (no sortie mark) is theirs and kept.
+	if installTools {
 		var install string
 		if raw, ok := obj["install"]; !ok || json.Unmarshal(raw, &install) == nil && strings.HasSuffix(install, toolchainsMark) {
 			obj["install"], _ = json.Marshal(toolchainsInstall())
 		}
-		name, _ := json.Marshal(bootTerminal)
-		cmd, _ := json.Marshal(command)
-		kept = append(kept, map[string]json.RawMessage{"name": name, "command": cmd})
-		// Grok starts no terminal unless the environment also has a start command.
-		if _, ok := obj["start"]; !ok {
-			obj["start"], _ = json.Marshal(bootStart)
-		}
-	} else if start, ok := obj["start"]; ok {
+	}
+	if start, ok := obj["start"]; ok {
 		var s string
 		if json.Unmarshal(start, &s) == nil && s == bootStart {
 			delete(obj, "start")
@@ -306,8 +234,7 @@ func deployOneGrokEnv(ctx context.Context, repo, envJSON string) error {
 }
 
 // deployGrokEnvFrom writes envJSON as repo's personal environment unless it equals current,
-// which both callers (bootTailcat, restoreGrokEnv) read under the per-repo lock this deploy
-// runs under. Grok acknowledges, then skips, a write whose text matches an earlier version,
+// read under the per-repo lock. Grok skips previously seen text,
 // so deployOneGrokEnv adds a whitespace nonce (grokEnvMark) to every write.
 func deployGrokEnvFrom(ctx context.Context, repo, envJSON, current string) error {
 	if sameJSON(current, envJSON) || (strings.TrimSpace(current) == "" && strings.TrimSpace(envJSON) == "") {

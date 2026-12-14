@@ -45,11 +45,8 @@ type Env struct {
 	PubKey string // authorized_keys line the machine's SSH server must accept
 	// Message holds optional cloud agent instructions (--message), checked by ValidateMessage.
 	Message string
-	// BootTailcat lets grok start tailcat from the repo's cloud environment at VM boot (bootTailcat).
-	// A func so only the grok path pays its store scan, once. True only when no other launch for the
-	// repo still waits for its address: the environment is per repo, and a VM boots with whatever it
-	// holds then.
-	BootTailcat func() bool
+	// PrepareGrok enables legacy terminal cleanup. True also refreshes the shared install.
+	PrepareGrok func() bool
 	Rendezvous  Rendezvous // carries a cloud VM's tailcat address to the launcher
 	Log         io.Writer  // progress output
 	// Persist, when set, records s (including a just-started cloud Agent) before

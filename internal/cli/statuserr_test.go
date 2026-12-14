@@ -37,7 +37,7 @@ func TestListWarnsProbeCause(t *testing.T) {
 }
 
 // soleLaunch on a corrupt store warns with the List cause rather than
-// silently disabling the boot terminal (fail-closed, but visible).
+// silently disabling the Grok install (fail-closed, but visible).
 func TestSoleLaunchWarnsListError(t *testing.T) {
 	dir := t.TempDir()
 	st := session.Store{Dir: dir}
@@ -51,7 +51,7 @@ func TestSoleLaunchWarnsListError(t *testing.T) {
 	if app.soleLaunch(me) {
 		t.Fatal("soleLaunch on corrupt store = true, want false (fail closed)")
 	}
-	if !strings.Contains(errb.String(), "boot terminal") {
+	if !strings.Contains(errb.String(), "Grok install") {
 		t.Errorf("soleLaunch stderr = %q, want warning naming the gate", errb.String())
 	}
 }

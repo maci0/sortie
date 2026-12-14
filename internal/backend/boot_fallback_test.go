@@ -49,8 +49,7 @@ func (c finishedCloud) Resume(context.Context, *session.Session) (bool, error) {
 	return true, nil
 }
 
-// An agent that ends its turn on a boot-terminal launch gets the bootstrap follow-up exactly once;
-// the next early end falls through to Resume. A full-prompt launch never gets the follow-up.
+// A retry prompt is sent at most once, before Resume.
 func TestProvisionBootFallbackSentOnce(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -65,7 +64,7 @@ func TestProvisionBootFallbackSentOnce(t *testing.T) {
 		resumes := 0
 		c := finishedCloud{mu: &sync.Mutex{}, followups: &followups, resumes: &resumes}
 		if fallback != "" {
-			c.message = "FAILED  Startup did not create the SSH hold script"
+			c.message = "FAILED  SSH bootstrap failed"
 		}
 		env := Env{PubKey: key, Log: io.Discard,
 			Rendezvous: NtfyRendezvous{&ntfy.Client{Base: srv.URL + "/", HTTP: srv.Client(), PollEvery: time.Millisecond}}}

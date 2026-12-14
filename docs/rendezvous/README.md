@@ -23,7 +23,7 @@ Use ntfy when public relay trust is acceptable. Choose gitref when the GitHub or
 
 ## What the channel controls
 
-All post from the same bootstrap shell, run by the Grok boot terminal or the agent's step 1, so no model writes the address. Whoever can post an address decides where sortie sends the deploy key and microagent config: the tailcat path checks no SSH host key, so the address alone authenticates the VM ([threat model](../project/THREAT_MODEL.md) T2, B4, B6).
+All post from the same bootstrap shell, run in the agent's first step, so no model writes the address. Whoever can post an address decides where sortie sends the deploy key and microagent config: the tailcat path checks no SSH host key, so the address alone authenticates the VM ([threat model](../project/THREAT_MODEL.md) T2, B4, B6).
 
 The interface is `backend.Rendezvous` (`internal/backend/rendezvous.go`): `postCmd` is the shell the bootstrap runs to post, `WaitAddress` the launcher's wait. [Lab report](../labs/address-discovery-and-profile-e2e.md#address-discovery-without-ntfy) covers the channels tried, including the Grok agent store (blocked) and a launcher-generated tailcat key ([deferred](../project/IDEAS.md#launcher-generated-tailcat-key)).
 

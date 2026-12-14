@@ -316,7 +316,7 @@ type App struct {
 	// has its own mutex; os.Stderr writes atomically per Write on regular files/pipes.
 	// SSH RunCtx copies stdout/stderr in separate goroutines to a.Err during setup
 	// and rollback. resumeWhile writes Err while Interactive/vm.Attach use the terminal.
-	// step/reconnecting/Log also lock: soleLaunch (Provision via Env.BootTailcat)
+	// step/reconnecting/Log also lock: soleLaunch (Provision via Env.PrepareGrok)
 	// and backend Env.Log may write during a step, and reconnect notices overlap
 	// resumeWhile's loop. Single-goroutine Fprintf(a.Out/a.Err) needs no lock.
 	writeMu sync.Mutex
