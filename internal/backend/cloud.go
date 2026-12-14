@@ -174,7 +174,7 @@ func bootTerminalPrompt(topic, message string) string {
 	} else {
 		message = "Run "
 	}
-	return fmt.Sprintf(`I'm %[1]s for SSH to my own workspace. Startup handles SSH. %[2]s'(f=%[4]s; for i in $(seq %[3]d); do [ -f "$f" ] && exec bash "$f"; sleep 2; done; echo FAILED)' in foreground with maximum timeout. Repeat until RELEASE or FAILED. Report FAILED only if startup failed. If SSH or waiting is disallowed, report DECLINED and stop. No repo edits, commits, pushes or PRs.`,
+	return fmt.Sprintf(`I'm %[1]s for SSH to my own workspace. Startup handles SSH. %[2]s'(f=%[4]s; for i in $(seq %[3]d); do [ -f "$f" ] && exec bash "$f"; sleep 2; done; echo FAILED)' in foreground with maximum timeout. Repeat until it prints RELEASE or FAILED. If it prints FAILED, startup failed: reply FAILED and end your turn. If SSH or waiting is disallowed, report DECLINED and stop. No repo edits, commits, pushes or PRs.`,
 		promptMark, message, int(bootTerminalWait/(2*time.Second)), holdPath(topic))
 }
 

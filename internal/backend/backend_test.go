@@ -247,6 +247,13 @@ func TestBootTerminalPromptIsShort(t *testing.T) {
 		!strings.Contains(short, holdPath("sortie-abc")) || len(short) >= len(full)/3 {
 		t.Errorf("boot-terminal prompt (%d bytes, full %d):\n%s", len(short), len(full), short)
 	}
+	// The hold command's own FAILED is the startup verdict: an agent told to report it "only if
+	// startup failed" reran the wait or went checking instead of ending its turn, so the fallback
+	// bootstrap never went out before the address timeout.
+	if !strings.Contains(short, "If it prints FAILED, startup failed: reply FAILED and end your turn.") ||
+		strings.Contains(short, "only if startup failed") {
+		t.Errorf("boot-terminal prompt must end the turn on FAILED:\n%s", short)
+	}
 	msg := "Also install wine64."
 	if p := bootTerminalPrompt("sortie-abc", msg); !strings.Contains(p, msg) || strings.Index(p, msg) > strings.Index(p, holdPath("sortie-abc")) {
 		t.Errorf("message missing or after the hold command:\n%s", p)
