@@ -48,3 +48,30 @@ func TestProvisionWaitTimeoutNamesStatusCause(t *testing.T) {
 		t.Fatalf("provisionCloud error %q does not name the agent", err)
 	}
 }
+
+type stalledStatus struct {
+	fakeCloud
+	called bool
+}
+
+func (b *stalledStatus) StatusErr(ctx context.Context, _ *session.Session) (Status, error) {
+	b.called = true
+	<-ctx.Done()
+	return Unknown, ctx.Err()
+}
+func TestAddressDeadlineInterruptsStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer srv.Close()
+	old := AddressTimeout
+	AddressTimeout = 100 * time.Millisecond
+	defer func() { AddressTimeout = old }()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	env := Env{PubKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me", Rendezvous: NtfyRendezvous{&ntfy.Client{Base: srv.URL + "/", HTTP: srv.Client()}}}
+	s := &session.Session{Agent: "test", Topic: "sortie-test"}
+	b := &stalledStatus{}
+	err := provisionCloud(ctx, b, s, env, 540, nil)
+	if !b.called || ctx.Err() != nil || err == nil || !strings.Contains(err.Error(), "no tailcat address") {
+		t.Fatalf("status escaped address deadline: %v", err)
+	}
+}

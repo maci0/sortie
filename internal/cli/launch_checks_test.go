@@ -170,3 +170,46 @@ func TestStopNomadWorkerAfterProfileExec(t *testing.T) {
 		t.Fatalf("Nomad process was not stopped using its config path: %v", err)
 	}
 }
+
+type stalledLaunch struct {
+	failingBackend
+	released  bool
+	remaining time.Duration
+}
+
+func (b *stalledLaunch) Provision(ctx context.Context, s *session.Session, _ backend.Env) error {
+	s.Agent = "sortie-1230-120000"
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return errors.New("missing deadline")
+	}
+	b.remaining = time.Until(deadline)
+	if b.remaining > time.Minute {
+		return errors.New("observed default deadline")
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+func (b *stalledLaunch) Release(ctx context.Context, _ *session.Session) error {
+	_, bounded := ctx.Deadline()
+	b.released = bounded && ctx.Err() == nil
+	return ctx.Err()
+}
+func TestLaunchDeadlineRollsBackStalledAddress(t *testing.T) {
+	a := &App{Store: session.Store{Dir: t.TempDir()}}
+	b := &stalledLaunch{}
+	l := &launch{flags: runFlags{backend: "agy", profile: remote.ProfileShell}, backend: b}
+	if _, err := a.start(t.Context(), l); err == nil || b.remaining < 14*time.Minute || b.remaining > 15*time.Minute {
+		t.Fatalf("default shell startup budget = %v, err = %v", b.remaining, err)
+	}
+	b.released = false
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	s, err := a.start(ctx, l)
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "timed out during SSH address discovery") || !b.released {
+		t.Fatalf("release=%t error=%v", b.released, err)
+	}
+	if _, err := a.Store.Load(s.ID); !errors.As(err, new(session.NotFoundError)) {
+		t.Fatal("session left after successful cleanup", err)
+	}
+}

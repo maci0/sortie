@@ -74,7 +74,7 @@ func (b *budgetState) report(now time.Time) budgetReport {
 	return report
 }
 
-func (a *App) budget(_ context.Context, args []string) error {
+func (a *App) budget(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("budget", flag.ContinueOnError)
 	daily := fs.Float64("daily-hours", 0, "")
 	active := fs.Int("max-active", 0, "")
@@ -86,7 +86,7 @@ func (a *App) budget(_ context.Context, args []string) error {
 		return usageErrf("budget expects non-negative --daily-hours and --max-active limits and no positional arguments")
 	}
 	var report budgetReport
-	err = a.withBudget(func(b *budgetState, now time.Time) (bool, error) {
+	err = a.withBudget(ctx, func(b *budgetState, now time.Time) (bool, error) {
 		fs.Visit(func(f *flag.Flag) {
 			switch f.Name {
 			case "daily-hours":
@@ -113,14 +113,14 @@ func validBudgetLimits(daily float64, active int) bool {
 	return daily >= 0 && !math.IsInf(daily, 0) && active >= 0
 }
 
-func (a *App) reserveBudget(s *session.Session) error {
+func (a *App) reserveBudget(ctx context.Context, s *session.Session) error {
 	if s.Backend == "ssh" {
 		return nil
 	}
 	if !session.ValidID(s.ID) {
 		return errors.New("budget reservation requires a valid session ID")
 	}
-	return a.withBudget(func(b *budgetState, now time.Time) (bool, error) {
+	return a.withBudget(ctx, func(b *budgetState, now time.Time) (bool, error) {
 		for _, interval := range b.Intervals {
 			if interval.ID == s.ID && interval.Ended.IsZero() {
 				return false, fmt.Errorf("budget: session %s already has an active reservation", s.ID)
@@ -138,11 +138,11 @@ func (a *App) reserveBudget(s *session.Session) error {
 	})
 }
 
-func (a *App) closeBudget(s *session.Session) error {
+func (a *App) closeBudget(ctx context.Context, s *session.Session) error {
 	if s.Backend == "ssh" {
 		return nil
 	}
-	return a.withBudget(func(b *budgetState, now time.Time) (bool, error) {
+	return a.withBudget(ctx, func(b *budgetState, now time.Time) (bool, error) {
 		for i := range b.Intervals {
 			interval := &b.Intervals[i]
 			if interval.ID == s.ID && interval.Ended.IsZero() {
@@ -157,7 +157,23 @@ func (a *App) closeBudget(s *session.Session) error {
 	})
 }
 
-func (a *App) withBudget(change func(*budgetState, time.Time) (bool, error)) error {
+func lockBudget(ctx context.Context, dir string) (func(), error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	for {
+		unlock, err := tryLockBudget(dir)
+		if !errors.Is(err, errOperationBusy) {
+			return unlock, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+func (a *App) withBudget(ctx context.Context, change func(*budgetState, time.Time) (bool, error)) error {
 	if a.Store.Dir == "" {
 		return errors.New("budget requires a session state directory")
 	}
@@ -165,7 +181,7 @@ func (a *App) withBudget(change func(*budgetState, time.Time) (bool, error)) err
 	if err := ensureLogDir(dir); err != nil {
 		return fmt.Errorf("budget directory: %w", textbound.RedactFSErr(err))
 	}
-	unlock, err := lockBudget(dir)
+	unlock, err := lockBudget(ctx, dir)
 	if err != nil {
 		return fmt.Errorf("lock budget: %w", textbound.RedactFSErr(err))
 	}

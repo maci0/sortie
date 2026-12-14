@@ -1496,7 +1496,7 @@ func (k *keySweep) titleIDs(ctx context.Context, gh *github.Client, repo, title 
 }
 
 func (a *App) forgetSession(ctx context.Context, s *session.Session, gh *github.Client, keys *keySweep) error {
-	if err := a.closeBudget(s); err != nil {
+	if err := a.closeBudget(ctx, s); err != nil {
 		return err
 	}
 	// Sweep by session title, not only the recorded id: a kill between the

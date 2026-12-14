@@ -34,6 +34,15 @@ const rollbackTimeout = 2 * time.Minute
 // clone (silent peer, hung network) must not pin launch forever with no error.
 const setupTimeout = 15 * time.Minute
 
+// Shell needs no workload setup. Other profiles can spend 30 minutes on
+// address discovery alone, then upload inputs and install dependencies.
+func (f runFlags) launchLimit() time.Duration {
+	if f.profile == remote.ProfileShell {
+		return 15 * time.Minute
+	}
+	return time.Hour
+}
+
 // launch is everything a run needs that can be checked before any machine starts.
 type launch struct {
 	reservedIDs       map[string]bool
@@ -107,6 +116,7 @@ func (a *App) runOne(ctx context.Context, f runFlags) error {
 		}
 		return withKind(kindTTYRequired, errors.New("attaching needs a terminal; start detached with --detach and follow with 'sortie wait' or 'sortie logs'"))
 	}
+	deadline := time.Now().Add(f.launchLimit())
 	l, err := a.prepare(ctx, f)
 	if err != nil {
 		return err
@@ -117,7 +127,10 @@ func (a *App) runOne(ctx context.Context, f runFlags) error {
 		launchCtx, cancel = context.WithTimeout(ctx, f.ttl)
 		defer cancel()
 	}
-	s, err := a.start(launchCtx, l)
+	// Keep the startup deadline out of the workload and its supervisor plan.
+	startup, stopStartup := context.WithDeadline(launchCtx, deadline)
+	s, err := a.start(startup, l)
+	stopStartup()
 	if err != nil {
 		return err
 	}
@@ -156,9 +169,16 @@ func (a *App) runOne(ctx context.Context, f runFlags) error {
 
 // prepare checks every local precondition and downloads the releases before a machine is started, so a
 // mistake costs nothing.
-func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
+func (a *App) prepare(ctx context.Context, f runFlags) (prepared *launch, err error) {
+	ctx, cancel := context.WithTimeout(ctx, f.launchLimit())
+	defer cancel()
+	defer func() {
+		if ctx.Err() == context.DeadlineExceeded {
+			prepared = nil
+			err = fmt.Errorf("launch timed out during preflight: %w", ctx.Err())
+		}
+	}()
 	l := &launch{flags: f}
-	var err error
 	if l.backend, err = backend.New(f.backend, f.options()); err != nil {
 		return nil, err
 	}
@@ -363,6 +383,8 @@ func checkMicroagentConfig(p string) error {
 // start creates the session and brings the run up. On any failure, or Ctrl-C, it undoes what it did:
 // releases the machine, deletes the deploy key and forgets the session.
 func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err error) {
+	ctx, cancel := context.WithTimeout(ctx, l.flags.launchLimit())
+	defer cancel()
 	// Created is persisted and compared with time.Since: store the UTC instant (no monotonic
 	// reading, no host zone) so it is identical under any TZ.
 	now := a.now().UTC().Round(0)
@@ -371,6 +393,9 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	// atomically, so an ID a concurrent process wins is retried, not clobbered.
 	var op *operationJournal
 	for range 3600 {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("session creation: %w", err)
+		}
 		id := session.NewID(now)
 		if l.reservedIDs[id] {
 			now = now.Add(time.Second)
@@ -400,7 +425,16 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	}
 	defer op.unlock()
 	defer a.finishProvision(op, s, l, &err)
-	if err := a.reserveBudget(s); err != nil {
+	phase := "session preparation"
+	defer func() {
+		if ctx.Err() == context.DeadlineExceeded {
+			if !errors.Is(err, context.DeadlineExceeded) {
+				err = errors.Join(context.DeadlineExceeded, err)
+			}
+			err = fmt.Errorf("session %s launch timed out during %s: %w", s.ID, phase, err)
+		}
+	}()
+	if err := a.reserveBudget(ctx, s); err != nil {
 		return s, err
 	}
 	a.record(s, "provisioning", nil)
@@ -455,6 +489,10 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 
 		a.step("starting a %s machine for %s@%s (session %s)", s.Backend, s.Repo, s.Branch, s.ID)
 	}
+	if err := ctx.Err(); err != nil {
+		return s, err
+	}
+	phase = "machine provisioning"
 	if err := op.mark(s, opRequested); err != nil {
 		return s, err
 	}
@@ -466,6 +504,9 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		return s, errors.Join(perr, err)
 	}
 	if perr != nil {
+		if s.Agent != "" && s.Addr == "" && l.backend.Cloud() {
+			phase = "SSH address discovery"
+		}
 		return s, perr
 	}
 	if err := op.mark(s, opSetup); err != nil {
@@ -477,11 +518,15 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	} else {
 		a.step("connecting and installing gauntlet %s, microagent %s", l.gauntletTag, l.mTag)
 	}
+	phase = "SSH connection"
 	v, err := vm.DialAttempts(ctx, connOf(s), l.flags.connectAttempts)
 	if err != nil {
 		return s, err
 	}
 	defer v.Close()
+	stopClose := context.AfterFunc(ctx, v.Close)
+	defer stopClose()
+	phase = "machine setup"
 	if l.backend.Cloud() { // tells the agent someone connected, so it holds the VM past orphanAfter
 		// Synced: a VM crash before the flush would roll the marker back,
 		// the agent would end its turn orphanAfter past boot mid-install,
@@ -502,6 +547,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	if l.flags.check != nil {
 		defer func() {
 			if err == nil {
+				phase = "health check"
 				err = l.flags.check.wait(ctx, v, l.flags.workdir)
 			}
 		}()
@@ -510,10 +556,12 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		return s, ctx.Err()
 	}
 	if !s.Gauntlet() {
+		phase = "profile startup"
 		if err := a.launchProfile(ctx, v, s, l); err != nil {
 			return s, launchLog(v, s, err)
 		}
 		if s.Profile == remote.ProfileNomad {
+			phase = "Nomad worker registration"
 			a.step("waiting for the Nomad worker to register")
 			if err := a.waitNomadWorker(ctx, v, s); err != nil {
 				return s, launchLog(v, s, err)
@@ -594,7 +642,7 @@ func (a *App) rollback(s *session.Session, l *launch) error {
 	}
 	if err := l.backend.Release(ctx, s); err != nil {
 		errs = append(errs, fmt.Errorf("release %s resource %s: %w", s.Backend, s.Agent, err))
-	} else if err := a.closeBudget(s); err != nil {
+	} else if err := a.closeBudget(ctx, s); err != nil {
 		errs = append(errs, err)
 	}
 	if s.DeployKeyID != 0 {

@@ -167,6 +167,8 @@ const runUsage = `Usage: sortie run [OPTIONS] PROFILE [ARGS...]
 
 Start a machine, run PROFILE on it, and attach. OPTIONS go before PROFILE; ARGS after it go to the
 profile verbatim: gauntlet's flags, or a script profile's own arguments.
+Startup allows 15 minutes for shell and 1 hour for other profiles. Rollback has 2 minutes more.
+These limits end at readiness and do not limit the workload or attached session.
 
   PROFILE              %[3]s;
                        shell opens a shell, the rest run a script. Or a path containing / to

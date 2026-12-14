@@ -331,8 +331,12 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			return fmt.Errorf("record agent %s: %w", s.Agent, err)
 		}
 	}
+	// WaitWith bounds its own polls, but its status callback closes over our context.
+	waitCtx, cancel := context.WithTimeout(ctx, AddressTimeout)
+	defer cancel()
 	if env.Log != nil {
-		fmt.Fprintf(env.Log, "agent %s started; waiting for its VM\n", s.Agent)
+		deadline, _ := waitCtx.Deadline()
+		fmt.Fprintf(env.Log, "agent %s started; waiting for its VM to post an SSH address (up to %s)\n", s.Agent, max(time.Second, time.Until(deadline).Round(time.Second)))
 	}
 	resumed := false // one re-open per wait: polling must not spam followups
 	// lastStatusErr keeps the latest unreadable-status (Unknown) cause.
@@ -347,12 +351,18 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 		LastMessage(context.Context, *session.Session) (string, error)
 	})
 	readMessage := func() {
-		if reader != nil && ctx.Err() == nil {
-			message, messageErr = reader.LastMessage(ctx, s)
+		if reader != nil && waitCtx.Err() == nil {
+			message, messageErr = reader.LastMessage(waitCtx, s)
 		}
 	}
-	alive := func() error {
-		st, detail, serr := bootStatus(ctx, b, s)
+	alive := func() (err error) {
+		defer func() {
+			if waitCtx.Err() == context.DeadlineExceeded && ctx.Err() == nil {
+				err = fmt.Errorf("no tailcat address from the VM within %s: %w", AddressTimeout, waitCtx.Err())
+			}
+		}()
+
+		st, detail, serr := bootStatus(waitCtx, b, s)
 		if serr != nil {
 			lastStatusErr = serr
 		}
@@ -380,7 +390,7 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			}); ok && fallback != "" {
 				msg := fallback
 				fallback = ""
-				if err := f.Followup(ctx, s, msg); err != nil {
+				if err := f.Followup(waitCtx, s, msg); err != nil {
 					return fmt.Errorf("agent %s SSH bootstrap retry failed: %w", s.Agent, err)
 				}
 				return nil
@@ -395,7 +405,7 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			if !ok || resumed {
 				return fmt.Errorf("agent %s is %s before its VM came up", s.Agent, st)
 			}
-			did, err := r.Resume(ctx, s)
+			did, err := r.Resume(waitCtx, s)
 			if err != nil {
 				return fmt.Errorf("agent %s ended its turn before its VM came up: %w", s.Agent, err)
 			}
@@ -415,7 +425,7 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			err = fmt.Errorf("%w (agent conversation unavailable: %w)", err, messageErr)
 		} else if message != "" {
 			err = fmt.Errorf("%w (agent's last message: %q)", err, message)
-		} else if reader != nil && ctx.Err() == nil {
+		} else if reader != nil && waitCtx.Err() == nil {
 			err = fmt.Errorf("%w (no agent message)", err)
 		}
 		if lastStatusErr != nil {

@@ -201,6 +201,8 @@ PROFILE              see sortie profiles for built-ins and required environment 
 -h, --help           show help
 ```
 
+Single-machine startup from preflight through readiness has a 15-minute limit for `shell` and an hour for other profiles. For replicas, each preflight and each machine start has its own limit. Earlier deadlines still apply. Failed launches get two more minutes for rollback. Startup limits leave attached sessions and workload lifetimes unchanged.
+
 Run `sortie profiles` to see required and paired environment keys before launch. Use `sortie ps` to find IDs and `sortie -o json inspect ID` for machine and profile state. `status` can resume a finished Grok agent. `inspect` never requests a resume. See [fleet workflows](docs/fleet/README.md) for Compose, transfers, recovery and telemetry.
 
 `sortie logs` follows from the beginning by default. Use `-f` or `--follow` to follow explicitly, `--follow=false` for a snapshot and `--tail N` for the last N lines (default `all`). After a benchmark finishes, `sortie logs --tail 1 --follow=false ID` prints the final line.
