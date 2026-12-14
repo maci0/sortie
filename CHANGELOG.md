@@ -2,6 +2,12 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Fixed
+
+- Limit each Grok startup status check, including retries, to five seconds so slow status requests cannot block address polling for minutes. Launch deadline errors report empty and failed address polls and time spent checking status.
+
 ## 0.27.0
 
 ### Fixed

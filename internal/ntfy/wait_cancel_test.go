@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -14,7 +15,7 @@ import (
 func TestWaitAddressCallerCancelVisible(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusServiceUnavailable)
+		http.Error(w, "private body", http.StatusServiceUnavailable)
 	}))
 	defer srv.Close()
 	c := &Client{Base: srv.URL + "/", HTTP: srv.Client(), PollEvery: time.Hour}
@@ -25,7 +26,7 @@ func TestWaitAddressCallerCancelVisible(t *testing.T) {
 	}
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 60*time.Millisecond)
 	defer cancel2()
-	if _, err := c.WaitAddress(ctx2, "topic", time.Minute, func() error { return nil }); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := c.WaitAddress(ctx2, "topic", time.Minute, func() error { return nil }); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "0 empty, 1 failed, last HTTP error 503") || strings.Contains(err.Error(), "private body") {
 		t.Fatalf("caller deadline err = %v, want context.DeadlineExceeded", err)
 	}
 }
