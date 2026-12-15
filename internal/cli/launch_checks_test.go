@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/maci0/sortie/internal/backend"
@@ -196,20 +197,22 @@ func (b *stalledLaunch) Release(ctx context.Context, _ *session.Session) error {
 	return ctx.Err()
 }
 func TestLaunchDeadlineRollsBackStalledAddress(t *testing.T) {
-	a := &App{Store: session.Store{Dir: t.TempDir()}}
-	b := &stalledLaunch{}
-	l := &launch{flags: runFlags{backend: "agy", profile: remote.ProfileShell}, backend: b}
-	if _, err := a.start(t.Context(), l); err == nil || b.remaining < 14*time.Minute || b.remaining > 15*time.Minute {
-		t.Fatalf("default shell startup budget = %v, err = %v", b.remaining, err)
-	}
-	b.released = false
-	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-	defer cancel()
-	s, err := a.start(ctx, l)
-	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "timed out during SSH address discovery") || !b.released {
-		t.Fatalf("release=%t error=%v", b.released, err)
-	}
-	if _, err := a.Store.Load(s.ID); !errors.As(err, new(session.NotFoundError)) {
-		t.Fatal("session left after successful cleanup", err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		a := &App{Store: session.Store{Dir: t.TempDir()}}
+		b := &stalledLaunch{}
+		l := &launch{flags: runFlags{backend: "agy", profile: remote.ProfileShell}, backend: b}
+		if _, err := a.start(t.Context(), l); err == nil || b.remaining < 14*time.Minute || b.remaining > 15*time.Minute {
+			t.Fatalf("default shell startup budget = %v, err = %v", b.remaining, err)
+		}
+		b.released = false
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		defer cancel()
+		s, err := a.start(ctx, l)
+		if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "timed out during SSH address discovery") || !b.released {
+			t.Fatalf("release=%t error=%v", b.released, err)
+		}
+		if _, err := a.Store.Load(s.ID); !errors.As(err, new(session.NotFoundError)) {
+			t.Fatal("session left after successful cleanup", err)
+		}
+	})
 }
