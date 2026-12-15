@@ -102,6 +102,23 @@ exit 0
 		t.Fatal(err)
 	}
 	link := "/tmp/sortie-tailcat-" + topic + ".current"
+	t.Cleanup(func() { _ = os.Remove("/tmp/sortie-tailcat-" + topic + ".lock") })
+	lockStub := filepath.Join(bin, "flock")
+	if err := os.WriteFile(lockStub, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", blockPath)
+	cmd.Env = []string{"HOME=" + home, "PATH=" + bin + ":/usr/bin:/bin"}
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "could not lock SSH bootstrap") {
+		t.Fatalf("bootstrap continued without its lock: %v, %s", err, out)
+	}
+	if _, err := os.Lstat(link); !os.IsNotExist(err) {
+		t.Fatalf("failed lock touched the bootstrap state: %v", err)
+	}
+	if err := os.Remove(lockStub); err != nil {
+		t.Fatal(err)
+	}
+
 	tcDir := func() string {
 		dir, _ := os.Readlink(link)
 		return dir

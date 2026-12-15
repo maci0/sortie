@@ -76,7 +76,7 @@ func testGrokReleaseArchives(t *testing.T, status string) {
 	}
 }
 
-// Resume sends the hold follow-up only to a finished agent, naming it and step 3.
+// Resume sends the hold follow-up only to a finished agent, naming it and the wait command.
 func TestGrokResumeOnlyFinished(t *testing.T) {
 	for _, tc := range []struct {
 		status string
@@ -119,8 +119,8 @@ func TestGrokResumeOnlyFinished(t *testing.T) {
 				}
 				return
 			}
-			if len(followups) != 1 || followups[0]["bcId"] != "bc-1" || !strings.Contains(followups[0]["followup"], "step 3") {
-				t.Errorf("follow-ups = %v, want one to bc-1 naming step 3", followups)
+			if len(followups) != 1 || followups[0]["bcId"] != "bc-1" || !strings.Contains(followups[0]["followup"], "final wait command") {
+				t.Errorf("follow-ups = %v, want one to bc-1 naming the wait command", followups)
 			}
 		})
 	}

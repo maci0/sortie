@@ -52,10 +52,7 @@ func TestGrokReleaseIdempotent(t *testing.T) {
 	}
 }
 
-// Archive lands server-side but the reply is
-// dropped. rpc never retries the mutation (rpcAttempts=1), so Release
-// errors and the caller retries it; the retry must reconcile by status
-// (now archived) and succeed without a second archive.
+// A status read confirms an archive that applied despite a lost reply.
 func TestGrokReleaseLostResponse(t *testing.T) {
 	var archives atomic.Int32
 	var archived atomic.Bool
@@ -82,8 +79,8 @@ func TestGrokReleaseLostResponse(t *testing.T) {
 
 	ctx := context.Background()
 	s := &session.Session{ID: "1207-150000", Agent: "agent-1"}
-	if err := (grok{}).Release(ctx, s); err == nil {
-		t.Fatal("first Release: want error from the lost-response 503")
+	if err := (grok{}).Release(ctx, s); err != nil {
+		t.Fatalf("first Release should confirm the archive: %v", err)
 	}
 	if err := (grok{}).Release(ctx, s); err != nil {
 		t.Fatalf("retry Release after lost response: %v (must adopt the applied archive)", err)

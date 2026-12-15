@@ -14,7 +14,7 @@ import (
 
 // The follow-up POST lands
 // server-side but its reply is dropped. Resume re-reads status and, the
-// agent having left Finished, adopts the landed follow-up (resumed=true,
+// agent reporting Running, adopts the landed follow-up (resumed=true,
 // one send) instead of returning the RPC error, after which a poll could
 // send a duplicate. A genuine send failure (status still Finished) still
 // errors and allows a retry send.
@@ -62,26 +62,29 @@ func TestGrokResumeLostResponseAdoptsOnce(t *testing.T) {
 // still Finished on the reconcile read) keeps the error, so the caller
 // warns and a later poll retries the send.
 func TestGrokResumeSendFailureStillErrors(t *testing.T) {
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	var followups atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "AddAsyncFollowupBackgroundComposer") {
-			followups.Add(1)
-			w.WriteHeader(http.StatusServiceUnavailable)
-			fmt.Fprint(w, `{"error":"down"}`)
-			return
-		}
-		fmt.Fprint(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_FINISHED"}}}`)
-	}))
-	defer srv.Close()
-	stubRPC(t, srv)
-
-	s := &session.Session{ID: "20261208-120200", Agent: "bc-1"}
-	resumed, err := (grok{}).Resume(context.Background(), s)
-	if err == nil || resumed {
-		t.Fatalf("failed-send Resume = %v, %v; want false, error", resumed, err)
-	}
-	if got := followups.Load(); got != 1 {
-		t.Errorf("follow-up attempts = %d, want 1 (single-attempt RPC, no retry storm)", got)
+	for _, status := range []string{"FINISHED", "ERROR", "ARCHIVED"} {
+		t.Run(status, func(t *testing.T) {
+			t.Setenv("XDG_CACHE_HOME", t.TempDir())
+			var followups atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "AddAsyncFollowupBackgroundComposer") {
+					followups.Add(1)
+					http.Error(w, "down", http.StatusServiceUnavailable)
+					return
+				}
+				current := "FINISHED"
+				if followups.Load() != 0 {
+					current = status
+				}
+				fmt.Fprintf(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_%s"}}}`, current)
+			}))
+			defer srv.Close()
+			stubRPC(t, srv)
+			s := &session.Session{ID: "20261208-120200", Agent: "bc-1"}
+			resumed, err := (grok{}).Resume(t.Context(), s)
+			if err == nil || resumed || followups.Load() != 1 {
+				t.Fatalf("failed-send Resume = %v, %v, POSTs = %d", resumed, err, followups.Load())
+			}
+		})
 	}
 }

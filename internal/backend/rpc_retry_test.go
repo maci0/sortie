@@ -68,7 +68,7 @@ func TestRPCRetryPolicyByMethod(t *testing.T) {
 	if got := archives.Load(); got != 1 {
 		t.Errorf("mutating method attempts = %d, want 1", got)
 	}
-	if got := hits.Load(); got != 3 {
-		t.Errorf("Release hits = %d, want 3 (retried status read + one archive)", got)
+	if got := hits.Load(); got != 4 {
+		t.Errorf("Release hits = %d, want 4 (retried status read, one archive, and one confirmation read)", got)
 	}
 }

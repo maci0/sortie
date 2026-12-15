@@ -76,7 +76,7 @@ func TestWithBootTerminal(t *testing.T) {
 // fakeGrok serves the environment RPCs from envJSON (ignoring, like Grok, any write whose text it
 // has held before) and puts a grok for agent creation. The log keeps the order of environment
 // writes and starts.
-func fakeGrok(t *testing.T, envJSON string) (log string) {
+func fakeGrok(t *testing.T, envJSON string, retryMessage ...string) (log string) {
 	t.Helper()
 	dir := t.TempDir()
 	log = filepath.Join(dir, "log")
@@ -91,6 +91,8 @@ func fakeGrok(t *testing.T, envJSON string) (log string) {
 	}
 	var mu sync.Mutex
 	seen := map[string]bool{envJSON: true}
+	retried := false
+	confirmed := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]string
 		data, _ := io.ReadAll(r.Body)
@@ -118,6 +120,23 @@ func fakeGrok(t *testing.T, envJSON string) (log string) {
 			fmt.Fprint(w, `{}`)
 		case strings.HasSuffix(r.URL.Path, "/GetPersonalEnvironmentJson"):
 			_ = json.NewEncoder(w).Encode(map[string]string{"environmentJson": envJSON, "repoUrl": body["repoUrl"]})
+		case strings.HasSuffix(r.URL.Path, "/GetBackgroundComposerConversation") && len(retryMessage) != 0:
+			fmt.Fprint(w, `{"conversation":[{"type":"MESSAGE_TYPE_AI","text":"FAILED: SSH bootstrap failed"}]}`)
+		case strings.HasSuffix(r.URL.Path, "/AddAsyncFollowupBackgroundComposer") && len(retryMessage) != 0:
+			if retried || !strings.Contains(body["followup"], "tailcat serve") || strings.Contains(body["followup"], retryMessage[0]) {
+				t.Error("expected one SSH bootstrap retry without the original message")
+			}
+			retried = true
+			http.Error(w, "lost reply", http.StatusBadGateway)
+		case len(retryMessage) != 0:
+			status := "FINISHED"
+			if confirmed {
+				status = "ERROR"
+			} else if retried {
+				status = "RUNNING"
+				confirmed = true
+			}
+			fmt.Fprintf(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_%s"}}}`, status)
 		default:
 			fmt.Fprint(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_RUNNING"}}}`)
 		}
@@ -244,5 +263,27 @@ func TestWithBootTerminalInstall(t *testing.T) {
 		if got, kept := install(deployed), install(restored); got != tc.want || kept != tc.want {
 			t.Errorf("%s: install after deploy %q, after restore %q, want %q", tc.name, got, kept, tc.want)
 		}
+	}
+}
+
+func TestGrokRetriesBootstrapWithoutReplayingUserMessage(t *testing.T) {
+	const message = "unique extra setup instruction"
+	log := fakeGrok(t, "{}", message)
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	env := Env{
+		PubKey:      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me",
+		Message:     message,
+		PrepareGrok: func() bool { return true },
+		Rendezvous:  NtfyRendezvous{&ntfy.Client{Base: srv.URL + "/", HTTP: srv.Client(), PollEvery: time.Millisecond}},
+	}
+	if err := (grok{}).Provision(ctx, &session.Session{Backend: "grok", Repo: "o/r"}, env); err == nil || !strings.Contains(err.Error(), "is failed before its VM came up") {
+		t.Fatalf("expected polling to continue after the lost reply, got %v", err)
+	}
+	steps, err := os.ReadFile(log)
+	if err != nil || strings.Count(string(steps), "/AddAsyncFollowupBackgroundComposer") != 1 {
+		t.Fatalf("expected one follow-up, got %q (%v)", steps, err)
 	}
 }

@@ -169,3 +169,42 @@ func TestDeleteGrokAgentRetry(t *testing.T) {
 		})
 	}
 }
+
+func TestDeleteGrokAgentChecksLostArchiveAndDeleteResponses(t *testing.T) {
+	for _, tc := range []struct {
+		name, response string
+		wantSuccess    bool
+	}{
+		{"deleted", "Background composer not found.", true},
+		{"unknown route", "404 Not Found", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			archives, deletes := 0, 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.URL.Path == "/ArchiveBackgroundComposer":
+					archives++
+					http.Error(w, "Bad Gateway", http.StatusBadGateway)
+				case r.URL.Path == "/DeleteBackgroundComposer":
+					if archives != 1 {
+						t.Error("delete attempted before archive")
+					}
+					deletes++
+					http.Error(w, "Bad Gateway", http.StatusBadGateway)
+				case archives == 0:
+					fmt.Fprint(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_RUNNING"}}}`)
+				case deletes == 0:
+					fmt.Fprint(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_ARCHIVED"}}}`)
+				default:
+					http.Error(w, tc.response, http.StatusNotFound)
+				}
+			}))
+			defer server.Close()
+			stubRPC(t, server)
+			err := DeleteGrokAgent(t.Context(), "bc-1")
+			if (err == nil) != tc.wantSuccess || archives != 1 || deletes != 1 {
+				t.Fatalf("delete = %v, archive calls = %d, delete calls = %d", err, archives, deletes)
+			}
+		})
+	}
+}

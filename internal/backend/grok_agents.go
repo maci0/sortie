@@ -124,17 +124,39 @@ func GrokSortieAgents(ctx context.Context) ([]GrokAgent, error) {
 	return agents, nil
 }
 
+func ambiguousGrokMutation(ctx context.Context, err error) bool {
+	status, ok := errors.AsType[*rpcStatusError](err)
+	return err != nil && ctx.Err() == nil && (!ok || status.Code >= 500)
+}
+
+func grokAgentMissing(err error) bool {
+	status, ok := errors.AsType[*rpcStatusError](err)
+	return ok && status.Code == http.StatusNotFound && strings.Contains(status.Body, "Background composer not found.")
+}
+
 // DeleteGrokAgent releases the VM before deleting its conversation.
 func DeleteGrokAgent(ctx context.Context, id string) error {
-	err := (grok{}).Release(ctx, &session.Session{Agent: id})
+	s := &session.Session{Agent: id}
+	err := (grok{}).Release(ctx, s)
+	if grokAgentMissing(err) {
+		return nil
+	}
 	status, ok := errors.AsType[*rpcStatusError](err)
 	expired := ok && status.Method == "GetBackgroundComposerInfo" && status.Code == http.StatusBadRequest && strings.Contains(status.Body, "Cloud Agent has expired")
-	if err == nil || expired {
-		err = rpc(ctx, "DeleteBackgroundComposer", map[string]string{"bcId": id}, nil)
+	if err != nil && !expired {
+		return err
 	}
-	if status, ok := errors.AsType[*rpcStatusError](err); ok &&
-		status.Code == http.StatusNotFound && strings.Contains(status.Body, "Background composer not found.") {
+	err = rpc(ctx, "DeleteBackgroundComposer", map[string]string{"bcId": id}, nil)
+	if err == nil || grokAgentMissing(err) {
 		return nil
+	}
+	// A lost response can hide a successful delete. Read the agent again without replaying the POST.
+	if ambiguousGrokMutation(ctx, err) {
+		probe, cancel := context.WithTimeout(ctx, rpcTimeout)
+		defer cancel()
+		if _, probeErr := readGrokComposer(probe, s); grokAgentMissing(probeErr) {
+			return nil
+		}
 	}
 	return err
 }

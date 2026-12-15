@@ -57,9 +57,13 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 				if env.Log != nil {
 					fmt.Fprintf(env.Log, "warning: could not prepare the Grok environment: %s\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
 				}
-			} else if sole && env.Message == "" {
+			} else if sole {
 				// A retry must never replay user instructions.
-				fallback = "Retry the SSH bootstrap once.\n" + prompt
+				retryPrompt, err := cloudPrompt(env.Rendezvous, s.Topic, env.PubKey, grokWaitS, "", !s.Gauntlet())
+				if err != nil {
+					return "", err
+				}
+				fallback = "Retry the SSH bootstrap once. Do not repeat any prior setup instructions.\n" + retryPrompt
 			}
 		}
 		return fallback, g.launch(ctx, s, prompt)
@@ -417,12 +421,12 @@ func (grok) Prunable(ctx context.Context, s *session.Session) (bool, error) {
 	}
 }
 
-// holdFollowup is the message Resume sends; the agent still has the launch prompt, so it knows step 3.
-const holdFollowup = "My run on this VM is still going. Go back to step 3 now: run its command again and keep this turn open until it prints RELEASE."
+// holdFollowup is the message Resume sends; it applies to older and current launch prompts.
+const holdFollowup = "My run on this VM is still going. Run only the final wait command from the SSH launch instructions until it prints RELEASE. Do not rerun setup. If waiting is disallowed, stop."
 
 // Resume re-opens the turn of an agent that ended it early (Finished), so it holds the VM again;
 // Grok recycles a finished agent's VM, run and all. resumed reports whether a follow-up was sent.
-// Callers use it only while the run still goes: after the run, step 3 prints RELEASE at once.
+// Callers use it only while the run still goes: after the run, the wait command prints RELEASE.
 //
 // The status check and follow-up POST are one read-modify-write across
 // processes: wait and attach (and an operator's status) poll Resume on
@@ -432,8 +436,8 @@ const holdFollowup = "My run on this VM is still going. Go back to step 3 now: r
 // waiter re-reads status inside it, so it sends nothing once the first
 // follow-up flipped the agent to RUNNING. A lost-response send (POST
 // landed, reply dropped) re-reads status once and, only on a proven
-// non-Finished state, adopts the landed follow-up as this call's resume.
-func (grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err error) {
+// live state, adopts the landed follow-up as this call's resume.
+func (g grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err error) {
 	if s.Agent == "" {
 		return false, nil
 	}
@@ -464,14 +468,7 @@ func (grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err e
 	} else if st != Finished {
 		return false, nil
 	}
-	if err := rpc(ctx, "AddAsyncFollowupBackgroundComposer", map[string]string{"bcId": s.Agent, "followup": holdFollowup}, nil); err != nil {
-		// The POST may have landed before its reply was dropped. A fresh
-		// status proving the agent left Finished adopts it (resumed=true);
-		// erroring would let the next poll, under status-flip lag, send a
-		// duplicate. Finished or unreadable keeps the error.
-		if st, serr := (grok{}).StatusErr(ctx, s); serr == nil && st != Finished {
-			return true, nil
-		}
+	if err := g.Followup(ctx, s, holdFollowup); err != nil {
 		return false, fmt.Errorf("resume agent %s: %w", s.Agent, err)
 	}
 	return true, nil
@@ -495,14 +492,8 @@ func resumeLockTarget(s *session.Session) (string, error) {
 
 // Release archives the agent, which ends its run; Grok recycles the VM minutes later (sometimes 40+).
 //
-// Idempotent: rm/rollback retry Release after any failure, and Archive is
-// never retried (rpcAttempts=1) since a lost-response archive may have
-// landed. So Release reads status first: a stopped/archived agent needs no
-// second archive (a retry after a lost-response 503 adopts the one that
-// applied). Only a proven live agent is archived; an unreadable status
-// (provider down, login missing/expired, ctx cancelled) fails closed rather
-// than archive blind and report success, which would let a caller forget a
-// maybe-live agent. The session survives the error, so rm can be retried.
+// Release checks status before archiving and confirms an ambiguous archive by reading status
+// again. An unconfirmed failure leaves the session available for another cleanup attempt.
 func (grok) Release(ctx context.Context, s *session.Session) error {
 	if s.Agent == "" {
 		return nil
@@ -512,7 +503,16 @@ func (grok) Release(ctx context.Context, s *session.Session) error {
 	case st == Stopped && !paused:
 		return nil
 	case st == Stopped, st == Running, st == Finished, st == Failed, st == Refused:
-		return rpc(ctx, "ArchiveBackgroundComposer", map[string]string{"bcId": s.Agent}, nil)
+		err := rpc(ctx, "ArchiveBackgroundComposer", map[string]string{"bcId": s.Agent}, nil)
+		if ambiguousGrokMutation(ctx, err) {
+			probe, cancel := context.WithTimeout(ctx, rpcTimeout)
+			defer cancel()
+			st, paused, _, probeErr := grokStatus(probe, s)
+			if probeErr == nil && st == Stopped && !paused || grokAgentMissing(probeErr) {
+				return nil
+			}
+		}
+		return err
 	default: // Unknown: no proven state; never archive blind.
 		// Name the cause, so the operator knows to re-run grok login or
 		// await the provider.
@@ -526,5 +526,13 @@ func (grok) Release(ctx context.Context, s *session.Session) error {
 // Followup appends text to the agent's conversation, which starts a turn. One attempt (rpcAttempts):
 // the append is not idempotent.
 func (grok) Followup(ctx context.Context, s *session.Session, text string) error {
-	return rpc(ctx, "AddAsyncFollowupBackgroundComposer", map[string]string{"bcId": s.Agent, "followup": text}, nil)
+	err := rpc(ctx, "AddAsyncFollowupBackgroundComposer", map[string]string{"bcId": s.Agent, "followup": text}, nil)
+	if ambiguousGrokMutation(ctx, err) {
+		probe, cancel := context.WithTimeout(ctx, rpcTimeout)
+		defer cancel()
+		if st, probeErr := (grok{}).StatusErr(probe, s); probeErr == nil && st == Running {
+			return nil
+		}
+	}
+	return err
 }

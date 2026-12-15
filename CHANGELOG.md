@@ -2,6 +2,15 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Fixed
+
+- Retry Grok SSH bootstrap without replaying extra setup instructions. Keepalive resumes the final wait command and continues monitoring other sessions after one is removed.
+- Require the SSH bootstrap lock before touching the tunnel state and distinguish a bootstrap failure from an explicit refusal.
+- Confirm an ambiguous Grok follow-up only when the agent is active, for both bootstrap retries and keepalive.
+- Confirm whether Grok archived or deleted a conversation after an ambiguous response without resending the request.
+
 ## 0.27.0
 
 ### Fixed

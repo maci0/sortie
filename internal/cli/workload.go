@@ -10,6 +10,7 @@ import (
 
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
 	"github.com/maci0/sortie/internal/vm"
 )
 
@@ -97,14 +98,26 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 		ids = append(ids, s.ID)
 	}
 	for {
+		active := ids[:0]
 		for _, id := range ids {
 			s, err := a.Store.Load(id)
-			if err != nil {
-				return err
+			if _, removed := errors.AsType[session.NotFoundError](err); removed {
+				fmt.Fprintf(a.Err, "warning: %s: session removed, stopping its keepalive\n", id)
+				continue
 			}
-			if err = a.control(ctx, s, "resume"); err != nil {
-				fmt.Fprintf(a.Err, "warning: %s: keepalive failed\n", id)
+			active = append(active, id)
+			if err == nil {
+				probe, cancel := context.WithTimeout(ctx, probeTimeout)
+				err = a.control(probe, s, "resume")
+				cancel()
 			}
+			if err != nil && ctx.Err() == nil {
+				fmt.Fprintf(a.Err, "warning: %s: keepalive failed: %s\n", id, textbound.SingleLine(textbound.RedactHome(err.Error())))
+			}
+		}
+		ids = active
+		if len(ids) == 0 {
+			return nil
 		}
 		if err := a.sleep(ctx, *every); err != nil {
 			return err

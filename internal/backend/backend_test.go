@@ -122,7 +122,7 @@ func TestCloudPrompt(t *testing.T) {
 			t.Errorf("prompt uses non-portable %q:\n%s", bad, p)
 		}
 	}
-	for _, want := range []string{"mktemp -d", `while [ $i -lt 30 ]`, "only if step 1 succeeded"} {
+	for _, want := range []string{"mktemp -d", `while [ $i -lt 30 ]`, "only if step 1 succeeded", "begin your final message with FAILED"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, p)
 		}
