@@ -10,9 +10,30 @@ Measured 2026-12-09 with Antigravity CLI 1.5.25. Observed limits are account-spe
 
 On SuperGrok, Grok refused the next launch. Removing the 28 probes restored the original 3. Each running VM, including a shell session, uses one slot. On each cloud VM, the root, working directory, and temporary directory share the measured filesystem.
 
-On 2026-12-11, an Ultra account reached 544 concurrent Grok agents, including five existing VMs. Sortie verified SSH on 519 VMs with distinct tailcat addresses. The test used detached shell profiles, keepalive polling and batched address lookups. The operator stopped before any refusal, leaving the Ultra cap unknown. Grok publishes Ultra's shared weekly model allowance, but gives no concurrent VM count. [Grok Build plans](https://docs.grok.com/build/agents-window/models-and-pricing#plans)
-
 Antigravity's agent refused tailcat before SSH could connect. Managed commands worked through `agy --remote-agent`; **Overview > Terminal** gives an interactive shell. [Antigravity Kubernetes trial](antigravity-kubernetes.md) · [Launch diagnostics](../provenance.md) · [Remote Agents](https://antigravity.google/docs/remote-agents/#interactive-terminal) · [Antigravity SSH](https://antigravity.google/docs/ssh/).
+
+## Grok Ultra concurrency
+
+On 2026-12-12, synchronized SSH checks verified **at least 905 VMs running at once** on one account identified as Ultra by the Grok CLI. Grok later listed 1,000 running agents in a single snapshot. The VM limit remains unknown.
+
+The test started with no running agents and used Grok Build’s **Start from scratch** flow without a repository. Grok confirmed 1,003 agents across the run. SSH reached 909 distinct tailcat addresses over the full run.
+
+| Shared check starting at 11:13:42 UTC | Count |
+| --- | ---: |
+| SSH endpoint assignments targeted | 911 |
+| Guests scheduled to write timestamps | 910 |
+| Matching timestamp pairs read over SSH | 907 |
+| Distinct concurrent VMs after subtracting both repeated assignments | **905** |
+
+The launcher checked guest clocks and scheduled two timestamp writes five seconds apart. Each matching pair bracketed the same interval, so the launcher could read the results later. The count excludes both possible duplicates even if they failed to return a pair.
+
+Provisioning stalled near 1,000 running agents. New browser IDs stayed absent from provider lookups even after a serial retry and a retry after archiving one test agent. Grok returned no explicit concurrency refusal.
+
+Some guests still answered SSH after archival. Cleanup archived all 1,003 test agents and deleted their conversations. All eight sampled endpoints were then unreachable.
+
+### Earlier Ultra run
+
+On 2026-12-11, an Ultra account reached 544 concurrent Grok agents, including five existing VMs. Sortie verified SSH on 519 VMs with distinct tailcat addresses. The test used detached shell profiles, keepalive polling and batched address lookups. The operator stopped before any refusal, leaving the Ultra cap unknown. Grok publishes Ultra's shared weekly model allowance, but gives no concurrent VM count. [Grok Build plans](https://docs.grok.com/build/agents-window/models-and-pricing#plans)
 
 ## Grok Linux VM capabilities
 
