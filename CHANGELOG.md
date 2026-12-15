@@ -11,6 +11,8 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - Confirm an ambiguous Grok follow-up only when the agent is active, for both bootstrap retries and keepalive.
 - Confirm whether Grok archived or deleted a conversation after an ambiguous response without resending the request.
 
+- Limit each Grok startup status check, including retries, to five seconds so slow status requests cannot block address polling for minutes. Launch deadline errors report empty and failed address polls and time spent checking status.
+
 ## 0.27.0
 
 ### Fixed

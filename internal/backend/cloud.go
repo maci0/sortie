@@ -274,6 +274,9 @@ func bootStatus(ctx context.Context, b Backend, s *session.Session) (Status, str
 		st, err := StatusErrOf(ctx, b, s)
 		return st, "", err
 	}
+	// A synchronous status RPC and its retries otherwise block the next address poll for minutes.
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	st, _, status, err := grokStatus(ctx, s)
 	if st == Failed || st == Stopped {
 		return st, fmt.Sprintf(", Grok status %q", textbound.TruncateBytes([]byte(status), 96)), err
@@ -344,6 +347,7 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 	// transiently), but the timeout error names the cause, so a dead login
 	// is told apart from a slow VM.
 	var lastStatusErr error
+	var statusWait time.Duration
 	started := time.Now()
 	var message string
 	var messageErr error
@@ -362,8 +366,10 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			}
 		}()
 
+		before := time.Now()
 		st, detail, serr := bootStatus(waitCtx, b, s)
-		if serr != nil {
+		statusWait += time.Since(before)
+		if serr != nil && waitCtx.Err() == nil {
 			lastStatusErr = serr
 		}
 		switch st {
@@ -427,6 +433,9 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			err = fmt.Errorf("%w (agent's last message: %q)", err, message)
 		} else if reader != nil && waitCtx.Err() == nil {
 			err = fmt.Errorf("%w (no agent message)", err)
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			err = fmt.Errorf("%w (spent %s checking agent status)", err, statusWait.Round(time.Millisecond))
 		}
 		if lastStatusErr != nil {
 			return fmt.Errorf("%w (last status check of agent %s: %w)", err, s.Agent, lastStatusErr)

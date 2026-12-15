@@ -181,8 +181,17 @@ func (c *Client) WaitWith(ctx context.Context, poll func(context.Context) (strin
 		every = pollEvery
 	}
 	var lastErr error
+	var empty, failed int
 	var elapsed time.Duration // virtual time spent waiting (Sleep-injected mode)
 	timeoutErr := func() (string, error) {
+		if parent.Err() == context.DeadlineExceeded {
+			// Avoid including poll URLs, topics or peer-controlled response bodies.
+			last := ""
+			if status, ok := errors.AsType[*pollStatusError](lastErr); ok {
+				last = fmt.Sprintf(", last HTTP error %d", status.Code)
+			}
+			return "", fmt.Errorf("%w (address polls: %d empty, %d failed%s)", parent.Err(), empty, failed, last)
+		}
 		if perr := parent.Err(); perr != nil {
 			return "", perr
 		}
@@ -210,11 +219,13 @@ func (c *Client) WaitWith(ctx context.Context, poll func(context.Context) (strin
 			return "", err
 		}
 		wait := every
-		if err != nil {
+		if err == nil {
+			empty++
+		} else {
+			failed++
 			// Keep the earlier error (e.g. a 429) when this one is only the
-			// ctx deadline hit mid-poll, unless the caller cancelled
-			// (parent), which the exits below surface.
-			if lastErr == nil || parent.Err() != nil || !(errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
+			// ctx deadline hit mid-poll.
+			if lastErr == nil || !(errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
 				lastErr = err
 			}
 			// Retry-After (429, 5xx) is a floor over the poll interval, capped
