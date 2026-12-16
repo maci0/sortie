@@ -31,7 +31,8 @@ if [ -e "$D/exit-code" ] || ! (set -o noclobber; : > "$D/running") 2>/dev/null; 
 fi
 # Synced like run.sh's claim: a VM crash must not roll it back while the profile's
 # own side effects (a cluster join, /var/lib data) survive.
-sync || echo "sortie: failed to sync the running marker in $D; a crash replay may re-run the profile" >&2
+sync "$D/running" "$D" "$D/.." "$HOME" 2>/dev/null || sync ||
+  echo "sortie: failed to sync the running marker in $D; a crash replay may re-run the profile" >&2
 # The claim is ours alone (a second launch.sh exits in the guard above), so a run
 # that cannot start releases it: a marker left by a run that never reached the
 # profile, with no exit-code, would make every retry a silent no-op.
@@ -74,17 +75,22 @@ if ((statuses[1] != 0)); then
   if ((code == 0)); then code=1; fi
 fi
 # Temp + rename, synced: `wait` and the guards above read exit-code, so it is whole or absent.
-if ! { printf '%s\n' "$code" > "$D/.exit-code.tmp.$$" && sync && mv -f "$D/.exit-code.tmp.$$" "$D/exit-code" && sync; }; then
+if ! {
+  printf '%s\n' "$code" > "$D/.exit-code.tmp.$$" &&
+    { sync "$D/.exit-code.tmp.$$" 2>/dev/null || sync; } &&
+    mv -f "$D/.exit-code.tmp.$$" "$D/exit-code" &&
+    { sync "$D" 2>/dev/null || sync; }
+}; then
   rm -f "$D/.exit-code.tmp.$$"
   echo "sortie: failed to record exit code $code in $D/exit-code" >&2
 fi
 echo "profile exited with $code"
 if [ -n "$CLOUD" ] && [ -z "$KEEP" ]; then
-  if ! touch "$RELEASE" || ! sync; then
+  if ! touch "$RELEASE" || ! { sync "$RELEASE" "$HOME" 2>/dev/null || sync; }; then
     echo "sortie: failed to record the VM release request" >&2
     exit 1
   fi
-  echo "VM released: the agent ends its turn at its next check and the provider recycles the VM after that."
+  echo "VM release requested. The agent ends its turn at its next check and the provider recycles the VM after that."
 fi
 if [ -n "${SHELL:-}" ] && [ -x "${SHELL}" ]; then
   exec "${SHELL}" || { echo "sortie: failed to exec shell ${SHELL}" >&2; exit 1; }

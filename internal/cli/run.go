@@ -531,7 +531,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		// Synced: a VM crash before the flush would roll the marker back,
 		// the agent would end its turn orphanAfter past boot mid-install,
 		// and the session would point at a recycled VM.
-		if err := v.RunCtx(ctx, "touch "+backend.ConnectedFile+" && sync", nil, nil, nil); err != nil {
+		if err := v.RunCtx(ctx, cloudMarkerCmd(backend.ConnectedFile), nil, nil, nil); err != nil {
 			return s, err
 		}
 	}
@@ -712,6 +712,10 @@ func wipeCmd(s *session.Session, cloud bool) string {
 	return "{ " + stopRunCmd(s) + "; } && " + removeSessionCmd(s, cloud)
 }
 
+func cloudMarkerCmd(path string) string {
+	return "touch " + remote.Path(path) + " && { sync " + remote.Path(path) + ` "$HOME" 2>/dev/null || sync; }`
+}
+
 func removeSessionCmd(s *session.Session, cloud bool) string {
 	cmd := "rm -rf " + qSessionDir(s)
 	if cloud {
@@ -721,7 +725,7 @@ func removeSessionCmd(s *session.Session, cloud bool) string {
 		// the VM holding a quota slot. rm -rf needs no sync: the wiped
 		// dir must stay gone, and a rollback resurrecting it only leaves
 		// debris a retry re-wipes, never data loss.
-		cmd += " && touch " + backend.ReleaseFile + " && sync"
+		cmd += " && " + cloudMarkerCmd(backend.ReleaseFile)
 	}
 	return cmd
 }

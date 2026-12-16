@@ -11,6 +11,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - Include `code-server` sessions in recovery scans.
 - Reject conflicting SSH addresses within a single report and oversized tailnet replies. Report address timeouts consistently.
 - Retain failed Git ref deletions for cleanup and report invalid address commits immediately.
+- Sync launch and release markers without waiting for unrelated filesystems where supported. Report a failed VM release request accurately.
 
 ## 0.28.0
 

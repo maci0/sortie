@@ -66,3 +66,23 @@ func TestRunScriptNoShellFallback(t *testing.T) {
 		t.Error("run.sh lacks the $BASH pane-keepalive fallback")
 	}
 }
+
+func TestRunScriptReleaseMarkerFailure(t *testing.T) {
+	vars := Vars{ID: "id7", Dir: "~/.sortie/id7", Workdir: "~/work", Cloud: true, Release: "~/.sortie-release", Args: []string{"review"}}
+	files := map[string][]byte{
+		".sortie/id7/toolchains.sh": []byte("#!/bin/sh\nexit 0\n"),
+		".sortie/id7/bin/sync": []byte(`#!/bin/sh
+printf '%s\n' "$*" >> "$HOME/sync.log"
+[ "$#" -gt 0 ] && [ "$1" != "$HOME/.sortie-release" ]
+`),
+	}
+	home, d := sessionHome(t, vars, "#!/bin/sh\nexit 0\n", files)
+	out, err := runRunScript(t, home, d, "SHELL=/bin/true")
+	if err == nil || !strings.Contains(string(out), "failed to record the VM release request") || strings.Contains(string(out), "VM release requested") {
+		t.Fatalf("release failure: %v, %s", err, out)
+	}
+	log, err := os.ReadFile(filepath.Join(home, "sync.log"))
+	if err != nil || !strings.HasPrefix(string(log), d+"/running "+d+" "+d+"/.. "+home+"\n"+d+"/.exit-code.tmp.") || !strings.HasSuffix(string(log), "\n"+d+"\n"+home+"/.sortie-release "+home+"\n\n") {
+		t.Fatalf("marker syncs: %q, %v", log, err)
+	}
+}
