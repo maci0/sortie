@@ -30,7 +30,8 @@ def _build(env_extra: dict[str, str], binary: str, cwd: str = ROOT) -> str:
     env = dict(os.environ)
     env.update(env_extra)
     r = subprocess.run(
-        ["make", "build"],
+        # Override any parent make's SCRATCH so we hash the binary just built.
+        ["make", "build", f"SCRATCH={os.path.dirname(binary)}"],
         capture_output=True,
         text=True,
         cwd=cwd,
