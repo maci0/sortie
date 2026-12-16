@@ -272,7 +272,7 @@ The [backend guide](docs/backend/README.md) compares prerequisites and removal b
 
 | Backend | Needs | Observed capacity |
 | --- | --- | --- |
-| [`grok`](docs/backend/grok.md) | `grok login` | Ultra: at least 544 concurrent agents, 519 VMs verified over SSH, cap unknown. Earlier: 31 VMs on SuperGrok, 10 on Premium. [Measurements](docs/labs/vm-benchmarks.md) |
+| [`grok`](docs/backend/grok.md) | `grok login` | At least **905 concurrent VMs** on Ultra, cap unknown. Earlier tests reached 31 VMs on SuperGrok and 10 on Premium. [Measurements](docs/labs/vm-benchmarks.md#grok-ultra-concurrency) |
 | [`agy`](docs/backend/agy.md) | Antigravity login and local tmux | 15 environments; the agent refuses the tailcat SSH setup |
 | [`ssh`](docs/backend/ssh.md) | your server, its host key in `~/.ssh/known_hosts`; bash, git, tmux, curl, sha256sum or shasum | host-dependent |
 | [`provider`](docs/backend/provider.md) | `sortie-provider-<NAME>` on `PATH` returning a direct TCP SSH endpoint (`provision`/`status`/`release`) | provider-dependent |
