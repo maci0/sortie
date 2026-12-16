@@ -40,6 +40,13 @@ func (s Status) Valid() bool {
 	return false
 }
 
+// ProvisionNotStarted confirms that a failed request created no machine.
+// An ambiguous response must leave the operation journal intact.
+type ProvisionNotStarted struct{ Err error }
+
+func (e *ProvisionNotStarted) Error() string { return e.Err.Error() }
+func (e *ProvisionNotStarted) Unwrap() error { return e.Err }
+
 // Env holds inputs a backend may use during provisioning.
 type Env struct {
 	PubKey string // authorized_keys line the machine's SSH server must accept

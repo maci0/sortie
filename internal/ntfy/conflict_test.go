@@ -43,3 +43,13 @@ func TestWaitAddressLongLine(t *testing.T) {
 		t.Fatalf("after long line = %q, %v; want %q", got, err, addr)
 	}
 }
+
+func TestAddressInRequiresAgreement(t *testing.T) {
+	report := "tailcat=" + addr
+	if got, err := AddressIn(report + " " + report); err != nil || got != addr {
+		t.Fatalf("repeated address: %q, %v", got, err)
+	}
+	if got, err := AddressIn(report + " " + report + " tailcat=tcBBBBBBBBBBBBBBBBBBBB"); got != "" || err != ErrConflict {
+		t.Fatalf("conflicting address: %q, %v", got, err)
+	}
+}

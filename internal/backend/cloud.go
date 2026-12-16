@@ -192,7 +192,7 @@ func tailcatBlockValidated(rv Rendezvous, topic, key string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf(`exec 9>"/tmp/sortie-tailcat-%[5]s.lock" && flock -w 120 9 || { echo "could not lock SSH bootstrap" >&2; exit 1; }; tc_addr() { grep -o 'tc[A-Za-z0-9_-]\{40,\}' "$1/tc.log" 2>/dev/null | head -n 1; }; tc_link="/tmp/sortie-tailcat-%[5]s.current"; tc_pid=$(cat "$tc_link/tc.pid" 2>/dev/null || true); if [ -L "$tc_link" ] && [ -n "$tc_pid" ] && kill -0 "$tc_pid" 2>/dev/null && ! ps -o stat= -p "$tc_pid" 2>/dev/null | grep -q Z && [ -n "$(tc_addr "$tc_link")" ]; then tc_dir=$(readlink "$tc_link"); else [ -z "$tc_pid" ] || kill -0 "$tc_pid" 2>/dev/null || kill -TERM -"$tc_pid" 2>/dev/null; old_dir=$(readlink "$tc_link" 2>/dev/null || true); tc_dir=$(mktemp -d /tmp/sortie-tailcat-XXXXXX) && ln -sfn "$tc_dir" "$tc_link" && case "$old_dir" in /tmp/sortie-tailcat-??????) rm -rf "$old_dir";; esac; fi && cd "$tc_dir" && { [ -x ./tailcat ] || { %[6]s && echo "%[2]s  tc.tgz" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; } && tar -xzf tc.tgz tailcat; }; } && { [ -s tc.private.json ] || { ./tailcat genkey --key="$tc_dir/tc.private.json" --fixed-region > /dev/null 2>&1 && sync; }; } && ln -sfn "$tc_dir/tc.log" "/tmp/tc.log" && { [ -n "$(tc_addr "$tc_dir")" ] || (setsid nohup sh -c 'while :; do ./tailcat serve --key="$PWD/tc.private.json" --ssh-authorized-keys="%[3]s" ssh; sleep 3; done' >> "$tc_dir/tc.log" 2>&1 < /dev/null 9>&- & echo $! > "$tc_dir/tc.pid"); } && i=0 && while [ $i -lt 30 ]; do [ -n "$(tc_addr "$tc_dir")" ] && break; sleep 1; i=$((i + 1)); done && [ -n "$(tc_addr "$tc_dir")" ] && { [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ] || { for i in 1 2 3 4 5 6 7 8; do %[4]s && { printf '%%s' "$(tc_addr "$tc_dir")" > "$tc_dir/posted"; break; }; sleep $((i * 3 + 15)); done; }; } && [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ]; tc_rc=$?; exec 9>&-; [ "$tc_rc" -eq 0 ]`, tailcatVersion, tailcatSHA256, key, post, topic, fetchCmd(tailcatURL(), "tc.tgz")), nil
+	return fmt.Sprintf(`exec 9>"/tmp/sortie-tailcat-%[5]s.lock" && flock -w 120 9 || { echo "could not lock SSH bootstrap" >&2; exit 1; }; tc_addr() { grep -o 'tc[A-Za-z0-9_-]\{40,\}' "$1/tc.log" 2>/dev/null | head -n 1; }; tc_link="/tmp/sortie-tailcat-%[5]s.current"; tc_pid=$(cat "$tc_link/tc.pid" 2>/dev/null || true); if [ -L "$tc_link" ] && [ -n "$tc_pid" ] && kill -0 "$tc_pid" 2>/dev/null && ! ps -o stat= -p "$tc_pid" 2>/dev/null | grep -q Z && [ -n "$(tc_addr "$tc_link")" ]; then tc_dir=$(readlink "$tc_link"); else [ -z "$tc_pid" ] || kill -0 "$tc_pid" 2>/dev/null || kill -TERM -"$tc_pid" 2>/dev/null; old_dir=$(readlink "$tc_link" 2>/dev/null || true); tc_dir=$(mktemp -d /tmp/sortie-tailcat-XXXXXX) && ln -sfn "$tc_dir" "$tc_link" && case "$old_dir" in /tmp/sortie-tailcat-??????) rm -rf "$old_dir";; esac; fi && cd "$tc_dir" && { [ -x ./tailcat ] || { %[6]s && echo "%[2]s  tc.tgz" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; } && tar -xzf tc.tgz tailcat; }; } && { [ -s tc.private.json ] || { ./tailcat genkey --key="$tc_dir/tc.private.json" --fixed-region > /dev/null 2>&1 && { sync tc.private.json . /tmp 2>/dev/null || sync; }; }; } && ln -sfn "$tc_dir/tc.log" "/tmp/tc.log" && { [ -n "$(tc_addr "$tc_dir")" ] || (setsid nohup sh -c 'while :; do ./tailcat serve --key="$PWD/tc.private.json" --ssh-authorized-keys="%[3]s" ssh; sleep 3; done' >> "$tc_dir/tc.log" 2>&1 < /dev/null 9>&- & echo $! > "$tc_dir/tc.pid"); } && i=0 && while [ $i -lt 30 ]; do [ -n "$(tc_addr "$tc_dir")" ] && break; sleep 1; i=$((i + 1)); done && [ -n "$(tc_addr "$tc_dir")" ] && { [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ] || { for i in 1 2 3 4 5 6 7 8; do %[4]s && { printf '%%s' "$(tc_addr "$tc_dir")" > "$tc_dir/posted"; break; }; sleep $((i * 3 + 15)); done; }; } && [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ]; tc_rc=$?; exec 9>&-; [ "$tc_rc" -eq 0 ]`, tailcatVersion, tailcatSHA256, key, post, topic, fetchCmd(tailcatURL(), "tc.tgz")), nil
 }
 
 // errPromptBase is validPromptBase's only rejection: every refused shape
@@ -369,7 +369,7 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 		before := time.Now()
 		st, detail, serr := bootStatus(waitCtx, b, s)
 		statusWait += time.Since(before)
-		if serr != nil && waitCtx.Err() == nil {
+		if waitCtx.Err() == nil {
 			lastStatusErr = serr
 		}
 		switch st {
@@ -423,7 +423,12 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 		return nil
 	}
 	addr, err := env.Rendezvous.WaitAddress(ctx, topic, AddressTimeout, alive)
-	if err != nil {
+	pending := addr != "" && errors.Is(err, errRefCleanup)
+	if pending {
+		if env.Log != nil {
+			fmt.Fprintf(env.Log, "warning: could not delete refs/sortie/%s in %s, cleanup will retry\n", topic, s.Repo)
+		}
+	} else if err != nil {
 		if message == "" && messageErr == nil {
 			readMessage()
 		}
@@ -443,8 +448,9 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 		return err
 	}
 	s.Transport, s.Addr, s.User = session.TransportTailcat, addr, ""
-	// Drop the spent topic: it is a secret (it reveals the address), and the
-	// rerun guard above keys on Agent+Addr, not on it.
-	s.Topic = ""
+	// Keep the topic only while rollback, rm or prune still needs to delete the ref.
+	if !pending {
+		s.Topic = ""
+	}
 	return nil
 }

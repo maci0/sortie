@@ -16,6 +16,8 @@ func TestSortieRef(t *testing.T) {
 	const sha = "f2553c5c08eafa5cb68357429674285336ee8e52"
 	var refStatus, delStatus int
 	refType := "commit"
+	message := "tailcat=tcADDR\n"
+	deleteMessage := "Reference does not exist"
 	deleted := 0
 	c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -26,10 +28,13 @@ func TestSortieRef(t *testing.T) {
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"object": map[string]string{"type": refType, "sha": sha}})
 		case r.Method == http.MethodGet && r.URL.Path == "/repos/o/r/git/commits/"+sha:
-			_ = json.NewEncoder(w).Encode(map[string]string{"message": "tailcat=tcADDR\n"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"message": message})
 		case r.Method == http.MethodDelete && r.URL.Path == "/repos/o/r/git/refs/sortie/sortie-abc":
 			deleted++
 			w.WriteHeader(delStatus)
+			if delStatus == http.StatusUnprocessableEntity {
+				_ = json.NewEncoder(w).Encode(map[string]string{"message": deleteMessage})
+			}
 		default:
 			w.WriteHeader(http.StatusTeapot)
 		}
@@ -48,6 +53,10 @@ func TestSortieRef(t *testing.T) {
 	if msg, err := c.SortieRefMessage(ctx, "o/r", "sortie-abc"); msg != "tailcat=tcADDR\n" || err != nil {
 		t.Fatalf("present ref = %q, %v", msg, err)
 	}
+	message = ""
+	if _, err := c.SortieRefMessage(ctx, "o/r", "sortie-abc"); !retry.IsPermanent(err) {
+		t.Fatalf("empty commit message = %v, want a permanent error", err)
+	}
 	refType = "tag"
 	if _, err := c.SortieRefMessage(ctx, "o/r", "sortie-abc"); !retry.IsPermanent(err) {
 		t.Fatalf("non-commit ref = %v, want a permanent error", err)
@@ -62,11 +71,16 @@ func TestSortieRef(t *testing.T) {
 			t.Errorf("delete with %d = %v, want nil", st, err)
 		}
 	}
+	delStatus = http.StatusUnprocessableEntity
+	deleteMessage = "Validation failed"
+	if err := c.DeleteSortieRef(ctx, "o/r", "sortie-abc"); err == nil {
+		t.Error("validation failure treated as a missing ref")
+	}
 	delStatus = http.StatusForbidden
 	if err := c.DeleteSortieRef(ctx, "o/r", "sortie-abc"); err == nil {
 		t.Error("delete with 403 = nil, want an error")
 	}
-	if deleted != 4 {
-		t.Errorf("delete calls = %d, want 4", deleted)
+	if deleted != 5 {
+		t.Errorf("delete calls = %d, want 5", deleted)
 	}
 }

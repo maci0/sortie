@@ -26,7 +26,7 @@ var (
 	grokAgentID = regexp.MustCompile(`^bc-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	// sortieAgentName matches nameAgent's titles. rvm-gauntlet 0.12 titled its gauntlet runs the
 	// same way, so a match is confirmed by promptMark in the agent's prompt.
-	sortieAgentName = regexp.MustCompile(`^(gauntlet|[a-z0-9]+ VM) [^ @]+@[^ ]+ \(([0-9]{8}|[0-9]{4})-[0-9]{6}\)$`)
+	sortieAgentName = regexp.MustCompile(`^(gauntlet|[a-z0-9-]+ VM) [^ @]+@[^ ]+ \(([0-9]{8}|[0-9]{4})-[0-9]{6}\)$`)
 )
 
 // ValidGrokAgentID reports whether id has the shape of a Grok agent ID (bc-UUID).

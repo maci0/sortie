@@ -15,7 +15,8 @@ export PATH="$D/bin:$PATH" MICROAGENT_CONFIG="$D/microagent.toml"
 if [ -e "$D/exit-code" ] || ! (set -o noclobber; : > "$D/running") 2>/dev/null; then
   exit 0
 fi
-sync || echo "sortie: failed to sync the running marker in $D; a crash replay may re-run gauntlet" >&2
+sync "$D/running" "$D" "$D/.." "$HOME" 2>/dev/null || sync ||
+  echo "sortie: failed to sync the running marker in $D; a crash replay may re-run gauntlet" >&2
 # The claim is ours alone (a second run.sh exits in the guard above), so a run
 # that cannot start releases it: a marker left by a run that never reached
 # gauntlet, with no exit-code, would make every retry a silent no-op.
@@ -76,14 +77,22 @@ code=$?
 # VM crash from rolling exit-code back while gauntlet's pushes survive,
 # which would make a setup retry re-run it. The release touch is synced so
 # it cannot vanish on crash after the run that created it is gone.
-if ! { printf '%s\n' "$code" > "$D/.exit-code.tmp.$$" && sync && mv -f "$D/.exit-code.tmp.$$" "$D/exit-code" && sync; }; then
+if ! {
+  printf '%s\n' "$code" > "$D/.exit-code.tmp.$$" &&
+    { sync "$D/.exit-code.tmp.$$" 2>/dev/null || sync; } &&
+    mv -f "$D/.exit-code.tmp.$$" "$D/exit-code" &&
+    { sync "$D" 2>/dev/null || sync; }
+}; then
   rm -f "$D/.exit-code.tmp.$$"
   echo "sortie: failed to record exit code $code in $D/exit-code" >&2
 fi
 echo "gauntlet exited with $code"
 if [ -n "$CLOUD" ] && [ -z "$KEEP" ]; then
-  touch "$RELEASE" && sync
-  echo "VM released: the agent ends its turn at its next check and the provider recycles the VM after that."
+  if ! touch "$RELEASE" || ! { sync "$RELEASE" "$HOME" 2>/dev/null || sync; }; then
+    echo "sortie: failed to record the VM release request" >&2
+    exit 1
+  fi
+  echo "VM release requested. The agent ends its turn at its next check and the provider recycles the VM after that."
 fi
 # Keep the pane open in a shell: $SHELL (the user's login shell) when
 # executable, else $BASH (the running bash's absolute path). Not $0: that is

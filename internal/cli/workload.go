@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/maci0/sortie/internal/remote"
@@ -86,43 +87,82 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 	if *every <= 0 || fs.NArg() == 0 {
 		return usageErrf("keepalive needs a positive interval and at least one ID")
 	}
-	ids := []string{}
+	var targets []*session.Session
+	seen := make(map[string]bool)
 	for _, id := range fs.Args() {
+		if id == "" {
+			return usageErrf("keepalive requires an explicit session ID or name")
+		}
 		s, err := a.resolve(ctx, id)
 		if err != nil {
 			return err
 		}
 		if !canResume(s) {
-			return usageErrf("session does not support keepalive")
+			return usageErrf("session %s does not support keepalive", s.ID)
 		}
-		ids = append(ids, s.ID)
+		if !seen[s.ID] {
+			targets = append(targets, s)
+			seen[s.ID] = true
+		}
 	}
 	for {
-		active := ids[:0]
-		for _, id := range ids {
-			s, err := a.Store.Load(id)
+		errs := a.pollKeepalive(ctx, targets, a.control)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		active := targets[:0]
+		for i, target := range targets {
+			err := errs[i]
 			if _, removed := errors.AsType[session.NotFoundError](err); removed {
-				fmt.Fprintf(a.Err, "warning: %s: session removed, stopping its keepalive\n", id)
+				fmt.Fprintf(a.errWriter(), "warning: %s: session removed, stopping its keepalive\n", target.ID)
 				continue
 			}
-			active = append(active, id)
-			if err == nil {
-				probe, cancel := context.WithTimeout(ctx, probeTimeout)
-				err = a.control(probe, s, "resume")
-				cancel()
-			}
-			if err != nil && ctx.Err() == nil {
-				fmt.Fprintf(a.Err, "warning: %s: keepalive failed: %s\n", id, textbound.SingleLine(textbound.RedactHome(err.Error())))
+			active = append(active, target)
+			if err != nil {
+				fmt.Fprintf(a.errWriter(), "warning: %s: keepalive failed: %s\n", target.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))
 			}
 		}
-		ids = active
-		if len(ids) == 0 {
+		targets = active
+		if len(targets) == 0 {
 			return nil
 		}
 		if err := a.sleep(ctx, *every); err != nil {
 			return err
 		}
 	}
+}
+
+// Probe independent sessions concurrently while keeping warnings in argument order.
+func (a *App) pollKeepalive(ctx context.Context, targets []*session.Session, control func(context.Context, *session.Session, string) error) []error {
+	errs := make([]error, len(targets))
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	for range min(listProbes, len(targets)) {
+		wg.Go(func() {
+			for i := range jobs {
+				target := targets[i]
+				s, err := a.Store.Load(target.ID)
+				if err == nil && (!s.Created.Equal(target.Created) || s.Backend != target.Backend || target.Agent != "" && target.Agent != s.Agent) {
+					err = session.NotFoundError{Msg: "session replaced"}
+				}
+				if err == nil {
+					probe, cancel := context.WithTimeout(ctx, probeTimeout)
+					err = control(probe, s, "resume")
+					cancel()
+				}
+				errs[i] = err
+			}
+		})
+	}
+	for i := range targets {
+		if ctx.Err() != nil {
+			break
+		}
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+	return errs
 }
 
 func (a *App) finishRun(ctx context.Context, s *session.Session, f runFlags) error {

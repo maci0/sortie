@@ -37,16 +37,23 @@ func (grok) launch(ctx context.Context, s *session.Session, prompt string) error
 	if err == nil {
 		return nil
 	}
-	if status, ok := errors.AsType[*rpcStatusError](err); ok {
-		if strings.Contains(status.Body, "reached the limit") {
-			return errors.New("grok refused the agent: plan limit of running cloud agents reached; stop one with sortie rm")
-		}
-	} else if ctx.Err() == nil {
-		// The create may have succeeded even if its reply was unreadable.
+	if _, ok := errors.AsType[*ProvisionNotStarted](err); ok {
+		return err
+	}
+	if status, ok := errors.AsType[*rpcStatusError](err); ok && status.Code/100 == 4 && strings.Contains(status.Body, "reached the limit") {
+		return &ProvisionNotStarted{Err: errors.New("grok refused the agent: plan limit of running cloud agents reached; stop one with sortie rm")}
+	}
+	if ambiguousGrokMutation(ctx, err) {
+		// Never repeat the create. Keep a confirmed terminal agent for rollback.
+		probe, cancel := context.WithTimeout(ctx, rpcTimeout)
+		defer cancel()
 		candidate := *s
 		candidate.Agent = id
-		if _, lookupErr := (grok{}).StatusErr(ctx, &candidate); lookupErr == nil {
+		if st, lookupErr := (grok{}).StatusErr(probe, &candidate); lookupErr == nil {
 			s.Agent = id
+			if st == Running {
+				return nil
+			}
 		}
 	}
 	return fmt.Errorf("start Grok agent: %w", err)

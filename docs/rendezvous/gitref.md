@@ -7,18 +7,18 @@ sortie doctor --all --backend=grok --profile=shell
 sortie run --backend=grok --rendezvous=gitref -d shell
 ```
 
-The bootstrap commits the empty tree with message `tailcat=<address>` in a throwaway repo and force-pushes it to `refs/sortie/<topic>` of the session's repo, using the push credentials the provider puts in the VM's git config (Grok: a GitHub App installation token in `url.<…>.insteadOf` rules). The push's stderr is discarded so a failure cannot print that credential into the agent's conversation. sortie polls `GET /repos/{repo}/git/ref/sortie/<topic>` with its own GitHub token, reads the commit message, then deletes the ref. A failed delete after reading produces a warning naming the ref. Rollback also attempts to delete the ref when the topic is still recorded.
+The bootstrap commits the empty tree with message `tailcat=<address>` in a throwaway repo and force-pushes it to `refs/sortie/<topic>` of the session's repo, using the push credentials the provider puts in the VM's git config (Grok: a GitHub App installation token in `url.<…>.insteadOf` rules). The push's stderr is discarded so a failure cannot print that credential into the agent's conversation. Sortie polls `GET /repos/{repo}/git/ref/sortie/<topic>` with its own GitHub token, reads the commit message, then deletes the ref. If deletion fails, Sortie warns with the ref name and keeps the topic in the private session record. Rollback, `rm` and `prune` retry deletion when cleaning up that session.
 
 The repo must be private: the address carries tailcat's pre-shared key, and a public repo's refs are world-readable. For every cloud profile, preflight requires a GitHub origin and a local GitHub token that can read repository metadata. A public or unreadable repository stops the launch before provisioning. The VM still needs its own push access. A hidden ref is accessible to repository readers.
 
 **Pros**
 - Only repository writers can publish an address. GitHub hosts the ref and no public notification service is involved.
-- The ref persists until sortie deletes it, so a retried or resumed launch reads the same address.
+- The ref persists until Sortie deletes it, so a retried or resumed launch reads the same address.
 - No new service: the launcher already holds a GitHub token, and Grok VMs already hold push credentials.
 
 **Cons**
 - Needs a private repo.
-- Writes a hidden ref to the repo for the seconds between post and delete; a launch killed in between leaves it until deleted by hand.
+- Writes a hidden ref to the repo for the seconds between post and delete. An interrupted launch can leave the ref until session cleanup or manual deletion.
 - The repo's own workload on the VM can read the push token and post a fake address, as it can read the ntfy topic.
 - Antigravity VMs have not been checked for push credentials; without them the bootstrap's post fails and the launch times out.
 

@@ -14,7 +14,6 @@ import (
 	"github.com/maci0/sortie/internal/github"
 	"github.com/maci0/sortie/internal/ntfy"
 	"github.com/maci0/sortie/internal/retry"
-	"github.com/maci0/sortie/internal/textbound"
 )
 
 // Rendezvous names, as recorded in session.Rendezvous ("" is RendezvousNtfy).
@@ -54,10 +53,12 @@ func (n NtfyRendezvous) postCmd(topic, addr string) (string, error) {
 // the session's private GitHub repo, with the push credentials the provider gives the VM; the
 // launcher reads and deletes the ref with its own token. docs/rendezvous/gitref.md.
 type GitRefRendezvous struct {
-	Timing *ntfy.Client   // poll interval, sleep and clock for the wait; its server is not used
-	GH     *github.Client // reads and deletes the ref
-	Repo   string         // owner/name
-	Log    io.Writer      // a failed ref delete is warned here
+	Timing *ntfy.Client // poll interval, sleep and clock for the wait; its server is not used
+	GH     interface {
+		SortieRefMessage(context.Context, string, string) (string, error)
+		DeleteSortieRef(context.Context, string, string) error
+	}
+	Repo string // owner/name
 }
 
 func (GitRefRendezvous) describe() string {
@@ -74,25 +75,31 @@ func (g GitRefRendezvous) postCmd(topic, addr string) (string, error) {
 	return `{ tc_g=$(mktemp -d) && git -C "$tc_g" init -q && tc_c=$(printf 'tailcat=%s\n' "` + addr + `" | git -C "$tc_g" -c user.name=sortie -c user.email=sortie@localhost commit-tree "$(git -C "$tc_g" hash-object -w -t tree --stdin </dev/null)") && GIT_TERMINAL_PROMPT=0 git -C "$tc_g" push -q https://github.com/` + g.Repo + ` "+$tc_c:refs/sortie/` + topic + `" 2>/dev/null; tc_grc=$?; rm -rf "$tc_g"; [ "$tc_grc" -eq 0 ]; }`, nil
 }
 
+var errRefCleanup = errors.New("could not delete rendezvous ref")
+
 // WaitAddress polls refs/sortie/<topic> until it carries an address, then deletes the ref. A ref
 // whose message holds no address is an error: only this session's topic names it.
 func (g GitRefRendezvous) WaitAddress(ctx context.Context, topic string, timeout time.Duration, alive func() error) (string, error) {
 	addr, err := g.Timing.WaitWith(ctx, func(ctx context.Context) (string, error) {
-		msg, err := g.GH.SortieRefMessage(ctx, g.Repo, topic)
+		poll, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		msg, err := g.GH.SortieRefMessage(poll, g.Repo, topic)
 		if err != nil || msg == "" {
 			return "", err
 		}
-		if a := ntfy.AddressIn(msg); a != "" {
-			return a, nil
+		addr, err := ntfy.AddressIn(msg)
+		if addr == "" && err == nil {
+			return "", retry.Permanent(errors.New("the session's git ref holds no tailcat address"))
 		}
-		return "", errors.New("the session's git ref holds no tailcat address")
+		return addr, err
 	}, timeout, alive)
 	if err != nil {
 		return "", err
 	}
-	if derr := g.GH.DeleteSortieRef(ctx, g.Repo, topic); derr != nil && g.Log != nil {
-		fmt.Fprintf(g.Log, "warning: could not delete refs/sortie/%s in %s; delete it by hand: %s\n", topic, g.Repo,
-			textbound.SingleLine(textbound.RedactHome(derr.Error())))
+	cleanup, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if err := g.GH.DeleteSortieRef(cleanup, g.Repo, topic); err != nil {
+		return addr, fmt.Errorf("%w: %w", errRefCleanup, err)
 	}
 	return addr, nil
 }
@@ -148,10 +155,13 @@ func (t TailnetRendezvous) WaitAddress(ctx context.Context, topic string, timeou
 			return "", nil // not on the tailnet yet; keep polling
 		}
 		defer resp.Body.Close()
-		b, err := io.ReadAll(io.LimitReader(resp.Body, tailnetBodyMax))
+		b, err := io.ReadAll(io.LimitReader(resp.Body, tailnetBodyMax+1))
 		if err != nil || resp.StatusCode != http.StatusOK {
 			return "", nil // Serve not configured yet; keep polling
 		}
-		return ntfy.AddressIn(string(b)), nil
+		if len(b) > tailnetBodyMax {
+			return "", retry.Permanent(errors.New("tailnet address response exceeds size limit"))
+		}
+		return ntfy.AddressIn(string(b))
 	}, timeout, alive)
 }

@@ -1,15 +1,23 @@
 package ntfy
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
-	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
 )
+
+// A server per input exhausts loopback ports during sustained fuzzing.
+type pollBody []byte
+
+func (body pollBody) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body))}, nil
+}
 
 // FuzzPoll fuzzes poll, the parser for ntfy topic messages. Anyone who can
 // post to the (secret but guessable-by-design-bounded) topic controls these
@@ -22,6 +30,7 @@ func FuzzPoll(f *testing.F) {
 	for _, body := range []string{
 		`{"event":"message","message":"tailcat=` + addr + `"}` + "\n",
 		`{"event":"open"}` + "\n" + `{"event":"message","message":"tailcat=` + addr + `"}` + "\n",
+		`{"message":"tailcat=tcAAAAAAAAAAAAAAAAAAAA tailcat=tcBBBBBBBBBBBBBBBBBBBB"}` + "\n",
 		`not json` + "\n" + `{"event":"message","message":"tailcat=short"}` + "\n",
 		`{"event":"message","message":"tailcat=tcAAAAAAAAAAAAAAAAAAAA"}` + "\n" +
 			`{"event":"message","message":"tailcat=tcBBBBBBBBBBBBBBBBBBBB"}` + "\n",
@@ -41,30 +50,9 @@ func FuzzPoll(f *testing.F) {
 		if len(body) > 64<<10 {
 			return
 		}
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = w.Write(body)
-		}))
-		defer srv.Close()
-		c := &Client{Base: srv.URL + "/", HTTP: srv.Client()}
+		c := &Client{Base: "https://example.invalid/", HTTP: &http.Client{Transport: pollBody(body)}}
 		got, err := c.poll(context.Background(), "topic")
-		if err != nil {
-			if errors.Is(err, ErrConflict) {
-				// A conflict must name two different tc addresses, both
-				// actually present as tailcat= tokens in the body.
-				seen := map[string]bool{}
-				for _, m := range addrReOracle.FindAllStringSubmatch(string(body), -1) {
-					seen[m[1]] = true
-				}
-				if len(seen) < 2 {
-					t.Fatalf("poll(%q) = ErrConflict %v but only %d distinct addresses in body", body, err, len(seen))
-				}
-				if got != "" {
-					t.Fatalf("poll(%q) conflict returned addr %q", body, got)
-				}
-				return
-			}
-			// Scanner/transport errors (oversized line, too many messages)
-			// are acceptable degradations; no address may leak with them.
+		if err != nil && !errors.Is(err, ErrConflict) {
 			if got != "" {
 				t.Fatalf("poll(%q) = %q with err %v, want empty", body, got, err)
 			}
@@ -81,19 +69,19 @@ func FuzzPoll(f *testing.F) {
 			if err := json.Unmarshal([]byte(line), &m); err != nil {
 				continue
 			}
-			if s := addrReOracle.FindStringSubmatch(m.Message); s != nil {
+			for _, s := range addrReOracle.FindAllStringSubmatch(m.Message, -1) {
 				if want == "" {
 					want = s[1]
 				} else if s[1] != want {
-					// poll only inspects the first match per line (like
-					// FindStringSubmatch); a second line naming a different
-					// address is a conflict.
 					conflict = true
 				}
 			}
 		}
+		if conflict != errors.Is(err, ErrConflict) {
+			t.Fatalf("poll(%q) = %q, %v, want conflict=%t", body, got, err, conflict)
+		}
 		if conflict {
-			t.Fatalf("poll(%q) = %q,nil; want ErrConflict (two distinct addresses)", body, got)
+			want = ""
 		}
 		if got != want {
 			t.Fatalf("poll(%q) = %q; want first tailcat token %q present in a JSON message line", body, got, want)

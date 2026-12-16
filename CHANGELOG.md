@@ -8,6 +8,17 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 - Record the Grok Ultra test that verified at least 905 concurrent VMs over SSH.
 
+## 0.28.1
+
+### Fixed
+
+- Recover a running VM after a lost launch reply without starting a second machine. Release budget reservations when a launch fails before creation or the provider confirms a plan limit.
+- Check up to eight sessions concurrently in `keepalive`, skip duplicate targets and stop following a session when its ID is reused.
+- Include `code-server` sessions in recovery scans.
+- Reject conflicting SSH addresses within a single report and oversized tailnet replies. Report address timeouts consistently.
+- Retain failed Git ref deletions for cleanup and report invalid address commits immediately.
+- Sync launch and release markers without waiting for unrelated filesystems where supported. Report a failed VM release request accurately.
+
 ## 0.28.0
 
 ### Fixed

@@ -91,12 +91,21 @@ func ValidTopic(topic string) bool {
 
 var addrRe = regexp.MustCompile(`tailcat=(tc[A-Za-z0-9_-]{20,})`)
 
-// AddressIn returns the address in text's first "tailcat=<address>", or "".
-func AddressIn(text string) string {
-	if m := addrRe.FindStringSubmatch(text); m != nil {
-		return m[1]
+// AddressIn accepts repeated reports of one address and rejects conflicting reports.
+func AddressIn(text string) (string, error) {
+	var addr string
+	for {
+		match := addrRe.FindStringSubmatchIndex(text)
+		if match == nil {
+			return addr, nil
+		}
+		next := text[match[2]:match[3]]
+		if addr != "" && next != addr {
+			return "", ErrConflict
+		}
+		addr = next
+		text = text[match[1]:]
 	}
-	return ""
 }
 
 // Client reads messages from an ntfy server.
@@ -196,9 +205,9 @@ func (c *Client) WaitWith(ctx context.Context, poll func(context.Context) (strin
 			return "", perr
 		}
 		if lastErr != nil {
-			return "", fmt.Errorf("no tailcat address from the VM within %s (last poll error: %w)", timeout, lastErr)
+			return "", fmt.Errorf("no tailcat address from the VM within %s: %w (last poll error: %w)", timeout, context.DeadlineExceeded, lastErr)
 		}
-		return "", fmt.Errorf("no tailcat address from the VM within %s", timeout)
+		return "", fmt.Errorf("no tailcat address from the VM within %s: %w", timeout, context.DeadlineExceeded)
 	}
 	for {
 		// Virtual budget, checked at loop top so the first poll always runs.
@@ -303,18 +312,13 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 		if json.Unmarshal(sc.Bytes(), &m) != nil {
 			continue // only well-formed message events matter
 		}
-		if s := addrRe.FindStringSubmatch(m.Message); s != nil {
-			if addr == "" {
-				addr = s[1] // first report wins
-			} else if s[1] != addr {
-				// Someone else posted to the topic: refuse rather than guess
-				// which VM to trust with the SSH keys. Drain (bounded) for
-				// connection reuse; poll=1 ends server-side.
-				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
-				// Echo neither the topic (the channel's secret) nor the
-				// peer-supplied addresses.
-				return "", fmt.Errorf("%w two different addresses on the polling topic; refusing", ErrConflict)
-			}
+		report, err := AddressIn(m.Message)
+		if err != nil || report != "" && addr != "" && report != addr {
+			textbound.DrainBody(resp.Body)
+			return "", ErrConflict
+		}
+		if report != "" {
+			addr = report
 		}
 	}
 	if err := sc.Err(); err != nil {
