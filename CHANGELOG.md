@@ -2,6 +2,16 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Fixed
+
+- Recover a running VM after a lost launch reply without starting a second machine. Release budget reservations when a launch fails before creation or the provider confirms a plan limit.
+- Check up to eight sessions concurrently in `keepalive`, skip duplicate targets and stop following a session when its ID is reused.
+- Include `code-server` sessions in recovery scans.
+- Reject conflicting SSH addresses within a single report and oversized tailnet replies. Report address timeouts consistently.
+- Retain failed Git ref deletions for cleanup and report invalid address commits immediately.
+
 ## 0.28.0
 
 ### Fixed

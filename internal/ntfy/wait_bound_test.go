@@ -2,6 +2,7 @@ package ntfy
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,7 +26,7 @@ func TestWaitAddressVirtualSleepPastTimeoutReturns(t *testing.T) {
 		Sleep: func(_ context.Context, _ time.Duration) error { return nil }}
 	start := time.Now()
 	_, err := c.WaitAddress(context.Background(), "t", 50*time.Millisecond, func() error { return nil })
-	if err == nil || !strings.Contains(err.Error(), "429") {
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "429") {
 		t.Fatalf("err = %v, want timeout naming last poll error 429", err)
 	}
 	if d := time.Since(start); d > 10*time.Second {

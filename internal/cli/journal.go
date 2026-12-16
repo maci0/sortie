@@ -192,8 +192,15 @@ func (a *App) finishProvision(op *operationJournal, s *session.Session, l *launc
 	if *result != nil {
 		a.record(s, "launch_failed", nil)
 		if unknownProvision(s, op.phase) {
-			*result = errors.Join(launchError(*result, s, l), unknownProvisionError(s.ID))
-			return
+			if _, ok := errors.AsType[*backend.ProvisionNotStarted](*result); !ok {
+				*result = errors.Join(launchError(*result, s, l), unknownProvisionError(s.ID))
+				return
+			}
+			// Only local state and deploy keys can remain if rollback is interrupted.
+			if err := op.mark(s, opClaimed); err != nil {
+				*result = errors.Join(launchError(*result, s, l), err)
+				return
+			}
 		}
 		rollbackErr := a.rollback(s, l)
 		*result = errors.Join(launchError(*result, s, l), rollbackErr)

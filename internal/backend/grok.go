@@ -46,6 +46,7 @@ func (grok) Cloud() bool { return true }
 func (grok) Workdir() string { return "/workspace" }
 
 func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error {
+	attempted := s.Agent != ""
 	err := provisionCloudBoot(ctx, g, s, env, grokWaitS, func(ctx context.Context, s *session.Session, prompt string) (string, error) {
 		fallback := ""
 		if env.PrepareGrok != nil {
@@ -66,9 +67,13 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 				fallback = "Retry the SSH bootstrap once. Do not repeat any prior setup instructions.\n" + retryPrompt
 			}
 		}
+		attempted = true
 		return fallback, g.launch(ctx, s, prompt)
 	})
 	if err != nil {
+		if !attempted {
+			return &ProvisionNotStarted{Err: err}
+		}
 		return err
 	}
 	// After the address, so the provider's prompt-derived title does not overwrite this name. A
@@ -252,6 +257,9 @@ func rpc(ctx context.Context, method string, body, out any) error {
 func rpcPayload(ctx context.Context, method, contentType string, payload []byte, decode func(io.Reader) error) error {
 	token, err := rpcToken()
 	if err != nil {
+		if method == grokStartMethod {
+			return &ProvisionNotStarted{Err: err}
+		}
 		return err
 	}
 	var blocked atomic.Bool

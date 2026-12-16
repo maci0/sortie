@@ -369,7 +369,7 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 		before := time.Now()
 		st, detail, serr := bootStatus(waitCtx, b, s)
 		statusWait += time.Since(before)
-		if serr != nil && waitCtx.Err() == nil {
+		if waitCtx.Err() == nil {
 			lastStatusErr = serr
 		}
 		switch st {
@@ -423,7 +423,12 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 		return nil
 	}
 	addr, err := env.Rendezvous.WaitAddress(ctx, topic, AddressTimeout, alive)
-	if err != nil {
+	pending := addr != "" && errors.Is(err, errRefCleanup)
+	if pending {
+		if env.Log != nil {
+			fmt.Fprintf(env.Log, "warning: could not delete refs/sortie/%s in %s, cleanup will retry\n", topic, s.Repo)
+		}
+	} else if err != nil {
 		if message == "" && messageErr == nil {
 			readMessage()
 		}
@@ -443,8 +448,9 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 		return err
 	}
 	s.Transport, s.Addr, s.User = session.TransportTailcat, addr, ""
-	// Drop the spent topic: it is a secret (it reveals the address), and the
-	// rerun guard above keys on Agent+Addr, not on it.
-	s.Topic = ""
+	// Keep the topic only while rollback, rm or prune still needs to delete the ref.
+	if !pending {
+		s.Topic = ""
+	}
 	return nil
 }

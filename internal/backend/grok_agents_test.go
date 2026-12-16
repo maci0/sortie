@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/maci0/sortie/internal/remote"
 )
 
 // fakeGrokRPC serves handler as the Connect endpoint and records each method called. The record is
@@ -206,5 +208,17 @@ func TestDeleteGrokAgentChecksLostArchiveAndDeleteResponses(t *testing.T) {
 				t.Fatalf("delete = %v, archive calls = %d, delete calls = %d", err, archives, deletes)
 			}
 		})
+	}
+}
+
+func TestGrokRecoveryRecognizesAllProfiles(t *testing.T) {
+	for _, profile := range remote.Profiles() {
+		title := profile + " VM o/r@main (20261209-150000)"
+		if profile == remote.ProfileGauntlet {
+			title = "gauntlet o/r@main (20261209-150000)"
+		}
+		if !sortieAgentName.MatchString(title) {
+			t.Errorf("recovery skips %q", title)
+		}
 	}
 }

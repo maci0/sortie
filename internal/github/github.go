@@ -971,6 +971,9 @@ func (c *Client) SortieRefMessage(ctx context.Context, repo, name string) (strin
 	if err := c.api(ctx, http.MethodGet, "/repos/"+esc+"/git/commits/"+ref.Object.SHA, nil, &commit); err != nil {
 		return "", refErr(err)
 	}
+	if commit.Message == "" {
+		return "", retry.Permanent(errors.New("rendezvous commit has no message"))
+	}
 	return commit.Message, nil
 }
 
@@ -982,8 +985,10 @@ func (c *Client) DeleteSortieRef(ctx context.Context, repo, name string) error {
 	}
 	err = c.api(ctx, http.MethodDelete, "/repos/"+esc+"/git/refs/sortie/"+neturl.PathEscape(name), nil, nil)
 	// GitHub answers 422 "Reference does not exist" for a deleted ref.
-	if se, ok := errors.AsType[*statusError](err); ok && (se.Code == http.StatusNotFound || se.Code == http.StatusUnprocessableEntity) {
-		return nil
+	if se, ok := errors.AsType[*statusError](err); ok {
+		if se.Code == http.StatusNotFound || se.Code == http.StatusUnprocessableEntity && strings.Contains(se.Body, "Reference does not exist") {
+			return nil
+		}
 	}
 	return err
 }

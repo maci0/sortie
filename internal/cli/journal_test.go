@@ -179,3 +179,25 @@ func TestJournalCleanupBeforeSSHAddress(t *testing.T) {
 		t.Fatal("session survived local cleanup")
 	}
 }
+
+func TestRejectedLaunchReleasesReservation(t *testing.T) {
+	a := &App{Store: session.Store{Dir: t.TempDir()}, Out: io.Discard, Err: io.Discard}
+	b, err := backend.New("grok", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rejected := errors.New("capacity reached")
+	l := &launch{backend: journalProvisionBackend{Backend: b, provision: func(s *session.Session) error {
+		return &backend.ProvisionNotStarted{Err: rejected}
+	}}, flags: runFlags{backend: "grok", profile: "shell"}}
+	s, err := a.start(t.Context(), l)
+	if !errors.Is(err, rejected) || s == nil || a.Store.Exists(s.ID) {
+		t.Fatalf("rejected launch = %v, %v", s, err)
+	}
+	if _, err := os.Stat(filepath.Join(a.journalDir(), s.ID+".json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("journal left behind: %v", err)
+	}
+	if err := a.reserveBudget(t.Context(), s); err != nil {
+		t.Fatalf("reservation left behind: %v", err)
+	}
+}

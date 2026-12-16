@@ -774,7 +774,7 @@ func (a *App) soleLaunch(s *session.Session) bool {
 func (a *App) rendezvous(s *session.Session, gh *github.Client) backend.Rendezvous {
 	timing := ntfy.Default().WithSleep(a.Sleep).WithNow(a.Now)
 	if s.Rendezvous == backend.RendezvousGitRef {
-		return backend.GitRefRendezvous{Timing: timing, GH: gh, Repo: s.Repo, Log: a.errWriter()}
+		return backend.GitRefRendezvous{Timing: timing, GH: gh, Repo: s.Repo}
 	}
 	if s.Rendezvous == backend.RendezvousTailnet {
 		return backend.TailnetRendezvous{Timing: timing}
