@@ -137,7 +137,7 @@ if [ ! -x "$dir/nomad" ]; then
   # first racing rerun wins and the others drop their copy.
   tmp=$(mktemp -d "$HOME/.sortie/nomad/.install-XXXXXX")
   trap 'rm -rf "$tmp"' EXIT
-  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 300 -o "$tmp/nomad.zip" "$NOMAD_ZIP_URL"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o "$tmp/nomad.zip" "$NOMAD_ZIP_URL"
   echo "$NOMAD_SHA256  $tmp/nomad.zip" | sha256sum -c -
   unzip -q "$tmp/nomad.zip" nomad -d "$tmp"
   rm "$tmp/nomad.zip"

@@ -225,17 +225,24 @@ func runGit(ctx context.Context, argv []string) (string, error) {
 // bounded by ctx and gitTimeout. It strips only the trailing LF or CRLF: a
 // repo path or branch may start or end with an ASCII or Unicode space
 // (" café", branch "\u00a0lead"), which strings.TrimSpace would rename.
-func GitCtx(ctx context.Context, args ...string) (string, error) { return gitCmd(ctx, nil, args...) }
+func GitCtx(ctx context.Context, args ...string) (string, error) {
+	return gitCmd(ctx, gitTimeout, nil, args...)
+}
+
+// GitLimitCtx is GitCtx with its own limit, for calls whose work grows with the repo (fetch).
+func GitLimitCtx(ctx context.Context, limit time.Duration, args ...string) (string, error) {
+	return gitCmd(ctx, limit, nil, args...)
+}
 
 // GitStdinCtx is GitCtx with stdin from r, for git's --stdin batch modes
 // (update-ref, cat-file --batch-check): one process answers every item
 // instead of one process per item.
 func GitStdinCtx(ctx context.Context, r io.Reader, args ...string) (string, error) {
-	return gitCmd(ctx, r, args...)
+	return gitCmd(ctx, gitTimeout, r, args...)
 }
 
-func gitCmd(ctx context.Context, stdin io.Reader, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+func gitCmd(ctx context.Context, limit time.Duration, stdin io.Reader, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var out, errb bytes.Buffer
 	// stdout gets the full budget (callers parse it); stderr only a

@@ -65,7 +65,7 @@ if [ ! -x "$k0s_dir/k0s" ]; then
   mkdir -p "$HOME/.sortie/k0s"
   k0s_tmp=$(mktemp -d "$HOME/.sortie/k0s/.install-XXXXXX")
   trap 'rm -rf "$k0s_tmp"' EXIT
-  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 900 -o "$k0s_tmp/k0s" "$K0S_URL"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o "$k0s_tmp/k0s" "$K0S_URL"
   echo "$K0S_SHA256  $k0s_tmp/k0s" | sha256sum -c -
   chmod 755 "$k0s_tmp/k0s"
   mv -T "$k0s_tmp" "$k0s_dir" 2>/dev/null || [ -x "$k0s_dir/k0s" ] ||

@@ -27,9 +27,14 @@ import (
 	"github.com/maci0/sortie/internal/execctx"
 	"github.com/maci0/sortie/internal/httpguard"
 	"github.com/maci0/sortie/internal/retry"
+	"github.com/maci0/sortie/internal/stall"
 	"github.com/maci0/sortie/internal/textbound"
 	"github.com/maci0/sortie/internal/version"
 )
+
+// assetStall bounds a release download without progress, never the whole download.
+// A var so tests can shrink it.
+var assetStall = time.Minute
 
 // Tests override apiBase to use a local server.
 var apiBase = "https://api.github.com"
@@ -46,7 +51,8 @@ const (
 	maxAssetBytes = 512 << 20
 	// maxSumsBytes caps a checksums file (one short line per asset).
 	maxSumsBytes = 16 << 20
-	httpTimeout  = 5 * time.Minute
+	// httpTimeout bounds one whole API call.
+	httpTimeout = 5 * time.Minute
 	// tokenTimeout bounds the local `gh auth token` call.
 	tokenTimeout = 30 * time.Second
 )
@@ -298,6 +304,7 @@ func (c *Client) assetClient(blocked *atomic.Bool) *http.Client {
 		base = defaultHTTPClient
 	}
 	hc := *base
+	hc.Timeout = 0 // counts the body: getAsset's assetStall replaces it
 	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= httpguard.MaxRedirects {
 			return errors.New("too many redirects")
@@ -325,6 +332,8 @@ func (c *Client) getAsset(ctx context.Context, url string, read func(io.Reader) 
 	hc := c.assetClient(&blocked)
 	return retry.Do(ctx, c.policy(), func() error {
 		blocked.Store(false)
+		watch, ctx := stall.New(ctx, assetStall)
+		defer watch.Stop()
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
 			return retry.Permanent(err)
@@ -334,7 +343,7 @@ func (c *Client) getAsset(ctx context.Context, url string, read func(io.Reader) 
 			return retry.Permanent(err)
 		}
 		if err != nil {
-			return err
+			return watch.Err(err)
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
@@ -344,7 +353,7 @@ func (c *Client) getAsset(ctx context.Context, url string, read func(io.Reader) 
 			}
 			return retry.Permanent(err)
 		}
-		return read(resp.Body)
+		return watch.Err(read(watch.Reader(resp.Body)))
 	})
 }
 

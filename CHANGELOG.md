@@ -4,6 +4,15 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ## Unreleased
 
+### Fixed
+
+- Stop uploads (`cp`, `sync`, `run --upload`, launch files) only after two minutes without progress. The former limit ended any upload at two minutes in total.
+- Let remote checksums of large files in `cp`, `sync` and launch, and `rm`'s check for unsaved work, run longer than two minutes.
+- Keep an SSH connection while the machine still sends data. A slow link carrying a large transfer delayed keepalive replies and could be closed as dead.
+- End `pull`, release downloads and the managed Nomad download for lack of progress, not total time. Allow `pull` 15 minutes to fetch a large bundle into the local repository, up from one.
+- Apply the documented startup limit to setup scripts, clones, profile launch and rolling replacements. Shorter hidden limits (15 and 30 minutes) ended slow setups early. Removing a replaced session no longer stops at five minutes.
+- Let toolchain, k0s, Nomad, Paseo and runner downloads on the machine continue on slow links. Each stops after 60 seconds below 1 KiB/s.
+
 ### Documentation
 
 - Record the Grok Ultra test that verified at least 905 concurrent VMs over SSH.

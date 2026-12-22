@@ -27,14 +27,11 @@ import (
 	"github.com/maci0/sortie/internal/vm"
 )
 
-// rollbackTimeout bounds the cleanup after a failed or interrupted launch.
+// rollbackTimeout bounds the cleanup after a failed or interrupted launch or a transfer.
 const rollbackTimeout = 2 * time.Minute
 
-// setupTimeout bounds setup.sh, which clones and fetches on the machine: a stalled
-// clone (silent peer, hung network) must not pin launch forever with no error.
-const setupTimeout = 15 * time.Minute
-
-// Shell needs no workload setup. Other profiles can spend 30 minutes on
+// launchLimit bounds preflight and, separately, everything start does, setup scripts and
+// clones included. Shell needs no workload setup. Other profiles can spend 30 minutes on
 // address discovery alone, then upload inputs and install dependencies.
 func (f runFlags) launchLimit() time.Duration {
 	if f.profile == remote.ProfileShell {
@@ -570,10 +567,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		return s, err
 	}
 	a.step("preparing the checkout at %s", s.Workdir)
-	setupCtx, setupCancel := context.WithTimeout(ctx, setupTimeout)
-	err = runLaunchCommand(setupCtx, v, "bash "+remote.Path(sessionDirPath(s)+"/setup.sh"))
-	setupCancel()
-	if err != nil {
+	if err := runLaunchCommand(ctx, v, "bash "+remote.Path(sessionDirPath(s)+"/setup.sh")); err != nil {
 		return s, fmt.Errorf("setup on the machine failed: %w", err)
 	}
 	return s, ctx.Err()

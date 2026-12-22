@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/maci0/sortie/internal/stall"
 	"github.com/maci0/sortie/internal/textbound"
 )
 
@@ -162,15 +163,15 @@ func nomadBinary(ctx context.Context, dir string) (string, error) {
 		return bin, nil
 	}
 	url := "https://releases.hashicorp.com/nomad/" + nomadVersion + "/nomad_" + nomadVersion + "_" + target + ".zip"
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
+	watch, ctx := stall.New(ctx, time.Minute)
+	defer watch.Stop()
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return "", err
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return "", err
+		return "", watch.Err(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
@@ -183,9 +184,9 @@ func nomadBinary(ctx context.Context, dir string) (string, error) {
 	defer os.Remove(f.Name())
 	defer f.Close()
 	h := sha256.New()
-	size, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, 256<<20))
+	size, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(watch.Reader(resp.Body), 256<<20))
 	if err != nil {
-		return "", err
+		return "", watch.Err(err)
 	}
 	if fmt.Sprintf("%x", h.Sum(nil)) != sum {
 		return "", errors.New("Nomad archive checksum mismatch")

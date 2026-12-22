@@ -88,7 +88,7 @@ func resumeDownload(ctx context.Context, v *vm.VM, local, p, id string) error {
 	}
 	source := remote.Path(p)
 	regular := "test -f " + source + " && test ! -L " + source + " && "
-	out, err := v.OutputCtx(ctx, regular+"wc -c < "+source+" && "+copySHA+" < "+source+" && if test -x "+source+"; then echo executable; fi")
+	out, err := v.LongOutputCtx(ctx, regular+"wc -c < "+source+" && "+copySHA+" < "+source+" && if test -x "+source+"; then echo executable; fi")
 	if err != nil {
 		return fmt.Errorf("fingerprint remote regular file: %w", err)
 	}
@@ -171,7 +171,7 @@ func loadDownloadPrefix(ctx context.Context, v *vm.VM, regular, source, checkpoi
 	if err != nil || n == 0 {
 		return 0, err
 	}
-	out, err := v.OutputCtx(ctx, fmt.Sprintf("%shead -c %d < %s | %s", regular, n, source, copySHA))
+	out, err := v.LongOutputCtx(ctx, fmt.Sprintf("%shead -c %d < %s | %s", regular, n, source, copySHA))
 	if err != nil {
 		return 0, err
 	}
@@ -235,7 +235,7 @@ fingerprint() { wc -c < "$part" && ` + copySHA + ` < "$part"; }
 	command := func(body string) string {
 		return "sh -c " + remote.Quote(setup+body)
 	}
-	out, err := v.OutputCtx(ctx, command("fingerprint"))
+	out, err := v.LongOutputCtx(ctx, command("fingerprint"))
 	if err != nil {
 		return fmt.Errorf("inspect upload checkpoint (requires flock and GNU stat): %w", err)
 	}

@@ -29,6 +29,7 @@ import (
 	"github.com/maci0/sortie/internal/gitrepo"
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/stall"
 	"github.com/maci0/sortie/internal/textbound"
 	"github.com/maci0/sortie/internal/vm"
 )
@@ -36,7 +37,8 @@ import (
 const (
 	// probeTimeout bounds one reachability or state check in ls, status, wait, prune, rm and doctor.
 	probeTimeout = time.Minute
-	// pullTimeout bounds pull's bundle stream, so a stalled machine cannot pin it.
+	// pullTimeout bounds pull's bundle stream without progress (git packs in silence first)
+	// and the local fetch of the whole bundle.
 	pullTimeout = 15 * time.Minute
 	// waitInterval is wait's default poll period; each poll is one short SSH command.
 	waitInterval = time.Minute
@@ -550,9 +552,9 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 		`else git update-ref -d refs/sortie/wip 2>/dev/null; true; fi && git bundle create - --branches --glob='refs/sortie/*' ^` + remote.Quote(s.Base)
 	// The bundle streams to the temp file, capped at maxBundleBytes; ErrOverflow fails pull.
 	bundleW := textbound.NewBoundedWriter(f, maxBundleBytes)
-	pullCtx, pullCancel := context.WithTimeout(ctx, pullTimeout)
-	err = v.RunCtx(pullCtx, cmd, nil, bundleW, errW)
-	pullCancel()
+	watch, pullCtx := stall.New(ctx, pullTimeout)
+	err = watch.Err(v.RunCtx(pullCtx, cmd, nil, watch.Writer(bundleW), errW))
+	watch.Stop()
 	if err == nil {
 		err = bundleW.Err()
 	}
@@ -586,7 +588,7 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 		return fmt.Errorf("git bundle on the machine: %w: %s", err, textbound.RedactHome(textbound.SingleLine(errb.String())))
 	}
 	ns := "refs/remotes/sortie-" + s.ID
-	if _, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "fetch", "-q", "--prune", path, "+refs/heads/*:"+ns+"/*", "+refs/sortie/*:"+ns+"/*"); err != nil {
+	if _, err := gitrepo.GitLimitCtx(ctx, pullTimeout, "-C", s.Dir, "fetch", "-q", "--prune", path, "+refs/heads/*:"+ns+"/*", "+refs/sortie/*:"+ns+"/*"); err != nil {
 		return err
 	}
 	// git fetch fsyncs nothing, and rm/drain may wipe the machine (the source)
@@ -1588,7 +1590,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 	}
 	// -n maxDrainCheckLines+1 bounds the transfer; the extra line proves the
 	// listing exceeded the cap.
-	out, checkErr := v.OutputCtx(ctx, worktreeCmd(s)+` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; `+
+	out, checkErr := v.LongOutputCtx(ctx, worktreeCmd(s)+` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; `+
 		fmt.Sprintf("git log -n %d --format='%%H %%s' --branches --not --remotes; }", maxDrainCheckLines+1))
 	// Over the cap is a failed check (.dropped records "unchecked:").
 	if checkErr == nil && out != "" && workCheckLines(out) > maxDrainCheckLines {

@@ -186,7 +186,7 @@ if [ -n "$zig_v" ]; then
     zig_tmpdir=$(mktemp -d "$HOME/.sortie/zig/.install-XXXXXX")
     zig_raw=""
     trap 'rm -rf "$zig_tmpdir" "$zig_tar" ${zig_raw:+"$zig_raw"}' EXIT
-    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 300 -o "$zig_tar" "$url"
+    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o "$zig_tar" "$url"
     # sha256sum and shasum share the "<hash>  <file>" format. No --quiet: BSD shasum -c
     # rejects unknown options.
     echo "$sha  $zig_tar" | sha256 -c -

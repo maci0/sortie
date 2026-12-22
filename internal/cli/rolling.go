@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/session"
@@ -119,9 +118,7 @@ func rollingJob(j job, predecessor string) job {
 
 func (a *App) rollSlot(ctx context.Context, cfg composeSpec, st fleetState, l *launch, slot job, old *session.Session, all []*session.Session, result *outcome) error {
 	// Keep both slot records unlinked until start has passed the configured readiness check.
-	step, cancel := context.WithTimeout(ctx, 30*time.Minute)
-	s, err := a.start(step, l)
-	cancel()
+	s, err := a.start(ctx, l)
 	if err != nil {
 		return fmt.Errorf("replacement launch or readiness failed: %w", err)
 	}
@@ -143,9 +140,7 @@ func (a *App) rollSlot(ctx context.Context, cfg composeSpec, st fleetState, l *l
 	if err := a.Store.Save(s); err != nil {
 		return fmt.Errorf("record ready replacement: %w", err)
 	}
-	step, cancel = context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
-	removed := a.runFleet(step, []job{composeSessionJob(slot, old)}, "rm", nil, 1, false, nil)[0]
+	removed := a.runFleet(ctx, []job{composeSessionJob(slot, old)}, "rm", nil, 1, false, nil)[0]
 	if removed.Code != 0 {
 		return fmt.Errorf("replacement ready, predecessor %s removal failed: %s", old.ID, removed.Output)
 	}

@@ -14,7 +14,6 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/session"
@@ -215,7 +214,7 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 		stage := parent + "/.sortie-" + rand.Text()
 		q := remote.Path(stage)
 		defer func() {
-			cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			cleanup, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
 			defer cancel()
 			_ = v.RunCtx(cleanup, "rm -rf "+q, nil, nil, nil)
 		}()

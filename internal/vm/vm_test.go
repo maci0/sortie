@@ -52,7 +52,7 @@ func TestRunAndUpload(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(srv.Home, "a/b/f")); err != nil || string(b) != "data" {
 		t.Errorf("uploaded content %q, %v; want %q", b, err, "data")
 	}
-	if _, err := os.Stat(filepath.Join(srv.Home, "a/b/f.sortie-tmp")); err == nil {
+	if left, err := filepath.Glob(filepath.Join(srv.Home, "a/b/f.sortie-upload-*")); err != nil || len(left) != 0 {
 		t.Error("temporary upload file left behind")
 	}
 

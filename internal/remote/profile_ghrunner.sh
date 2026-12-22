@@ -125,7 +125,7 @@ EOF
 # shellcheck disable=SC2016 # expanded by the container's bash
 inner='IFS= read -r t; exec </dev/null; url=$1 name=$2 labels=$3 packages=$4 node_url=$5 node_sha=$6; shift 6
 sudo apt-get -qq update && sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y $packages >/dev/null || exit 1
-curl -fsSL --proto =https --tlsv1.2 -m 300 -o /tmp/node.tar.xz "$node_url" && echo "$node_sha  /tmp/node.tar.xz" | sha256sum -c - >/dev/null && sudo tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 && rm /tmp/node.tar.xz || exit 1
+curl -fsSL --proto =https --tlsv1.2 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o /tmp/node.tar.xz "$node_url" && echo "$node_sha  /tmp/node.tar.xz" | sha256sum -c - >/dev/null && sudo tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 && rm /tmp/node.tar.xz || exit 1
 ./config.sh --unattended --disableupdate --replace --url "$url" --token "$t" --name "$name" --labels "$labels" "$@" || exit 1
 unset t; ls -A ~ >~/.sortie-keep; exec ./run.sh'
 

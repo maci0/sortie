@@ -3,7 +3,6 @@ package vm
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -31,14 +30,14 @@ func TestUploadFailureCleansTemp(t *testing.T) {
 	if err := v.UploadCtx(context.Background(), "~/x/y", 0o600, &errReader{}); err == nil {
 		t.Fatal("upload with failing reader succeeded")
 	}
-	if _, err := os.Stat(filepath.Join(srv.Home, "x/y.sortie-tmp")); !os.IsNotExist(err) {
-		t.Fatalf("temp upload left behind: stat err=%v", err)
+	if left, err := filepath.Glob(filepath.Join(srv.Home, "x/y.sortie-upload-*")); err != nil || len(left) != 0 {
+		t.Fatalf("temp upload left behind: %v, %v", left, err)
 	}
 	// A clean upload still works and leaves no temp.
 	if err := v.UploadCtx(context.Background(), "~/x/z", 0o600, strings.NewReader("ok")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(srv.Home, "x/z.sortie-tmp")); !os.IsNotExist(err) {
-		t.Fatalf("clean upload left temp: %v", err)
+	if left, err := filepath.Glob(filepath.Join(srv.Home, "x/z.sortie-upload-*")); err != nil || len(left) != 0 {
+		t.Fatalf("clean upload left temp: %v, %v", left, err)
 	}
 }

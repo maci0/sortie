@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/textbound"
@@ -141,7 +140,7 @@ func syncUploadFile(ctx context.Context, v *vm.VM, local, dst string) (bool, err
 	}
 	q := remote.Path(dst)
 	guard := syncParents(dst) + "test ! -L " + q + " && { test ! -e " + q + " || test -f " + q + "; }"
-	got, err := v.OutputCtx(ctx, guard+" && { if test -f "+q+" && "+executable+q+"; then "+syncDigest+q+"; fi; }")
+	got, err := v.LongOutputCtx(ctx, guard+" && { if test -f "+q+" && "+executable+q+"; then "+syncDigest+q+"; fi; }")
 	if err != nil || first(strings.Fields(got)) == sum {
 		return false, err
 	}
@@ -154,11 +153,11 @@ func syncUploadFile(ctx context.Context, v *vm.VM, local, dst string) (bool, err
 		return false, err
 	}
 	defer func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		cleanup, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
 		defer cancel()
 		_ = v.RunCtx(cleanup, syncParents(stage)+"rm -f -- "+staged, nil, nil, nil)
 	}()
-	got, err = v.OutputCtx(ctx, syncDigest+staged)
+	got, err = v.LongOutputCtx(ctx, syncDigest+staged)
 	if err != nil {
 		return false, err
 	}

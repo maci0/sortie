@@ -34,7 +34,7 @@ if [[ ! -x $dir/paseo-bun ]]; then
   mkdir -p "$base"
   tmp=$(mktemp -d "$base/.install-XXXXXX")
   trap 'rm -rf "$tmp"' EXIT
-  "${fetch[@]}" -L -m 300 -o "$tmp/dist.tar.gz" "$url"
+  "${fetch[@]}" -L --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o "$tmp/dist.tar.gz" "$url"
   echo "$sha  $tmp/dist.tar.gz" | sha256sum -c -
   tar -xzf "$tmp/dist.tar.gz" -C "$tmp"
   mv -T "$tmp/paseo-bun" "$dir" 2>/dev/null || [[ -x $dir/paseo-bun ]]

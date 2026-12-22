@@ -30,6 +30,7 @@ import (
 
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/retry"
+	"github.com/maci0/sortie/internal/stall"
 	"github.com/maci0/sortie/internal/textbound"
 )
 
@@ -60,8 +61,9 @@ type Conn struct {
 // names, so this holds across its versions.
 var sshKeyExchanges = []string{ssh.KeyExchangeMLKEM768X25519, ssh.KeyExchangeCurve25519, ssh.KeyExchangeECDHP256, ssh.KeyExchangeECDHP384, ssh.KeyExchangeECDHP521, ssh.KeyExchangeDH14SHA256, ssh.KeyExchangeDH16SHA512, ssh.KeyExchangeDHGEXSHA256}
 
-// keepaliveMisses unanswered keepalives, one per keepaliveEvery, close the
-// connection, so a hung attach reconnects instead of freezing the terminal.
+// keepaliveMisses unanswered keepalives, one per keepaliveEvery, with no byte
+// received meanwhile close the connection, so a hung attach reconnects
+// instead of freezing the terminal.
 // Vars so tests can shrink them.
 var (
 	keepaliveEvery  = 15 * time.Second
@@ -377,6 +379,20 @@ type VM struct {
 	// VMs (tests) that never started one. Close joins it.
 	kaDone chan struct{}
 	once   sync.Once
+	// received counts bytes read from the connection; nil on hand-built VMs.
+	received *atomic.Int64
+}
+
+// countingConn counts received bytes: any of them proves the peer alive.
+type countingConn struct {
+	net.Conn
+	n *atomic.Int64
+}
+
+func (c countingConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	c.n.Add(int64(n))
+	return n, err
 }
 
 // DialRetry is Dial's retry policy; tests shrink it so an unreachable server fails fast.
@@ -532,7 +548,8 @@ func handshake(ctx context.Context, conn net.Conn, addr string, tc io.Closer, cf
 	defer cancel()
 	// NewClientConn has no context and ignores ClientConfig.Timeout.
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
+	received := new(atomic.Int64)
+	cc, chans, reqs, err := ssh.NewClientConn(countingConn{conn, received}, addr, cfg)
 	stop()
 	if ctx.Err() != nil {
 		err = ctx.Err()
@@ -552,7 +569,7 @@ func handshake(ctx context.Context, conn net.Conn, addr string, tc io.Closer, cf
 		}
 		return nil, fmt.Errorf("SSH handshake: %w", err)
 	}
-	v := &VM{tc: tc, ssh: ssh.NewClient(cc, chans, reqs), done: make(chan struct{}), kaDone: make(chan struct{})}
+	v := &VM{tc: tc, ssh: ssh.NewClient(cc, chans, reqs), done: make(chan struct{}), kaDone: make(chan struct{}), received: received}
 	// Read the cadence before the goroutine starts: tests reassign these vars,
 	// and a read inside keepalive races that write whatever the join order.
 	go v.keepalive(keepaliveEvery, keepaliveMisses)
@@ -583,6 +600,7 @@ func (v *VM) keepalive(every time.Duration, maxMisses int) {
 		defer cancel()
 	}
 	misses := 0
+	var seen int64
 	for {
 		if sleepFn != nil {
 			// Virtual cadence via DialSleep, so the miss-count teardown
@@ -650,10 +668,21 @@ func (v *VM) keepalive(every time.Duration, maxMisses int) {
 			tickCancel()
 			if err == nil {
 				misses = 0
+				if v.received != nil {
+					seen = v.received.Load()
+				}
 				continue
 			}
 		case <-timeout:
 			tickCancel()
+		}
+		// On a slow link a keepalive reply queues behind megabytes of transfer;
+		// window updates and data still arriving mean the peer is alive.
+		if v.received != nil {
+			if n := v.received.Load(); n != seen {
+				seen, misses = n, 0
+				continue
+			}
 		}
 		if misses++; misses >= maxMisses {
 			// teardown, not Close: Close joins this goroutine and would
@@ -688,8 +717,13 @@ func (v *VM) Close() {
 	}
 }
 
-// runCtxTimeout bounds the internal deadline OutputCtx and UploadCtx add to their caller's ctx, so a silent peer cannot pin the session forever.
-const runCtxTimeout = 2 * time.Minute
+// Vars so tests can shrink them.
+var (
+	// runCtxTimeout bounds OutputCtx beyond its caller's ctx, so a silent peer cannot pin the session forever.
+	runCtxTimeout = 2 * time.Minute
+	// uploadStall bounds how long UploadCtx waits without progress, never the whole transfer.
+	uploadStall = 2 * time.Minute
+)
 
 // boundedRunBytes caps one captured remote run (stdout+stderr share the budget, like a pipe would).
 const boundedRunBytes = 32 << 20
@@ -770,12 +804,18 @@ func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, st
 	return err
 }
 
-// OutputCtx runs cmd bounded by ctx and by boundedRunBytes of captured output, returning
-// stdout with the trailing newline removed (TrimSpace would strip a legitimate leading or
-// trailing space from values such as a git tree-ish line, and hide a leading-space path).
+// OutputCtx is LongOutputCtx for short probes, also bounded by runCtxTimeout.
 func (v *VM) OutputCtx(ctx context.Context, cmd string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, runCtxTimeout)
 	defer cancel()
+	return v.LongOutputCtx(ctx, cmd)
+}
+
+// LongOutputCtx runs cmd bounded only by ctx, the keepalive and boundedRunBytes of captured
+// output, for silent work that grows with the user's data (hashing a file, a git work check).
+// It returns stdout with the trailing newline removed (TrimSpace would strip a legitimate
+// leading or trailing space from values such as a git tree-ish line, and hide a leading-space path).
+func (v *VM) LongOutputCtx(ctx context.Context, cmd string) (string, error) {
 	budget := &byteBudget{}
 	budget.rem.Store(boundedRunBytes)
 	var overflow atomic.Bool
@@ -797,11 +837,11 @@ func (v *VM) OutputCtx(ctx context.Context, cmd string) (string, error) {
 }
 
 // UploadCtx writes r to path on the machine with the given mode, creating parent directories,
-// bounded by ctx. path may start with ~/; it is shell-quoted here (remote.Path), so callers
+// bounded by ctx and by uploadStall without progress. path may start with ~/; it is shell-quoted here (remote.Path), so callers
 // must pass the raw path, never a quoted one.
 func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.Reader) error {
-	ctx, cancel := context.WithTimeout(ctx, runCtxTimeout)
-	defer cancel()
+	watch, ctx := stall.New(ctx, uploadStall)
+	defer watch.Stop()
 	q := remote.Path(path)
 	// Unique temp per call: two uploads to one destination (a retried
 	// install, a double-launched sortie) sharing a temp would interleave
@@ -817,7 +857,7 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 	budget := &byteBudget{}
 	budget.rem.Store(boundedRunBytes)
 	var errb bytes.Buffer
-	if err := v.RunCtx(ctx, cmd, r, io.Discard, cappedWriter{w: &errb, budget: budget}); err != nil {
+	if err := watch.Err(v.RunCtx(ctx, cmd, watch.Reader(r), io.Discard, cappedWriter{w: &errb, budget: budget})); err != nil {
 		// Remove the temp a failed upload (broken pipe mid-cat, chmod/mv
 		// failure) leaves in the session dir; report a failed removal too.
 		// Fresh context: ctx may have expired (often why the upload failed);
@@ -890,7 +930,7 @@ func (v *VM) UploadVerifiedCtx(ctx context.Context, local, dst string, mode os.F
 	if err := v.UploadCtx(ctx, dst, mode, f); err != nil {
 		return err
 	}
-	got, err := v.OutputCtx(ctx, sha256Cmd(dst))
+	got, err := v.LongOutputCtx(ctx, sha256Cmd(dst))
 	if err != nil {
 		return err
 	}

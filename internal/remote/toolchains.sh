@@ -18,7 +18,7 @@ tools=$HOME/.sortie/tools
 mkdir -p "$bin" "$tools"
 export PATH="$bin:$HOME/.cargo/bin:$PATH"
 failed=()
-fetch() { curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 300 "$@"; }
+fetch() { curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --speed-limit 1024 --speed-time 60 "$@"; }
 # verify FILE SHA256: a 64-hex digest the caller read from the publisher's own checksum list.
 verify() {
   case $2 in *[!0-9a-f]* | "") echo "toolchains: bad checksum for $1" >&2; return 1 ;; *) ;; esac
