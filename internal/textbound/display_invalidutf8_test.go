@@ -7,9 +7,8 @@ import (
 )
 
 // A legal POSIX filename with invalid-UTF-8 bytes must not reach
-// shareable output verbatim: DisplayPath renders for bug reports, so
-// raw 0xFF bytes would be mojibake/terminal garbage. Each invalid byte
-// becomes U+FFFD; valid paths are untouched.
+// shareable output (bug reports) as raw 0xFF mojibake/terminal garbage.
+// Each invalid byte becomes U+FFFD; valid paths are untouched.
 func TestDisplayPathInvalidUTF8(t *testing.T) {
 	t.Parallel()
 	got := DisplayPath("/home/\xffproj")

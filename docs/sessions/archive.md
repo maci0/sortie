@@ -11,6 +11,6 @@ sortie archive prune --older-than 168h --yes
 
 `archive ls` includes snapshots of removed sessions. The UTC save date records local snapshot time, independent of remote timestamps.
 
-`archive prune --older-than DUR` previews the snapshots saved strictly before the cutoff. Use a positive Go duration such as `48h` and add `--yes` to delete the listed snapshots. Pruning only considers recognized snapshot files directly inside `archive/`. It leaves user-selected export destinations, session records, and remote files alone.
+`archive prune --older-than DUR` previews the snapshots saved strictly before the cutoff. Use a positive Go duration such as `48h`; add `--yes` to delete the listed snapshots. Pruning considers only recognized snapshot files directly inside `archive/`, leaving user-selected export destinations, session records and remote files alone.
 
-For structured output, use a command such as `sortie -o json archive ls`. The result contains `action`, `dry_run`, and `items`. Each item contains the session `id`, local `path`, UTC `saved_at`, and archive size in `bytes`.
+With `-o json` (for example, `sortie -o json archive ls`), the result contains `action`, `dry_run` and `items`. Each item contains the session `id`, local `path`, UTC `saved_at`, and archive size in `bytes`.

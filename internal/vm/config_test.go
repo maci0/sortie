@@ -31,7 +31,7 @@ func TestAuthReportsAgentOnly(t *testing.T) {
 }
 
 func TestKeyPathErr(t *testing.T) {
-	// No home + no explicit key names no default key: refuse instead
+	// No home and no explicit key means no default key: refuse instead
 	// of anchoring under the temp dir (a planted key there would be
 	// authorized). An explicit absolute key needs no home.
 	t.Setenv("SORTIE_SSH_KEY", "")

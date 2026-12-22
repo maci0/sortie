@@ -23,9 +23,9 @@ sortie rm --dry-run ID                # preview cleanup of a specific session
 
 ### Install
 
-Run Sortie on Linux or macOS (amd64 or arm64) with Linux x86_64 workers. CI cross-compiles and vets Windows only. Windows rejects `update` and requires another `go install` to upgrade.
+Run Sortie on Linux or macOS (amd64 or arm64) with Linux x86_64 workers. CI only cross-compiles and vets Windows, where `update` is refused; upgrade there with another `go install`.
 
-If you used the pre-rename launcher, finish or `rm` its sessions with that launcher first. It has a separate store.
+If you used the pre-rename launcher, finish or `rm` its sessions with it first; it keeps a separate store.
 
 With Go installed and its binary directory on `PATH`, install from `main`:
 
@@ -34,14 +34,14 @@ go install github.com/maci0/sortie/cmd/sortie@main
 sortie --help
 ```
 
-To use this checkout, run `go install ./cmd/sortie` from the repository root instead. Use this option if the published binary lacks `sortie skill install`.
+To install this checkout instead (for example, if the published binary lacks `sortie skill install`), run `go install ./cmd/sortie` from the repository root.
 
 ### Check your backend
 
 Every backend needs an SSH key. Cloud VMs default to an unencrypted `~/.ssh/id_ed25519`. The `ssh` and `provider` backends also accept ssh-agent keys. Override paths with `SORTIE_SSH_KEY` and `SSH_AUTH_SOCK`.
 
-- **Existing [SSH server](docs/backend/ssh.md)** — authorize your public key, verify the server key in `~/.ssh/known_hosts` and check the linked worker prerequisites.
-- **[Grok](docs/backend/grok.md) or [Gauntlet](docs/profiles/gauntlet.md)** — use a clean, pushed GitHub branch. Gauntlet also needs a GitHub token (`GH_TOKEN`, `GITHUB_TOKEN` or a signed-in `gh`), `~/.microagent/config.toml` (override with `MICROAGENT_CONFIG`), and Git identity (`git config user.name` and `user.email`). Run `sortie doctor` to check the defaults.
+- **Existing [SSH server](docs/backend/ssh.md)**: authorize your public key, verify the server key in `~/.ssh/known_hosts` and check the linked worker prerequisites.
+- **[Grok](docs/backend/grok.md) or [Gauntlet](docs/profiles/gauntlet.md)**: use a clean, pushed GitHub branch. Gauntlet also needs a GitHub token (`GH_TOKEN`, `GITHUB_TOKEN` or a signed-in `gh`), `~/.microagent/config.toml` (override with `MICROAGENT_CONFIG`), and Git identity (`git config user.name` and `user.email`). Run `sortie doctor` to check the defaults.
 
 ### Try an SSH session
 
@@ -68,13 +68,13 @@ Removal leaves the SSH server running. For other workloads, run `sortie profiles
 
 Use `sortie run` for one launch. To repeat a launch or manage several services together, run `sortie compose init` in the project directory. Choose a profile and backend, then preview the generated `sortie.yaml` with `sortie config`.
 
-Prefer the name `Sortiefile`? Pass it explicitly, as in `sortie compose --file Sortiefile config`. See the [Compose guide](docs/fleet/README.md#compose) for YAML fields, launch, downloads and cleanup.
+To name it `Sortiefile`, pass the name explicitly, as in `sortie compose --file Sortiefile config`. See the [Compose guide](docs/fleet/README.md#compose) for YAML fields, launch, downloads and cleanup.
 
 ### Open the dashboard (optional)
 
 Run `sortie manager` on Linux or macOS with Git and [Bun](https://bun.sh) installed. Sortie checks GitHub for the latest [Sortie Manager](https://github.com/maci0/sortie-manager) release, caches its source and locked dependencies by tag, and checks the release’s exact Bun version.
 
-The browser opens when the local server is ready. If opening fails, use the private login link printed in the terminal. Keep the link private and press Ctrl-C to stop the server. Set `SORTIE_MANAGER_PORT` to change the default port (7777).
+The browser opens when the local server is ready; if it cannot open, use the private login link printed in the terminal and keep it private. Press Ctrl-C to stop the server. `SORTIE_MANAGER_PORT` overrides the default port (7777).
 
 ### Install the agent skill (optional)
 
@@ -84,7 +84,7 @@ Install the bundled [Sortie skill](skills/sortie/SKILL.md) offline for your acco
 sortie skill install
 ```
 
-The installer writes `~/.agents/skills/sortie/SKILL.md` and prints its path. For one project, run `sortie skill install .agents/skills` from its root instead. Reinstalling an identical file is safe. The installer refuses to overwrite local edits.
+The installer writes `~/.agents/skills/sortie/SKILL.md` and prints its path. For one project, run `sortie skill install .agents/skills` from its root instead. Reinstalling an identical file is safe; the installer refuses to overwrite local edits.
 
 ## Usage
 
@@ -201,9 +201,9 @@ PROFILE              see sortie profiles for built-ins and required environment 
 -h, --help           show help
 ```
 
-Single-machine startup from preflight through readiness has a 15-minute limit for `shell` and an hour for other profiles. For replicas, each preflight and each machine start has its own limit. Earlier deadlines still apply. Failed launches get two more minutes for rollback. Startup limits leave attached sessions and workload lifetimes unchanged.
+Single-machine startup, preflight through readiness, is limited to 15 minutes for `shell` and an hour for other profiles; with replicas, each preflight and each machine start has its own limit. Earlier deadlines still apply. Failed launches get two more minutes for rollback. Startup limits do not affect attached sessions or workload lifetimes.
 
-Run `sortie profiles` to see required and paired environment keys before launch. Use `sortie ps` to find IDs and `sortie -o json inspect ID` for machine and profile state. `status` can resume a finished Grok agent. `inspect` never requests a resume. See [fleet workflows](docs/fleet/README.md) for Compose, transfers, recovery and telemetry.
+Run `sortie profiles` to see required and paired environment keys before launch. Use `sortie ps` to find IDs and `sortie -o json inspect ID` for machine and profile state. `status` can resume a finished Grok agent; `inspect` never requests a resume. See [fleet workflows](docs/fleet/README.md) for Compose, transfers, recovery and telemetry.
 
 `sortie logs` follows from the beginning by default. Use `-f` or `--follow` to follow explicitly, `--follow=false` for a snapshot and `--tail N` for the last N lines (default `all`). After a benchmark finishes, `sortie logs --tail 1 --follow=false ID` prints the final line.
 
@@ -224,7 +224,7 @@ sortie rm --dry-run render
 sortie logs --saved 20261212-120000
 ```
 
-`ps`, `ls` and `list` take `-a, --all` (default true), `-q, --quiet` (IDs only), repeated `-f, --filter` for backend, name, profile, label or status, `--sort` for created, name, backend or profile, and `--watch`. `batch` takes `--label`, `--parallel`, `--dry-run` and `--yes`. `compose` takes the same options except `--file` replaces `--label`. Compose also accepts `--template`. Put options before the action. Use `sortie COMMAND --help` for examples.
+`ps`, `ls` and `list` take `-a, --all` (default true), `-q, --quiet` (IDs only), repeated `-f, --filter` for backend, name, profile, label or status, `--sort` for created, name, backend or profile, and `--watch`. `batch` takes `--label`, `--parallel`, `--dry-run` and `--yes`. `compose` takes the same options with `--file` in place of `--label`, plus `--template`. Put options before the action. Use `sortie COMMAND --help` for examples.
 
 ### Scripting
 
@@ -277,7 +277,7 @@ The [backend guide](docs/backend/README.md) compares prerequisites and removal b
 | [`ssh`](docs/backend/ssh.md) | your server, its host key in `~/.ssh/known_hosts`; bash, git, tmux, curl, sha256sum or shasum | host-dependent |
 | [`provider`](docs/backend/provider.md) | `sortie-provider-<NAME>` on `PATH` returning a direct TCP SSH endpoint (`provision`/`status`/`release`) | provider-dependent |
 
-Detached cloud workloads request release on exit unless launched with `--keep`. Detaching alone does not preserve the VM. Shell sessions have no exit marker and require explicit removal. [Foreground cleanup and transfers](docs/fleet/README.md#transfers-and-cleanup) follow the selected options. Copy out needed files before forced removal. [Grok keepalive and conversation deletion](docs/backend/grok.md) · [Antigravity session cleanup](docs/backend/agy.md)
+Detached cloud workloads request release on exit unless launched with `--keep`; detaching alone does not preserve the VM. Shell sessions have no exit marker and require explicit removal. [Foreground cleanup and transfers](docs/fleet/README.md#transfers-and-cleanup) follow the selected options. Copy out needed files before forced removal. [Grok keepalive and conversation deletion](docs/backend/grok.md) · [Antigravity session cleanup](docs/backend/agy.md)
 
 ## Rendezvous
 

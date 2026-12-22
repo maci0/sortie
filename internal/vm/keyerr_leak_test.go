@@ -11,11 +11,10 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// Every key-path failure
-// rendering (doctor output is shareable bug-report text) collapses $HOME
-// to ~/, including via %w-wrapped os errors (privacy_paths_test.go): neither
-// FileKeyPubAndErr's wrapped *PathError nor knownHosts' mismatch branch may
-// carry the raw path.
+// Every key-path failure rendering (doctor output is shareable bug-report
+// text) collapses $HOME to ~/, including via %w-wrapped os errors
+// (privacy_paths_test.go): neither FileKeyPubAndErr's wrapped *PathError nor
+// knownHosts' mismatch branch may carry the raw path.
 func TestKeyAndKnownHostsErrorsCollapseHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

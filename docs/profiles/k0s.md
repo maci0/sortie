@@ -18,4 +18,4 @@ Sortie checks for the token before provisioning and uploads it over SSH. The pro
 
 Set `NODE_IP` (comma-separated for dual stack), `NODE_NAME` (lowercase DNS name), `NODE_LABELS` or `NODE_TAINTS` in the env file to configure registration. Use `sortie logs ID` for startup errors and `kubectl get nodes` against the controller to check readiness. The cluster supplies the CNI. [Networking on Grok](../labs/grok-tailscale-kubernetes.md)
 
-Drain workloads through the cluster before removing a worker. Check node registration again after cleanup. A [cloud rendezvous](../rendezvous/README.md) supplies the SSH address. It does not configure the controller route or pod networking.
+Drain workloads through the cluster before removing a worker. Check node registration again after cleanup. A [cloud rendezvous](../rendezvous/README.md) supplies only the SSH address, not the controller route or pod networking.

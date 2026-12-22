@@ -11,12 +11,12 @@ import (
 )
 
 // openSessionFile opens path through the no-follow guard, then applies the
-// session store's owner/mode policy. Session files hold gauntlet args
-// (possibly secrets) and steer dial, workdir and deploy-key deletion; save()
-// writes 0600 into a 0700 dir, so anything wider or foreign is not this
-// principal's record: ls/attach/rm must not act on a shape-valid file
-// (well-formed addr, user, workdir, deploy-key id) planted by another local
-// user. Load stats the open handle, so a swap after the check cannot widen it.
+// store's owner/mode policy. Session files hold gauntlet args (possibly
+// secrets) and steer dial, workdir and deploy-key deletion; save() writes
+// 0600 into a 0700 dir, so anything wider or foreign is not this principal's
+// record: ls/attach/rm must not act on a shape-valid file (well-formed addr,
+// user, workdir, deploy-key id) planted by another local user. Load stats
+// the open handle, so a swap after the check cannot widen it.
 func openSessionFile(path string) (*os.File, error) {
 	f, err := textbound.OpenNoFollowRegular(path)
 	if err != nil {

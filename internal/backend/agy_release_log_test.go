@@ -8,9 +8,8 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// A failed Release (broken tmux) must keep
-// the agy log: Status classifies Refused/Failed from it, and the caller
-// keeps the session for a retry.
+// A failed Release (broken tmux) must keep the agy log: Status classifies
+// Refused/Failed from it, and the caller keeps the session for a retry.
 func TestAgyReleaseFailureKeepsLog(t *testing.T) {
 	s := &session.Session{ID: "1207-150000"}
 	a := agy{}

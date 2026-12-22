@@ -141,17 +141,16 @@ func acquireTrustLock(target string) (*trustLock, error) {
 		}
 		// Break only when one unchanged lock file (full key, so a
 		// successor reusing the inode resets the window) has been observed
-		// for staleAfter of monotonic time, with or without identity. Not
-		// by mtime age: a wall-clock step or future-dated mtime would make
-		// a crashed lock look fresh or break a live one under its holder.
+		// for staleAfter of monotonic time, with or without identity. mtime
+		// is a version token, never an age: a wall-clock step or
+		// future-dated mtime would make a crashed lock look fresh or break
+		// a live one under its holder.
 		// A live holder ends inside staleAfter: a file read-modify-write is
 		// short, and network work under the lock runs under bound.
 		broken := false
 		if fi, serr := os.Stat(lockPath); serr == nil {
 			key := lockFileKey(fi)
 			if firstSeen.IsZero() || firstSeenKey != key {
-				// The same observed-window rule with or without identity:
-				// mtime is a version token, never an age.
 				firstSeen = lockNowTime()
 				firstSeenKey = key
 			} else if lockNowTime().Sub(firstSeen) > staleAfter {

@@ -6,9 +6,8 @@ import (
 	"testing"
 )
 
-// Key-path failures (doctor output is
-// shareable bug-report text) never carry the raw $HOME path, including via
-// the %w-wrapped os error.
+// Key-path failures (doctor output is shareable bug-report text) never
+// carry the raw $HOME path, including via the %w-wrapped os error.
 func TestKeyErrorsCollapseHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -28,11 +27,10 @@ func TestKeyErrorsCollapseHome(t *testing.T) {
 		if !strings.Contains(err.Error(), "~/.ssh/id_ed25519") {
 			t.Errorf("%s lost collapsed path: %v", name, err)
 		}
-		// RedactFSErr collapses ErrNotExist to the text "no such file" and
-		// drops the typed errno grain: pin that exact rendering, so
-		// unredacted (raw ".../no such file" path text) or over-redacted
-		// (bare "key unusable") output fails here instead of passing
-		// silently behind the no-leak checks.
+		// RedactFSErr renders ErrNotExist as "no such file", dropping the
+		// typed errno: pin that exact text, so unredacted (raw ".../no
+		// such file" path text) or over-redacted (bare "key unusable")
+		// output fails here instead of passing the no-leak checks.
 		if !strings.HasSuffix(err.Error(), "no such file") {
 			t.Errorf("%s(missing key) = %v, want redacted suffix %q", name, err, "no such file")
 		}

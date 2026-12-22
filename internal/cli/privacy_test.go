@@ -12,9 +12,9 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// Session Args are free-form gauntlet flags/values that may
-// carry personal data (paths, prompts, names), so ls does not print them; they
-// stay only in the 0600 session file.
+// Session Args are free-form gauntlet flags/values that may carry personal data
+// (paths, prompts, names), so ls does not print them; they stay only in the
+// 0600 session file.
 func TestListOmitsArgs(t *testing.T) {
 	dir := t.TempDir()
 	st := session.Store{Dir: dir}
@@ -47,8 +47,8 @@ func TestListOmitsArgs(t *testing.T) {
 	}
 }
 
-// doctor's usage error names the problem
-// without echoing the free-form gauntlet values the operator typed.
+// doctor's usage error names the problem without echoing the free-form gauntlet
+// values the operator typed.
 func TestDoctorUsageOmitsGauntletValues(t *testing.T) {
 	app := &App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 	err := app.doctor(context.Background(), []string{"--note", "Jane Q Public jane@example.com"})
@@ -63,8 +63,7 @@ func TestDoctorUsageOmitsGauntletValues(t *testing.T) {
 	}
 }
 
-// No dispatch/FlagSet usage error echoes free-form
-// argv (doctor's rule).
+// No dispatch/FlagSet usage error echoes free-form argv (doctor's rule).
 func TestUsageErrorsOmitArgv(t *testing.T) {
 	const secret = "Jane Q Public jane.qpublic@example.com"
 	app := &App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
@@ -97,9 +96,8 @@ func TestUsageErrorsOmitArgv(t *testing.T) {
 	}
 }
 
-// Rejecting a corrupt/manipulated
-// session file names the field problem without echoing stored values (Dir
-// names the user; User/Addr are peer-supplied).
+// Rejecting a corrupt/manipulated session file names the field problem without
+// echoing stored values (Dir names the user; User/Addr are peer-supplied).
 func TestSessionValidateOmitsStoredFields(t *testing.T) {
 	st := session.Store{Dir: t.TempDir()}
 	s := &session.Session{

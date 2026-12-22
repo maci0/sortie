@@ -8,10 +8,9 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// A plugin that breaks the
-// stdout contract and also exits non-zero must report both. "exit status 1"
-// alone sends the operator after the plugin's stderr while the invalid
-// response, the actual cause, is dropped.
+// A plugin that breaks the stdout contract and also exits non-zero must
+// report both. "exit status 1" alone sends the operator after the plugin's
+// stderr while the invalid response, the actual cause, is dropped.
 func TestProviderProtocolErrorSurvivesExitFailure(t *testing.T) {
 	writeStubProvider(t, "badjson", `
 printf 'not json\n'

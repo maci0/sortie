@@ -49,13 +49,13 @@ func TestStreamCmdRunsToCompletion(t *testing.T) {
 	}
 }
 
-// Cancelling the ctx mid-stream returns promptly
-// with context.Canceled, neither blocked on os.Stdin or the remote command
-// nor swallowed to nil (logs delegates to streamCmd, so this is its
-// propagation path). The remote command sleeps far past the cancel, so
-// only the ctx-close teardown ends it; `exec` makes the server process
-// the sleep itself, so the test server's kill-on-hangup reaps it instead
-// of orphaning a grandchild holding the output pipe.
+// Cancelling the ctx mid-stream returns promptly with context.Canceled, neither
+// blocked on os.Stdin or the remote command nor swallowed to nil (logs
+// delegates to streamCmd, so this is its propagation path). The remote command
+// sleeps far past the cancel, so only the ctx-close teardown ends it; `exec`
+// makes the server process the sleep itself, so the test server's
+// kill-on-hangup reaps it instead of orphaning a grandchild holding the output
+// pipe.
 func TestStreamCmdCancel(t *testing.T) {
 	app, s, _ := streamCmdFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())

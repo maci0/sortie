@@ -16,19 +16,17 @@ import (
 // The collapsed form joins with the platform separator, never hardcoded "/".
 func DisplayPath(p string) string {
 	if !utf8.ValidString(p) {
-		// Invalid UTF-8 (legal POSIX filenames) would pass SingleLine
-		// verbatim into shareable output as terminal garbage: replace
-		// invalid bytes with U+FFFD, then collapse home on the cleaned
-		// string.
+		// Invalid UTF-8 (legal in POSIX filenames) would pass SingleLine
+		// into shareable output as terminal garbage: replace invalid bytes
+		// with U+FFFD, then collapse home on the cleaned string.
 		p = strings.ToValidUTF8(p, "\ufffd")
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		// NFC on both sides: macOS reports $HOME in NFD while git/config
 		// may carry NFC (or the reverse), and a byte mismatch leaks the
 		// username-bearing path. Rel, not a home+"/" prefix: separators
-		// differ (Windows), a trailing separator on $HOME defeats a
-		// prefix, and a sibling like $HOME2 must not collapse (Rel yields
-		// ".." then).
+		// differ (Windows), a trailing separator on $HOME defeats a prefix,
+		// and a sibling like $HOME2 must not collapse (Rel yields "..").
 		np, nh := norm.NFC.String(p), norm.NFC.String(home)
 		if rel, err := filepath.Rel(nh, np); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			if rel == "." {
@@ -41,9 +39,9 @@ func DisplayPath(p string) string {
 	// lands in bug reports, so home components and embedded controls must
 	// not survive.
 	clean := filepath.Clean(p)
-	// Trailing two components by separator scan (no component slice).
-	// With fewer than two separators the whole cleaned path is kept (root
-	// "/" included).
+	// Trailing two components by separator scan (no component slice); with
+	// fewer than two separators the whole cleaned path is kept (root "/"
+	// included).
 	sep := string(filepath.Separator)
 	joined := clean
 	if idx := strings.LastIndex(clean, sep); idx > 0 {
@@ -57,7 +55,7 @@ func DisplayPath(p string) string {
 // RedactHome replaces a literal $HOME prefix inside free text (a git/tool
 // snippet naming a -C path) with ~/…, so a username-bearing home never
 // reaches a shareable error through a quoted snippet. Paths outside $HOME
-// are left as-is: DisplayPath's trailing-component collapse would lose the
+// stay as-is: DisplayPath's trailing-component collapse would lose the
 // diagnostic, and a non-home absolute path names no user.
 func RedactHome(s string) string {
 	home, err := os.UserHomeDir()
@@ -75,10 +73,10 @@ func RedactHome(s string) string {
 			continue
 		}
 		// Redact the NFC text: a peer tool may report home in NFD (macOS)
-		// while $HOME is NFC, and a byte match on either spelling misses the
-		// other (as in DisplayPath). redactHomeOnce keeps $HOME2 siblings. NFC
-		// is identity on NFC text, so the common case changes only the
-		// collapse.
+		// while $HOME is NFC, and a byte match on either spelling misses
+		// the other (as in DisplayPath). redactHomeOnce keeps $HOME2
+		// siblings. NFC is identity on NFC text, so the common case changes
+		// only the collapse.
 		return redactHomeOnce(ns, nh)
 	}
 	return s
@@ -115,11 +113,11 @@ func SyncDir(dir string) error {
 	return cerr
 }
 
-// MissingDirs lists the chain at or above dir that does not exist yet,
-// deepest first. Snapshot it before os.MkdirAll so the caller can fsync
-// the parent of every directory the create added: syncing only the
-// innermost dir leaves its own entry (and each new ancestor's) one power
-// loss from rolling back.
+// MissingDirs lists the not-yet-existing chain at or above dir, deepest
+// first. Snapshot it before os.MkdirAll so the caller can fsync the parent
+// of every directory the create added: syncing only the innermost dir
+// leaves its own entry (and each new ancestor's) one power loss from
+// rolling back.
 func MissingDirs(dir string) []string {
 	var missing []string
 	for d := filepath.Clean(dir); ; {
@@ -164,16 +162,16 @@ func redactHomeOnce(s, h string) string {
 		if rest == "" || strings.HasPrefix(rest, sep) || strings.HasSuffix(h, sep) {
 			b.WriteString(s[:i])
 			b.WriteByte('~')
-			// Exactly one separator, as DisplayPath renders it: $HOME
-			// concatenated with "/x" leaves "//" after a padded $HOME, and a
-			// padded match already ends with one.
+			// Exactly one separator, as DisplayPath renders it: a padded
+			// $HOME concatenated with "/x" leaves "//", and a padded match
+			// already ends with one.
 			s = strings.TrimLeft(rest, sep)
 			if s != "" {
 				b.WriteString(sep)
 			}
 			continue
 		}
-		// Sibling prefix: keep through the match untouched, search on.
+		// Sibling prefix: keep the match untouched, search on.
 		b.WriteString(s[:i+len(h)])
 		s = rest
 	}

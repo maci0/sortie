@@ -19,7 +19,7 @@ func TestFileKeyPubAndErr(t *testing.T) {
 		t.Errorf("FileKeyPubAndErr(missing) = %v, want cloud-VM guidance", err)
 	}
 	// Passphrase-protected key: ParsePrivateKey refuses it, and an agent holding it
-	// does not help a cloud VM (authFor offers the file only), so still a failure here.
+	// does not help a cloud VM (authFor offers the file only), so still a failure.
 	_, sk, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -49,9 +49,9 @@ func TestFileKeyPubAndErr(t *testing.T) {
 	if _, err := FileKeyPubAndErr(); err != nil {
 		t.Errorf("FileKeyPubAndErr(unencrypted) = %v, want nil", err)
 	}
-	// FileKeyPubAndErr derives the authorized line from the private key alone:
-	// no sibling .pub is read, so a stale/mismatched .pub can never make
-	// the VM authorize a different key than the client offers.
+	// FileKeyPubAndErr derives the authorized line from the private key alone,
+	// never the sibling .pub, so a stale/mismatched .pub cannot make the VM
+	// authorize a different key than the client offers.
 	pub, err := FileKeyPubAndErr()
 	if err != nil {
 		t.Fatalf("FileKeyPubAndErr = %v", err)

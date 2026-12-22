@@ -7,11 +7,11 @@ import (
 	"testing"
 )
 
-// Remote stderr reaches shareable errors (doctor output, bug reports).
-// Two guarantees: the command text (built by callers from workdir/args)
-// never rides in the error, and a local-$HOME spelling in the stderr
-// snippet collapses to ~/… (the ssh-backend case where both machines
-// share the /home/<user> spelling; gitrepo.GitCtx does the same locally).
+// Remote stderr reaches shareable errors (doctor output, bug reports), so
+// the command text (built by callers from workdir/args) never appears in the
+// error, and a local-$HOME spelling in the stderr snippet collapses to ~/…
+// (the ssh-backend case where both machines share the /home/<user>
+// spelling; gitrepo.GitCtx does the same locally).
 func TestOutputCtxRedactsHomeAndDropsCommand(t *testing.T) {
 	_, s := setup(t)
 	v, err := Dial(context.Background(), s)

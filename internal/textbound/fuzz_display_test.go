@@ -80,15 +80,15 @@ func FuzzDisplayPathAndRedactHome(f *testing.F) {
 		if strings.Contains(dp, home) || strings.Contains(dp, norm.NFD.String(home)) {
 			t.Fatalf("DisplayPath(%q) = %q, leaks home %q", in, dp, home)
 		}
-		// Non-home collapse keeps only the trailing two components.
-		// The oracle recomputes that collapse on the cleaned input and
-		// requires equality (after SingleLine): a substring check for
-		// early components false-fires when a dropped component's text
-		// equals a kept one (all-"a" paths). Home-collapsed output
-		// (~...) carries the full home-relative tail, so there the
-		// oracle is output[1:] == SingleLine(Rel(home, in)).
-		// DisplayPath output is display text, not a path: re-rendering
-		// "~/x" need not be idempotent, so no idempotence claim.
+		// Non-home collapse keeps only the trailing two components. The
+		// oracle recomputes that collapse on the cleaned input and requires
+		// equality (after SingleLine): a substring check for early
+		// components false-fires when a dropped component's text equals a
+		// kept one (all-"a" paths). Home-collapsed output (~...) carries
+		// the full home-relative tail, so there the oracle is
+		// output[1:] == SingleLine(Rel(home, in)). DisplayPath output is
+		// display text, not a path, so re-rendering "~/x" need not be
+		// idempotent.
 		if strings.HasPrefix(dp, "~") {
 			p2 := strings.ToValidUTF8(in, "�")
 			if rel, err := filepath.Rel(norm.NFC.String(home), norm.NFC.String(p2)); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+sep) {
@@ -116,10 +116,9 @@ func FuzzDisplayPathAndRedactHome(f *testing.F) {
 		if !utf8.ValidString(rh) && utf8.ValidString(in) {
 			t.Fatalf("RedactHome(valid %q) = %q, want valid UTF-8", in, rh)
 		}
-		// No boundary-delimited home occurrence may remain: every
-		// occurrence of the NFC home in the output must be a sibling
-		// (followed by a non-separator): the $HOME2 shape RedactHome
-		// deliberately keeps.
+		// No boundary-delimited home occurrence may remain: every NFC home
+		// occurrence in the output must be followed by a non-separator,
+		// the $HOME2 sibling shape RedactHome deliberately keeps.
 		for rest := norm.NFC.String(rh); ; {
 			i := strings.Index(rest, nh)
 			if i < 0 {

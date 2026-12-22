@@ -11,12 +11,11 @@ import (
 // TestResolveRestoredMovedRepo checks the restore path docs/recovery.md
 // promises: a state dir restored from a home backup onto a new machine
 // records the old absolute repo path, which no longer exists. Resolve by
-// path then misses, so the restored session must still be reachable from
-// the (re-cloned) repo at its new path (matched by GitHub repo identity,
-// newest first), while a different repo's session is never picked.
-// A live (existing) Dir that differs blocks the fallback: that is a real
-// different repo, not a restore, so the stat pass Resolve makes before
-// reading the remote must still see it.
+// path misses, so the restored session must be reachable from the
+// (re-cloned) repo at its new path (matched by GitHub repo identity, newest
+// first), while a different repo's session is never picked. A differing
+// live Dir blocks the fallback (a real different repo, not a restore), so
+// Resolve's stat pass before reading the remote must still see it.
 func TestResolveRestoredMovedRepo(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")

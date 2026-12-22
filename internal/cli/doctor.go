@@ -23,9 +23,9 @@ import (
 	"github.com/maci0/sortie/internal/vm"
 )
 
-// maxPubKeyBytes caps doctor's sibling .pub read: a public key is one short
-// line. The caller ignores the read error (losing only the mismatch
-// warning), so an oversized sibling reads as absent, not a doctor failure.
+// maxPubKeyBytes caps doctor's sibling .pub read: a public key is one short line.
+// The caller ignores the read error (losing only the mismatch warning), so an
+// oversized sibling reads as absent, not a doctor failure.
 const maxPubKeyBytes = 16 << 10
 
 // grokSortieAgents lists the live Grok agents sortie launched; tests swap it for a fixed list.
@@ -76,8 +76,8 @@ func (a *App) grokAgentChecks(ctx context.Context) []check {
 
 // doctor reports whether a run with these flags could start, without starting anything.
 func (a *App) doctor(ctx context.Context, args []string) error {
-	// Help anywhere before "--" (anyHelpArg): doctor has no operands that a
-	// -h could belong to.
+	// Help anywhere before "--" (anyHelpArg): doctor has no operand a -h could
+	// belong to.
 	if anyHelpArg(args) {
 		a.cmdHelp("doctor")
 		return nil
@@ -134,14 +134,14 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 			f.provider = foldBackendName(textbound.TrimEnvToken(provider))
 		}
 	}
-	// prepare's split: only gauntlet needs the token, microagent config and
-	// git identity; gauntlet and every grok launch need a clean repo.
+	// prepare's split: only gauntlet needs the token, microagent config and git
+	// identity; gauntlet and every grok launch need a clean repo.
 	gauntlet := f.profile == ""
 	needRepo := gauntlet || f.backend == "grok"
 	home, herr := textbound.HomeDir()
-	// With no home, the per-backend files below name no operator path: report
-	// the cause instead of probing an anchor (a planted file there would pass
-	// while a launch refuses), as the microagent config check does.
+	// With no home, the per-backend files below name no operator path: report the
+	// cause instead of probing an anchor (a planted file there would pass while a
+	// launch refuses), as the microagent config check does.
 	var homeErr error
 	if herr != nil {
 		homeErr = fmt.Errorf("home directory: %w", herr)
@@ -154,8 +154,8 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		}
 		return nil
 	}
-	// homeFile checks one of a backend's files under home; with no home it
-	// reports the cause rather than stat a cwd-relative path.
+	// homeFile checks one of a backend's files under home; with no home it reports
+	// the cause instead of statting a cwd-relative path.
 	homeFile := func(rel string) error {
 		if homeErr != nil {
 			return homeErr
@@ -197,8 +197,8 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	if f.backend == "ssh" && berr == nil {
 		wg.Go(func() { serverChecks = a.probeServer(ctx, b, all) })
 	}
-	// Cloud skips HasUsableKey's agent dial; one signer load serves both
-	// the SSH-key and derived-public-key checks.
+	// Cloud skips HasUsableKey's agent dial; one signer load serves both the SSH-key
+	// and derived-public-key checks.
 	var keyErr error
 	var derivedPub string
 	var derivedErr error
@@ -209,25 +209,24 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	} else {
 		keyErr = vm.HasUsableKey()
 	}
-	// cacheDir is a launch/update precondition (a relative XDG_CACHE_HOME
-	// fails there), so doctor checks it too; success names where downloads
-	// land.
+	// cacheDir is a launch/update precondition (a relative XDG_CACHE_HOME fails
+	// there), so doctor checks it too; success names where downloads land.
 	cache, cacheErr := cacheDir()
 	cacheName := "release cache dir"
 	if cacheErr == nil {
 		cacheName = "release cache dir " + textbound.DisplayPath(cache)
 	}
 	keyPath := vm.KeyPath()
-	// A relative SORTIE_SSH_KEY resolves against the cwd: report that in
-	// both key checks (as a launch does) instead of reading a cwd key.
+	// A relative SORTIE_SSH_KEY resolves against the cwd: report that in both key
+	// checks (as a launch does) instead of reading a cwd key.
 	if kerr := vm.KeyPathErr(); kerr != nil {
 		keyErr = kerr
 		derivedErr = kerr
 		derivedPub = ""
 	}
-	// auth() dials a relative SSH_AUTH_SOCK cwd-relative, the dependence
-	// KeyPathErr refuses for SORTIE_SSH_KEY: report it on the key line for
-	// ssh (cloud backends ignore the agent socket).
+	// auth() dials a relative SSH_AUTH_SOCK cwd-relative, the dependence KeyPathErr
+	// refuses for SORTIE_SSH_KEY: report it on the key line for ssh (cloud backends
+	// ignore the agent socket).
 	if !cloud {
 		if serr := vm.AgentSockErr(); serr != nil && keyErr == nil {
 			keyErr = serr
@@ -238,9 +237,9 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		{name: "SSH key " + textbound.DisplayPath(keyPath), err: keyErr},
 	}
 	if gauntlet {
-		// A default microagent config with no home names no operator file:
-		// report the cause instead of probing the temp-dir anchor (a planted
-		// file there would pass while a launch refuses).
+		// A default microagent config with no home names no operator file: report
+		// the cause instead of probing the temp-dir anchor (a planted file there
+		// would pass while a launch refuses).
 		microCfg, microErr := microagentConfig()
 		if microErr == nil {
 			microErr = checkMicroagentConfig(microCfg)
@@ -286,9 +285,9 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 
 	checks = append(checks, check{name: "backend", err: berr})
 	if cloud {
-		// Derive the public half from the private key, as prepare does, so a
-		// bad key FAILs here rather than yielding an undialable VM; the check
-		// is named after the private key prepare validates.
+		// Derive the public half from the private key, as prepare does, so a bad
+		// key FAILs here instead of yielding an undialable VM. The check is named
+		// after the private key prepare validates.
 		var pubErr error
 		var derived string
 		if derivedErr != nil {
@@ -297,9 +296,9 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 			derived, pubErr = backend.ValidatePubKey(derivedPub, keyPath)
 		}
 		checks = append(checks, check{name: "public key (derived from " + textbound.DisplayPath(keyPath) + ")", err: pubErr})
-		// A mismatched sibling .pub warns, never fails: prepare ignores it,
-		// but other tools (ssh-agent, installers) read it and a stale one
-		// misleads hand checks.
+		// A mismatched sibling .pub warns, never fails: prepare ignores it, but
+		// other tools (ssh-agent, installers) read it and a stale one misleads
+		// hand checks.
 		if pubErr == nil {
 			if b2, sibErr := textbound.ReadCappedFile(keyPath+".pub", maxPubKeyBytes); sibErr == nil {
 				if sibling, serr := backend.ValidatePubKey(string(b2), keyPath); serr == nil && sibling != derived {
@@ -378,8 +377,8 @@ func (a *App) reportDoctor(ctx context.Context, name string, checks []check) err
 			fmt.Fprintln(a.Out)
 		}
 	}
-	// An interrupt during a probe (token, git, server) is not a failed
-	// check: return it so Main reports interrupted (130), not exit 1.
+	// An interrupt during a probe (token, git, server) is not a failed check:
+	// return it so Main reports interrupted (130), not exit 1.
 	if err := ctx.Err(); err != nil {
 		return err
 	}

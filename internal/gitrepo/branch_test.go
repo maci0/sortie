@@ -6,8 +6,8 @@ import "testing"
 // becomes a remote `clone --branch` / checkout word: a leading '-' would be
 // read as a git option there (including --upload-pack= command execution),
 // and ref-format violations must be refused at Check, before any session or
-// remote command is built. These cases pin both directions: valid shapes
-// Check must accept and dangerous shapes it must refuse.
+// remote command is built. Cases pin valid shapes Check must accept and
+// dangerous shapes it must refuse.
 func TestValidBranch(t *testing.T) {
 	t.Parallel()
 	valid := []string{"main", "feature/x", "release-1.2", "fix_bug", "a.b", "v1.0.0", "user/topic-name_1", "\u00a0lead"}
@@ -37,8 +37,7 @@ func TestValidBranch(t *testing.T) {
 			t.Errorf("ValidBranch(%q) = true, want false", name)
 		}
 	}
-	// Transition points: the boundary between valid and invalid is exactly
-	// one character or suffix.
+	// Transition points: valid and invalid differ by one character or suffix.
 	for _, tc := range []struct {
 		name string
 		want bool

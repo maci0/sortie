@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-// Production lockTimeout must
-// exceed staleAfter, else a waiter's deadline fires before any lock can be
-// observed stale and a crashed holder's lock blocks every later launch.
+// Production lockTimeout must exceed staleAfter, else a waiter's deadline
+// fires before any lock can be observed stale and a crashed holder's lock
+// blocks every later launch.
 func TestTrustLockProductionBoundsAllowRecovery(t *testing.T) {
 	if lockTimeout <= staleAfter {
 		t.Fatalf("production lockTimeout %s must exceed staleAfter %s (stale-break unreachable otherwise)", lockTimeout, staleAfter)

@@ -243,26 +243,26 @@ vuln:
 
 # check runs cheap lint (gofmt, vet, shellcheck, ...) first so failures stop in seconds.
 # Nightly CI and release gate race separately (~14s here vs ~6s plain; see `race`).
-# Limit gofmt -s to cmd/ and internal/: `gofmt -s -l .` picks up generated files
+# gofmt -s covers only cmd/ and internal/: `gofmt -s -l .` picks up generated files
 # elsewhere and could fail a second `make check` on a clean tree. TEST_TMP keeps
 # test TMPDIR outside the tree.
-# Use plain `go vet ./...` here and per GOOS in ci.yml cross. Naming an analyzer
+# Plain `go vet ./...` here and per GOOS in ci.yml cross: naming an analyzer
 # (e.g. -composites) disables unnamed defaults, including printf, stringintconv
 # and copylocks. composites (unkeyed cross-package literals) and unusedresult are defaults.
 # `go fix -diff` fails on suggested rewrites (errorsastype, stringsseq, slicescontains,
-# minmax, rangeint, ...). Apply `go fix ./...` with Makefile GOFLAGS/tags. Conflicting
-# fixes on one node (e.g. stringsseq vs slicescontains on a Split loop) fail with
-# "fixes skipped" on stderr and no diff; rewrite the loop by hand in one form.
+# minmax, rangeint, ...); apply them with `go fix ./...` under the Makefile GOFLAGS/tags.
+# Conflicting fixes on one node (e.g. stringsseq vs slicescontains on a Split loop) fail
+# with "fixes skipped" on stderr and no diff; rewrite the loop by hand in one form.
 # `go mod tidy -diff` catches stale requirements or missing sums in go.mod/go.sum
 # after weekly dependabot bumps, even when readonly builds pass.
 # PYTHONWARNINGS=error fails on ResourceWarning, SyntaxWarning, DeprecationWarning, etc.
 # shellcheck runs at -S style (strictest; default is warning) plus the optional checks the
 # tree passes: masked-return and set-e-suppression catch real defects, the rest is
-# hygiene. One flag list covers every shell file in the tree (internal/remote/*.sh and
-# scripts/*.sh). check-unassigned-uppercase and require-double-brackets run in a second
-# shellcheck over scripts/*.sh only: run.sh/setup.sh read vars rendered into the sourced
-# vars file, and they (bash) use [ throughout. In #!/bin/sh
-# require-double-brackets does not fire, so it gates a future bash-style edit.
+# hygiene. One flag list covers every shell file (internal/remote/*.sh, scripts/*.sh).
+# check-unassigned-uppercase and require-double-brackets run in a second pass over
+# scripts/*.sh only: run.sh/setup.sh (bash) read vars from the sourced vars file and use
+# [ throughout. require-double-brackets does not fire in #!/bin/sh, so it gates a future
+# bash-style edit.
 # require-variable-braces stays off (fails on this tree: mass style rewrite).
 # add-default-case: every case has an explicit *) arm (empty for fall-through), so a new
 # case without one fails. --norc keeps a stray .shellcheckrc (local or $HOME) from

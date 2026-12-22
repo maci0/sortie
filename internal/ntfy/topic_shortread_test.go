@@ -6,12 +6,11 @@ import (
 	"testing"
 )
 
-// A short or erroring entropy reader makes
-// NewTopicFrom error, never degrade to an all- or partly-zero topic. The
-// topic is the only secret guarding the tailcat address report
-// (THREAT_MODEL T2): sortie-000...0 is guessable, letting anyone post a fake
-// address ahead of the VM. topic_test.go covers only short bytes readers;
-// this pins a failing reader.
+// A short or erroring entropy reader makes NewTopicFrom error, never degrade
+// to an all- or partly-zero topic. The topic is the only secret guarding the
+// tailcat address report (THREAT_MODEL T2): sortie-000...0 is guessable,
+// letting anyone post a fake address ahead of the VM. topic_test.go covers
+// only short bytes readers; this pins a failing reader.
 func TestNewTopicFromShortReader(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

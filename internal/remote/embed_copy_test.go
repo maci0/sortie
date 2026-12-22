@@ -7,12 +7,11 @@ import (
 	"testing"
 )
 
-// Setup()/Run() promise a copy so no caller can
-// mutate the embedded bytes other uploaders share (remote.go). Mutating a
+// Setup()/Run() return a copy so no caller can mutate the embedded bytes
+// other uploaders share (remote.go): with the shared backing array, one
+// launch's Vars-templating would corrupt every later upload. Mutating a
 // returned slice must not change a later call, and the bytes must be the
-// embedded scripts (a shebang-led, multi-KiB script, not an empty stub):
-// returning the shared backing array would let one launch's
-// Vars-templating corrupt every later upload.
+// embedded scripts (shebang-led, multi-KiB, not an empty stub).
 func TestSetupRunReturnCopies(t *testing.T) {
 	t.Parallel()
 	for name, get := range map[string]func() []byte{"Setup": Setup, "Run": Run} {

@@ -31,9 +31,9 @@ func TestMissingDirs(t *testing.T) {
 	}
 }
 
-// The first save into a store dir whose
-// parents do not exist yet must still land a loadable session with the
-// tightened modes: the path the ancestor fsyncs in save() protect.
+// The first save into a store dir whose parents do not exist yet must land
+// a loadable session with the tightened modes: the path save()'s ancestor
+// fsyncs protect.
 func TestSaveCreatesNestedStore(t *testing.T) {
 	t.Parallel()
 	st := Store{Dir: filepath.Join(t.TempDir(), "state", "sortie")}
@@ -65,11 +65,10 @@ func TestSaveCreatesNestedStore(t *testing.T) {
 	}
 }
 
-// TestMissingDirsChainShape pins the first-save chain: the store dir
-// itself is in the list, so save() syncs it in its parent. Skipping
-// it leaves the store dir's own entry unsynced, so a power loss can roll
-// an acked first session back to "no store dir at all" after the
-// launch provisioned a machine and a deploy key.
+// TestMissingDirsChainShape pins the first-save chain: the store dir itself
+// is in the list, so save() syncs it in its parent. Otherwise its entry
+// stays unsynced, and power loss can roll an acked first session back to
+// "no store dir at all" after the launch provisioned a machine and deploy key.
 func TestMissingDirsChainShape(t *testing.T) {
 	t.Parallel()
 	parent := t.TempDir()

@@ -14,13 +14,13 @@ import (
 // boundary between operator/session-controlled strings (repo, branch, git
 // identity, workdir, forwarded gauntlet args) and the login shell that
 // sources the rendered vars file on the machine. A quoting miss is remote
-// command execution by a crafted branch name, git identity, or gauntlet
-// argument, so the harness crosses the real trust boundary: it renders,
-// runs the output under bash with a fixed probe, and requires every
-// variable and argument to come back byte-identical (after Path's
-// documented ~ expansion). Any breakout changes a value, the value count,
-// or the output, all asserted. Quote is POSIX single-quoting, valid in
-// both bash and zsh; bash is the in-tree oracle (see TestRunScript).
+// command execution by a crafted branch name, git identity or gauntlet
+// argument, so the harness crosses the real trust boundary: it runs the
+// rendered output under bash with a fixed probe and requires every
+// variable and argument back byte-identical (after Path's documented ~
+// expansion). A breakout changes a value, the value count or the output,
+// all asserted. Quote is POSIX single-quoting, valid in bash and zsh;
+// bash is the in-tree oracle (see TestRunScript).
 func FuzzRenderVarsQuoting(f *testing.F) {
 	machineOnly(f)
 	add := func(id, dir, repo, branch, workdir, gn, ge, release, a1, a2 string, have, keep, cloud bool) {
@@ -105,10 +105,10 @@ func FuzzRenderVarsQuoting(f *testing.F) {
 // FuzzQuoteAndRender fuzzes Quote/Path/Vars.Render, the shell-quoting boundary
 // for every value a session sends to the remote login shell. Vars values come
 // from CLI flags, a cloned repo's branch name, git config and the on-disk
-// session file, so a quoting miss is remote command injection. The oracle
-// is real bash (like TestRenderRoundTripThroughBash): the rendered vars are
-// sourced and every field must come back byte-identical, with ~ / ~/ expanded
-// to $HOME exactly as Path promises and no injected file created.
+// session file, so a quoting miss is remote command injection. The oracle is
+// real bash (like TestRenderRoundTripThroughBash): every sourced field must
+// come back byte-identical, ~ and ~/ expanded to $HOME exactly as Path
+// promises, and no injected file created.
 func FuzzQuoteAndRender(f *testing.F) {
 	for _, s := range []string{
 		"plain",

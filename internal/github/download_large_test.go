@@ -13,8 +13,8 @@ import (
 )
 
 // A large error body is drained (bounded) for connection reuse like the
-// other clients, but the surfaced snippet stays capped: the full body
-// must not ride into the error string or memory.
+// other clients, but the snippet stays capped: the full body must not
+// reach the error string or memory.
 func TestDownloadStatusErrorLargeBodyTruncated(t *testing.T) {
 	big := strings.Repeat("e", 1<<20)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

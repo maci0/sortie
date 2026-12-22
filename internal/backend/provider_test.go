@@ -216,10 +216,9 @@ func TestProviderRejectsBadResponses(t *testing.T) {
 	}
 }
 
-// A retry of Provision on a session that
-// already records the handle and address is a no-op. Asking the plugin again
-// would start a second machine that s.Agent no longer names, so nothing could
-// release it.
+// A retry of Provision on a session that already records the handle and
+// address is a no-op. Asking the plugin again would start a second machine
+// that s.Agent no longer names, so nothing could release it.
 func TestProviderProvisionRerunConverges(t *testing.T) {
 	calls := filepath.Join(t.TempDir(), "calls.txt")
 	hk := genTestPubKey(t)
@@ -257,9 +256,9 @@ esac
 	}
 }
 
-// Without a recorded address the
-// plugin is asked again, and the request names the same logical operation so a
-// conforming plugin can return the machine it already made.
+// Without a recorded address the plugin is asked again, and the request names
+// the same logical operation so a conforming plugin can return the machine it
+// already made.
 func TestProviderProvisionReplayKeepsSessionID(t *testing.T) {
 	reqs := filepath.Join(t.TempDir(), "reqs")
 	writeStubProvider(t, "replaybox", `

@@ -17,7 +17,7 @@ const StaleTempMaxAge = time.Hour
 // PruneStaleTemps removes regular files directly inside dir whose names
 // match pattern (a filepath.Match pattern for one package's os.CreateTemp
 // names) and whose mtime is older than maxAge. It covers what a deferred
-// os.Remove cannot: SIGKILL, power loss, or a panic past the defer strands
+// os.Remove cannot: SIGKILL, power loss or a panic past the defer strands
 // the temp, and stranded pull bundles (up to 2 GiB) or salvaged logs (up to
 // 256 MiB) accumulate in a directory nothing revisits.
 //
@@ -26,9 +26,9 @@ const StaleTempMaxAge = time.Hour
 // symlinks), and only past maxAge; a live publisher's temp is far younger.
 // A hung publisher older than maxAge loses its temp and its publish fails
 // loudly, the accepted trade for a bounded directory. Best-effort: a missing
-// dir or failed remove (racing sweep, permissions) is ignored; the next
-// sweep retries. Callers sweep before creating their own temp, so a sweep
-// never removes the caller's live file.
+// dir or failed remove (racing sweep, permissions) is ignored until the next
+// sweep. Callers sweep before creating their own temp, so a sweep never
+// removes the caller's live file.
 func PruneStaleTemps(dir, pattern string, maxAge time.Duration) {
 	PruneStaleTempsAt(dir, pattern, maxAge, time.Now())
 }

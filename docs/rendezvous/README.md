@@ -29,6 +29,6 @@ The interface is `backend.Rendezvous` (`internal/backend/rendezvous.go`): `postC
 
 ## If launch stalls
 
-`sortie doctor --all --profile=shell` checks local prerequisites. Git ref launch preflight also verifies repository visibility. The default address wait is ten minutes. Check provider provisioning and bootstrap output first, then the selected channel's prerequisites. A missing address precedes SSH and profile startup. A failure after SSH connects belongs to machine setup or the workload. Keep topics, address reports and raw session records private.
+`sortie doctor --all --profile=shell` checks local prerequisites. Git ref launch preflight also verifies repository visibility. The default address wait is ten minutes. Check provider provisioning and bootstrap output first, then the selected channel's prerequisites. A missing address stops the launch before SSH and profile startup; a failure after SSH connects belongs to machine setup or the workload. Keep topics, address reports and raw session records private.
 
 Check `sortie ps` before starting another VM. On Grok, `sortie recover --scan` lists untracked agents. Follow [recovery](../recovery.md) if cancellation left resources behind. `sortie keepalive` works on existing sessions and does not repair an incomplete address exchange.

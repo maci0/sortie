@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-// SSH copies stdout/stderr from separate
-// goroutines onto one sink, and resumeWhile writes Err from its loop
-// goroutine while streamCmd copies; errWriter/writeErrLocked must
-// serialize a non-goroutine-safe sink (bytes.Buffer) under -race.
+// SSH copies stdout/stderr from separate goroutines onto one sink, and
+// resumeWhile writes Err from its loop goroutine while streamCmd copies;
+// errWriter/writeErrLocked must serialize a non-goroutine-safe sink
+// (bytes.Buffer) under -race.
 func TestConcurrentErrWriter(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
@@ -33,9 +33,9 @@ func TestConcurrentErrWriter(t *testing.T) {
 	}
 }
 
-// writeErrLocked is reached from
-// resumeWhile's goroutine, where a panic ends the process; an App with no
-// Err (which errWriter discards) must discard the warning too.
+// writeErrLocked is reached from resumeWhile's goroutine, where a panic ends
+// the process; an App with no Err (which errWriter discards) must discard the
+// warning too.
 func TestConcurrentErrWriterNilSink(t *testing.T) {
 	t.Parallel()
 	a := &App{Out: &bytes.Buffer{}}
@@ -44,10 +44,10 @@ func TestConcurrentErrWriterNilSink(t *testing.T) {
 	a.reconnecting(errors.New("lost"))
 }
 
-// attach/ssh run resumeWhile (its loop
-// goroutine writes Err under writeMu) beside vm.Attach's reconnecting
-// callback; reconnecting/step must take the same lock, else they race a
-// non-goroutine-safe sink and interleave notices under -race.
+// attach/ssh run resumeWhile (its loop goroutine writes Err under writeMu)
+// beside vm.Attach's reconnecting callback; reconnecting/step must take the
+// same lock, else they race a non-goroutine-safe sink and interleave notices
+// under -race.
 func TestConcurrentReconnectNotice(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer

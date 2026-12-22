@@ -11,9 +11,9 @@ import (
 
 // TestDisplayPathPortable pins the home collapse on the claimed platforms:
 // a trailing separator on $HOME, a sibling dir sharing the home prefix, and
-// a relative path must all render without leaking the username, and a path
-// under home must collapse via the platform separator (not a hardcoded "/"
-// prefix, which never matches Windows-style separators).
+// a relative path must render without leaking the username, and a path
+// under home must collapse via the platform separator (a hardcoded "/"
+// prefix never matches Windows-style separators).
 func TestDisplayPathPortable(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("windows separators differ; logic is exercised via filepath.Rel on POSIX CI")
@@ -28,8 +28,8 @@ func TestDisplayPathPortable(t *testing.T) {
 		filepath.Join(home+"2", "key"):                 "2/key", // sibling: trailing components only
 		filepath.Join(filepath.Dir(home), "elsewhere"): "elsewhere",
 	}
-	// sibling expectation: filepath.Rel fails "..", fallback keeps last two
-	// components of the cleaned path; compute it rather than hardcode.
+	// sibling: filepath.Rel gives a ".." path, so the fallback keeps the
+	// cleaned path's last two components; computed, not hardcoded.
 	sib := filepath.Join(home+"2", "key")
 	parts := strings.Split(filepath.Clean(sib), string(filepath.Separator))
 	cases[sib] = strings.Join(parts[len(parts)-2:], "/")
@@ -51,15 +51,14 @@ func TestDisplayPathPortable(t *testing.T) {
 	}
 }
 
-// A missing home never yields a
-// cwd-relative ".ssh/id_ed25519" (which would silently use a key planted in
-// the launch directory).
+// A missing home never yields a cwd-relative ".ssh/id_ed25519", which would
+// silently use a key planted in the launch directory.
 func TestKeyPathNoHomeNotCwdRelative(t *testing.T) {
 	t.Setenv("HOME", "")
 	t.Setenv("SORTIE_SSH_KEY", "")
 	if runtime.GOOS != "windows" {
-		// os.UserHomeDir may resolve via passwd despite empty HOME on some
-		// setups; only assert the not-relative invariant when it cannot.
+		// os.UserHomeDir may resolve via passwd despite an empty HOME;
+		// assert the not-relative invariant only when it cannot.
 		if h, err := textbound.HomeDir(); err == nil || h != "" {
 			t.Skip("passwd home available")
 		}

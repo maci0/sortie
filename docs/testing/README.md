@@ -104,7 +104,7 @@ registration or profile side effects.
 
 ### Budgets and recovery
 
-By default, one worker attempts up to four cases. It
+By default, one worker attempts up to four cases and
 stops on the first failure, including failed cleanup. Each case has 900
 seconds for launch and its check, plus 120 reserved seconds for cleanup.
 `--max-cases`, `--case-seconds`, `--cleanup-seconds` and `--total-seconds`
@@ -118,8 +118,8 @@ The launcher uses `--keep` for verification. On success,
 failure, SIGINT or SIGTERM, the runner attempts removal by the exact IDs
 recorded in that case, including records written before a failed launch.
 It retries a failed removal once within the cleanup budget. Private command
-logs and recovery state remain in the new artifacts directory. Keep that
-directory private.
+logs and recovery state remain in the new artifacts directory; keep it
+private.
 
 A process or provider failure can leave resources that outlive the runner,
 especially if the process dies before recording an ID or loses access to the

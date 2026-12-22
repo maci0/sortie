@@ -6,8 +6,8 @@ import (
 )
 
 // A Geekbench step that fails with an error other than
-// the ones it raises itself is named in errors like any other step, so the workload metrics
-// measured before it still print instead of ending the run with a traceback and no report line.
+// its own is named in errors like any other step, so the workload metrics measured before it
+// still print instead of a traceback and no report line.
 func TestBenchGeekbenchFailureKeepsTheReport(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("bench profile runs only on Linux x86_64")
@@ -93,9 +93,9 @@ assert handler.redirect_request(req, None, 302, "Found", {}, url).full_url == ur
 	probePython(t, "Geekbench redirect", nil, probe)
 }
 
-// Geekbench 6.7.1 crashes in Object Detection at the kernel default of 65530 memory maps. The
-// run raises a lower vm.max_map_count for its duration and restores it. An unlicensed run
-// prints only its result URL, which is a result; a licensed run must print both scores.
+// Geekbench 6.7.1 crashes in Object Detection at the kernel default of 65530 memory maps, so
+// the run raises a lower vm.max_map_count for its duration and restores it. An unlicensed run
+// printing only its result URL has a result; a licensed run must print both scores.
 func TestBenchGeekbenchMapCountAndScores(t *testing.T) {
 	const probe = `import os, sys
 sys.path.insert(0, sys.argv[1])

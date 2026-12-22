@@ -7,8 +7,8 @@ import (
 
 // A checksums file whose hash/name separator is a Unicode space (NBSP
 // from a Windows editor/clipboard round-trip) must still verify: the
-// separator scan is by rune, not a search for ASCII space, which misses
-// the line entirely and reports "no checksum".
+// separator scan is by rune; a search for ASCII space misses the line
+// and reports "no checksum".
 func TestChecksumForUnicodeSpaceSeparator(t *testing.T) {
 	t.Parallel()
 	sum := strings.Repeat("ab", 32)

@@ -10,8 +10,8 @@ import (
 	"github.com/maci0/sortie/internal/textbound"
 )
 
-// doctor's sibling .pub read is
-// bounded; an oversized sibling reads as absent (error), not buffered.
+// doctor's sibling .pub read is bounded; an oversized sibling reads as absent
+// (error), not buffered.
 func TestReadSmallPubBoundsSiblingRead(t *testing.T) {
 	t.Parallel()
 	p := filepath.Join(t.TempDir(), "id.pub")

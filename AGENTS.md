@@ -22,12 +22,12 @@ Fix failing code. Never weaken `make check`.
 
 ### Documentation
 
-Whenever you touch Markdown, other documentation, comments or docstrings, review the entire file.
+Touching any Markdown file, comment or docstring means reviewing the whole file against these rules:
 
-- Use the fewest clear words that preserve meaning, technical precision and intent. Cut repetition and unnecessary qualifiers. Merge overlapping rules only if scope and precedence stay intact.
-- Preserve every constraint, invariant, requirement, prohibition, exception, verification step, path, command, reference, status and decision. Add no assumptions.
-- Leave behavior, functional code and machine-readable text (`//go:`, `// Output:`, `# shellcheck`, strings, heredocs) unchanged.
-- `docs/provenance.md` is append-only. Apply these rules to new rows and never edit existing rows.
+- Fewest clear words with the same meaning, precision and intent. Cut redundancy, qualifiers and verbose phrasing. Merge overlapping statements only if meaning, scope and precedence stay intact.
+- Keep every constraint, invariant, requirement, prohibition, exception, verification step, path, command, reference, status and decision. Add no assumptions, weaken no requirement, drop no actionable fact.
+- Leave behavior, code and machine-read text unchanged: `//go:`, `// Output:`, `# shellcheck`, shebangs, strings, heredocs and Markdown code blocks. Rename a heading only with every link to its anchor.
+- Never edit generated `docs/cli.md` (`make reference`), released `## X.Y.Z` CHANGELOG sections or existing `docs/provenance.md` rows (append-only); new rows follow these rules.
 
 ### Commands and profiles
 

@@ -113,11 +113,11 @@ func (s *Server) serve(conn net.Conn, cfg *ssh.ServerConfig) {
 		return
 	}
 	go ssh.DiscardRequests(reqs) // answers keepalives with false, which still counts as alive
-	// done closes when the client disconnects (chans exhausted); session
-	// kill watchers key off it because per-channel reqs is not closed
-	// promptly on hangup. Without it a session waiting on its child would
-	// deadlock cleanup (the child keeps writing to a channel nobody closes);
-	// real sshd kills the child on hangup, so the double must too.
+	// done closes when the client disconnects (chans exhausted). Session
+	// kill watchers use it because per-channel reqs does not close promptly
+	// on hangup; without it a session waiting on its child would deadlock
+	// cleanup (the child keeps writing to a channel nobody closes). Real
+	// sshd kills the child on hangup, so the double must too.
 	done := make(chan struct{})
 	var wg sync.WaitGroup
 	var acceptWg sync.WaitGroup
@@ -157,12 +157,11 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan
 		cmd.Env = []string{"HOME=" + s.Home, "PATH=" + os.Getenv("PATH"), "SHELL=/bin/bash"}
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = ch, ch, ch.Stderr()
 		setPgid(cmd)
-		// Kill the child when the channel closes, like sshd on hangup. Group
-		// kill: a grandchild inherits ch as stdout/stderr, and killing only
-		// bash leaves it pinning the copy goroutines (and Wait) past the
-		// hangup.
-		// killMu orders the kill against cmd.Wait: a watcher woken by a hangup
-		// can run after Wait reaped the child, and the kernel may already have
+		// Kill the child's group when the channel closes, like sshd on
+		// hangup: a grandchild inherits ch as stdout/stderr, so killing only
+		// bash leaves it pinning the copy goroutines (and Wait).
+		// killMu orders the kill against cmd.Wait: a hangup-woken watcher can
+		// run after Wait reaped the child, when the kernel may already have
 		// handed the pid (or its process group) to another process.
 		var killMu sync.Mutex
 		reaped := false
@@ -203,11 +202,11 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan
 			wg.Wait()
 		}
 		if err != nil {
-			// 255 is the status of a command that reported none, as sshd
-			// sends it. ExitCode is -1 for a signal-killed command and can
-			// exceed a byte on Windows; converting that straight to the
-			// wire's uint32 field would report 4294967295, a status no
-			// shell produces and sortie's client refuses to exit with.
+			// sshd sends 255 for a command that reported no status.
+			// ExitCode is -1 for a signal-killed command and can exceed a
+			// byte on Windows; converting -1 straight to the wire's uint32
+			// field would report 4294967295, which no shell produces and
+			// sortie's client refuses to exit with.
 			status = 255
 			if ee, ok := errors.AsType[*exec.ExitError](err); ok {
 				if code := ee.ExitCode(); code >= 0 && code <= 255 {

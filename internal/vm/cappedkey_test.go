@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-// TestReadCappedKeyBoundsKeyReads pins the bound on private-key reads:
-// Dial reads the key on every probe, so an oversized/corrupt key file
-// must fail fast instead of buffering whole before ParsePrivateKey.
+// TestReadCappedKeyBoundsKeyReads pins the private-key read bound: Dial
+// reads the key on every probe, so an oversized/corrupt key file must fail
+// fast instead of buffering whole before ParsePrivateKey.
 func TestReadCappedKeyBoundsKeyReads(t *testing.T) {
 	t.Parallel()
 	p := filepath.Join(t.TempDir(), "id")

@@ -12,12 +12,11 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// The follow-up POST lands
-// server-side but its reply is dropped. Resume re-reads status and, the
-// agent reporting Running, adopts the landed follow-up (resumed=true,
-// one send) instead of returning the RPC error, after which a poll could
-// send a duplicate. A genuine send failure (status still Finished) still
-// errors and allows a retry send.
+// The follow-up POST lands server-side but its reply is dropped. Resume
+// re-reads status and, the agent reporting Running, adopts the landed
+// follow-up (resumed=true, one send) instead of returning the RPC error,
+// after which a poll could send a duplicate. A genuine send failure (status
+// still Finished) still errors and allows a retry send.
 func TestGrokResumeLostResponseAdoptsOnce(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	var followups atomic.Int32
@@ -58,9 +57,8 @@ func TestGrokResumeLostResponseAdoptsOnce(t *testing.T) {
 	}
 }
 
-// A send that never landed (status
-// still Finished on the reconcile read) keeps the error, so the caller
-// warns and a later poll retries the send.
+// A send that never landed (status still Finished on the reconcile read)
+// keeps the error, so the caller warns and a later poll retries the send.
 func TestGrokResumeSendFailureStillErrors(t *testing.T) {
 	for _, status := range []string{"FINISHED", "ERROR", "ARCHIVED"} {
 		t.Run(status, func(t *testing.T) {

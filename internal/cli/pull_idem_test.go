@@ -8,11 +8,11 @@ import (
 	"time"
 )
 
-// Pulling the same uncommitted work twice leaves the
-// same wip commit. git defaults the committer date to now, so without a
-// fixed one (pinned via the environment, like the author date) each rerun
-// mints a commit, moving the ref under the user and making rm's "already
-// pulled" object check chase a moving hash.
+// Pulling the same uncommitted work twice leaves the same wip commit. git
+// defaults the committer date to now, so without a fixed one (pinned via the
+// environment, like the author date) each rerun mints a commit, moving the ref
+// under the user and making rm's "already pulled" object check chase a moving
+// hash.
 func TestPullRerunSameWip(t *testing.T) {
 	f := newFixture(t)
 	repo := filepath.Join(f.remoteD, "repo")

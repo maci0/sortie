@@ -68,11 +68,10 @@ func TestSaveRejectsCraftedFields(t *testing.T) {
 	}
 }
 
-// The acceptance side of the crafted-topic/version rows above: a topic
-// in ntfy.NewTopicFrom's exact shape and a version at the 64-byte bound
-// must round-trip, or tightening ntfy.ValidTopic/validVersion to reject
-// everything would pass the rejection tests while breaking every real
-// cloud session's Load.
+// The acceptance side of the crafted-topic/version rows above: a topic in
+// ntfy.NewTopicFrom's exact shape and a version at the 64-byte bound must
+// round-trip, or a ntfy.ValidTopic/validVersion rejecting everything would
+// pass the rejection tests while breaking every real cloud session's Load.
 func TestValidTopicAndVersionRoundTrip(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
 	s := &Session{

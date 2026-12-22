@@ -7,9 +7,8 @@ import (
 	"testing"
 )
 
-// --force may drop machine-only commits,
-// but durable evidence of what was destroyed outlives the session file, and
-// the wipe happens.
+// --force may drop machine-only commits, but durable evidence of what was
+// destroyed outlives the session file, and the wipe happens.
 func TestRemoveForceRecordsDroppedWork(t *testing.T) {
 	f := newFixture(t)
 	if err := f.run("rm", "--force", f.s.ID); err != nil {

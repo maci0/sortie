@@ -6,13 +6,12 @@ import (
 	"time"
 )
 
-// hasControl deliberately lets variation selectors through so an emoji
-// branch ("✈️" = U+2708 U+FE0F) stays valid, but a login user/agent is an
-// identifier dial parses with parseHost, which refuses any VS-bearing
-// user. "bo️" (bo + U+FE0F, invisible in most renderers yet a different
-// string from "bo") would load and fail only at dial time. validate must
-// refuse VS in user/agent at ingestion while still accepting them in
-// branch/dir (emoji names).
+// hasControl lets variation selectors through so an emoji branch ("✈️" =
+// U+2708 U+FE0F) stays valid, but dial parses a login user/agent with
+// parseHost, which refuses any VS-bearing user. "bo️" (bo + U+FE0F,
+// invisible in most renderers yet distinct from "bo") would load and fail
+// only at dial time. validate must refuse VS in user/agent at ingestion
+// while still accepting them in branch/dir (emoji names).
 func TestValidateRejectsVariationSelectorUserAgent(t *testing.T) {
 	t.Parallel()
 	st := Store{Dir: t.TempDir()}

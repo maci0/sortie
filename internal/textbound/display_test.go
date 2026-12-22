@@ -8,9 +8,8 @@ import (
 	"testing"
 )
 
-// Shareable path rendering never leaks
-// a username-bearing home directory: $HOME paths become ~/..., others keep
-// only trailing components.
+// Shareable path rendering never leaks a username-bearing home directory:
+// $HOME paths become ~/..., others keep only trailing components.
 func TestDisplayPathCollapsesHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -33,8 +32,8 @@ func TestDisplayPathCollapsesHome(t *testing.T) {
 		}
 	}
 	// HOME is a tempdir here, so /home/username is not under it: only the
-	// trailing two components may survive (the implementation's collapse
-	// rule), which drops the username-bearing "home" component entirely.
+	// trailing two components survive, dropping the username-bearing
+	// "home" component.
 	if got := DisplayPath("/home/username/.ssh/id_ed25519"); got != ".ssh/id_ed25519" {
 		t.Errorf("DisplayPath(non-home) = %q, want trailing components only %q", got, ".ssh/id_ed25519")
 	}

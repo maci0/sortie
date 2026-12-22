@@ -11,10 +11,10 @@ import (
 	"github.com/maci0/sortie/internal/textbound"
 )
 
-// Resolve matches a session whose stored
-// Dir is the real directory when git reports the toplevel through a symlinked
-// prefix (/tmp -> /private/tmp on macOS, a linked ~/Projects on either
-// claimed platform). Byte/NFC equality alone misses it.
+// Resolve matches a session whose stored Dir is the real directory when git
+// reports the toplevel through a symlinked prefix (/tmp -> /private/tmp on
+// macOS, a linked ~/Projects on either claimed platform). Byte/NFC equality
+// alone misses it.
 func TestResolveThroughSymlink(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink test needs POSIX symlinks")
@@ -48,10 +48,9 @@ func TestResolveThroughSymlink(t *testing.T) {
 	}
 }
 
-// A case-only spelling
-// difference folds only when the filesystem actually resolves it (macOS
-// default APFS): on a case-sensitive filesystem the differently-cased path
-// does not exist, and folding would equate two repos.
+// A case-only spelling difference folds only when the filesystem resolves
+// it (macOS default APFS): on a case-sensitive filesystem the
+// differently-cased path does not exist, and folding would equate two repos.
 func TestSamePathCaseFoldOnlyOnCaseInsensitiveFS(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("case semantics differ on Windows; claimed platforms are Linux/macOS")
@@ -62,7 +61,7 @@ func TestSamePathCaseFoldOnlyOnCaseInsensitiveFS(t *testing.T) {
 		t.Fatal(err)
 	}
 	upper := filepath.Join(base, "Proj")
-	// Does this filesystem resolve Proj to proj? That is the capability probe.
+	// Capability probe: does this filesystem resolve Proj to proj?
 	_, statErr := os.Stat(upper)
 	caseInsensitive := statErr == nil
 	got := samePath(lower, upper)
@@ -81,10 +80,10 @@ func TestSamePathCaseFoldOnlyOnCaseInsensitiveFS(t *testing.T) {
 	}
 }
 
-// Two gone paths differing
-// only by case are never equated on a case-sensitive filesystem, even when
-// their lowercase form exists as a third directory (a ToLower(na) probe
-// would match gone PROJ/Proj whenever proj exists).
+// Two gone paths differing only by case are never equated on a
+// case-sensitive filesystem, even when their lowercase form exists as a
+// third directory (a ToLower(na) probe would match gone PROJ/Proj whenever
+// proj exists).
 func TestSamePathGonePathsNeverCaseFold(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("case semantics differ on Windows; claimed platforms are Linux/macOS")
@@ -107,8 +106,8 @@ func TestSamePathGonePathsNeverCaseFold(t *testing.T) {
 	}
 }
 
-// With no home directory the
-// store falls back under the temp dir, never to a cwd-relative ".local".
+// With no home directory the store falls back under the temp dir, never to
+// a cwd-relative ".local".
 func TestDefaultStoreNoHomeNotCwdRelative(t *testing.T) {
 	t.Setenv("HOME", "")
 	t.Setenv("XDG_STATE_HOME", "")

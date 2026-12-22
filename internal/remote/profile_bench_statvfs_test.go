@@ -2,9 +2,9 @@ package remote
 
 import "testing"
 
-// Some FUSE and network mounts report statvfs f_frsize 0, so a
-// total of f_blocks*f_frsize would save a real disk as 0 bytes free and 0 total; the size
-// falls back to f_bsize as df does.
+// Some FUSE and network mounts report statvfs f_frsize 0, so
+// f_blocks*f_frsize would save a real disk as 0 bytes free and 0 total; the size falls back to
+// f_bsize as df does.
 func TestBenchDiskFactsBlockSize(t *testing.T) {
 	const probe = `import os, sys
 sys.path.insert(0, sys.argv[1])

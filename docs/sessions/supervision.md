@@ -26,7 +26,7 @@ sortie supervisor status
 sortie supervisor start
 ```
 
-`enable` configures the current account and Sortie state directory. On Linux, it enables the `sortie-supervisor.service` systemd user unit. The user manager starts at login. To start it at boot without a login, enable lingering for your account separately with `loginctl enable-linger "$USER"`, subject to local policy. On macOS, the LaunchAgent runs at the next login. `sortie supervisor status` lists running and pending monitors. After reboot or a failed stop or removal, inspect the session and run `sortie supervisor start` to retry pending plans immediately.
+`enable` configures the current account and Sortie state directory. On Linux, it enables the `sortie-supervisor.service` systemd user unit. The user manager starts at login. To start it at boot without a login, separately enable lingering with `loginctl enable-linger "$USER"`, subject to local policy. On macOS, the LaunchAgent runs at the next login. `sortie supervisor status` lists running and pending monitors. After reboot or a failed stop or removal, inspect the session and run `sortie supervisor start` to retry pending plans immediately.
 
 The startup entry references the current executable by absolute path. Keep Sortie at that path, or disable and enable startup again when moving it or changing the state directory. Ensure the startup account can reach the worker and use its SSH key. An SSH agent from an interactive login may be unavailable. Failed cleanup leaves a pending plan for inspection and manual retry.
 
@@ -38,7 +38,7 @@ The startup entry references the current executable by absolute path. Keep Sorti
 SORTIE_RESTART_RETRIES=5 sortie run -d --restart=on-failure ./job.sh
 ```
 
-A script retry reuses the existing machine, session, uploaded script and environment, and appends to its log. The machine is kept available for recovery. A zero exit status, interrupt status 130 or stop status 143 ends retries. A lost SSH connection or missing exit status cannot establish workload failure. Failures during provisioning or readiness follow the launch rollback path. Use an idempotent script when it has external side effects.
+A script retry reuses the existing machine (kept available for recovery), session, uploaded script and environment, and appends to its log. A zero exit status, interrupt status 130 or stop status 143 ends retries. A lost SSH connection or missing exit status cannot establish workload failure. Failures during provisioning or readiness follow the launch rollback path. Use an idempotent script when it has external side effects.
 
 The retry limit is 1–20 attempts after the initial run (default 3). The supervisor doubles the wait from 1 second up to 30 seconds. It records each attempt before requesting a restart so interruption or reboot cannot reset the limit. The original TTL and timeout still apply while waiting and across retries. Review `sortie logs ID` and `sortie history ID` after failures.
 

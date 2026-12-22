@@ -7,9 +7,8 @@ import (
 	"testing"
 )
 
-// When docker cannot list the
-// session's container, plain rm refuses with nothing removed, and rm --force
-// removes the session anyway.
+// When docker cannot list the session's container, plain rm refuses with
+// nothing removed, and rm --force removes the session anyway.
 func TestRemoveImageSessionWithDockerDown(t *testing.T) {
 	f := newFixture(t)
 	f.s.Profile = "k0s"

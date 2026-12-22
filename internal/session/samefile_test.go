@@ -8,9 +8,9 @@ import (
 )
 
 // TestResolveSameFileDir pins samePath's capability branch: when both paths
-// exist, os.SameFile decides: a symlinked spelling of the repo dir (and, on
-// a case-insensitive filesystem, a case variant) is the same directory and
-// must resolve, while a different existing directory must not.
+// exist, os.SameFile decides. A symlinked spelling of the repo dir (and, on
+// a case-insensitive filesystem, a case variant) must resolve; a different
+// existing directory must not.
 func TestResolveSameFileDir(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
 	t0 := time.Now()

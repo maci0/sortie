@@ -38,9 +38,9 @@ func (f *sweepFake) handler() http.Handler {
 	})
 }
 
-// The sweep deletes every key with the
-// session title (including duplicates a lost-response retry may have
-// created) and nothing else; a rerun deletes nothing and succeeds.
+// The sweep deletes every key with the session title (including duplicates
+// a lost-response retry may have created) and nothing else; a rerun
+// deletes nothing and succeeds.
 func TestDeleteDeployKeysByTitleSweep(t *testing.T) {
 	f := &sweepFake{keys: []deployKey{
 		{ID: 1, Title: "sortie 1207-120000", Key: "ssh-ed25519 AAAA1"},

@@ -10,8 +10,8 @@ import (
 )
 
 // rawSSHClient returns a client connection to an in-process SSH server.
-// handle runs the server side once the handshake completes; nil answers every
-// global request, so keepalives keep cycling until the client closes.
+// handle runs the server side after the handshake; nil answers every global
+// request, so keepalives keep cycling until the client closes.
 func rawSSHClient(t *testing.T, handle func(reqs <-chan *ssh.Request)) *ssh.Client {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

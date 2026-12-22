@@ -74,9 +74,8 @@ func ProfileScript(name string) ([]byte, bool) {
 }
 
 // profileNames is Profiles' list, built once at init: KnownProfile runs per loaded
-// session (session.validate), and rebuilding the ReadDir plus sort on every call
-// is work the embedded set never changes. Profiles clones it, so callers may
-// still edit what they get.
+// session (session.validate), and the embedded set never changes, so a per-call
+// ReadDir plus sort is wasted work. Profiles clones it, so callers may edit theirs.
 var profileNames = func() []string {
 	names := []string{ProfileGauntlet, ProfileShell, ProfileCustom, ProfileGeekbench}
 	entries, _ := profiles.ReadDir(".") // embedded: cannot fail
@@ -110,8 +109,8 @@ type Vars struct {
 	Args                           []string
 }
 
-// Render returns Vars as bash assignments: strings are quoted and a leading ~/ becomes "$HOME"/,
-// bools as 1 or an empty string, and Args as an array.
+// Render returns Vars as bash assignments: strings quoted (a leading ~/ becomes "$HOME"/),
+// bools as 1 or an empty string, Args as an array.
 func (v Vars) Render() []byte {
 	var b strings.Builder
 	line := func(k, val string) { fmt.Fprintf(&b, "%s=%s\n", k, val) }

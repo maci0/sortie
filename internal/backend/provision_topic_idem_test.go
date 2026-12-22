@@ -15,9 +15,9 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// A rerun after agent launch but before
-// the address (Agent recorded, Addr empty) must not spawn a second agent
-// and must wait on the topic the first agent posts to.
+// A rerun after agent launch but before the address (Agent recorded, Addr
+// empty) must not spawn a second agent and must wait on the topic the first
+// agent posts to.
 func TestProvisionCloudRerunKeepsTopic(t *testing.T) {
 	var prompts []string
 	launch := func(_ context.Context, s *session.Session, p string) error {

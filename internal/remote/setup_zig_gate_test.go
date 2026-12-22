@@ -16,15 +16,15 @@ import (
 
 // TestSetupZigTarGate drives the real setup.sh Zig block end-to-end (stub
 // git/tmux, stub curl serving a crafted tarball + index) and proves the
-// pre-extraction listing gate: a good tarball (including internal relative
-// symlinks a real Zig tarball carries) installs, while tarballs with a
-// ../ member, an escaping symlink, or an absolute symlink target are
+// pre-extraction listing gate: a good tarball (including the internal
+// relative symlinks a real Zig tarball carries) installs, while tarballs
+// with a ../ member, an escaping symlink or an absolute symlink target are
 // refused before extraction and nothing escapes the staging dir. The installed
 // tree is compared entry by entry against an independent extraction of the same
-// archive, with a working xz and with a failing one (the -J fallback). With a
-// working xz it also counts the decompression: one `xz -dc` and no tar pass
-// carrying -J, which a build that reads the .tar.xz on every pass fails while
-// still installing the same tree.
+// archive, with a working xz and a failing one (the -J fallback). With a
+// working xz it also counts decompression: one `xz -dc` and no tar pass with
+// -J, which a build reading the .tar.xz on every pass fails even though it
+// installs the same tree.
 func TestSetupZigTarGate(t *testing.T) {
 	machineOnly(t)
 	if runtime.GOOS == "windows" {
@@ -236,9 +236,9 @@ exit 0
 				t.Errorf("%s: the failing xz stub did not reach the -J fallback:\n%s", name, out)
 			}
 			if countPasses {
-				// Counting the work: the archive is un-xz'd once and each tar pass
-				// reads the plain file. A build that leaves tar to decompress
-				// installs the same tree and fails nothing else.
+				// The archive is un-xz'd once and each tar pass reads the plain
+				// file. A build that leaves tar to decompress installs the same
+				// tree and fails nothing else.
 				xzCalls := callLines(t, filepath.Join(home, "xz-calls"))
 				if len(xzCalls) != 1 || !strings.HasPrefix(xzCalls[0], "-dc") {
 					t.Errorf("%s: xz ran %q, want one -dc pass over the tarball", name, xzCalls)

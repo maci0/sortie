@@ -2,10 +2,10 @@ package textbound
 
 import "testing"
 
-// A path merely sharing $HOME as a byte
-// prefix (…/home2 when $HOME is …/home) is not under $HOME, so RedactHome
-// must leave it alone (the same sibling rule DisplayPath applies via Rel).
-// Collapsing it to ~2/… misnames a non-home path as home-relative.
+// A path merely sharing $HOME as a byte prefix (…/home2 when $HOME is
+// …/home) is not under $HOME, so RedactHome must leave it alone (the
+// sibling rule DisplayPath applies via Rel); ~2/… would misname a non-home
+// path as home-relative.
 func TestRedactHomeSkipsSiblingPrefix(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

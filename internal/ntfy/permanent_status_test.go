@@ -13,10 +13,10 @@ import (
 )
 
 // A permanent poll status (4xx other than 429: bad topic, missing topic,
-// unauthenticated custom server) cannot resolve by waiting out the address
-// timeout, any more than ErrConflict can: like the github and grok clients,
-// ntfy treats every non-transient status as permanent instead of polling a
-// 404 until the launch times out.
+// unauthenticated custom server), like ErrConflict, cannot resolve by waiting
+// out the address timeout. Like the github and grok clients, ntfy treats every
+// non-transient status as permanent instead of polling a 404 until the launch
+// times out.
 func TestWaitAddressPermanentStatusReturnsPromptly(t *testing.T) {
 	t.Parallel()
 	var polls atomic.Int32

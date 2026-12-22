@@ -11,9 +11,9 @@ import (
 
 // The gh branch of TokenCtx must trim like the env branch
 // (textbound.TrimEnvToken): a BOM-prefixed token (a gh build writing a
-// UTF-8 BOM, e.g. on Windows) survives strings.TrimSpace, reaches the
-// Authorization header verbatim and fails as a cryptic 401, while the
-// same token via GH_TOKEN works.
+// UTF-8 BOM, e.g. on Windows) survives strings.TrimSpace into the
+// Authorization header and fails as a cryptic 401, while the same token
+// via GH_TOKEN works.
 func TestTokenGhOutputTrimmed(t *testing.T) {
 	bin := t.TempDir()
 	script := "#!/bin/sh\nprintf '\\357\\273\\277gh-token\\n'\n"

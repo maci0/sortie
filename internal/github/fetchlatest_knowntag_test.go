@@ -9,9 +9,8 @@ import (
 )
 
 // LatestRelease + FetchRelease must share one releases/latest fetch:
-// update checks the tag from that document, then downloads from it, so
-// the checked tag and the downloaded tag are the same document (and the
-// API is hit once, not twice).
+// update checks the tag and downloads from the same document, hitting the
+// API once.
 func TestLatestReleaseThenFetchReleaseFetchesOnce(t *testing.T) {
 	binaryContent := []byte("fake-self-binary")
 	sum := sha256Hex(binaryContent)
@@ -43,8 +42,7 @@ func TestLatestReleaseThenFetchReleaseFetchesOnce(t *testing.T) {
 }
 
 // An empty Release (no document fetched) must fail without network
-// guessing: the binary/checksum asset names derive from its tag, which
-// matches nothing.
+// guessing: the asset names derive from its empty tag.
 func TestFetchReleaseEmptyReleaseFails(t *testing.T) {
 	c := New("")
 	if _, _, _, err := c.FetchRelease(context.Background(), Self, t.TempDir(), Release{}); err == nil {

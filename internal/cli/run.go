@@ -71,16 +71,16 @@ func (a *App) run(ctx context.Context, args []string) error {
 		a.cmdHelp("run")
 		return nil
 	}
-	// Validate the backend name (one map lookup) before the terminal check,
-	// so a SORTIE_BACKEND/--backend typo is not reported as "attaching needs
-	// a terminal", and before the state gate: an unknown backend is a usage
-	// error (exit 2), not a state error.
+	// Validate the backend name (one map lookup) before the terminal check, so a
+	// SORTIE_BACKEND/--backend typo is not reported as "attaching needs a terminal",
+	// and before the state gate: an unknown backend is a usage error (exit 2), not a
+	// state error.
 	if _, err := backend.New(f.backend, f.options()); err != nil {
 		return usageErrf("%s", err.Error())
 	}
-	// start saves a session, so run gets dispatch's relative XDG_STATE_HOME
-	// gate here, after the usage checks, so usage errors (exit 2) and --help
-	// win as they do for the store commands.
+	// start saves a session, so run gets dispatch's relative XDG_STATE_HOME gate
+	// here, after the usage checks, so usage errors (exit 2) and --help win as for
+	// the store commands.
 	if a.storeFromEnv {
 		if err := session.StateDirErr(); err != nil {
 			return err
@@ -228,10 +228,9 @@ func (a *App) prepare(ctx context.Context, f runFlags) (prepared *launch, err er
 	}
 	if l.backend.Cloud() {
 		// The VM authorizes only this key's public half. Derive it from the
-		// private key (vm.FileKeyPubAndErr), not the sibling .pub: a mismatched
-		// .pub would provision a VM no dial can authenticate to, failing only
-		// after agent launch and VM boot. ValidatePubKey gates the line for
-		// prompt embedding.
+		// private key (vm.FileKeyPubAndErr), not the sibling .pub: a mismatched .pub
+		// would provision a VM no dial can authenticate to, failing only after agent
+		// launch and VM boot. ValidatePubKey gates the line for prompt embedding.
 		if l.pubKey, err = authorizedPubKey(vm.FileKeyPubAndErr); err != nil {
 			return nil, err
 		}
@@ -257,10 +256,10 @@ func (a *App) prepare(ctx context.Context, f runFlags) (prepared *launch, err er
 		return nil, err
 	}
 	// One git process reads both identity values; missing keys are named
-	// individually below. -z frames entries as key\nvalue\0: without it a
-	// value containing a newline (legal, e.g. user.name "a\nb") is cut at
-	// the line break, and the machine commits under a different identity
-	// than the local repo resolves.
+	// individually below. -z frames entries as key\nvalue\0: without it a value
+	// containing a newline (legal, e.g. user.name "a\nb") is cut at the line
+	// break, and the machine commits under a different identity than the local
+	// repo resolves.
 	cfg, cerr := gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "--get-regexp", "-z", `^user\.(name|email)$`)
 	if cerr != nil && !gitConfigNoMatch(cerr) {
 		return nil, fmt.Errorf("read git identity: %w", cerr)
@@ -313,19 +312,18 @@ func authorizedPubKey(pub func() (string, error)) ([]byte, error) {
 	return []byte(key), nil
 }
 
-// gitConfigNoMatch reports whether err is git's exit-1 "no entries matched"
-// from a --get-regexp config read (both keys unset): an absence, not a read
-// failure. Anything else (ctx done, git missing, bad config) is a failure the
-// caller must see.
+// gitConfigNoMatch reports whether err is git's exit-1 "no entries matched" from a
+// --get-regexp config read (both keys unset): an absence, not a read failure.
+// Anything else (ctx done, git missing, bad config) is a failure the caller must see.
 func gitConfigNoMatch(err error) bool {
 	var ee *exec.ExitError
 	return errors.As(err, &ee) && ee.ExitCode() == 1
 }
 
-// parseGitIdentity parses `git config --get-regexp -z` output (key\nvalue\0
-// per entry; git lists system, global, local, so the last match wins). A
-// valueless key (no newline) or malformed fragment is skipped, leaving
-// earlier values; a missing key returns "" for the caller to report.
+// parseGitIdentity parses `git config --get-regexp -z` output (key\nvalue\0 per
+// entry; git lists system, global, local, so the last match wins). A valueless key
+// (no newline) or malformed fragment is skipped, leaving earlier values; a missing
+// key returns "" for the caller to report.
 func parseGitIdentity(cfg string) (name, email string) {
 	for entry := range strings.SplitSeq(cfg, "\x00") {
 		key, val, ok := strings.Cut(entry, "\n")
@@ -345,9 +343,9 @@ func parseGitIdentity(cfg string) (name, email string) {
 // microagentConfig returns the config path and, for a default config with no
 // home, the cause. A path env: ASCII trim only, like SORTIE_SSH_KEY and
 // XDG_CACHE_HOME (vm.KeyPath). A Unicode trim would rewrite a leading-NBSP path
-// onto a different file; untrimmed, checkMicroagentConfig refuses it as
-// relative. With no home the path is a nonexistent temp-dir anchor: it names no
-// operator file, so checkMicroagentConfig fails on it and nothing is uploaded.
+// onto a different file; untrimmed, checkMicroagentConfig refuses it as relative.
+// With no home the path is a nonexistent temp-dir anchor naming no operator file,
+// so checkMicroagentConfig fails on it and nothing is uploaded.
 func microagentConfig() (string, error) {
 	if p := strings.Trim(os.Getenv("MICROAGENT_CONFIG"), " \t\r\n"); p != "" {
 		return p, nil
@@ -360,12 +358,11 @@ func microagentConfig() (string, error) {
 	return filepath.Join(home, ".microagent", "config.toml"), nil
 }
 
-// checkMicroagentConfig requires p to be an absolute path to a readable
-// regular file, opened no-follow like install's uploadCfg. install reads the
-// config only after a cloud VM is provisioned and an agent started, so a
-// non-file, unreadable file or symlink must fail here, before anything
-// starts. doctor runs the same check, so its "microagent config" line
-// predicts prepare() exactly.
+// checkMicroagentConfig requires p to be an absolute path to a readable regular
+// file, opened no-follow like install's uploadCfg. install reads the config only
+// after a cloud VM is provisioned and an agent started, so a non-file, unreadable
+// file or symlink must fail here, before anything starts. doctor runs the same
+// check, so its "microagent config" line predicts prepare() exactly.
 func checkMicroagentConfig(p string) error {
 	if !filepath.IsAbs(p) {
 		return fmt.Errorf("microagent config at %s is relative (set an absolute path in MICROAGENT_CONFIG or unset it)", textbound.DisplayPath(p))
@@ -470,9 +467,9 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		if kerr != nil {
 			// The POST may have created the key while its reply (or
 			// AddDeployKey's own reconcile list) failed; without its id the
-			// session would leak a write key no rm/rollback can delete. One
-			// list by title+pubkey adopts it; only a key never created
-			// degrades to keyless.
+			// session would leak a write key no rm/rollback can delete. One list
+			// by title+pubkey adopts it; only a key never created degrades to
+			// keyless.
 			if found, ferr := l.gh.FindDeployKey(ctx, s.Repo, "sortie "+s.ID, keyPub); ferr == nil && found != 0 {
 				kid, kerr = found, nil
 			}
@@ -528,9 +525,9 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	defer stopClose()
 	phase = "machine setup"
 	if l.backend.Cloud() { // tells the agent someone connected, so it holds the VM past orphanAfter
-		// Synced: a VM crash before the flush would roll the marker back,
-		// the agent would end its turn orphanAfter past boot mid-install,
-		// and the session would point at a recycled VM.
+		// Synced: a VM crash before the flush would roll the marker back, the
+		// agent would end its turn orphanAfter past boot mid-install, and the
+		// session would point at a recycled VM.
 		if err := v.RunCtx(ctx, cloudMarkerCmd(backend.ConnectedFile), nil, nil, nil); err != nil {
 			return s, err
 		}
@@ -603,7 +600,7 @@ func (a *App) install(ctx context.Context, v *vm.VM, s *session.Session, l *laun
 	if l.envFile != nil {
 		files = append(files, upload{d + "/env", 0o600, l.envFile})
 	}
-	// Opens (not ReadFile) so the config streams within UploadCtx's byte budget, never
+	// Open (not ReadFile) so the config streams within UploadCtx's byte budget, never
 	// buffered whole.
 	uploadCfg := func() error {
 		// No-follow: the config carries secrets, so a symlinked
@@ -650,8 +647,8 @@ func (a *App) rollback(s *session.Session, l *launch) error {
 			errs = append(errs, fmt.Errorf("delete deploy key %d in %s: %w", s.DeployKeyID, s.Repo, err))
 		}
 	}
-	// Same sweep as rm: catches a key whose ID never reached the session
-	// file (kill between POST and Save). Idempotent.
+	// Same sweep as rm: catches a key whose ID never reached the session file
+	// (kill between POST and Save). Idempotent.
 	if s.Gauntlet() {
 		if _, err := l.gh.DeleteDeployKeysByTitle(ctx, s.Repo, "sortie "+s.ID); err != nil {
 			errs = append(errs, fmt.Errorf("sweep deploy keys in %s: %w", s.Repo, err))
@@ -698,8 +695,8 @@ func stopRunCmd(s *session.Session) string {
 		return stop
 	}
 	filter := remote.Quote("name=^/sortie-" + s.ID + "$")
-	// Killing the attached client does not guarantee that the Docker daemon
-	// stopped the container. Confirm the named container is gone before wiping.
+	// Killing the attached client does not guarantee the Docker daemon stopped
+	// the container: confirm the named container is gone before wiping.
 	return stop + " && { sortie_docker() { docker \"$@\"; }; " +
 		"if ! docker info >/dev/null 2>&1; then sortie_docker() { sudo -n docker \"$@\"; }; fi; " +
 		"containers=$(sortie_docker ps -aq --filter " + filter + ") && " +
@@ -720,11 +717,10 @@ func removeSessionCmd(s *session.Session, cloud bool) string {
 	cmd := "rm -rf " + qSessionDir(s)
 	if cloud {
 		// Synced: the release file is the only signal that ends the cloud
-		// agent's turn; unsynced it can roll back on a VM crash while rm
-		// already deleted the session (and its local record), stranding
-		// the VM holding a quota slot. rm -rf needs no sync: the wiped
-		// dir must stay gone, and a rollback resurrecting it only leaves
-		// debris a retry re-wipes, never data loss.
+		// agent's turn. Unsynced, it can roll back on a VM crash after rm
+		// deleted the session (and its local record), stranding the VM on a
+		// quota slot. rm -rf needs no sync: a rollback resurrecting the wiped
+		// dir only leaves debris a retry re-wipes, never data loss.
 		cmd += " && " + cloudMarkerCmd(backend.ReleaseFile)
 	}
 	return cmd
@@ -762,8 +758,7 @@ func (a *App) soleLaunch(s *session.Session) bool {
 			continue
 		}
 		// A zero Created (legacy/minimal) counts as crashed, never pending
-		// forever. A future Created (clock step) is pending, as in
-		// sessionAgeAt.
+		// forever. A future Created (clock step) is pending, as in sessionAgeAt.
 		if o.Created.IsZero() {
 			continue
 		}

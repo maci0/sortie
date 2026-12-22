@@ -10,15 +10,14 @@ import (
 
 // FuzzReleaseTag fuzzes validReleaseTag plus version.Parse/version.Compare (the shared release-tag parser).
 // The tag comes from the GitHub API document (FetchLatest), not the
-// operator, and becomes one path component under the release cache via
+// operator, and becomes a path component via
 // filepath.Join(cacheDir, "releases", repo, tag, bin) and a prune victim
-// name under the per-repo dir, so anything validReleaseTag accepts must
-// stay a single plain component: no separators, no "..", no leading
-// dot/dash, no controls; otherwise a spoofed release writes an
-// executable outside the cache. Anything version.Parse accepts must
-// re-encode as its canonical dot-joined decimal form and compare
-// consistently (antisymmetric, reflexive); a wrapped huge component
-// would flip cache pruning order.
+// name under the per-repo dir. Anything validReleaseTag accepts must stay
+// one plain component (no separators, "..", leading dot/dash or
+// controls), or a spoofed release writes an executable outside the
+// cache. Anything version.Parse accepts must re-encode as its canonical
+// dot-joined decimal form and compare consistently (antisymmetric,
+// reflexive); a wrapped huge component would flip cache pruning order.
 func FuzzReleaseTag(f *testing.F) {
 	for _, s := range []string{
 		"v1.2.3",
@@ -57,9 +56,8 @@ func FuzzReleaseTag(f *testing.F) {
 			return
 		}
 		if validReleaseTag(tag) {
-			// Accepted => exactly one safe path component: joining and
-			// cleaning must land directly under the parent, never escape
-			// or collapse onto the parent itself.
+			// Accepted => exactly one safe path component: the join lands
+			// directly under the parent, never escaping or collapsing onto it.
 			joined := filepath.Join("cache", "releases", "o/r", tag, "bin")
 			wantParent := filepath.Join("cache", "releases", "o/r")
 			if filepath.Dir(joined) != filepath.Join(wantParent, tag) {
@@ -116,8 +114,7 @@ func FuzzReleaseTag(f *testing.F) {
 			}
 		}
 		// Ordering must be antisymmetric and reflexive even on junk pairs:
-		// pruneReleaseCache feeds it raw directory names, parsed here the
-		// same way prune parses them.
+		// pruneReleaseCache feeds it raw directory names, parsed the same way.
 		pa, _ := version.Parse(tag)
 		pb, _ := version.Parse(other)
 		ab, ba := version.Compare(pa, pb), version.Compare(pb, pa)

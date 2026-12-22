@@ -5,10 +5,9 @@ import (
 	"testing"
 )
 
-// The agent launched (Agent
-// persisted before the address wait) but no address arrived, so rm --force
-// cannot inspect the checkout. Evidence is recorded before Release; if
-// Release then fails closed the session survives for retry.
+// The agent launched (Agent persisted before the address wait) but no address
+// arrived, so rm --force cannot inspect the checkout. Evidence is recorded
+// before Release; if Release then fails closed, the session survives for retry.
 func TestRemoveForceNoAddressCloudRecordsEvidence(t *testing.T) {
 	f := newFixture(t)
 	f.s.Backend = "grok"

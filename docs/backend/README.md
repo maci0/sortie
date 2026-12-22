@@ -22,7 +22,7 @@ sortie logs --follow=false trial
 sortie rm --dry-run trial
 ```
 
-After saving the results, run `sortie rm trial`. Use the [profile guide](../profiles/README.md) to pick a different workload. A successful launch means the profile started. Use `sortie health ID` for a profile readiness signal over SSH, and check application behavior with the workload’s own client.
+After saving the results, run `sortie rm trial`. Use the [profile guide](../profiles/README.md) to pick a different workload. A successful launch means only that the profile started: `sortie health ID` gives a profile readiness signal over SSH, and the workload’s own client checks application behavior.
 
 ## Check a session
 

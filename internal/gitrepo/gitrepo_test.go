@@ -39,9 +39,9 @@ func TestGitPreservesEdgeSpaces(t *testing.T) {
 	if testing.Short() {
 		t.Skip("needs git")
 	}
-	// A repo dir with a leading space, and a branch that is a single NBSP plus a name
-	// (legal per check-ref-format: only ASCII space is banned), must survive GitCtx
-	// verbatim except for git's trailing newline. TrimSpace would eat both.
+	// A repo dir with a leading space and a branch of an NBSP plus a name (legal per
+	// check-ref-format: only ASCII space is banned) must survive GitCtx verbatim except
+	// for git's trailing newline. TrimSpace would eat both.
 	base := t.TempDir()
 	dir := filepath.Join(base, " leading repo")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -225,10 +225,9 @@ func TestCheck(t *testing.T) {
 		if err := os.MkdirAll(outside, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		// TMPDIR may sit inside this repo (make test puts it under .scratch/): chdir there would
-		// still be inside a repo, so stop git discovery at the temp dir itself (a ceiling at
-		// base: without it git walks up and finds the checkout running `go test`), and point
-		// GIT_DIR/GIT_WORK_TREE at nonexistent paths so discovery fails regardless of TMPDIR.
+		// TMPDIR may sit inside this repo (make test puts it under .scratch/), so a ceiling
+		// at base stops git walking up to the checkout running `go test`, and GIT_DIR and
+		// GIT_WORK_TREE point at nonexistent paths so discovery fails regardless of TMPDIR.
 		ceiling := base
 		if prev := os.Getenv("GIT_CEILING_DIRECTORIES"); prev != "" {
 			ceiling = prev + string(os.PathListSeparator) + ceiling
@@ -251,8 +250,8 @@ func TestCheck(t *testing.T) {
 		}
 	})
 	t.Run("no origin refused", func(t *testing.T) {
-		// upstream check runs before origin; without an upstream git stops there, so pin that, and
-		// separately pin that a repo whose upstream resolves but has no origin remote is refused too
+		// The upstream check runs before origin, so pin both a repo with neither and one
+		// whose upstream resolves but has no origin remote.
 		local := newRepo(t, "git@github.com:maci0/zos.git", "clean")
 		gitRun(t, local, "remote", "remove", "origin")
 		inRepo(t, local)
@@ -271,9 +270,8 @@ func TestCheck(t *testing.T) {
 	})
 }
 
-// CheckCtx reads the branch state from one
-// porcelain v2 status; a user's status.aheadBehind=false must not hide an
-// unpushed branch from it.
+// CheckCtx reads branch state from one porcelain v2 status; a user's
+// status.aheadBehind=false must not hide an unpushed branch.
 func TestCheckAheadBehindConfig(t *testing.T) {
 	local := newRepo(t, "git@github.com:maci0/zos.git", "unpushed")
 	inRepo(t, local)
@@ -283,10 +281,9 @@ func TestCheckAheadBehindConfig(t *testing.T) {
 	}
 }
 
-// A branch whose upstream branch was deleted from
-// the remote keeps branch.upstream but loses branch.ab, and the VM's clone of it
-// would fail; CheckCtx refuses it, as rev-parse @{u} did before status carried
-// the state.
+// A branch whose upstream was deleted from the remote keeps branch.upstream
+// but loses branch.ab, and the VM's clone of it would fail; CheckCtx refuses
+// it, as rev-parse @{u} did before status carried the state.
 func TestCheckGoneUpstreamRefused(t *testing.T) {
 	local := newRepo(t, "git@github.com:maci0/zos.git", "clean")
 	bare := filepath.Join(filepath.Dir(local), "origin.git")
@@ -304,17 +301,15 @@ func TestCheckGoneUpstreamRefused(t *testing.T) {
 	}
 }
 
-// GitCtx errors name only the git subcommand,
-// never the "-C <repo>" argv (the repo path names the user), and that the stderr
-// snippet has $HOME collapsed.
+// GitCtx errors name only the git subcommand, never the "-C <repo>" argv
+// (the repo path names the user), and the stderr snippet has $HOME collapsed.
 func TestGitCtxErrorOmitsRepoPath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	repo := filepath.Join(home, "janeq-private-repo")
 	// A nonexistent -C dir makes git fail deterministically ("cannot
-	// change to ..."), so the assertions always run; otherwise a stray
-	// global config could make git succeed and the leak check pass
-	// without ever seeing an error.
+	// change to ..."); otherwise a stray global config could make git
+	// succeed and the leak check pass without seeing an error.
 	if _, err := GitCtx(context.Background(), "-C", repo, "config", "user.email"); err == nil {
 		t.Fatalf("git -C %s config succeeded, want failure on the missing dir", repo)
 	} else {

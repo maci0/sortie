@@ -436,15 +436,15 @@ const holdFollowup = "My run on this VM is still going. Run only the final wait 
 // Grok recycles a finished agent's VM, run and all. resumed reports whether a follow-up was sent.
 // Callers use it only while the run still goes: after the run, the wait command prints RELEASE.
 //
-// The status check and follow-up POST are one read-modify-write across
-// processes: wait and attach (and an operator's status) poll Resume on
-// independent timers, and two callers both reading Finished would send the
-// follow-up twice, a non-idempotent append the provider cannot dedup. A
+// The status check and follow-up POST are one cross-process
+// read-modify-write: wait and attach (and an operator's status) poll Resume
+// on independent timers, and two callers both reading Finished would send
+// the follow-up twice, a non-idempotent append the provider cannot dedup. A
 // per-session trust lock (resumeLockTarget) serializes check-and-send; the
-// waiter re-reads status inside it, so it sends nothing once the first
+// waiter re-reads status inside it and sends nothing once the first
 // follow-up flipped the agent to RUNNING. A lost-response send (POST
-// landed, reply dropped) re-reads status once and, only on a proven
-// live state, adopts the landed follow-up as this call's resume.
+// landed, reply dropped) re-reads status once and adopts the landed
+// follow-up as this call's resume only on a proven live state.
 func (g grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err error) {
 	if s.Agent == "" {
 		return false, nil
@@ -462,8 +462,8 @@ func (g grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err
 	}
 	lock, lerr := acquireTrustLock(target)
 	if lerr != nil {
-		// Fail soft: a lock held past lockTimeout must not error the
-		// caller's work; the next poll retries. (false, nil) claims no resume.
+		// Fail soft with (false, nil), claiming no resume: a lock held past
+		// lockTimeout must not error the caller's work; the next poll retries.
 		return false, nil
 	}
 	defer lock.release()
@@ -522,7 +522,7 @@ func (grok) Release(ctx context.Context, s *session.Session) error {
 		}
 		return err
 	default: // Unknown: no proven state; never archive blind.
-		// Name the cause, so the operator knows to re-run grok login or
+		// Name the cause so the operator knows to re-run grok login or
 		// await the provider.
 		if serr != nil {
 			return fmt.Errorf("release agent %s: status unreadable (%w); session kept for retry", s.Agent, serr)

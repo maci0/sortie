@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// Stale release tags must not accumulate in the cache forever: after a fetch
-// of the current tag only keepCacheTags tag dirs per repo survive.
+// Stale release tags must not accumulate: after fetching the current tag
+// only keepCacheTags tag dirs per repo survive.
 func TestFetchLatestPrunesStaleCacheTags(t *testing.T) {
 	content := []byte("fake-binary")
 	tag := "v2.0.0"

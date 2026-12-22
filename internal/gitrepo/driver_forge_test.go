@@ -7,10 +7,10 @@ import (
 )
 
 // A config value containing "\nlocal\tfilter.x.clean=evil" would forge a
-// fake local driver line in a plain tab/line listing, making
-// driverOverrides neutralize a nonexistent local filter.x. The -z
-// framing keeps the value inside its own entry: no override for x, and
-// the real local driver on the next key still gets its override.
+// local driver line in a plain tab/line listing, making driverOverrides
+// neutralize a nonexistent filter.x. -z framing keeps the value in its own
+// entry: no override for x, and the real local driver on the next key
+// still gets its override.
 func TestDriverOverridesNoForgedLocalLine(t *testing.T) {
 	dir := t.TempDir()
 	gitIn(t, dir, "init", "-q")

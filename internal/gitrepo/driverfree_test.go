@@ -2,11 +2,10 @@ package gitrepo
 
 import "testing"
 
-// Driver-free subcommands skip the extra `git config --list` subprocess
-// driverOverrides spawns per GitCtx call; anything that can run a
-// filter/textconv/merge driver (or is unknown) must keep paying the
-// listing. Pin the fail-safe default so a future subcommand cannot
-// silently join the free list.
+// Driver-free subcommands skip driverOverrides' extra `git config --list`
+// subprocess per GitCtx call; anything that can run a filter/textconv/merge
+// driver (or is unknown) must keep paying it. Pin the fail-safe default so
+// a future subcommand cannot silently join the free list.
 func TestDriverFreeSubcommand(t *testing.T) {
 	t.Parallel()
 	for _, sub := range []string{"rev-parse", "rev-list", "config", "remote", "for-each-ref", "cat-file"} {

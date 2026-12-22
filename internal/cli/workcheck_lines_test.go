@@ -5,10 +5,10 @@ import (
 	"testing"
 )
 
-// The cap counts commits, so the "<tree>
-// uncommitted changes" marker must not fail a complete listing that reaches
-// maxDrainCheckLines, which would refuse plain rm and record "unchecked:"
-// instead of the SHAs. A listing past the cap still fails.
+// The cap counts commits, so the "<tree> uncommitted changes" marker must not
+// fail a complete listing that reaches maxDrainCheckLines, which would refuse
+// plain rm and record "unchecked:" instead of the SHAs. A listing past the cap
+// still fails.
 func TestWorkCheckLinesExcludesMarker(t *testing.T) {
 	sha := strings.Repeat("a", 40)
 	commit := sha + " subject"

@@ -9,10 +9,9 @@ import (
 	"testing"
 )
 
-// Two racing pulls of one session (double-click, retried
-// script) both succeed and leave the same wip state; a shared
-// ~/.sortie/ID/wip-index would interleave their rm/cp/add, corrupting the
-// tree or failing spuriously.
+// Two racing pulls of one session (double-click, retried script) both succeed
+// and leave the same wip state; a shared ~/.sortie/ID/wip-index would
+// interleave their rm/cp/add, corrupting the tree or failing spuriously.
 func TestConcurrentPull(t *testing.T) {
 	f := newFixture(t)
 	repo := filepath.Join(f.remoteD, "repo")

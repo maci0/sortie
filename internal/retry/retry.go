@@ -15,8 +15,8 @@ type Policy struct {
 	Base time.Duration
 	// Max caps a single wait. Zero means uncapped (not zero waits).
 	Max time.Duration
-	// Sleep waits between tries; nil uses the package Sleep. A simulator sets it to
-	// advance virtual time, so a seeded run's retries replay by attempt
+	// Sleep waits between tries; nil uses the package Sleep. A simulator sets
+	// it to advance virtual time, so a seeded run's retries replay by attempt
 	// count, not host speed. It receives every computed wait, zero included,
 	// and must honor ctx like the real timer.
 	Sleep func(ctx context.Context, d time.Duration) error

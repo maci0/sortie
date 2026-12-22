@@ -9,12 +9,11 @@ import (
 	"github.com/maci0/sortie/internal/vm"
 )
 
-// App.Sleep reaches the
-// package-level seams (vm.DialSleep, backend rpcSleep via SetRPCSleep)
-// that dial/RPC call sites with no App value would otherwise burn real
-// backoff on; nil App.Sleep restores the real timers. Every command
-// passes through dispatch, so `version` and a usage error test it with no
-// machine. Reading vm.DialSleep directly is safe: no other goroutine runs.
+// App.Sleep reaches the package-level seams (vm.DialSleep, backend rpcSleep via
+// SetRPCSleep) that dial/RPC call sites with no App value would otherwise burn
+// real backoff on; nil App.Sleep restores the real timers. Every command passes
+// through dispatch, so `version` and a usage error test it with no machine.
+// Reading vm.DialSleep directly is safe: no other goroutine runs.
 func TestDispatchMirrorsSleepIntoRetrySeams(t *testing.T) {
 	oldDial := vm.DialSleep
 	defer func() { vm.SetDialSleep(oldDial) }()

@@ -9,10 +9,9 @@ import (
 
 // A racer that wins mkdir can be
 // paused before it moves .git; the other racer's ~1s poll then times out,
-// clears the claim and publishes first. The first racer wakes up and
-// publishes into the second's checkout, so its moves must not nest a tree
-// there (.git/.git, pkg/pkg). The mv stub delays only .git, forcing that
-// interleaving.
+// clears the claim and publishes first. The first racer then publishes into
+// the second's checkout, so its moves must not nest a tree there (.git/.git,
+// pkg/pkg). The mv stub delays only .git, forcing that interleaving.
 func TestSetupCloneStaleBreakDoesNotNest(t *testing.T) {
 	machineOnly(t)
 	realGit, err := exec.LookPath("git")

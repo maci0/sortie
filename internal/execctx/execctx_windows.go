@@ -1,7 +1,7 @@
 //go:build windows
 
-// Windows has no process groups to signal: Command is plain
-// exec.CommandContext, whose Cancel terminates the child process.
+// Windows has no process groups to signal, so Command is plain
+// exec.CommandContext.
 package execctx
 
 import (

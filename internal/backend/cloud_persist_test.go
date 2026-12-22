@@ -24,8 +24,8 @@ func (fakeCloud) Provision(context.Context, *session.Session, Env) error {
 	return nil
 }
 
-// The agent id is persisted before the
-// (long) address wait, so a kill during it leaves a releasable session file.
+// The agent id is persisted before the (long) address wait, so a kill during
+// it leaves a releasable session file.
 func TestProvisionPersistsAgentBeforeWait(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// No address ever: the wait times out after persist ran.

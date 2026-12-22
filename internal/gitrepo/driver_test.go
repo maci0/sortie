@@ -7,11 +7,11 @@ import (
 	"testing"
 )
 
-// A cloned repo config can also name filter/textconv drivers a committed
-// .gitattributes selects. Git runs those on plain status (clean) and diff
-// (textconv) with attacker-chosen commands; the static -c prefix cannot
-// cover not-yet-known driver names (a wildcard -c filter.*.clean is
-// ignored). GitCtx must neutralize each configured driver by name.
+// A cloned repo config can name filter/textconv drivers a committed
+// .gitattributes selects; git runs those attacker-chosen commands on plain
+// status (clean) and diff (textconv). The static -c prefix cannot cover
+// unknown driver names (a wildcard -c filter.*.clean is ignored), so GitCtx
+// must neutralize each configured driver by name.
 func TestGitCtxIgnoresRepoLocalFilterDrivers(t *testing.T) {
 	dir, script, sentinel := evilRepoAttrs(t, "* filter=evil textconv=evil\n")
 	// Plant drivers only after the repo exists, as a crafted clone would.

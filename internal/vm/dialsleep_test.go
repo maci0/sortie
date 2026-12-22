@@ -11,8 +11,8 @@ import (
 // TestDialSleepThreadsIntoRetryPolicy pins the seam: vm.DialSleep (mirrored
 // from cli.App.Sleep by dispatch) reaches retry.Do's backoff, so a seeded
 // run's dial retries step virtual time. An unreachable port with a 1h
-// package policy completes instantly through the recording fake; a
-// policy Sleep still wins over the package one.
+// package policy completes instantly through the recording fake; a policy
+// Sleep still wins over the package one.
 func TestDialSleepThreadsIntoRetryPolicy(t *testing.T) {
 	oldRetry, oldSleep := DialRetry, DialSleep
 	defer func() { DialRetry, DialSleep = oldRetry, oldSleep }()
@@ -47,9 +47,9 @@ func TestDialSleepThreadsIntoRetryPolicy(t *testing.T) {
 }
 
 // TestAttachWaitThreadsIntoDialSleep pins the reconnect seam: attachWait
-// (Attach's 1s pause between attempts) rides DialSleep when set, so a
-// seeded run's reconnects step virtual time instead of a real timer;
-// nil restores the real timer and a cancelled ctx surfaces at once.
+// (Attach's 1s pause between attempts) uses DialSleep when set, so a seeded
+// run's reconnects step virtual time; nil restores the real timer, and a
+// cancelled ctx surfaces at once.
 func TestAttachWaitThreadsIntoDialSleep(t *testing.T) {
 	old := DialSleep
 	defer func() { DialSleep = old }()

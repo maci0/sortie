@@ -7,11 +7,11 @@ import (
 	"testing"
 )
 
-// FuzzSafeDownloadURL fuzzes the download-URL allowlist. URLs come from a
-// GitHub API response (release assets) and from redirect hops; a hostile
-// or compromised response must not bounce the client (which attaches no
-// token but writes an executable) to non-HTTPS or off-allowlist hosts.
-// Anything accepted must re-parse to https on an allowlisted hostname.
+// FuzzSafeDownloadURL fuzzes the download-URL allowlist. URLs come from
+// release assets in an API response and from redirect hops; a hostile
+// response must not bounce the client (no token, but it writes an
+// executable) to non-HTTPS or off-allowlist hosts. Anything accepted must
+// re-parse to https on an allowlisted hostname.
 func FuzzSafeDownloadURL(f *testing.F) {
 	for _, s := range []string{
 		"https://github.com/maci0/sortie/releases/download/v1.0.0/sortie_1.0.0_linux_amd64",
@@ -60,12 +60,12 @@ func FuzzSafeDownloadURL(f *testing.F) {
 	})
 }
 
-// FuzzChecksumFor fuzzes the checksums-file parser. The file is downloaded
-// from the same release as the binary it verifies, so a malformed or
-// spoofed file must never yield a digest for a name it does not list, nor
-// a non-hex or wrong-length "digest" that later compares equal to a real
-// SHA-256. Anything returned must be 64 lowercase hex chars that is the
-// hash field of a line actually naming bin.
+// FuzzChecksumFor fuzzes the checksums-file parser. The file comes from
+// the same release as the binary it verifies, so a malformed or spoofed
+// file must never yield a digest for a name it does not list, nor a
+// non-hex or wrong-length "digest" that later compares equal to a real
+// SHA-256. Anything returned must be 64 lowercase hex chars from the hash
+// field of a line naming bin.
 func FuzzChecksumFor(f *testing.F) {
 	sum := strings.Repeat("ab", 32)
 	for _, s := range []string{

@@ -38,10 +38,11 @@ func git(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// noGhStub points HOME at a temp dir whose PATH starts with a failing gh, and clears the token
+// noGhStub points HOME at a temp dir, puts a failing gh first on PATH, and clears the token
 // environment: an ambient GH_TOKEN (maintainer shell, CI secrets) would call api.github.com for
 // real, and a real gh probes the host keyring under a temp HOME, costing its 30s tokenTimeout
-// (flaky under go test). TokenCtx then fails fast with no gh, slow gh, or logged-in gh. Returns HOME.
+// (flaky under go test). TokenCtx then fails fast with no gh, slow gh, or logged-in gh. Returns
+// HOME.
 func noGhStub(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
@@ -211,8 +212,8 @@ func TestPullNothingNew(t *testing.T) {
 	}
 }
 
-// When the unpushed-work check errors (here the remote
-// checkout is a file, not a repo), rm refuses and leaves the machine untouched.
+// When the unpushed-work check errors (here the remote checkout is a file, not
+// a repo), rm refuses and leaves the machine untouched.
 func TestRemoveFailsClosedWhenCheckFails(t *testing.T) {
 	f := newFixture(t)
 	repo := filepath.Join(f.remoteD, "repo")

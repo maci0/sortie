@@ -68,9 +68,9 @@ func testClient(t *testing.T, h http.Handler) *Client {
 	return &Client{token: "tok", http: srv.Client(), retryPolicy: &retry.Policy{Attempts: 1}}
 }
 
-// TestAddDeployKeyIdempotent checks safe retries: running the create twice with the
-// same keypair (the session's logical operation) yields one GitHub key and one id, including
-// when the first POST created the key server-side but its response was lost.
+// TestAddDeployKeyIdempotent checks safe retries: creating twice with the same keypair (the
+// session's logical operation) yields one GitHub key and one id, even when the first POST
+// created the key server-side but its response was lost.
 func TestAddDeployKeyIdempotent(t *testing.T) {
 	for _, drop := range []bool{false, true} {
 		f := &fakeKeys{dropFirst: drop}
@@ -81,10 +81,9 @@ func TestAddDeployKeyIdempotent(t *testing.T) {
 		id1, err1 := c.AddDeployKey(ctx, "o/r", title, pub)
 		id2, err2 := c.AddDeployKey(ctx, "o/r", title, pub)
 		// The lost-response case must reconcile inside the first call
-		// itself (AddDeployKey re-lists and adopts the key its POST
-		// created), so even the dropped run returns the id with no
-		// error; a caller must never see a failure for a key that
-		// exists, or rm/rollback would have no id to delete.
+		// (AddDeployKey re-lists and adopts the key its POST created) and
+		// return the id with no error: a failure for a key that exists
+		// would leave rm/rollback no id to delete.
 		if err1 != nil || id1 == 0 {
 			t.Fatalf("drop=%v: first call = id %d, %v; want the created key reconciled, no error", drop, id1, err1)
 		}
@@ -100,7 +99,7 @@ func TestAddDeployKeyIdempotent(t *testing.T) {
 		if got := f.posts.Load(); got != 1 {
 			t.Errorf("drop=%v: POSTs = %d, want 1 (second run must adopt, not re-create)", drop, got)
 		}
-		// A different keypair is a different logical operation and must create a second key.
+		// A different keypair must create a second key.
 		id3, err := c.AddDeployKey(ctx, "o/r", title, "ssh-ed25519 AAAAother")
 		if err != nil || id3 == id2 || len(f.keys) != 2 {
 			t.Errorf("different keypair: id=%d err=%v keys=%d; want a new key", id3, err, len(f.keys))

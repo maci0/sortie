@@ -36,12 +36,11 @@ func TestSyncFetchedRefs(t *testing.T) {
 	}
 }
 
-// The walk includes loose objects
-// under objects/??/ and every ref dir between gitDir and the fetched
-// namespace, so a first pull (creating refs/remotes/sortie-ID/) cannot ack
-// a namespace whose parent entry was never synced. syncFetchedRefs must
-// succeed over a planted loose object and intermediate dirs (fsync is
-// unobservable without a crash).
+// The walk includes loose objects under objects/??/ and every ref dir between
+// gitDir and the fetched namespace, so a first pull (creating
+// refs/remotes/sortie-ID/) cannot ack a namespace whose parent entry was never
+// synced. syncFetchedRefs must succeed over a planted loose object and
+// intermediate dirs (fsync is unobservable without a crash).
 func TestSyncFetchedRefsLooseAndAncestors(t *testing.T) {
 	gitDir := t.TempDir()
 	looseDir := filepath.Join(gitDir, "objects", "ab")

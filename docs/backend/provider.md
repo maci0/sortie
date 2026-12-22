@@ -17,6 +17,6 @@ Sortie invokes the executable's `provision` command with a session ID, SSH publi
 
 ## Before release
 
-Use only a trusted provider executable. Keep it installed while its sessions exist. Pass provider-specific settings before the profile, for example `--provider-opt=region=west` if supported. Options appear on the command line. Keep credentials in the provider’s own configuration. No cloud rendezvous is used.
+Use only a trusted provider executable. Keep it installed while its sessions exist. Pass provider-specific settings before the profile, for example `--provider-opt=region=west` if supported. Options appear on the command line, so keep credentials in the provider’s own configuration. No cloud rendezvous is used.
 
 Collect files with `sortie cp` before `sortie rm labbox`. Unlike a plain [SSH session](ssh.md), removal asks the provider to release the machine. Preview targets with `sortie rm --dry-run labbox`.

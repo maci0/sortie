@@ -9,9 +9,9 @@ import (
 	"time"
 )
 
-// Two concurrent --force evidence
-// writes to one path leave one whole record, never an interleave (as two
-// in-place truncating writes at independent offsets would).
+// Two concurrent --force evidence writes to one path leave one whole record,
+// never an interleave (as two in-place truncating writes at independent offsets
+// would).
 func TestWriteDroppedWorkConcurrentWhole(t *testing.T) {
 	dir := t.TempDir()
 	a := strings.Repeat("a", 4096)

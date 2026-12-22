@@ -6,9 +6,8 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// PQ-first negotiation pinned: the hybrid ML-KEM exchange must lead, and
-// every classical fallback the library defaults to must remain offered so
-// existing peers still connect.
+// PQ-first negotiation: the hybrid ML-KEM exchange must lead, and every
+// classical library default must stay offered so existing peers connect.
 func TestSSHKeyExchangesPQFirst(t *testing.T) {
 	if len(sshKeyExchanges) == 0 || sshKeyExchanges[0] != ssh.KeyExchangeMLKEM768X25519 {
 		t.Fatalf("sshKeyExchanges = %v, want ML-KEM hybrid first", sshKeyExchanges)

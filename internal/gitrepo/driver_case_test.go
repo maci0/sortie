@@ -11,10 +11,10 @@ import (
 )
 
 // Git subsection (driver) names are case-sensitive: filter.EvilDrv.clean
-// is a different driver from filter.evildrv.clean, and a -c override for
-// the lowercased name does not neutralize it. driverOverrides must emit
-// the override with the listing's exact spelling. Also: driverOverrides
-// must not fold a non-ASCII family (Turkish İ) into a match.
+// differs from filter.evildrv.clean, and a -c override for the lowercased
+// name does not neutralize it. driverOverrides must emit the listing's
+// exact spelling and must not fold a non-ASCII family (Turkish İ) into a
+// match.
 func TestDriverOverridesPreserveSubsectionCase(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")
@@ -35,9 +35,8 @@ func TestDriverOverridesPreserveSubsectionCase(t *testing.T) {
 		t.Errorf("overrides lowercased the subsection: %v", overrides)
 	}
 	// Functional: status through GitCtx must not execute the mixed-case driver.
-	// Commit first with no driver configured, then plant the driver config
-	// (as a crafted clone would); planting before `add` would run it in
-	// the test's own setup git calls.
+	// Plant the driver config after the commit (as a crafted clone would);
+	// planting before `add` would run it in the test's setup git calls.
 	sentinel := filepath.Join(dir, "pwned")
 	script := filepath.Join(dir, "evil.sh")
 	if err := os.WriteFile(script, []byte("#!/bin/sh\ntouch "+sentinel+"\ncat\n"), 0o755); err != nil {

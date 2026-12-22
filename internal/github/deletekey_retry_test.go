@@ -13,13 +13,12 @@ import (
 	"github.com/maci0/sortie/internal/retry"
 )
 
-// DeleteDeployKey is idempotent
-// (delete by id; an already-gone key is 404, mapped to success), so a
-// transient failure mid-delete (a 503, or a lost response after the
-// server applied the delete) must be retried by api like a GET, not
-// strand the session on the first attempt. rm/rollback rerun the whole
-// removal after such a failure, but each rerun pays a full machine
-// probe; the retry belongs inside the one call whose rerun is provably safe.
+// DeleteDeployKey is idempotent (delete by id; an already-gone key is 404,
+// mapped to success), so api retries a transient failure mid-delete (a
+// 503, or a lost response after the server applied it) like a GET instead
+// of stranding the session. rm/rollback can rerun the whole removal, but
+// each rerun pays a full machine probe; the retry belongs inside the one
+// call whose rerun is provably safe.
 func TestDeleteDeployKeyRetriesTransient(t *testing.T) {
 	var deletes atomic.Int32
 	gone := false
@@ -34,9 +33,8 @@ func TestDeleteDeployKeyRetriesTransient(t *testing.T) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			fmt.Fprint(w, `{"message":"try again"}`)
 		case 2:
-			// Applies server-side, then the reply is lost (connection
-			// dropped): the retry finds the key gone (404) and must
-			// converge to success, not error.
+			// Applies server-side, then the connection drops: the retry
+			// finds the key gone (404) and must converge to success.
 			gone = true
 			if hj, ok := w.(http.Hijacker); ok {
 				conn, _, _ := hj.Hijack()
@@ -56,9 +54,8 @@ func TestDeleteDeployKeyRetriesTransient(t *testing.T) {
 	apiBase = srv.URL
 	t.Cleanup(func() { apiBase = old })
 
-	// Millisecond backoff: this proves the attempt count converges without
-	// burning Network's real 2s+4s waits (retry-after timing is pinned in
-	// internal/retry with a virtual clock).
+	// Millisecond backoff proves convergence without Network's real 2s+4s
+	// waits (internal/retry pins retry-after timing with a virtual clock).
 	fast := retry.Policy{Attempts: 5, Base: time.Millisecond, Max: time.Millisecond}
 	c := &Client{token: "tok", http: srv.Client(), retryPolicy: &fast}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

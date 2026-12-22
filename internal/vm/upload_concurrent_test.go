@@ -36,10 +36,10 @@ func (r *barrierReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// Two uploads racing to one destination (a
-// retried install, or a double-launched sortie) must not corrupt each
-// other through a shared temp file: both succeed, the destination holds
-// exactly one whole upload, and no temp files remain.
+// Two uploads racing to one destination (a retried install, or a
+// double-launched sortie) must not corrupt each other through a shared temp
+// file: both succeed, the destination holds exactly one whole upload, and no
+// temp files remain.
 func TestConcurrentUploadSamePath(t *testing.T) {
 	srv, s := setup(t)
 	v, err := Dial(context.Background(), s)

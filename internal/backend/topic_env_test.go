@@ -10,8 +10,8 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// Env.TopicReader reaches the cloud prompt. A seeded reader
-// makes the prompt (and the launch) reproducible; nil uses the production crypto topic.
+// Env.TopicReader reaches the cloud prompt. A seeded reader makes the prompt (and the
+// launch) reproducible; nil uses the production crypto topic.
 func TestProvisionCloudTopicReader(t *testing.T) {
 	t.Parallel()
 	var prompt string

@@ -59,8 +59,7 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
   for `rm --force AGENT` (`internal/cli/doctor.go` `grokAgentChecks`;
   `internal/backend/grok_agents.go` `GrokSortieAgents` via `ListBackgroundComposers`, confirming
   the `promptMark` in the first human message; a match lost before naming stays undetected).
-  An unknown command is a usage
-  error (exit 2) that does not echo the argument. `doctor` for the ssh backend dials the server and
+  An unknown command is a usage error (exit 2) that does not echo the argument. `doctor` for the ssh backend dials the server and
   probes its tools (`internal/cli/doctor.go` `probeServer`); for the provider backend it only looks
   for `sortie-provider-<NAME>` on `PATH`.
 - **`run` flags:** `--backend`, `--host` (ssh only), `--provider` and `--provider-opt` (provider
@@ -68,27 +67,25 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
   `--replicas`, `--parallel`, `--upload`, `--download`, `--workdir`/`-w`, `--pull`, `--publish`/`-p`,
   `--timeout`, `--ttl`, `--supervise`, `--rm`, `--dry-run`,
   `--env-file`, `-e`/`--env` (gauntlet and script profiles only), `--image`, `-h`/`--help`. PROFILE
-  (a built-in name, or a path containing `/` for a custom script) comes after the flags; arguments
-  after PROFILE go to the profile, and anything before PROFILE is a usage error. An unknown flag is
-  a usage error before any machine
-  starts, and the message does not echo the flag name or argument (`parseRunFlags`; pinned by
-  `internal/cli/help_test.go` `TestLaunchNeedsRun`). PROFILE takes only the names
-  from `remote.Profiles` minus `custom`, or a path containing `/`;
-  `--image` is refused for `gauntlet` and `shell`, `--env-file` and `-e` for `shell`; `shell` takes no
-  arguments (`internal/cli/cli_test.go` `TestParseRunFlags`). `--provider-opt` takes
+  (a `remote.Profiles` name other than `custom`, or a path containing `/` for a custom script) comes
+  after the flags; arguments after PROFILE go to the profile, and anything before PROFILE is a usage
+  error. An unknown flag is a usage error before any machine starts, and the message does not echo
+  the flag name or argument (`parseRunFlags`; pinned by `internal/cli/help_test.go`
+  `TestLaunchNeedsRun`). `--image` is refused for `gauntlet` and `shell`, `--env-file` and `-e` for
+  `shell`; `shell` takes no arguments (`internal/cli/cli_test.go` `TestParseRunFlags`). `--provider-opt` takes
   `KEY=VALUE` with no control characters and no whitespace in the key; values are unconstrained and
   are visible on argv. Keep vendor credentials in provider configuration (T15).
 - **Environment:** `SORTIE_BACKEND`, `SORTIE_HOST`, `SORTIE_PROVIDER`, `SORTIE_NOMAD_MODE`, `SORTIE_NOMAD_IP`, `SORTIE_NOMAD_IDLE`, `SORTIE_SSH_KEY`, `SSH_AUTH_SOCK`,
   `MICROAGENT_CONFIG`, `GH_TOKEN`/`GITHUB_TOKEN`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`,
-  `LocalAppData` (Windows cache
-  fallback, absolute only), `TERM` (falls back to `xterm-256color` when it holds spaces or
+  `LocalAppData` (Windows cache fallback, absolute only), `TERM` (falls back to `xterm-256color` when it holds spaces or
   controls, `internal/vm/vm.go` `hasBadTermChars`). Path variables trim ASCII whitespace only;
   token variables trim Unicode spaces and edge format runes (`textbound.TrimEnvToken`).
 - **Local files read:** SSH private key (`KeyPath`, no-follow, 1 MiB cap, `readCappedKey`);
   `~/.ssh/known_hosts` (ssh backend); microagent config (gauntlet profile, no-follow,
   `checkMicroagentConfig`); `~/.grok/auth.json` (`grokToken`, no-follow, 1 MiB decode cap);
   `~/.gemini/antigravity-cli/settings.json` (read and rewritten by `trustAgyWorkspace`); session
-  store; `config.yaml` (known YAML fields, no-follow regular file, 1 MiB cap); the custom script profile and `--env-file` (`readLocalFile`: no-follow regular file, 1 MiB cap
+  store; `config.yaml` (known YAML fields, no-follow regular file, 1 MiB cap); the custom script
+  profile and `--env-file` (`readLocalFile`: no-follow regular file, 1 MiB cap
   `maxProfileFileBytes`).
 - **Local tools via `PATH`:** `git` (all git calls through `gitrepo.GitCtx` or the
   `SafeConfigArgs` prefix), `gh auth token` (token fallback), `agy` and `tmux` (agy backend),

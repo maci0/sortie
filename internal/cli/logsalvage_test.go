@@ -11,9 +11,8 @@ import (
 	"github.com/maci0/sortie/internal/vm"
 )
 
-// A rerun whose machine
-// log is now empty (session dir partly wiped, or run.log truncated) must
-// not erase the only saved log, and plain rm refuses.
+// A rerun whose machine log is now empty (session dir partly wiped, or run.log
+// truncated) must not erase the only saved log, and plain rm refuses.
 func TestRemoveDoesNotTruncateSavedLogOnEmptyMachineLog(t *testing.T) {
 	f := newFixture(t)
 	if err := f.run("pull", f.s.ID); err != nil {
@@ -44,9 +43,8 @@ func TestRemoveDoesNotTruncateSavedLogOnEmptyMachineLog(t *testing.T) {
 	}
 }
 
-// rm --force on an unreachable
-// ssh server forgets the session unchecked; durable evidence of that
-// destruction outlives the session file.
+// rm --force on an unreachable ssh server forgets the session unchecked;
+// durable evidence of that destruction outlives the session file.
 func TestRemoveForceUnreachableRecordsEvidence(t *testing.T) {
 	f := newFixture(t)
 	oldDial := vm.DialRetry
@@ -74,9 +72,8 @@ func TestRemoveForceUnreachableRecordsEvidence(t *testing.T) {
 	}
 }
 
-// When the unpushed-work check
-// fails (checkout not a repo), rm --force wipes and records durable
-// evidence.
+// When the unpushed-work check fails (checkout not a repo), rm --force wipes
+// and records durable evidence.
 func TestRemoveForceUncheckedRecordsEvidence(t *testing.T) {
 	f := newFixture(t)
 	repo := filepath.Join(f.remoteD, "repo")
@@ -97,9 +94,9 @@ func TestRemoveForceUncheckedRecordsEvidence(t *testing.T) {
 	}
 }
 
-// rm --force on an
-// unreachable cloud session archives the agent without inspecting the
-// checkout; durable evidence outlives the session file, as for ssh.
+// rm --force on an unreachable cloud session archives the agent without
+// inspecting the checkout; durable evidence outlives the session file, as for
+// ssh.
 func TestRemoveForceUnreachableCloudRecordsEvidence(t *testing.T) {
 	f := newFixture(t)
 	f.s.Backend = "grok"
@@ -144,9 +141,8 @@ func TestRemoveKeepsSessionWhenMachineLogCannotBeRead(t *testing.T) {
 	}
 }
 
-// Plain rm does not release a cloud VM
-// whose checkout it could not inspect (dial failed or no address
-// recorded); only --force drops it unchecked.
+// Plain rm does not release a cloud VM whose checkout it could not inspect
+// (dial failed or no address recorded); only --force drops it unchecked.
 func TestRemoveUnreachableCloudRefuses(t *testing.T) {
 	for _, tc := range []struct{ name, agent, addr string }{
 		{"dial fails", "", "tc12345678901234567890"},

@@ -5,10 +5,9 @@ import (
 	"time"
 )
 
-// Close must return only after the keepalive
-// goroutine exits. kaDone is the join signal Dial wires; this hand-built
-// VM mirrors it. A Close that returned while keepalive still ran would leak one
-// goroutine (and its in-flight SendRequest) per closed connection.
+// Close must return only after the keepalive goroutine exits. kaDone is the
+// join signal Dial wires; this hand-built VM mirrors it. Returning earlier would
+// leak one goroutine (and its in-flight SendRequest) per closed connection.
 func TestCloseJoinsKeepalive(t *testing.T) {
 	v := &VM{ssh: rawSSHClient(t, nil), done: make(chan struct{}), kaDone: make(chan struct{})}
 	oldEvery, oldMisses := keepaliveEvery, keepaliveMisses

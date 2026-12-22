@@ -6,11 +6,10 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// Every host parseHost accepts must yield a session
-// the store accepts and backendFor re-parses; a spec session validation
-// rejects would be saved by SaveNew/Save, then fail Load, stranding the
-// session. "@" in the user part (a@b@box) is rejected by both, so it never
-// reaches the store.
+// Every host parseHost accepts must yield a session the store accepts and
+// backendFor re-parses; a spec session validation rejects would be saved by
+// SaveNew/Save, then fail Load, stranding the session. "@" in the user part
+// (a@b@box) is rejected by both, so it never reaches the store.
 func TestParseHostRoundTrip(t *testing.T) {
 	t.Parallel()
 	for _, spec := range []string{"me@box", "box", "me@box:2222", "user@[2001:db8::1]:2200"} {

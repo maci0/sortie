@@ -9,10 +9,9 @@ import (
 	"testing"
 )
 
-// x/crypto/ssh copies stdout and
-// stderr from separate goroutines; both writers share one budget. Under
-// -race the shared counter must not race, and the cap must hold across
-// streams (not per-stream).
+// x/crypto/ssh copies stdout and stderr from separate goroutines; both
+// writers share one budget. Under -race the shared counter must not race,
+// and the cap must hold across streams, not per stream.
 func TestOutputConcurrentStreamsSharedBudget(t *testing.T) {
 	_, s := setup(t)
 	v, err := Dial(context.Background(), s)
@@ -60,8 +59,8 @@ func TestCappedWriterSharedBudgetCap(t *testing.T) {
 
 // TestCappedWriterOverflowFlagAndRefund pins two behaviours the shared
 // budget test above cannot see: (1) a refused write sets overflow, which
-// OutputCtx turns into "output exceeds N byte limit" instead of a bare
-// short write; (2) bytes a failing sink did not accept are refunded.
+// OutputCtx reports as "output exceeds N byte limit", not a bare short
+// write; (2) bytes a failing sink did not accept are refunded.
 func TestCappedWriterOverflowFlagAndRefund(t *testing.T) {
 	budget := &byteBudget{}
 	budget.rem.Store(4)

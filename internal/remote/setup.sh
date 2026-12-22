@@ -7,11 +7,10 @@ set -euo pipefail
 . "$(dirname "$0")/vars"
 
 # A rerun (launch retry after an ambiguous failure) must converge, not start gauntlet twice
-# (duplicate commits, pushes and review passes): a live tmux session or an exit-code from a
-# finished run means this session already launched. The guard precedes the tool probes so
-# missing tools (or a PATH stripped by the retry shell) cannot fail a converged no-op. Without
-# tmux on PATH the exit-code check alone decides; a live run then falls through and the launch
-# below fails loudly on the missing tool.
+# (duplicate commits, pushes, review passes): a live tmux session or a finished run's exit-code
+# means this session already launched. The guard precedes the tool probes so missing tools (or
+# a PATH the retry shell stripped) cannot fail a converged no-op. Without tmux on PATH only
+# exit-code decides; a live run then falls through and fails loudly on the missing tool.
 if [ -e "$D/exit-code" ] || { command -v tmux >/dev/null && tmux has-session -t "=sortie-$ID" 2>/dev/null; }; then
   exit 0
 fi
@@ -56,9 +55,9 @@ GIT_SSH="ssh -i $D/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$D/kno
 if [ ! -d "$WORKDIR/.git" ]; then
   # Clone into a per-process temp, then publish: two racing setup.sh runs
   # cloning straight to $WORKDIR make the loser fail ("destination path
-  # already exists") and its rollback wipes the winner's checkout. A rerun
-  # that finds .git skips cloning. The temp is in $D (same filesystem as
-  # $WORKDIR on every backend) and the trap removes it on failure.
+  # already exists") and its rollback wipes the winner's checkout. The temp
+  # is in $D (same filesystem as $WORKDIR on every backend); the trap
+  # removes it on failure.
   clone_tmp=$(mktemp -d "$D/clone-XXXXXX")
   trap 'rm -rf "$clone_tmp"' EXIT
   if [ -n "$HAVE_KEY" ]; then
@@ -67,17 +66,16 @@ if [ ! -d "$WORKDIR/.git" ]; then
     git clone -q --branch "$BRANCH" "https://github.com/$REPO.git" "$clone_tmp/repo"
   fi
   # Publish only if still absent: a racer that won keeps its checkout (same
-  # repo/branch) and ours is discarded. Claim $WORKDIR with mkdir (atomic:
-  # one racer wins) and move the clone's top-level entries in, .git first
-  # so a racing reader converges on the winner as soon as it lands. mv -T
+  # repo/branch) and ours is discarded. mkdir claims $WORKDIR atomically
+  # (one racer wins); the clone's top-level entries move in .git first, so
+  # a racing reader converges on the winner as soon as it lands. mv -T
   # treats the destination as a file, never a directory to move into: a
   # racer that broke a stale claim and published first would otherwise see
   # our tree nested at $WORKDIR/.git/.git and $WORKDIR/<dir>/<dir> (junk
   # its run could commit). The marker inside .git is ours alone, so a
   # replacement checkout stops our entry moves instead of mixing trees.
   # The loser polls ~1s for the winner's .git; only a still-absent .git
-  # means debris from a clone killed halfway, cleared for one retry of
-  # the claim.
+  # (debris from a clone killed halfway) is cleared for one claim retry.
   if [ ! -d "$WORKDIR/.git" ]; then
     mkdir -p "$(dirname "$WORKDIR")"
     publish_clone() {
@@ -194,9 +192,8 @@ if [ -n "$zig_v" ]; then
     echo "$sha  $zig_tar" | sha256 -c -
     # One xz pass serves both listing gates and the extraction: -J on each would un-xz
     # the whole tree three times. The spool sits beside $zig_tmpdir, on the filesystem
-    # that holds the install. Without a working xz, tar -J reads the tarball on each
-    # pass, as it did before, instead of failing an install that used to work. xz is
-    # optional: absent from PATH or failing, tar -J reads the tarball directly.
+    # that holds the install. xz is optional: absent from PATH or failing, tar -J reads
+    # the tarball on each pass instead of failing an install that used to work.
     zig_src=$zig_tar
     zig_j=J
     if command -v xz >/dev/null; then

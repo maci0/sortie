@@ -5,9 +5,9 @@ import (
 	"time"
 )
 
-// Sessions sharing one Created instant (same-second launches)
-// must list in ID order regardless of filesystem ReadDir order, so Resolve picks the
-// same session on every run. Created-descending primary order is unchanged.
+// Sessions sharing one Created instant (same-second launches) list in ID
+// order regardless of ReadDir order, so Resolve picks the same session on
+// every run. The primary order stays Created-descending.
 func TestListTieBreakOnID(t *testing.T) {
 	t.Parallel()
 	st := Store{Dir: t.TempDir()}
@@ -34,8 +34,8 @@ func TestListTieBreakOnID(t *testing.T) {
 			t.Errorf("List[%d] = %s, want %s (full order %v)", i, all[i].ID, w, ids(all))
 		}
 	}
-	// Resolve with no repo and multiple sessions must stay ambiguous (no accidental pick),
-	// and with an ID must return exactly that session, both independent of listing order.
+	// Regardless of listing order, Resolve with no repo and multiple sessions
+	// stays ambiguous (no accidental pick), and with an ID returns exactly it.
 	if _, err := st.Resolve("", ""); err == nil {
 		t.Error("Resolve(\"\",\"\") with 4 sessions succeeded, want ambiguity error")
 	}

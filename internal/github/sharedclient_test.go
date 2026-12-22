@@ -7,15 +7,14 @@ import (
 )
 
 // TestSharedDefaultHTTPClient pins pooling: New and the zero-value
-// fallback must share one *http.Client so one Transport pools connections
-// across calls instead of a fresh Transport per request.
+// fallback share one *http.Client, so one Transport pools connections
+// across calls.
 func TestSharedDefaultHTTPClient(t *testing.T) {
 	t.Parallel()
 	if a, b := New("x"), New("y"); a.http != b.http {
 		t.Error("New clients do not share the default http client")
 	}
-	// assetClient copies the base before setting CheckRedirect, so the
-	// shared client must stay unmodified.
+	// assetClient must copy the base before setting CheckRedirect.
 	var blocked atomic.Bool
 	hc := (&Client{}).assetClient(&blocked)
 	if hc == defaultHTTPClient {

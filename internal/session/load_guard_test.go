@@ -9,12 +9,12 @@ import (
 	"time"
 )
 
-// TestLoadRefusesWidePermissions is the deny side of the ownership
-// chokepoint in Load (openSessionFile): a session file wider than the
-// 0600 save() writes is not this user's private record (another local
-// user planted or widened it), so Load/List/Resolve must refuse it
-// rather than act on its addr/workdir/deploy-key fields. Windows has
-// no portable perm bits, so there the 0644 chmod is a no-op signal.
+// TestLoadRefusesWidePermissions is the deny side of Load's ownership
+// chokepoint (openSessionFile): a session file wider than save()'s 0600 is
+// not this user's private record (another local user planted or widened
+// it), so Load/List/Resolve must refuse it rather than act on its
+// addr/workdir/deploy-key fields. Windows has no portable perm bits, so
+// there the 0644 chmod is a no-op signal.
 func TestLoadRefusesWidePermissions(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no portable perm bits on Windows; the unix guard owns this check")
@@ -37,9 +37,8 @@ func TestLoadRefusesWidePermissions(t *testing.T) {
 	}
 }
 
-// A planted symlink at the session path must
-// not redirect Load to a target outside the store's own files
-// (O_NOFOLLOW on unix, Lstat refusal on Windows).
+// A planted symlink at the session path must not redirect Load outside the
+// store's own files (O_NOFOLLOW on unix, Lstat refusal on Windows).
 func TestLoadRefusesSymlink(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
 	t0 := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)

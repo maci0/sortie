@@ -13,8 +13,8 @@ import (
 // fsyncs the staged file (and its dir) and the destination dir after the
 // rename, so a power loss or VM crash right after a successful upload cannot
 // roll the just-installed deploy key, microagent config, or binary back to
-// absent/short. A filesystem without a sync command (never on supported hosts)
-// fails the upload loudly instead of acking.
+// absent/short. A host without a sync command (never a supported one) fails
+// the upload loudly instead of acking.
 func TestUploadSyncsBeforeAck(t *testing.T) {
 	srv, s := setup(t)
 	v, err := Dial(context.Background(), s)
@@ -44,9 +44,9 @@ func TestUploadSyncsBeforeAck(t *testing.T) {
 	}
 }
 
-// TestUploadFailsWithoutSync asserts the command shape names a sync step;
-// a PATH without sync is not portable to test behaviorally (UploadCtx also
-// needs mkdir/chmod/mv), so shape + TestUploadSyncsBeforeAck pin it.
+// TestUploadFailsWithoutSync asserts the command names a sync step; a PATH
+// without sync cannot be tested portably (UploadCtx also needs
+// mkdir/chmod/mv), so the shape plus TestUploadSyncsBeforeAck pin it.
 func TestUploadFailsWithoutSync(t *testing.T) {
 	if p := os.Getenv("PATH"); p == "" {
 		t.Skip("no PATH to preserve")
@@ -57,9 +57,9 @@ func TestUploadFailsWithoutSync(t *testing.T) {
 	}
 }
 
-// TestUploadStepFailureDoesNotPublish runs uploadCmd's shell with a chmod
-// that fails: the staged file must not reach the destination and the
-// command must fail, not fall through to the cp fallback and ack.
+// TestUploadStepFailureDoesNotPublish runs uploadCmd's shell with a failing
+// chmod: the staged file must not reach the destination, and the command
+// must fail, not fall through to the cp fallback and ack.
 func TestUploadStepFailureDoesNotPublish(t *testing.T) {
 	bin := t.TempDir()
 	for _, tool := range []string{"sh", "cat", "mkdir", "dirname", "mv", "cp", "rm", "sync"} {
@@ -86,7 +86,7 @@ func TestUploadStepFailureDoesNotPublish(t *testing.T) {
 		t.Error("upload with failing chmod published the destination")
 	}
 	// The remote shell's EXIT trap removes the staged temp: a cancelled
-	// upload cannot rely on UploadCtx's cleanup run, which needs the same
+	// upload cannot rely on UploadCtx's cleanup run, which needs the
 	// connection cancellation closed.
 	if _, err := os.Stat(tmp); err == nil {
 		t.Error("upload with failing chmod left the staged temp behind")

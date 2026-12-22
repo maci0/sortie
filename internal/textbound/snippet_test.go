@@ -35,9 +35,9 @@ func (r *failingReader) Read(p []byte) (int, error) {
 	return 0, r.err
 }
 
-// A body that fails mid-read must surface that failure, not a silent
-// short snippet: the status error's missing hint is otherwise
-// undebuggable (was the server silent, or did the read die?).
+// A body that fails mid-read must surface that failure, not a silent short
+// snippet: otherwise the status error's missing hint is undebuggable (was
+// the server silent, or did the read die?).
 func TestReadSnippetSurfacesReadError(t *testing.T) {
 	t.Parallel()
 	want := errors.New("connection reset")

@@ -45,8 +45,8 @@ func checkEnvKey(key string) error {
 
 // profileEnv is a script profile's env-file contract, mirrored from its script (profile_k0s.sh,
 // profile_nomad.sh, profile_bench.py): the keys it exits 2 without, and the two it needs both or
-// neither of. Checking it here fails the launch before a machine starts, where the script's own
-// check only runs after provisioning.
+// neither of. Checking here fails the launch before a machine starts; the script checks only
+// after provisioning.
 type profileEnv struct {
 	required []string
 	paired   []string
@@ -74,10 +74,9 @@ var profileHelp = map[string]struct{ args, description string }{
 	"playwright":  {"", "Run an installed Playwright browser server on loopback. Set PLAYWRIGHT_PORT to override 3000."},
 }
 
-// parseEnvFile accepts the format both launch.sh and docker run --env-file read the
-// same way: LF lines, each empty, a # comment, or NAME=VALUE with a shell variable name.
-// It returns the last assignment per key. Values never
-// appear in an error: they are secrets.
+// parseEnvFile accepts the format launch.sh and docker run --env-file both read the same
+// way: LF lines, each empty, a # comment, or NAME=VALUE with a shell variable name. It
+// returns the last assignment per key. Values never appear in an error: they are secrets.
 func parseEnvFile(b []byte) (map[string]string, error) {
 	if bytes.ContainsAny(b, "\x00\r") {
 		return nil, errors.New("contains NUL or CR; use LF line endings")
@@ -170,10 +169,9 @@ func (l *launch) readEnvFile() error {
 		if b, err = readLocalFile(f.envFile); err != nil {
 			return fmt.Errorf("--env-file: %w", err)
 		}
-		// Drop one leading UTF-8 BOM (Windows editors): it is not part of the
-		// first key, and docker --env-file reads the bytes uploaded here, so the
-		// strip must reach both the check and the upload (as in
-		// backend.validPubkey and github.checksumFor), not just the check.
+		// Drop one leading UTF-8 BOM (Windows editors): it is not part of the first
+		// key, and docker --env-file reads the uploaded bytes, so strip it for both
+		// the check and the upload (as in backend.validPubkey and github.checksumFor).
 		b = bytes.TrimPrefix(b, []byte{0xef, 0xbb, 0xbf})
 		if vals, err = parseEnvFile(b); err != nil {
 			return fmt.Errorf("--env-file %s: %w", textbound.DisplayPath(f.envFile), err)

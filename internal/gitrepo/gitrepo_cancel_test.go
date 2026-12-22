@@ -50,7 +50,7 @@ func TestGitCtxCancelKillsGrandchildren(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatalf("GitCtx did not return after cancel; grandchild %d alive=%v", gpid, alive(gpid))
 	}
-	// SIGKILL delivery and the reparented grandchild's reaping are not one instant on a
+	// SIGKILL delivery and the reparented grandchild's reaping are not instant on a
 	// loaded machine, so poll for its death instead of sleeping a fixed 200ms.
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		if !alive(gpid) {

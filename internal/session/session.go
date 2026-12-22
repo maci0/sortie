@@ -223,9 +223,9 @@ func (s *Session) validate() error {
 		return fmt.Errorf("bad base commit")
 	}
 	// Topic is the rendezvous secret the cloud prompt carries; a present value must
-	// have NewTopicFrom's shape, or a crafted file routes the address wait
-	// (and the prompt splice) at an attacker-chosen topic. Shape only. A topic
-	// beside a recorded Addr is stale (cleared when Addr lands) and ignored by
+	// have NewTopicFrom's shape (shape only), or a crafted file routes the address
+	// wait (and the prompt splice) at an attacker-chosen topic. A topic beside a
+	// recorded Addr is stale (cleared when Addr lands) and ignored by
 	// provisionCloud's rerun guard.
 	if s.Topic != "" && !ntfy.ValidTopic(s.Topic) {
 		return fmt.Errorf("bad topic")
@@ -287,9 +287,9 @@ func (s *Session) validate() error {
 	for _, f := range []struct{ name, val string }{{"user", s.User}, {"agent", s.Agent}} {
 		// Variation selectors (U+FE00..U+FE0F, U+E0100..U+E01EF) are fine in
 		// branches/dirs (emoji VS15/VS16, which textbound.HasControl allows)
-		// but not in a login user or agent name: backend.parseHost refuses a
-		// VS-bearing user, so such a file would load and fail cryptically at
-		// dial time. Reject at ingestion, matching parseHost's user rule.
+		// but not in a login user or agent name. backend.parseHost refuses a
+		// VS-bearing user, so reject at ingestion, or such a file loads and
+		// fails cryptically at dial time.
 		if strings.HasPrefix(f.val, "-") || strings.ContainsAny(f.val, " /@;") || strings.IndexFunc(f.val, unicode.IsSpace) >= 0 || textbound.HasVariationSelector(f.val) {
 			return fmt.Errorf("bad %s", f.name)
 		}
@@ -304,8 +304,7 @@ func (s *Session) validate() error {
 			}
 			// Addr must round-trip parseHost's canonical form
 			// (lowercase/punycode host, canonical port), or the file
-			// dials/validates a different host than known_hosts
-			// recorded.
+			// dials/validates a different host than known_hosts recorded.
 			if canon := canonicalSSHAddr(host, n); canon == "" || canon != s.Addr {
 				return fmt.Errorf("bad addr")
 			}
@@ -354,18 +353,18 @@ func storeDirErr(dir string, err error) error {
 	return fmt.Errorf("session store %s: %w", textbound.DisplayPath(dir), textbound.RedactFSErr(err))
 }
 
-// ValidID reports whether id has the form NewID produces or the legacy
-// MMDD-HHMMSS form still found in stored sessions. IDs become file names and
-// remote path fragments, so a traversal id (../evil, a/b) must never reach
-// the filesystem; Remove of a missing well-formed id stays fine. validate,
-// checkID and the store entry points all use it, so a file that saves can
-// always load back. time.Parse rejects impossible dates (2026-02-31, Feb 29
-// in a non-leap year, month 13, hour 24); the year-less legacy layout keeps
-// Feb 29 valid (year 0 parses as a leap year).
+// ValidID reports whether id has NewID's form or the legacy MMDD-HHMMSS form
+// still found in stored sessions. IDs become file names and remote path
+// fragments, so a traversal id (../evil, a/b) must never reach the
+// filesystem; Remove of a missing well-formed id stays fine. validate and
+// checkID (every store entry point) use it, so a file that saves always loads
+// back. time.Parse rejects impossible dates (2026-02-31, Feb 29 in a non-leap
+// year, month 13, hour 24); the year-less legacy layout keeps Feb 29 valid
+// (year 0 parses as a leap year).
 func ValidID(id string) bool {
 	layout := "20060102-150405" // NewID
 	switch len(id) {
-	case 11: // legacy MMDD-HHMMSS, still found in stored sessions and tests
+	case 11: // legacy MMDD-HHMMSS (stored sessions, tests)
 		layout = "0102-150405"
 	case 15: // NewID YYYYMMDD-HHMMSS
 	default:
@@ -379,13 +378,12 @@ func ValidID(id string) bool {
 type Store struct{ Dir string }
 
 // DefaultStore is $XDG_STATE_HOME/sortie, else ~/.local/state/sortie. A
-// relative XDG_STATE_HOME names no state dir (XDG spec); DefaultStore then
+// relative XDG_STATE_HOME names no state dir (XDG spec), so DefaultStore
 // keeps the home fallback (a test constructing a Store never inherits a
-// poisoned env), and the CLI must surface the misconfiguration via
-// StateDirErr, as cacheDir does for XDG_CACHE_HOME. With no home at all
-// (HOME unset, no passwd entry) it uses the system temp dir rather than a
-// cwd-relative ".local/state/...", so the store stays put across cwd
-// changes.
+// poisoned env) and the CLI must surface the misconfiguration via
+// StateDirErr, as cacheDir does for XDG_CACHE_HOME. With no home (HOME
+// unset, no passwd entry) it uses the system temp dir, not a cwd-relative
+// ".local/state/...", so the store stays put across cwd changes.
 func DefaultStore() Store {
 	if d := strings.Trim(os.Getenv("XDG_STATE_HOME"), " \t\r\n"); filepath.IsAbs(d) {
 		return Store{filepath.Join(d, "sortie")}
@@ -398,12 +396,11 @@ func DefaultStore() Store {
 }
 
 // StateDirErr reports a set-but-relative XDG_STATE_HOME (blank counts as
-// unset): sessions would silently land in the home fallback, not the
-// operator's configured location, and `ls`/`rm` would act on the wrong
-// store. It also reports a missing home with no absolute XDG_STATE_HOME:
-// DefaultStore's TempDir fallback would let a launch succeed into a store a
-// later command (HOME restored) reports as "no sessions". cacheDir fails
-// the same way without XDG_CACHE_HOME or HOME.
+// unset): sessions would silently land in the home fallback, and `ls`/`rm`
+// would act on the wrong store. It also reports a missing home with no
+// absolute XDG_STATE_HOME: DefaultStore's TempDir fallback would let a
+// launch succeed into a store a later command (HOME restored) reports as
+// "no sessions". cacheDir fails the same way without XDG_CACHE_HOME or HOME.
 func StateDirErr() error {
 	d := strings.Trim(os.Getenv("XDG_STATE_HOME"), " \t\r\n")
 	if d != "" && !filepath.IsAbs(d) {
@@ -417,10 +414,10 @@ func StateDirErr() error {
 	return nil
 }
 
-// KnownBackend checks whether this build can load sessions for backend name.
+// KnownBackend reports whether this build loads sessions for backend name.
 // backend imports session, so the list lives here and backend.Register panics on any
 // other name, keeping the session file contract and the registry in one place. The
-// slice is private so no caller can change it and desync the two checks.
+// slice is unexported so no caller can change it and desync the two checks.
 func KnownBackend(name string) bool {
 	return slices.Contains(knownBackends, name)
 }
@@ -638,10 +635,10 @@ func (st Store) Save(s *Session) error {
 	return st.save(s, func(tmp string) error { return os.Rename(tmp, st.path(s.ID)) })
 }
 
-// SaveNew is Save that fails with ErrExists instead of overwriting an existing file. Two
-// launches in the same second compute the same ID, and Exists+Save would let both overwrite
-// each other's file, leaking one machine; the link is atomic, so exactly one racer installs
-// its file. Later saves for a claimed session use Save.
+// SaveNew is Save that fails with ErrExists instead of overwriting. Two launches in the
+// same second compute the same ID, and Exists+Save would let one overwrite the other,
+// leaking a machine; the link is atomic, so exactly one racer installs its file. Later
+// saves for a claimed session use Save.
 func (st Store) SaveNew(s *Session) error {
 	return st.save(s, func(tmp string) error {
 		return st.claimName(s, func() error {
@@ -715,13 +712,13 @@ func (st Store) Exists(id string) bool {
 }
 
 // Load treats unknown keys, filename/ID mismatches, unknown backends or transports,
-// and fields rejected by Session.validate as corrupt. Acting on them would run
-// a session this build cannot interpret. Add JSON keys with omitempty; never rename
+// and fields rejected by Session.validate as corrupt: acting on them would run a
+// session this build cannot interpret. Add JSON keys with omitempty; never rename
 // or remove existing keys. Older files still load (legacy_test.go). Older binaries
 // reject unknown keys in newer files, so rollback must preserve access to newer
 // sessions (docs/recovery.md). Legacy/minimal files may omit fields. A present
-// Base must be a 7–64 digit hex Git ID and Dir, if present, must be absolute.
-// prepare() supplies these via rev-parse HEAD and --show-toplevel.
+// Base must be a 7–64 digit hex Git ID and a present Dir must be absolute;
+// prepare() supplies both via rev-parse HEAD and --show-toplevel.
 func (st Store) Load(id string) (*Session, error) {
 	if err := checkID(id); err != nil {
 		return nil, err
@@ -892,9 +889,9 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 	// origin remote: when no session's Dir exists, the newest session of
 	// that repo is the restored one. Never across repos (Repo is validated
 	// at Save/Load), and only when every Dir is gone: a live different Dir
-	// is a different repo, and the error below leaves the choice to the
-	// operator. The stat pass decides first: reading the remote costs two
-	// git processes, and a live Dir means the answer is unused.
+	// is a different repo, left to the operator by the error below. The
+	// stat pass runs first because reading the remote costs two git
+	// processes whose answer a live Dir makes unused.
 	if repoExists && allDirsGone(all) {
 		if repo := gitrepo.RepoOfDir(repoDir); repo != "" {
 			var newest *Session
@@ -911,16 +908,15 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 	return nil, NotFoundError{"no session for " + textbound.DisplayPath(repoDir) + "; give an ID (sortie ls)"}
 }
 
-// samePath compares two directory paths. When both exist, os.SameFile
+// samePath compares two Clean directory paths. When both exist, os.SameFile
 // decides, correct through symlinks and on case-insensitive (macOS default:
 // "/Users/x/Repo" is "/Users/x/repo") and case-sensitive filesystems alike,
 // with no GOOS branch. Otherwise (a moved/deleted repo) NFC equality
 // decides: macOS presents names in NFD while git or config may carry NFC
-// (or the reverse). Both branches compare Clean paths. A case-only
-// difference never matches in the fallback: on a case-insensitive
-// filesystem SameFile already decided, and on a case-sensitive one the
-// spellings are distinct directories (probing a lowercase form could hit a
-// third, unrelated one).
+// (or the reverse). A case-only difference never matches in the fallback:
+// on a case-insensitive filesystem SameFile already decided, and on a
+// case-sensitive one the spellings are distinct directories (probing a
+// lowercase form could hit a third, unrelated one).
 func samePath(a, b string) bool {
 	ac, bc := filepath.Clean(a), filepath.Clean(b)
 	if ai, err := os.Stat(ac); err == nil {

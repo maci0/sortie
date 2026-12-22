@@ -27,10 +27,10 @@ func TestDefaultStoreXDG(t *testing.T) {
 
 func TestStateDirErr(t *testing.T) {
 	// A missing home with no absolute XDG_STATE_HOME names no durable
-	// store (DefaultStore's TempDir fallback would strand sessions
-	// across a HOME change), so it fails like a relative value. An
-	// absolute XDG_STATE_HOME needs no home. Only assert when
-	// HomeDir cannot resolve via passwd.
+	// store (DefaultStore's TempDir fallback would strand sessions across
+	// a HOME change), so it fails like a relative value; an absolute
+	// XDG_STATE_HOME needs no home. Assert only when HomeDir cannot
+	// resolve via passwd.
 	t.Setenv("HOME", "")
 	t.Setenv("XDG_STATE_HOME", "")
 	if _, herr := textbound.HomeDir(); herr != nil {

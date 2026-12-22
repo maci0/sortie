@@ -14,15 +14,14 @@ SSH probe uses your configured key and known hosts to check Linux
 x86_64, command availability and noninteractive sudo for worker profiles.
 Cloud checks use local files and configuration. Check account access,
 ntfy reachability and VM-side rendezvous separately. Worker environment
-checks use the current shell. Values supplied at launch via an env file
-can satisfy missing-key warnings.
+checks use the current shell; an env file supplied at launch can satisfy
+missing-key warnings.
 
 `sortie cache ls` lists downloaded Sortie, Gauntlet and Microagent release
 binaries for this platform. `sortie cache prune` previews the same
-entries. Add `--yes` to remove them. Confirmation rescans the cache.
-Paths are relative to the Sortie cache.
-With `-o json`, the result includes `action`, `dry_run`, `entries` and
-`removed`.
+entries; `--yes` rescans the cache and removes them. Paths are relative
+to the Sortie cache. With `-o json`, the result includes `action`,
+`dry_run`, `entries` and `removed`.
 
 Pause local launches and updates before pruning because they may read cached releases.
 Pruning preserves partial downloads, session state, logs, locks and managed

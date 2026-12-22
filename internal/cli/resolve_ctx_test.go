@@ -9,10 +9,9 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// An explicit session id resolves
-// without the repo-top git lookup, so a hung git or cancelled ctx cannot
-// block a command that named its session. The stubbed lookup fails the
-// test if called.
+// An explicit session id resolves without the repo-top git lookup, so a hung
+// git or cancelled ctx cannot block a command that named its session. The
+// stubbed lookup fails the test if called.
 func TestResolveExplicitIDSkipsRepoLookup(t *testing.T) {
 	st := session.Store{Dir: t.TempDir()}
 	s := &session.Session{ID: "1207-150000", Backend: "ssh", Created: time.Now()}
@@ -37,9 +36,8 @@ func TestResolveExplicitIDSkipsRepoLookup(t *testing.T) {
 	}
 }
 
-// Without an id, the repo-top lookup runs
-// under the caller's ctx: cancellation cuts off a hanging stub, falling
-// back to the sole session.
+// Without an id, the repo-top lookup runs under the caller's ctx: cancellation
+// cuts off a hanging stub, falling back to the sole session.
 func TestResolveIDLessHonorsCtx(t *testing.T) {
 	st := session.Store{Dir: t.TempDir()}
 	s := &session.Session{ID: "1207-150000", Backend: "ssh", Created: time.Now()}

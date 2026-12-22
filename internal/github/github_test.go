@@ -136,10 +136,10 @@ func TestDownloadFetchesAndValidatesURL(t *testing.T) {
 	}
 }
 
-// rewriteTransport dials the local TLS test server for every host while leaving
-// the URL untouched, so production URL validation (urlAllowed: https on a
-// trusted host) sees the real github.com URLs the API returns. The server is
-// TLS (NewTLSServer) and its cert is trusted via srv.Client().Transport.
+// rewriteTransport dials the local TLS test server (NewTLSServer, cert trusted
+// via srv.Client().Transport) for every host but leaves the URL untouched, so
+// production URL validation (urlAllowed: https on a trusted host) sees the
+// real github.com URLs the API returns.
 type rewriteTransport struct {
 	base string
 	next http.RoundTripper
@@ -256,8 +256,8 @@ func TestLatestReleaseAndAddDeployKey(t *testing.T) {
 	})
 	// AddDeployKey lists keys first (GET, FindDeployKey) to adopt a key a lost POST
 	// response already created, then creates (POST): serve both on one path. The list
-	// must be an array, like the real API: a map would satisfy the POST's "id" decode
-	// but fail the list's []deployKey decode before the POST is reached.
+	// must be an array like the real API's: a map would satisfy the POST's "id" decode
+	// but fail the list's []deployKey decode before the POST.
 	mux.HandleFunc("/repos/maci0/zos/keys", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:

@@ -86,22 +86,21 @@ func TokenCtx(ctx context.Context) (string, error) {
 type Client struct {
 	token string
 	http  *http.Client
-	// retryPolicy overrides the whole backoff policy in tests (e.g. a
-	// millisecond Base instead of Network's real waits, or one attempt);
-	// nil uses retry.Network.
+	// retryPolicy replaces the whole backoff policy in tests (e.g. a
+	// millisecond Base or one attempt); nil uses retry.Network.
 	retryPolicy *retry.Policy
-	// trustedHosts overrides the download allowlist; tests only, never set in production.
+	// trustedHosts overrides the download allowlist; tests only.
 	trustedHosts map[string]bool
 	// allowLoopback permits http loopback download URLs (httptest servers).
-	// Tests only: production never sets it, so a spoofed release cannot
-	// bounce downloads to a local/metadata endpoint.
+	// Tests only, so a spoofed release cannot bounce downloads to a
+	// local/metadata endpoint.
 	allowLoopback bool
 	// now is the clock for HTTP-date Retry-After parsing; nil uses time.Now.
 	// A simulator fixes it (cli.App.Now) for reproducible waits.
 	now func() time.Time
 	// sleep waits between retries; nil uses retry's real timer. A simulator
-	// sets it (cli.App.Sleep) to step virtual time, so the attempt sequence
-	// replays byte-for-byte regardless of host speed.
+	// sets it (cli.App.Sleep) to step virtual time, so attempts replay
+	// byte-for-byte regardless of host speed.
 	sleep func(ctx context.Context, d time.Duration) error
 }
 
@@ -150,8 +149,8 @@ func (c *Client) WithSleep(sleep func(ctx context.Context, d time.Duration) erro
 }
 
 // policy returns the client's retry policy with its sleep applied. A
-// test-set retryPolicy wins wholesale but takes the client's sleep unless it
-// carries its own.
+// test-set retryPolicy wins wholesale but takes the client's sleep if it
+// has none.
 func (c *Client) policy() retry.Policy {
 	if c.retryPolicy != nil {
 		p := *c.retryPolicy
@@ -203,7 +202,7 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 	// create a second key whose ID is never recorded or deleted (create-once
 	// callers reconcile by listing first). Exception: DELETE /keys/{id} is
 	// idempotent (a rerun gets 404, which DeleteDeployKey maps to success),
-	// so it retries rather than stranding rm/rollback on one 503.
+	// so it retries instead of stranding rm/rollback on one 503.
 	policy := c.policy()
 	if method != http.MethodGet && method != http.MethodHead && !retrySafeDelete(method, path) {
 		policy.Attempts = 1
@@ -253,9 +252,9 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 }
 
 // urlAllowed is the one download-URL policy: the production allowlist
-// (safeParsedDownloadURL), or (tests only) trustedHosts/loopback. Every
-// entry point (initial URL, asset list, redirect hop) uses it, so no two
-// paths disagree on a host.
+// (safeParsedDownloadURL), or (tests only) trustedHosts/loopback. The
+// initial URL, asset list and every redirect hop use it, so no two paths
+// disagree on a host.
 func (c *Client) urlAllowed(raw string) bool {
 	u, err := neturl.Parse(raw)
 	if err != nil {
@@ -291,8 +290,8 @@ func (c *Client) apiClient(blocked *atomic.Bool) *http.Client {
 	return &hc
 }
 
-// assetClient copies c.http and applies urlAllowed to every redirect as for
-// the initial URL. A refused hop sets *blocked and ends retries.
+// assetClient copies c.http and applies urlAllowed to every redirect. A
+// refused hop sets *blocked and ends retries.
 func (c *Client) assetClient(blocked *atomic.Bool) *http.Client {
 	base := c.http
 	if base == nil {
@@ -371,8 +370,8 @@ func (c *Client) trustedDownloadURL(u *neturl.URL) bool {
 }
 
 // downloadTo streams a release binary to dst (a temp the caller renames), hashing as it goes so
-// the payload never sits whole in memory. The cap is checked on what arrived: LimitReader alone
-// would silently truncate an oversized body.
+// the payload never sits whole in memory. The cap is checked on the bytes received: LimitReader
+// alone would silently truncate an oversized body.
 func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error) {
 	var sum string
 	err := c.getAsset(ctx, url, func(body io.Reader) error {
@@ -393,8 +392,7 @@ func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error
 		if err == nil && n > maxAssetBytes {
 			err = retry.Permanent(fmt.Errorf("download exceeds %d bytes", maxAssetBytes))
 		}
-		// Sync before the caller renames over the cache path: verified bytes
-		// are durable before they are acked as the cache copy (as in
+		// Sync before the caller renames over the cache path (as in
 		// session/update), so a power loss leaves no short binary there.
 		if err == nil {
 			err = f.Sync()
@@ -429,8 +427,8 @@ func FileSHA256(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// Asset names one release binary (linux x86_64 for Gauntlet and Microagent, the local OS/arch for
-// Self) and the checksum file that covers it.
+// Asset names one release binary (linux x86_64 for Gauntlet and Microagent, the local OS/arch
+// for Self) and its checksum file.
 type Asset struct {
 	Repo      string
 	Binary    func(tag string) string
@@ -492,10 +490,10 @@ func repoEscaped(repo string) (string, error) {
 	return neturl.PathEscape(owner) + "/" + neturl.PathEscape(name), nil
 }
 
-// LatestRelease fetches the latest release document for repo and validates its tag (present,
-// validReleaseTag), since every path joins it into a cache path or logs/compares it (update).
-// Callers that check the tag then download (update) pass the result to FetchRelease rather
-// than fetching releases/latest twice and racing two documents.
+// LatestRelease fetches repo's latest release and validates its tag (present, validReleaseTag),
+// since callers join it into a cache path or log/compare it (update). Callers that check the
+// tag then download (update) pass the result to FetchRelease instead of fetching
+// releases/latest twice and racing two documents.
 func (c *Client) LatestRelease(ctx context.Context, repo string) (Release, error) {
 	return c.release(ctx, repo, "")
 }
@@ -586,9 +584,9 @@ func (c *Client) FetchRelease(ctx context.Context, a Asset, cacheDir string, rel
 		return "", "", "", err
 	}
 	// Unique temp name: with a fixed one, concurrent downloads (double
-	// launch, update racing a launch) could clobber each other's file
-	// mid-write. Rename is atomic, so concurrent fetches converge on the same
-	// verified file. First sweep partials a killed download stranded.
+	// launch, update racing a launch) could clobber each other mid-write.
+	// Rename is atomic, so concurrent fetches converge on the same verified
+	// file. First sweep partials a killed download stranded.
 	textbound.PruneStaleTemps(filepath.Dir(path), ".download-*", textbound.StaleTempMaxAge)
 	tmpF, err := os.CreateTemp(filepath.Dir(path), ".download-*")
 	if err != nil {
@@ -647,9 +645,8 @@ func pruneReleaseCache(repoDir, keep string) {
 	for _, e := range ents {
 		if e.IsDir() {
 			// Reclaim .download-* temps a killed fetch stranded (each up to
-			// the asset cap), but only past StaleTempMaxAge: an in-flight
-			// download's temp looks the same, and unlinking it would make
-			// that fetch's rename fail.
+			// the asset cap), but only past StaleTempMaxAge: unlinking an
+			// in-flight download's identical-looking temp would fail its rename.
 			textbound.PruneStaleTemps(filepath.Join(repoDir, e.Name()), ".download-*", textbound.StaleTempMaxAge)
 			p, _ := version.Parse(e.Name())
 			vers = append(vers, versionDir{name: e.Name(), parts: p})
@@ -768,9 +765,8 @@ const deployKeyMaxPages = 100
 
 // listDeployKeys returns every deploy key in repo, unfiltered. A short or
 // empty page ends the scan; it fails only if page deployKeyMaxPages+1 is
-// non-empty, so exactly deployKeyMaxPages full pages list cleanly. A
-// non-nil match that is true for any key on a page stops the scan after
-// appending that page.
+// non-empty, so exactly deployKeyMaxPages full pages list cleanly. If a
+// non-nil match accepts any key on a page, the scan stops after that page.
 func (c *Client) listDeployKeys(ctx context.Context, esc, repo string, match func(deployKey) bool) ([]deployKey, error) {
 	var all []deployKey
 	for page := 1; page <= deployKeyMaxPages; page++ {
@@ -825,7 +821,7 @@ func (c *Client) FindDeployKey(ctx context.Context, repo, title, pubkey string) 
 // AddDeployKey adds a write deploy key and returns its id. It needs admin rights on the repo.
 //
 // Idempotent per (title, pubkey), which the caller generates once per session: a re-call
-// returns the existing key's id. So a launch-step retry after a lost POST response adopts the
+// returns the existing key's id, so a launch-step retry after a lost POST response adopts the
 // key the first attempt created (rm/rollback deletes exactly that key). The POST itself is
 // never retried (see api); a 422 "already exists" from a racing create is reconciled the same way.
 func (c *Client) AddDeployKey(ctx context.Context, repo, title, pubkey string) (int64, error) {
@@ -860,10 +856,10 @@ func retrySafeDelete(method, path string) bool {
 }
 
 // DeleteDeployKeysByTitle deletes every deploy key in repo titled exactly
-// title (NFC-normalized) and returns the count. It sweeps orphans from a
-// crash between a create succeeding and its ID being recorded, matching
-// the session's unique title ("sortie <id>"). Reruns converge; keys gone
-// mid-sweep (404) count as deleted.
+// title (NFC-normalized) and returns the count. It sweeps orphans a crash
+// left between a create and its ID being recorded, matching the session's
+// unique title ("sortie <id>"). Reruns converge; keys gone mid-sweep (404)
+// count as deleted.
 func (c *Client) DeleteDeployKeysByTitle(ctx context.Context, repo, title string) (int, error) {
 	esc, err := repoEscaped(repo)
 	if err != nil {
@@ -890,10 +886,10 @@ func (c *Client) DeleteDeployKeysByTitle(ctx context.Context, repo, title string
 	return n, nil
 }
 
-// DeployKeyIDsByTitle returns repo's deploy keys grouped by NFC-normalized
-// title, from one listing. A sweep of N sessions calling
-// DeleteDeployKeysByTitle per session would list the repo's whole key set N
-// times, each listing as large as the keys every launch left behind.
+// DeployKeyIDsByTitle returns repo's deploy key IDs grouped by
+// NFC-normalized title, from one listing. Calling DeleteDeployKeysByTitle
+// per session would list every key every launch left behind once per
+// swept session.
 func (c *Client) DeployKeyIDsByTitle(ctx context.Context, repo string) (map[string][]int64, error) {
 	esc, err := repoEscaped(repo)
 	if err != nil {

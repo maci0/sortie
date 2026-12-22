@@ -6,15 +6,14 @@ import (
 )
 
 // sanitizedGitEnv returns os.Environ() without GIT_CONFIG_COUNT/KEY_*/
-// VALUE_*/PARAMETERS, env config a caller could plant that overrides repo
-// config unseen by the repo listing: an env-only driver would escape driver
-// enumeration, and a planted env could redefine remote.origin.url
-// (session's config read, RepoOfDir). Kept: GIT_CONFIG_GLOBAL/SYSTEM/NOSYSTEM
-// (operator configuration, e.g. a global url.insteadOf the remote lookup
-// legitimately applies) and the repo-selection vars (GIT_DIR and peers: the
-// caller asked git to operate there, and the listing reads that repo). With
-// nothing to strip it returns the environ copy unfiltered; callers only set
-// c.Env and never mutate the slice.
+// VALUE_*/PARAMETERS: planted env config overrides repo config unseen by the
+// repo listing: an env-only driver escapes driver enumeration, and env can
+// redefine remote.origin.url (session's config read, RepoOfDir). Kept:
+// GIT_CONFIG_GLOBAL/SYSTEM/NOSYSTEM (operator configuration, e.g. a global
+// url.insteadOf the remote lookup legitimately applies) and repo-selection
+// vars (GIT_DIR and peers: the caller chose that repo, and the listing reads
+// it). With nothing to strip it returns the environ copy unfiltered; callers
+// only set c.Env and never mutate the slice.
 func sanitizedGitEnv() []string {
 	env := os.Environ()
 	strip := false

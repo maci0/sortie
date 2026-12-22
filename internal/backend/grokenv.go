@@ -23,13 +23,12 @@ import (
 
 var grokEnvMarkCounter atomic.Uint64
 
-// grokEnvMark returns a whitespace-only nonce line, new on every call: a
-// process counter plus random bytes. Grok drops a write whose text matches
-// an earlier version. A wall-clock
-// stamp repeats after a backward clock step or a fixed simulator App.Now.
-// The counter repeats across processes (each starts at 1), so the random
-// half is read until full; on persistent rand failure the counter still
-// guarantees in-process novelty.
+// grokEnvMark returns a whitespace-only nonce line, new on every call, since
+// Grok drops a write whose text matches an earlier version. It is a process
+// counter plus random bytes: a wall-clock stamp repeats after a backward
+// clock step or under a fixed simulator App.Now. The counter repeats across
+// processes (each starts at 1), so the random half is read until full; on
+// persistent rand failure the counter still guarantees in-process novelty.
 func grokEnvMark() string {
 	var b [8]byte
 	for filled := 0; filled < len(b); {
@@ -79,8 +78,8 @@ const (
 // grokEnvLockTarget names the per-repo trust-lock target serializing a Grok
 // personal environment read-modify-write across concurrent launches, in the
 // cache dir beside the per-session agy log; the lock file (target plus .lock)
-// is removed on release. The repo reaches the name only as a hash, so no path component
-// can be smuggled in.
+// is removed on release. The repo enters the name only as a hash, so no path
+// component can be smuggled in.
 func grokEnvLockTarget(repo string) (string, error) {
 	d, err := sortieCacheDir()
 	if err != nil {
@@ -233,9 +232,9 @@ func deployOneGrokEnv(ctx context.Context, repo, envJSON string) error {
 	return nil
 }
 
-// deployGrokEnvFrom writes envJSON as repo's personal environment unless it equals current,
-// read under the per-repo lock. Grok skips previously seen text,
-// so deployOneGrokEnv adds a whitespace nonce (grokEnvMark) to every write.
+// deployGrokEnvFrom writes envJSON as repo's personal environment unless it equals current
+// (read under the per-repo lock). Grok skips previously seen text, so deployOneGrokEnv adds a
+// whitespace nonce (grokEnvMark) to every write.
 func deployGrokEnvFrom(ctx context.Context, repo, envJSON, current string) error {
 	if sameJSON(current, envJSON) || (strings.TrimSpace(current) == "" && strings.TrimSpace(envJSON) == "") {
 		return nil
@@ -244,12 +243,11 @@ func deployGrokEnvFrom(ctx context.Context, repo, envJSON, current string) error
 }
 
 // sameJSON reports whether a and b hold equal JSON values, whatever their formatting.
-// Each side must be exactly one JSON document ("{} garbage" is not "{}").
-// Numbers compare via UseNumber in normalized decimal form
-// (normalizeJSONNumber), cheap and exact even for a hostile document:
-// float64 equates distinct integers past 2^53 (9007199254740993 ==
-// 9007199254740992), skipping a changed environment's write, and big.Rat
-// materializes 10^exp (1e10000000 != itself, after seconds of work).
+// Each side must be exactly one JSON document ("{} garbage" is not "{}"). Numbers compare
+// via UseNumber in normalized decimal form (normalizeJSONNumber), cheap and exact even for
+// a hostile document: float64 equates distinct integers past 2^53 (9007199254740993 ==
+// 9007199254740992), skipping a changed environment's write, and big.Rat materializes
+// 10^exp (1e10000000 != itself, after seconds of work).
 func sameJSON(a, b string) bool {
 	va, oka := decodeJSONValue(a)
 	vb, okb := decodeJSONValue(b)

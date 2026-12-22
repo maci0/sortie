@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-// A failing OutputCtx error must not echo the command text: callers embed
-// remote workdirs and home paths in it, and the error reaches shareable
-// output (status, doctor) that redacts home paths everywhere else.
+// An OutputCtx error must not echo the command text: callers embed remote
+// workdirs and home paths in it, and the error reaches shareable output
+// (status, doctor) that redacts home paths everywhere else.
 func TestOutputCtxErrorOmitsCommand(t *testing.T) {
 	_, s := setup(t)
 	v, err := Dial(context.Background(), s)

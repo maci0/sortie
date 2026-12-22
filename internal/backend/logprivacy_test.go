@@ -16,11 +16,11 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// env.Log is cli's Err (shareable stderr,
-// pasted into bug reports), so an intermediate backend warning gets cli's
-// SingleLine+RedactHome shaping: no username-bearing home path, no forged
-// lines. Reachable instance: prepareGrokEnv fails at the env RPC (grok login
-// read), and Grok Provision warns and launches without it.
+// env.Log is cli's Err (shareable stderr, pasted into bug reports), so an
+// intermediate backend warning gets cli's SingleLine+RedactHome shaping: no
+// username-bearing home path, no forged lines. Reachable instance:
+// prepareGrokEnv fails at the env RPC (grok login read), and Grok Provision
+// warns and launches without it.
 func TestGrokBootWarningRedactsLog(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

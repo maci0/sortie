@@ -49,8 +49,8 @@ if got != want:
 }
 
 // The CPU and memory rates are one chip's numbers, so the report names
-// that chip; a /proc/cpuinfo with a core that names no model reads "unknown" rather than an
-// empty field or a neighbour's chip.
+// that chip; a /proc/cpuinfo core naming no model reads "unknown", not an empty field or a
+// neighbour's chip.
 func TestBenchParseCPUModel(t *testing.T) {
 	const probe = `import sys
 sys.path.insert(0, sys.argv[1])
@@ -69,7 +69,7 @@ for got, want in [
 }
 
 // The busy and steal CPU-seconds a saved rate is read against come
-// from /proc/stat's aggregate line (user nice system idle iowait irq softirq steal, USER_HZ), so
+// from /proc/stat's aggregate line (user nice system idle iowait irq softirq steal, USER_HZ):
 // busy excludes idle and iowait, steal is its own field, and a line with other fields yields no
 // reading rather than a wrong one.
 func TestBenchParseCPUSeconds(t *testing.T) {
@@ -212,10 +212,9 @@ func TestBenchProfileSmallJSON(t *testing.T) {
 	if s.VCPUs < 1 || s.MemTotalKiB < 1 || s.Uname != "Linux x86_64" {
 		t.Errorf("system facts %+v", s)
 	}
-	// A saved rate is read against the machine and hash library that made it: the CPU model,
-	// the load average before and after its timed steps, the python3
-	// version and the SHA-256 implementation, none of which the metric values themselves
-	// carry.
+	// A saved rate is read against what the metric values do not carry: the CPU model, the
+	// load average before and after its timed steps, the python3 version and the SHA-256
+	// implementation.
 	if s.CPU == "" || s.Python == "" || s.SHA256Impl == "" || len(s.LoadAvg) != 3 || len(s.LoadAvgEnd) != 3 {
 		t.Errorf("machine fingerprint cpu %q python %q sha256 %q loadavg %v end %v, want all of them",
 			s.CPU, s.Python, s.SHA256Impl, s.LoadAvg, s.LoadAvgEnd)
@@ -278,8 +277,8 @@ func TestBenchProfileSmallJSON(t *testing.T) {
 
 // TestBenchProfileHTTPSNamesTheDownload runs the HTTPS step against a stub curl printing the
 // documented format line, so it needs no network: the metrics come from that line, and the
-// report also names the workload sizes and the profile's SHA-256, so a saved run can be
-// matched to the code and sizes that produced it.
+// report names the workload sizes and the profile's SHA-256, matching a saved run to the code
+// and sizes that produced it.
 func TestBenchProfileHTTPSNamesTheDownload(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("bench profile runs only on Linux x86_64")
@@ -341,8 +340,7 @@ func TestBenchProfileHTTPSNamesTheDownload(t *testing.T) {
 }
 
 // TestBenchProfileHTTPSRefusesNonAsset checks a response that is not the pinned asset (an error
-// page, a cut transfer) is reported in errors and never as a download rate: a rate from it
-// would read as a network measurement of the wrong body.
+// page, a cut transfer) is reported in errors, never as a download rate of the wrong body.
 func TestBenchProfileHTTPSRefusesNonAsset(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("bench profile runs only on Linux x86_64")
@@ -370,9 +368,9 @@ func TestBenchProfileHTTPSRefusesNonAsset(t *testing.T) {
 	}
 }
 
-// TestBenchGeekbenchScorelessRunRefused seeds a geekbench6 that exits 0, as a workload that
-// refused or aborted does inside a zero exit: a licensed run that printed no score is a
-// Geekbench error, not a saved result with none. The scored run proves the check accepts a real one.
+// TestBenchGeekbenchScorelessRunRefused seeds a geekbench6 that exits 0 like a refused or
+// aborted workload: a licensed run that printed no score is a Geekbench error, not a saved
+// result with none. The scored run proves the check accepts a real one.
 func TestBenchGeekbenchScorelessRunRefused(t *testing.T) {
 	const probe = `import os, sys
 sys.path.insert(0, sys.argv[1])
@@ -409,8 +407,8 @@ else:
 }
 
 // A timed step that fails is named in the report's errors and the
-// other steps still run, so one broken step is a refused verdict rather than a run with no report
-// at all; a signal (BaseException) still ends the run instead of being recorded as a step error.
+// other steps still run, so one broken step is a refused verdict, not a run with no report; a
+// signal (BaseException) still ends the run instead of being recorded as a step error.
 func TestBenchStepFailureIsNamed(t *testing.T) {
 	const probe = `import sys
 sys.path.insert(0, sys.argv[1])
@@ -450,9 +448,9 @@ else:
 }
 
 // A timed step that returns without raising and records none
-// of its metrics measured nothing, so it is named in errors (a refused run) instead of leaving a
-// report with fewer numbers than the workload names; a step already named keeps its own error,
-// and a skipped step is not judged.
+// of its metrics measured nothing, so it is named in errors (a refused run) rather than leaving
+// fewer numbers than the workload names; a step already named keeps its error, and a skipped
+// step is not judged.
 func TestBenchUnrecordedStepRefused(t *testing.T) {
 	const probe = `import sys
 sys.path.insert(0, sys.argv[1])
@@ -514,9 +512,8 @@ if report["metrics"]:
 }
 
 // TestBenchIncompleteStepDropsItsMetrics runs the report path with the CPU step returning after
-// one of its two metrics: the step is named in errors, and the number it did record is dropped,
-// so a reader taking the metrics list alone never reads a failed step's partial result as the
-// workload's.
+// one of its two metrics: the step is named in errors and its recorded number dropped, so a
+// reader of the metrics list alone never takes a failed step's partial result for the workload's.
 func TestBenchIncompleteStepDropsItsMetrics(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("bench profile runs only on Linux x86_64")
@@ -549,9 +546,8 @@ if [m["name"] for m in report["metrics"]]:
 }
 
 // TestBenchUnreadableEndLoadAverageNamed runs the report path with the load average unreadable on
-// both sides: the reading is saved empty rather than left out, so a report whose second reading
-// failed is not read as one written before the field existed, and the stderr line names the
-// reason.
+// both sides: the reading is saved empty rather than left out, so it is not read as a report
+// written before the field existed, and the stderr line names the reason.
 func TestBenchUnreadableEndLoadAverageNamed(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("bench profile runs only on Linux x86_64")

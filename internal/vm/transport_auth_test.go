@@ -8,7 +8,7 @@ import (
 )
 
 // authFor must fail closed on an unknown transport: falling through to
-// auth() would offer file+agent keys to a dial path that has no defined
+// auth() would offer file+agent keys to a dial path with no defined
 // authentication contract.
 func TestAuthForUnknownTransport(t *testing.T) {
 	t.Setenv("SORTIE_SSH_KEY", filepath.Join(t.TempDir(), "missing"))

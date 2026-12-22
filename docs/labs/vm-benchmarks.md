@@ -57,7 +57,7 @@ sortie ssh ID 'uname -rm; ls -l /dev/kvm; grep -m1 -Eo "\b(vmx|svm)\b" /proc/cpu
 
 ## Results
 
-Arithmetic means from three fresh Linux x86_64 VMs per provider, one pass per VM. Each metric has one sample per machine. Without same-VM repeats, the noise floor is unknown. Differences smaller than same-VM variation cannot distinguish providers.
+Arithmetic means from three fresh Linux x86_64 VMs per provider, one sample per metric per VM. Without same-VM repeats, the noise floor is unknown. Differences smaller than same-VM variation cannot distinguish providers.
 
 - SHA-256 processed 512 MiB per thread. The all-vCPU row compares whole machines (4 Grok vCPUs, 2 Antigravity). Memory copied 64 MiB 64 times.
 - Disk used a 256 MiB temporary file, 1 MiB direct I/O, a write sync and 4,096 seeded random reads at QD1.
@@ -80,7 +80,7 @@ Storage caches, location and load can affect results. These samples predate CPU 
 
 ## Reproduce
 
-The `bench` profile runs the same workloads and sizes and ends with one JSON line of results, which carries the resolved sizes (`workload`), the profile's SHA-256 (`script_sha256`), the UTC time it started (`started_utc`), the steps it skipped (`skipped`), the steps that failed (`errors`, whose partial numbers are dropped, so every metric belongs to a step that completed) and `~`-collapsed paths, so a shared report names the code, sizes and date behind it without the login user, and `https_bytes` is the pinned 20,873,516:
+The `bench` profile runs the same workloads and sizes and ends with one JSON line of results: resolved sizes (`workload`), the profile's SHA-256 (`script_sha256`), UTC start time (`started_utc`), skipped steps (`skipped`), failed steps (`errors`; their partial numbers are dropped, so every metric comes from a completed step), `https_bytes` (the pinned 20,873,516) and `~`-collapsed paths. A shared report thus names the code, sizes and date behind it without the login user:
 
 ```sh
 sortie run -d bench

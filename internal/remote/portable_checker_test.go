@@ -9,10 +9,9 @@ import (
 
 // setup.sh must not pass GNU-only checker options through its BSD-capable
 // sha256 wrapper: `shasum -c --quiet -` exits "unknown option" on stock
-// macOS, so the Zig install would fail there even though the script claims
-// both tools present. Pin the portable invocation, and pin the
-// idempotent-rerun guard ahead of the tool probes: a converged retry must
-// exit 0 even when PATH lost git/curl since the first launch.
+// macOS, failing the Zig install there. Pin the portable invocation, and
+// the idempotent-rerun guard ahead of the tool probes: a converged retry
+// must exit 0 even when PATH lost git/curl since the first launch.
 func TestSetupShCheckerPortable(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script test needs a POSIX shell")

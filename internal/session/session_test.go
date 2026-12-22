@@ -170,9 +170,9 @@ func TestCorruptSessionFailsList(t *testing.T) {
 	}
 }
 
-// One corrupt file must not strand
-// every other session: Resolve by repo and List's survivors still work,
-// and rm --all's fail-closed check is List's returned error.
+// One corrupt file must not strand every other session: Resolve by repo and
+// List's survivors still work, and rm --all's fail-closed check is List's
+// returned error.
 func TestCorruptSessionDoesNotBlockGood(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
 	t0 := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)

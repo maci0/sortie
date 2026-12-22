@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-// TestDrainBodyBoundsRead pins DrainBody's bound: it must consume a
-// short tail fully (so the connection pools) but stop at drainCapBytes
-// on a runaway body.
+// TestDrainBodyBoundsRead pins DrainBody's bound: it consumes a short tail
+// fully (so the connection pools) but stops at drainCapBytes on a runaway
+// body.
 func TestDrainBodyBoundsRead(t *testing.T) {
 	t.Parallel()
 	r := &countingDrainReader{r: strings.NewReader(strings.Repeat("x", 100))}

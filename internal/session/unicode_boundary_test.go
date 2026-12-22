@@ -56,11 +56,10 @@ func TestValidateRejectsFormatChars(t *testing.T) {
 	}
 }
 
-// A crafted SSH addr that parseHost would never emit (uppercase host,
-// raw Unicode host, empty labels) must not load: validate's SplitHostPort
-// check accepts "EXAMPLE.com:22" and "bücher.example:22", but dialing /
-// known_hosts lookups are byte-exact against the lowercase A-label form
-// production paths store. Save must reject the same shapes.
+// A crafted SSH addr parseHost never emits (uppercase host, raw Unicode
+// host, empty labels) must not load or save: SplitHostPort accepts
+// "EXAMPLE.com:22" and "bücher.example:22", but dialing and known_hosts
+// lookups are byte-exact against the stored lowercase A-label form.
 func TestValidateSSHAddrCanonical(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
 	for _, addr := range []string{

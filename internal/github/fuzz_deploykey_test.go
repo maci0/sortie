@@ -8,15 +8,14 @@ import (
 )
 
 // FuzzDeployKeyMaterial fuzzes deployKeyMaterial/sameDeployKey, the
-// dedup gate for repo deploy keys. The listed key string and title
-// come from the GitHub API (listDeployKeys pages), and the operator's
-// pubkey from the local key file; FindDeployKey/AddDeployKey converge
-// (no duplicate keys, no second key under the same title) only if
-// material equality is exactly "same first two Fields" (type plus
-// blob; comment and surrounding whitespace ignored) and title
-// equality is exactly NFC equality. A fuzzed comment must never
-// manufacture a match for a different blob, and a genuine match must
-// survive any comment/whitespace/NFD respelling of either side.
+// dedup gate for repo deploy keys. The listed key and title come from the
+// GitHub API (listDeployKeys pages), the operator's pubkey from the local
+// key file. FindDeployKey/AddDeployKey converge (no duplicate keys, no
+// second key under the same title) only if material equality is exactly
+// "same first two Fields" (type plus blob; comment and surrounding
+// whitespace ignored) and title equality is exactly NFC equality. A
+// fuzzed comment must never match a different blob, and a genuine match
+// must survive any comment/whitespace/NFD respelling of either side.
 func FuzzDeployKeyMaterial(f *testing.F) {
 	for _, s := range []string{
 		"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA comment",
@@ -72,8 +71,8 @@ func FuzzDeployKeyMaterial(f *testing.F) {
 			}
 		}
 		// sameDeployKey must be material equality AND NFC title equality,
-		// with the caller-side normalization the production path applies
-		// exactly once (titleNFC = NFC(title), keyMaterial as above).
+		// with production's once-only caller-side normalization
+		// (titleNFC = NFC(title), keyMaterial as above).
 		k := deployKey{Title: title, Key: listed}
 		got := sameDeployKey(norm.NFC.String(title), deployKeyMaterial(want), k)
 		wantEq := oracle(listed) == oracle(want)

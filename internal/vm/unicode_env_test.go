@@ -7,7 +7,7 @@ import (
 )
 
 func TestKeyPathPreservesUnicodeSpacePrefix(t *testing.T) {
-	// NBSP-prefixed path is a distinct (if odd) path; ASCII trim must keep it.
+	// An NBSP-prefixed path is distinct (if odd); ASCII trim must keep it.
 	t.Setenv("SORTIE_SSH_KEY", "\u00a0/my key")
 	if got := KeyPath(); got != "\u00a0/my key" {
 		t.Errorf("KeyPath NBSP = %q, want preserved", got)

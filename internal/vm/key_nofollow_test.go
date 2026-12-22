@@ -25,7 +25,7 @@ func TestReadCappedKeyRefusesSymlink(t *testing.T) {
 	if _, err := readCappedKey(link); err == nil {
 		t.Fatal("symlinked key: want error")
 	}
-	// A directory as the key path is likewise refused (not a regular file).
+	// A directory key path is refused too (not a regular file).
 	if _, err := readCappedKey(dir); err == nil {
 		t.Fatal("directory key: want error")
 	}

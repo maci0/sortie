@@ -37,10 +37,10 @@ const (
 // else posted to the topic. Terminal: retrying cannot un-post either message.
 var ErrConflict = errors.New("conflicting tailcat addresses")
 
-// pollStatusError is a non-200 poll response, like github's statusError
-// and backend's rpcStatusError: Code is matchable via errors.As.
-// RetryAfter is the server's Retry-After hint (429/5xx), 0 when absent;
-// WaitAddress waits at least that long (capped by its timeout) before the next poll.
+// pollStatusError is a non-200 poll response, like github's statusError and
+// backend's rpcStatusError: Code is matchable via errors.As. RetryAfter is the
+// server's Retry-After hint (429/5xx), 0 when absent; WaitAddress waits at
+// least that long (capped by its timeout) before the next poll.
 type pollStatusError struct {
 	Code       int
 	Status     string // e.g. "429 Too Many Requests"
@@ -115,8 +115,8 @@ type Client struct {
 	// PollEvery overrides the poll interval; zero uses pollEvery (5s). Tests set it small.
 	PollEvery time.Duration
 	// Sleep waits between polls; nil uses a real timer. A simulator sets it
-	// to advance virtual time. It returns ctx.Err() when ctx ends, like the
-	// real timer.
+	// to advance virtual time; like the real timer, it returns ctx.Err()
+	// when ctx ends.
 	Sleep func(ctx context.Context, d time.Duration) error
 	// Now is the clock for HTTP-date Retry-After parsing; nil uses time.Now.
 	// A simulator fixes it (cli.App.Now) for reproducible waits, like

@@ -33,7 +33,7 @@ func TestPinnedHostKey(t *testing.T) {
 	}
 	hostKey := fields[1] + " " + fields[2]
 
-	// Delete known_hosts completely: pinned HostKey must work without it.
+	// No known_hosts: pinned HostKey must work without it.
 	if err := os.Remove(khPath); err != nil {
 		t.Fatal(err)
 	}

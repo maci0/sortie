@@ -50,25 +50,22 @@ const (
 	// a machine that does not answer in time keeps the versions it last reported.
 	versionProbeTimeout = 20 * time.Second
 	// maxBundleBytes caps one pull bundle (work since the run's base commit)
-	// streamed to a temp file, so a compromised or runaway machine cannot fill
-	// the local disk. Raise only for a reason a run's new commits could
-	// legitimately exceed it.
+	// streamed to a temp file, so a compromised or runaway machine cannot fill the
+	// local disk. Raise only if a run's new commits could legitimately exceed it.
 	maxBundleBytes = 2 << 30
-	// maxLogBytes caps the run log rm salvages (`cat run.log`; human-read
-	// text), so a runaway remote cannot fill the local disk. Raise as for
-	// maxBundleBytes.
+	// maxLogBytes caps the run log rm salvages (`cat run.log`; human-read text),
+	// so a runaway remote cannot fill the local disk. Raise as for maxBundleBytes.
 	maxLogBytes = 256 << 20
-	// maxDrainCheckLines bounds the remote git-log lines rm's work check
-	// buffers. OutputCtx caps bytes (32 MiB), but each line becomes a local
-	// batch-check entry and a line of .dropped evidence, so a runaway history
-	// would bloat one rm's transfer and evidence file. Over the cap the
-	// check fails closed as "unchecked" (the --force evidence path), never
-	// passes a truncated list as complete.
+	// maxDrainCheckLines bounds the remote git-log lines rm's work check buffers.
+	// OutputCtx caps bytes (32 MiB), but each line becomes a local batch-check entry
+	// and a line of .dropped evidence, so a runaway history would bloat one rm's
+	// transfer and evidence file. Over the cap the check fails closed as "unchecked"
+	// (the --force evidence path), never passing a truncated list as complete.
 	maxDrainCheckLines = 4096
 )
 
-// connOf projects a session onto the dial fields vm needs; vm does not
-// import session, so every cli dial goes through here.
+// connOf projects a session onto the dial fields vm needs. vm does not import
+// session, so every cli dial goes through here.
 func connOf(s *session.Session) vm.Conn {
 	return vm.Conn{Transport: s.Transport, ID: s.ID, Addr: s.Addr, User: s.User, HostKey: s.HostKey}
 }
@@ -87,15 +84,15 @@ func (a *App) attach(ctx context.Context, s *session.Session) error {
 		// -u: the SSH session has no locale (tailcat's server sets none), and tmux without UTF-8 draws
 		// every non-ASCII character as _.
 		"exec tmux -u attach -t " + tmuxTarget(s)
-	// Show progress while the dial retries, potentially for minutes.
+	// Show progress while the dial retries, possibly for minutes.
 	fmt.Fprintf(a.Err, "==> connecting to %s (Ctrl-C to stop)\n", s.ID)
 	defer a.resumeWhile(ctx, s)()
 	return vm.Attach(ctx, connOf(s), cmd, a.reconnecting)
 }
 
-// reconnecting reports a dropped attach/ssh connection before Attach
-// retries. resumeWhile's goroutine may write Err concurrently, so it uses
-// writeErrLocked like resumeAgent.
+// reconnecting reports a dropped attach/ssh connection before Attach retries.
+// It uses writeErrLocked, like resumeAgent: resumeWhile's goroutine may write Err
+// concurrently.
 func (a *App) reconnecting(err error) {
 	a.writeErrLocked(fmt.Sprintf("\r\n==> %s; reconnecting\r\n", textbound.SingleLine(textbound.RedactHome(err.Error()))))
 }
@@ -108,15 +105,15 @@ func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) err
 		return err
 	}
 	done := make(chan error, 1)
-	// A failed local write (broken pipe, full disk) fails the command, not
-	// a silent truncation: OnceWriter records the first error, joined below
-	// even when the ssh copy reports success.
+	// A failed local write (broken pipe, full disk) fails the command instead of
+	// truncating silently: OnceWriter records the first error, joined below even when
+	// the ssh copy succeeds.
 	outW := textbound.NewOnceWriter(a.Out)
-	// errWriter (writeMu), not raw a.Err: ssh copies stderr on its own
-	// goroutine while resumeWhile may write a.Err from its loop goroutine.
+	// errWriter (writeMu), not raw a.Err: ssh copies stderr on its own goroutine
+	// while resumeWhile may write a.Err from its loop goroutine.
 	errW := textbound.NewOnceWriter(a.errWriter())
-	// The caller's ctx: cancelling it closes the SSH connection (RunCtx's
-	// AfterFunc), so the stream ends promptly; the cancel branch joins it.
+	// Cancelling the caller's ctx closes the SSH connection (RunCtx's AfterFunc),
+	// so the stream ends promptly; the cancel branch joins it.
 	go func() { done <- v.RunCtx(ctx, cmd, os.Stdin, outW, errW) }()
 	select {
 	case err = <-done:
@@ -186,8 +183,8 @@ func (a *App) logs(ctx context.Context, args []string) error {
 // ssh opens a shell in the checkout, or runs COMMAND there. The first argument is a session ID when one
 // with that name exists.
 func (a *App) ssh(ctx context.Context, args []string, requireCommand bool) error {
-	// After a leading "--" (dispatch passes it unstripped) the next word is
-	// the remote COMMAND even when it looks like a flag or a session ID.
+	// After a leading "--" (dispatch passes it unstripped) the next word is the
+	// remote COMMAND, even if it looks like a flag or a session ID.
 	forced := hasDoubleDash(args)
 	if forced {
 		args = args[1:]
@@ -237,8 +234,8 @@ func (a *App) ssh(ctx context.Context, args []string, requireCommand bool) error
 		}
 		defer v.Close()
 		defer a.resumeWhile(ctx, s)()
-		// Interactive returns the remote status as *ssh.ExitError; exit
-		// with it silently, as the piped path below does.
+		// Interactive returns the remote status as *ssh.ExitError; exit with it
+		// silently, as the piped path below does.
 		err = v.Interactive(ctx, cmd)
 		return exitCodeForRemote(err)
 	}
@@ -254,9 +251,9 @@ func (a *App) sshShell(ctx context.Context, s *session.Session, cd string) error
 	return vm.Attach(ctx, connOf(s), cd+`exec "${SHELL:-bash}" -l`, a.reconnecting)
 }
 
-// exitCodeForRemote maps a remote command's *ssh.ExitError to this process's
-// exit status (silent: output already shown), or returns err unchanged when
-// it carries no in-range status.
+// exitCodeForRemote maps a remote command's *ssh.ExitError to this process's exit
+// status (silent: output already shown), or returns err unchanged when it carries
+// no in-range status.
 func exitCodeForRemote(err error) error {
 	if exitErr, ok := errors.AsType[*ssh.ExitError](err); ok {
 		if code := exitErr.ExitStatus(); code >= 0 && code <= 255 {
@@ -342,8 +339,8 @@ func (a *App) readStatus(ctx context.Context, s *session.Session, allowResume bo
 		run = "unknown (" + runErr.Error() + ")"
 	}
 	wg.Wait()
-	// An unknown machine line names its cause (expired grok login,
-	// refused SSH), as the run line does.
+	// An unknown machine line names its cause (expired grok login, refused SSH),
+	// as the run line does.
 	var cause string
 	if machine == backend.Unknown && machineErr != nil && ctx.Err() == nil {
 		cause = textbound.SingleLine(textbound.RedactHome(machineErr.Error()))
@@ -462,8 +459,8 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 			}
 			fmt.Fprintf(a.Err, "==> profile in session %s exited with %d\n", s.ID, code)
 			if code < 0 || code > 255 {
-				// A shell exit status is 0..255; anything else is corrupt,
-				// and os.Exit could truncate it to success (256 -> 0).
+				// A shell exit status is 0..255. Anything else is corrupt, and os.Exit
+				// could truncate it to success (256 -> 0).
 				return fmt.Errorf("profile exit status out of range: %d", code)
 			}
 			a.record(s, "exited", &code)
@@ -481,10 +478,10 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 			triedResume = false
 			a.resumeAgent(ctx, s, false)
 		default:
-			// Fail closed: runState prints only "running", "exited N" or
-			// "gone"; anything else (MOTD/banner on stdout, a wrapped
-			// exit-code file, a run.sh change) treated as running would
-			// reset the miss counter and wait forever on an ended run.
+			// Fail closed: runState prints only "running", "exited N" or "gone".
+			// Treating anything else (MOTD/banner on stdout, a wrapped exit-code
+			// file, a run.sh change) as running would reset the miss counter and
+			// wait forever on an ended run.
 			return fmt.Errorf("bad run state from the machine")
 		}
 		if err := a.sleep(ctx, every); err != nil {
@@ -520,8 +517,7 @@ func dropPulledRefs(ctx context.Context, s *session.Session) error {
 
 // pull copies the commits made on the machine since the run started (plus any
 // uncommitted work, snapshotted as refs/sortie/wip) into the local repo as
-// refs/remotes/sortie-ID/*, through a git bundle streamed over SSH: no GitHub
-// push needed.
+// refs/remotes/sortie-ID/*, via a git bundle streamed over SSH, with no GitHub push.
 func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if !s.Gauntlet() {
 		return errors.New("this session has no managed checkout to pull")
@@ -530,10 +526,9 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if err != nil {
 		return fmt.Errorf("local repo %s: %w", textbound.DisplayPath(s.Dir), err)
 	}
-	// Sweep bundles (up to maxBundleBytes each, in .git) left by a killed
-	// pull whose deferred Remove never ran. The age must exceed pullTimeout
-	// (a live temp's longest stream); 2*pullTimeout spares a just-timed-out
-	// peer's temp one more round.
+	// Sweep bundles (up to maxBundleBytes each, in .git) a killed pull never
+	// removed. The age must exceed pullTimeout (a live temp's longest stream);
+	// 2*pullTimeout spares a just-timed-out peer's temp one more round.
 	textbound.PruneStaleTempsAt(gitDir, "sortie-*.bundle", 2*pullTimeout, a.now())
 	f, err := os.CreateTemp(gitDir, "sortie-"+s.ID+"-*.bundle")
 	if err != nil {
@@ -548,8 +543,8 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	}
 	var errb bytes.Buffer
 	errW := textbound.NewBoundedWriter(&errb, textbound.ErrorSnippetBytes)
-	// Epoch dates make the same tree+parent produce the same wip commit,
-	// so an unchanged rerun does not move the ref under the user.
+	// Epoch dates make the same tree+parent produce the same wip commit, so an
+	// unchanged rerun does not move the ref under the user.
 	cmd := worktreeCmd(s) + ` && if [ "$t" != "$(git rev-parse 'HEAD^{tree}')" ]; then ` +
 		`git update-ref refs/sortie/wip "$(GIT_COMMITTER_DATE='1970-01-01T00:00:00Z' GIT_AUTHOR_DATE='1970-01-01T00:00:00Z' git -c user.name=sortie -c user.email=sortie@invalid commit-tree "$t" -p HEAD -m 'uncommitted work on the machine')"; ` +
 		`else git update-ref -d refs/sortie/wip 2>/dev/null; true; fi && git bundle create - --branches --glob='refs/sortie/*' ^` + remote.Quote(s.Base)
@@ -563,19 +558,18 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	}
 	v.Close()
 	// Flush the bundle before fetching it: pull carries the only copy of
-	// machine-only work, and rm/drain may wipe the machine right after it;
-	// unsynced, a power loss could lose the fetched refs too.
+	// machine-only work, and rm/drain may wipe the machine right after it.
+	// Unsynced, a power loss could lose the fetched refs too.
 	if err == nil {
 		err = f.Sync()
 	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
-	// "no new commits" only when git refused an empty bundle: a partial
-	// bundle (disk full, capped writer, kill) can carry the same fatal
-	// line over a truncated pack. git writes only the header
-	// ("# v2 git bundle\n") before refusing, so size decides, not stderr
-	// alone.
+	// "no new commits" only when git refused an empty bundle: a partial bundle
+	// (disk full, capped writer, kill) can carry the same fatal line over a
+	// truncated pack. git writes only the header ("# v2 git bundle\n") before
+	// refusing, so size decides, not stderr alone.
 	if err != nil && strings.Contains(errb.String(), "empty bundle") {
 		if head, herr := textbound.ReadCappedFile(path, len("# v2 git bundle\n\n")); herr == nil && len(head) <= len("# v2 git bundle\n\n") && strings.HasPrefix(string(head), "# v2 git bundle\n") {
 			if err := dropPulledRefs(ctx, s); err != nil {
@@ -595,9 +589,9 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if _, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "fetch", "-q", "--prune", path, "+refs/heads/*:"+ns+"/*", "+refs/sortie/*:"+ns+"/*"); err != nil {
 		return err
 	}
-	// git fetch fsyncs nothing, and rm/drain may wipe the machine (the
-	// source) right after pull returns: make the fetched objects, refs and
-	// their dirs durable before acking, or a power loss loses the only copy.
+	// git fetch fsyncs nothing, and rm/drain may wipe the machine (the source)
+	// right after pull returns: make the fetched objects, refs and their dirs
+	// durable before acking, or a power loss loses the only copy.
 	if err := syncFetchedRefs(gitDir, ns); err != nil {
 		return fmt.Errorf("pull is not durable on the local repo %s: %w (rerun pull before rm)", textbound.DisplayPath(s.Dir), err)
 	}
@@ -620,14 +614,13 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 }
 
 // syncFetchedRefs fsyncs the files a pull fetch created (pack files, loose
-// objects, the refs/remotes/sortie-ID/* ref files, packed-refs if present),
-// then every directory holding them, deepest first: a dir sync does not
-// flush file data and a file sync does not flush a new dir entry, and pull
-// needs both before acking work rm may wipe (see pull). Only the fetched
-// namespace and the pack/object stores are walked. A missing path (e.g. a
-// fetch that reused an existing pack) is skipped; the next fetch's walk
-// covers it. A cruft pack or FETCH_HEAD carries no ref pull acks, and the
-// pack walk covers objects/pack whole.
+// objects, the refs/remotes/sortie-ID/* ref files, packed-refs if present), then
+// every directory holding them, deepest first: a dir sync does not flush file
+// data, a file sync does not flush a new dir entry, and pull needs both before
+// acking work rm may wipe (see pull). Only the fetched namespace and the
+// pack/object stores are walked. A missing path (e.g. a fetch that reused an
+// existing pack) is skipped; the next fetch's walk covers it. A cruft pack or
+// FETCH_HEAD carries no ref pull acks, and the pack walk covers objects/pack whole.
 func syncFetchedRefs(gitDir, ns string) error {
 	var files []string
 	packDir := filepath.Join(gitDir, "objects", "pack")
@@ -638,9 +631,8 @@ func syncFetchedRefs(gitDir, ns string) error {
 	}
 	if ents, err := os.ReadDir(packDir); err == nil {
 		for _, e := range ents {
-			// tmp_* is a pack still staging (renamed to pack-*.pack
-			// on completion): never ack it; the re-walk below covers
-			// the renamed result.
+			// tmp_* is a pack still staging (renamed to pack-*.pack on
+			// completion): never ack it; the re-walk below covers the result.
 			if !e.IsDir() && !strings.HasPrefix(e.Name(), "tmp_") {
 				files = append(files, filepath.Join(packDir, e.Name()))
 			}
@@ -648,10 +640,9 @@ func syncFetchedRefs(gitDir, ns string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return textbound.RedactFSErr(err)
 	}
-	// Loose objects: a bundle fetch normally writes a pack, but a small
-	// fetch can land loose (transfer.fsckObjects / fetch.negotiationAlgorithm
-	// variants, a future git), so walk objects/??/*. Re-syncing pre-existing
-	// ones is harmless.
+	// Loose objects: a bundle fetch normally writes a pack, but a small fetch can
+	// land loose (transfer.fsckObjects / fetch.negotiationAlgorithm variants, a
+	// future git), so walk objects/??/*. Re-syncing pre-existing ones is harmless.
 	if ents, err := os.ReadDir(objDir); err == nil {
 		for _, e := range ents {
 			if !e.IsDir() || len(e.Name()) != 2 {
@@ -672,9 +663,8 @@ func syncFetchedRefs(gitDir, ns string) error {
 		return textbound.RedactFSErr(err)
 	}
 	refDir := filepath.Join(gitDir, filepath.FromSlash(ns))
-	// The first pull creates refs/remotes/ and refs/remotes/sortie-ID/:
-	// sync every dir from refDir up to gitDir, or a power loss can roll
-	// back the whole namespace.
+	// The first pull creates refs/remotes/ and refs/remotes/sortie-ID/: sync every
+	// dir from refDir up to gitDir, or a power loss can roll back the namespace.
 	for d := refDir; ; {
 		dirs[d] = true
 		parent := filepath.Dir(d)
@@ -709,9 +699,9 @@ func syncFetchedRefs(gitDir, ns string) error {
 		if err := syncFile(f); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				// A sibling pull's staging temp (tmp_rev_* renamed to
-				// pack-*.pack) vanished: not this fetch's to ack; the
-				// sibling's sync covers its result, and the re-walk
-				// below catches a pack renamed in meanwhile.
+				// pack-*.pack) vanished: not this fetch's to ack. The
+				// sibling's sync covers its result, and the re-walk below
+				// catches a pack renamed in meanwhile.
 				continue
 			}
 			return fmt.Errorf("sync pulled file %s: %w", textbound.DisplayPath(f), err)
@@ -719,11 +709,11 @@ func syncFetchedRefs(gitDir, ns string) error {
 		synced[f] = true
 		dirs[filepath.Dir(f)] = true
 	}
-	// Re-walk once: a pack either concurrent pull renamed in after the
-	// first listing must be synced before either acks (same session and
-	// refs; the surviving pack carries both fetches' objects). A vanished
-	// temp is not a failure. Packs already synced are skipped (a renamed-in
-	// pack is a new path, so never in synced).
+	// Re-walk once: a pack either concurrent pull renamed in after the first
+	// listing must be synced before either acks (same session and refs; the
+	// surviving pack carries both fetches' objects). A vanished temp is not a
+	// failure. Already-synced packs are skipped (a renamed-in pack is a new path,
+	// so never in synced).
 	if ents, err := os.ReadDir(packDir); err == nil {
 		for _, e := range ents {
 			if e.IsDir() || strings.HasPrefix(e.Name(), "tmp_") {
@@ -911,9 +901,9 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 			grokCount++
 		}
 	}
-	// Two or more Grok sessions share one account listing, read beside the
-	// pool: Grok RPC latency swings by seconds, so N parallel per-agent reads
-	// wait for the slowest of N.
+	// Two or more Grok sessions share one account listing, read beside the pool:
+	// Grok RPC latency swings by seconds, so N parallel per-agent reads wait for the
+	// slowest of N.
 	var grokStates map[string]backend.Status
 	var grokErr error
 	grokDone := make(chan struct{})
@@ -927,8 +917,8 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 	} else {
 		close(grokDone)
 	}
-	// Fixed worker pool: a goroutine per session would grow without bound
-	// as the store accumulates sessions.
+	// Fixed worker pool: a goroutine per session would grow without bound as the
+	// store accumulates sessions.
 	jobs := make(chan int)
 	var wg sync.WaitGroup
 	workers := min(listProbes, len(all))
@@ -943,17 +933,16 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 					probeErrs[i] = err
 					continue
 				}
-				// The ssh backend's Status is an SSH dial: probe once and
-				// refresh versions over that connection. A successful dial
-				// is exactly its Running (ssh.go StatusErr) and a failed one
-				// names the same cause. A provider session also carries
-				// transport ssh, but its provider owns the machine state (a
-				// stopped machine may still answer SSH), so it takes the
-				// StatusErrOf path below. Cloud/agy statuses never dial
-				// either, and ls shows their recorded versions.
+				// The ssh backend's Status is an SSH dial: probe once and refresh
+				// versions over that connection. A successful dial is exactly its
+				// Running (ssh.go StatusErr); a failed one names the same cause. A
+				// provider session also has transport ssh, but its provider owns the
+				// machine state (a stopped machine may still answer SSH), so it takes
+				// the StatusErrOf path below. Cloud/agy statuses never dial either,
+				// and ls shows their recorded versions.
 				if all[i].Backend == "ssh" {
-					// versionProbeTimeout (20s), the ssh backend's own
-					// Status bound, not probeTimeout (a minute).
+					// versionProbeTimeout (20s), the ssh backend's own Status
+					// bound, not probeTimeout (a minute).
 					pctx, pcancel := context.WithTimeout(ctx, versionProbeTimeout)
 					v, perr := vm.Probe(pctx, connOf(all[i]))
 					pcancel()
@@ -975,9 +964,9 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 				if all[i].Backend == "grok" && grokCount > 1 {
 					<-grokDone
 					st, ok := grokStates[all[i].Agent]
-					// Over listProbes the listing is the only read. Otherwise
-					// an agent it lacks (archived agents are not listed) or
-					// reports Unknown is read alone, which names the cause.
+					// Over listProbes the listing is the only read. Otherwise an
+					// agent it lacks (archived agents are not listed) or reports
+					// Unknown is read alone, which names the cause.
 					if ok && st != backend.Unknown || grokCount > listProbes {
 						read = false
 						if ok {
@@ -1007,8 +996,8 @@ feed:
 	if grokErr != nil && grokCount > listProbes {
 		fmt.Fprintln(a.Err, "warning: Grok fleet status unavailable; reporting unknown")
 	}
-	// One warning per failed probe, after the join so lines do not
-	// interleave. A cancelled ctx explains Unknown rows itself.
+	// One warning per failed probe, after the join so lines do not interleave.
+	// A cancelled ctx explains Unknown rows itself.
 	if ctx.Err() == nil {
 		for i, perr := range probeErrs {
 			if perr != nil {
@@ -1068,8 +1057,7 @@ feed:
 // directory over an already-dialed connection (ls's ssh probe) and saves them when they differ
 // from the recorded ones: an update on the machine (bin/gauntlet update, then a hot reload)
 // changes them after launch. A machine that does not answer, or answers with anything but two
-// version lines, keeps what was recorded. ls never dials solely to refresh versions; the caller
-// owns v.
+// version lines, keeps the recorded ones. ls never dials only to refresh versions; the caller owns v.
 func (a *App) refreshVersionsOn(ctx context.Context, v *vm.VM, s *session.Session) {
 	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
 	defer cancel()
@@ -1096,15 +1084,15 @@ func (a *App) refreshVersionsOn(ctx context.Context, v *vm.VM, s *session.Sessio
 			textbound.SingleLine(textbound.RedactHome(err.Error()))))
 		return
 	}
-	// Only ls calls this, from workers that each own a distinct all[i];
-	// wg.Wait orders this write before the table reads it, so the row
-	// shows the refreshed versions.
+	// Only ls calls this, from workers that each own a distinct all[i]; wg.Wait
+	// orders this write before the table reads it, so the row shows the refreshed
+	// versions.
 	*s = c
 }
 
 // releaseTag turns line `lineIndex` of `--version` output ("gauntlet 1.55.0") into the release tag
-// recorded at launch ("v1.55.0"). lineIndex must be 0 or 1 (the two `--version` lines); any
-// other is rejected. Store.Save validates the result as remote input.
+// recorded at launch ("v1.55.0"). lineIndex must be 0 or 1 (the two `--version` lines). Store.Save
+// validates the result as remote input.
 func releaseTag(out string, lineIndex int, name string) (string, bool) {
 	lines := strings.Split(out, "\n")
 	if len(lines) != 2 || lineIndex < 0 || lineIndex >= len(lines) {
@@ -1184,9 +1172,9 @@ func (a *App) remove(ctx context.Context, args []string) error {
 	switch {
 	case *all:
 		var err error
-		// A corrupt file (skipped by List) fails --all closed: leaving
-		// it behind would misreport the sweep and strand its
-		// machine/key. Fix or delete it first (docs/recovery.md).
+		// A corrupt file (skipped by List) fails --all closed: leaving it
+		// behind would misreport the sweep and strand its machine/key. Fix
+		// or delete it first (docs/recovery.md).
 		if targets, err = a.Store.List(); err != nil {
 			return err
 		}
@@ -1243,12 +1231,11 @@ var prunable = func(ctx context.Context, b backend.Backend, s *session.Session) 
 	return check.Prunable(ctx, s)
 }
 
-// probeStore asks every stored session's provider for terminal state, through
-// listProbes workers: one network round trip per session, and a store
-// accumulates sessions until pruned, so sequentially the command's latency
-// grows with the store (each probe may wait up to probeTimeout). The results
-// keep session order, and probing is read-only, so the caller's removals stay
-// sequential.
+// probeStore asks every stored session's provider for terminal state through
+// listProbes workers: each session costs a network round trip and a store
+// accumulates sessions until pruned, so sequential latency grows with the store
+// (each probe may wait up to probeTimeout). Results keep session order; probing
+// is read-only, so the caller's removals stay sequential.
 func probeStore(ctx context.Context, sessions []*session.Session) (stopped []bool, errs []error) {
 	stopped = make([]bool, len(sessions))
 	errs = make([]error, len(sessions))
@@ -1352,11 +1339,11 @@ func (a *App) removeGrokAgent(ctx context.Context, id string, force bool) error 
 	return nil
 }
 
-// ensureLogDir creates logDir (0700, plus missing store ancestors), tightens
-// a wider existing one, then fsyncs each parent a creation entered.
-// saveRunLog/writeDroppedWorkAt fsync the file and the logs dir, but without
-// the parent sync the logs dir's entry can roll back on power loss, losing
-// the log and dropped-work evidence after rm wiped the only remote copy
+// ensureLogDir creates logDir (0700, plus missing store ancestors), tightens a
+// wider existing one, then fsyncs each parent a creation entered.
+// saveRunLog/writeDroppedWorkAt fsync the file and the logs dir, but without the
+// parent sync the logs dir's entry can roll back on power loss, losing the log
+// and dropped-work evidence after rm wiped the only remote copy
 // (docs/recovery.md relies on this). A sync failure fails closed.
 func ensureLogDir(logDir string) error {
 	created := textbound.MissingDirs(logDir)
@@ -1374,9 +1361,9 @@ func ensureLogDir(logDir string) error {
 	return nil
 }
 
-// removeOne saves the run log locally, refuses to drop unpushed work, wipes
-// the session from the machine, releases it, deletes the deploy key and
-// forgets the session. State goes last, so a failed step can be retried.
+// removeOne saves the run log locally, refuses to drop unpushed work, wipes the
+// session from the machine, releases it, deletes the deploy key and forgets the
+// session. State goes last, so a failed step can be retried.
 func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Client, force bool, keys *keySweep) error {
 	op, s, err := a.beginCleanup(s, gh)
 	if err != nil || s == nil {
@@ -1402,10 +1389,9 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 				return errors.New("agent has no recorded address, so its files cannot be inspected (use --force to release it anyway)")
 			}
 			// A cloud session whose agent launched but whose address never
-			// arrived may hold a checkout and log rm can never inspect: the
-			// same unverified destruction as an unreachable machine with an
-			// address. No Agent means nothing was launched, so there is no
-			// remote work to lose.
+			// arrived may hold a checkout and log rm can never inspect: the same
+			// unverified destruction as an unreachable machine with an address.
+			// No Agent means nothing launched, so no remote work can be lost.
 			if werr := a.recordUnverifiedDrop(s, "unreachable: no address recorded (agent launched, address never arrived); checkout and log never inspected",
 				"no address recorded, releasing without saving its log"); werr != nil {
 				return werr
@@ -1420,9 +1406,9 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 				return fmt.Errorf("machine unreachable, so its files cannot be inspected (use --force to remove the session anyway): %w", err)
 			case err != nil && force:
 				// --force forgets an unreachable session (ssh or cloud; cloud
-				// Release destroys the remote-only checkout too) whose
-				// checkout, log and unpushed work were never inspected: leave
-				// the same durable evidence as a checked drop.
+				// Release destroys the remote-only checkout too) whose checkout,
+				// log and unpushed work were never inspected: leave the same
+				// durable evidence as a checked drop.
 				if werr := a.recordUnverifiedDrop(s, "unreachable: "+err.Error(), "machine unreachable, releasing without saving its log"); werr != nil {
 					return werr
 				}
@@ -1453,10 +1439,10 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 	return a.finishCleanup(ctx, op, s, gh, keys)
 }
 
-// recordUnverifiedDrop fsyncs a dropped-work record for s before Release
-// deletes the session file, the only pointer to its remote work, then reports
-// where it went. notice names what could not be inspected. A write failure
-// returns before anything is removed.
+// recordUnverifiedDrop fsyncs a dropped-work record for s before Release deletes
+// the session file (the only pointer to its remote work), then reports where it
+// went. notice names what could not be inspected. A write failure returns before
+// anything is removed.
 func (a *App) recordUnverifiedDrop(s *session.Session, reason, notice string) error {
 	logDir := filepath.Join(a.Store.Dir, "logs")
 	if err := ensureLogDir(logDir); err != nil {
@@ -1469,12 +1455,12 @@ func (a *App) recordUnverifiedDrop(s *session.Session, reason, notice string) er
 	return nil
 }
 
-// keySweep deletes removed sessions' deploy keys, listing each repo's key set
-// once per command instead of once per session: rm --all and prune over N
-// sessions made N listings, each O(every key in the repo). Titles are unique
-// per session and only sessions doomed before the listing are swept, so one
-// snapshot per repo stays correct; a key deleted out from under it 404s, which
-// DeleteDeployKey counts as deleted.
+// keySweep deletes removed sessions' deploy keys, listing each repo's key set once
+// per command, not once per session: rm --all and prune over N sessions made N
+// listings, each O(every key in the repo). Titles are unique per session and only
+// sessions doomed before the listing are swept, so one snapshot per repo stays
+// correct; a key deleted out from under it 404s, which DeleteDeployKey counts as
+// deleted.
 type keySweep struct {
 	byTitle map[string]map[string][]int64 // repo -> NFC title -> ids
 }
@@ -1499,11 +1485,11 @@ func (a *App) forgetSession(ctx context.Context, s *session.Session, gh *github.
 	if err := a.closeBudget(ctx, s); err != nil {
 		return err
 	}
-	// Sweep by session title, not only the recorded id: a kill between the
-	// create POST and saving its ID strands an unrecorded write key, and a
-	// racing retry may have created a second under the same title. The sweep
-	// covers the recorded id when the list shows it, so that id is deleted
-	// only when it is missing (a key retitled by hand).
+	// Sweep by session title, not only the recorded id: a kill between the create
+	// POST and saving its ID strands an unrecorded write key, and a racing retry may
+	// have created a second under the same title. The sweep covers the recorded id
+	// when the list shows it, so that id is deleted separately only when missing (a
+	// key retitled by hand).
 	if s.Gauntlet() && gh != nil {
 		title := "sortie " + s.ID
 		ids, err := keys.titleIDs(ctx, gh, s.Repo, norm.NFC.String(title))
@@ -1536,11 +1522,11 @@ func (a *App) forgetSession(ctx context.Context, s *session.Session, gh *github.
 	return nil
 }
 
-// sessionGone reports whether the machine has no session dir: a previous rm
-// wiped it (and saved the log) but died before forgetting the session, or it
-// was deleted by hand. Absence means nothing remains to lose. A probe error
-// is not "gone": drain fails closed on it, so a transient failure cannot
-// skip the log save and work check.
+// sessionGone reports whether the machine has no session dir: a previous rm wiped
+// it (and saved the log) but died before forgetting the session, or it was
+// deleted by hand. Absence means nothing remains to lose. A probe error is not
+// "gone": drain fails closed on it, so a transient failure cannot skip the log
+// save and work check.
 func sessionGone(ctx context.Context, v *vm.VM, s *session.Session) (bool, error) {
 	out, err := v.OutputCtx(ctx, "test -d "+remote.Path(sessionDirPath(s))+" && echo present || echo gone")
 	if err != nil {
@@ -1561,8 +1547,7 @@ func sessionGone(ctx context.Context, v *vm.VM, s *session.Session) (bool, error
 // must fail closed, or a transient SSH error would silently delete the only copy of the work.
 //
 // Reruns converge: when the session dir is already gone, drain succeeds without
-// re-saving the log (which would truncate the only copy) or checking a checkout
-// that no longer exists.
+// re-saving the log (which would truncate the only copy) or checking a gone checkout.
 func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, force bool) error {
 	gone, err := sessionGone(ctx, v, s)
 	if err != nil {
@@ -1586,8 +1571,8 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 	if err := a.saveRunLog(ctx, v, logDir, logPath, s); err != nil {
 		if !force {
 			if errors.Is(err, errLogUnchanged) {
-				// The saved log is intact and nothing was wiped: report the
-				// transfer failure as is.
+				// The saved log is intact and nothing was wiped: report
+				// the transfer failure as is.
 				return err
 			}
 			return fmt.Errorf("save run log to %s: %w (sortie rm --force forgets the log too)", textbound.DisplayPath(logPath), err)
@@ -1601,8 +1586,8 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 	if !s.Gauntlet() { // a script profile has no checkout to check
 		return v.RunCtx(ctx, removeSessionCmd(s, cloud), nil, nil, nil)
 	}
-	// -n maxDrainCheckLines+1 bounds the transfer; the extra line proves
-	// the listing exceeded the cap.
+	// -n maxDrainCheckLines+1 bounds the transfer; the extra line proves the
+	// listing exceeded the cap.
 	out, checkErr := v.OutputCtx(ctx, worktreeCmd(s)+` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; `+
 		fmt.Sprintf("git log -n %d --format='%%H %%s' --branches --not --remotes; }", maxDrainCheckLines+1))
 	// Over the cap is a failed check (.dropped records "unchecked:").
@@ -1620,15 +1605,14 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		fmt.Fprintf(a.Err, "==> %s: cannot check for unsaved work (%s); removing anyway (--force); recorded in %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(checkErr.Error())), textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
 	} else if unsaved := notLocalCtx(ctx, s.Dir, out); unsaved != "" {
 		if !force {
-			// Count only: subjects are free-form personal text, kept
-			// out of shareable stderr (--force records them in the 0600
-			// .dropped file).
+			// Count only: subjects are free-form personal text, kept out
+			// of shareable stderr (--force records them in the 0600 .dropped file).
 			n := strings.Count(strings.TrimSpace(unsaved), "\n") + 1
 			return fmt.Errorf("the machine has %d line(s) of work that is neither on GitHub nor pulled (sortie pull fetches the commits; --force drops it)", n)
 		}
-		// --force drops the work, never silently: fsynced evidence (SHAs +
-		// subjects) outlives the session file in the state dir. A failed
-		// evidence write fails closed even under --force.
+		// --force drops the work, never silently: fsynced evidence (SHAs + subjects)
+		// outlives the session file in the state dir. A failed evidence write fails
+		// closed even under --force.
 		if err := writeDroppedWorkAt(logDir, s.ID, unsaved, a.now()); err != nil {
 			return fmt.Errorf("record dropped work for session %s: %w (nothing was removed)", s.ID, err)
 		}
@@ -1643,10 +1627,10 @@ func isObjectID(sha string) bool {
 	return (len(sha) == 40 || len(sha) == 64) && textbound.IsHex(sha)
 }
 
-// workCheckLines counts the commits in rm's work check: one line each, less
-// the "<tree> uncommitted changes" marker worktreeCmd echoes when the worktree
-// differs from HEAD. Counting the marker would fail a complete listing that
-// reaches the cap, which loses the SHA evidence to "unchecked:".
+// workCheckLines counts the commits in rm's work check: one line each, less the
+// "<tree> uncommitted changes" marker worktreeCmd echoes when the worktree differs
+// from HEAD. Counting the marker would fail a complete listing that reaches the
+// cap, losing the SHA evidence to "unchecked:".
 func workCheckLines(out string) int {
 	n := strings.Count(out, "\n") + 1 // OutputCtx trims one trailing newline
 	first, _, _ := strings.Cut(out, "\n")
@@ -1661,15 +1645,14 @@ func workCheckLines(out string) int {
 var errLogUnchanged = errors.New("log transfer failed; saved log unchanged")
 
 // saveRunLog transfers the machine log to a temp fsynced beside logPath, then
-// renames it over logPath and fsyncs the dir. A failed or empty transfer
-// never truncates a saved log: the temp publishes only after a complete
-// transfer. A missing machine log with no prior copy publishes nothing.
+// renames it over logPath and fsyncs the dir. A failed or empty transfer never
+// truncates a saved log: the temp publishes only after a complete transfer. A
+// missing machine log with no prior copy publishes nothing.
 func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, s *session.Session) error {
-	// Sweep this ID's temps (up to maxLogBytes each) left by a SIGKILLed rm,
-	// whose deferred Remove (here or in writeDroppedWorkAt) never ran. Only
-	// this ID's prefix, so a concurrent rm of another session keeps its live
-	// temp; StaleTempMaxAge is far past any live temp's age. A stranded temp
-	// stays until that ID's next rm.
+	// Sweep this ID's temps (up to maxLogBytes each) a SIGKILLed rm never removed
+	// (here or in writeDroppedWorkAt). Only this ID's prefix, so a concurrent rm of
+	// another session keeps its live temp; StaleTempMaxAge is far past any live
+	// temp's age. A stranded temp stays until that ID's next rm.
 	textbound.PruneStaleTempsAt(logDir, s.ID+".*.tmp", textbound.StaleTempMaxAge, a.now())
 	tmp, err := os.CreateTemp(logDir, s.ID+".*.tmp")
 	if err != nil {
@@ -1715,10 +1698,10 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 	return nil
 }
 
-// writeDroppedWorkAt fsyncs the list of machine-only commits a --force rm is
-// about to destroy, so the evidence outlives the session file and a crash.
-// A unique temp renamed over the target publishes one whole record even when
-// concurrent --force rm runs race; in-place writes would tear the file.
+// writeDroppedWorkAt fsyncs the list of machine-only commits a --force rm is about
+// to destroy, so the evidence outlives the session file and a crash. A unique temp
+// renamed over the target publishes one whole record even when concurrent --force
+// rm runs race; in-place writes would tear the file.
 func writeDroppedWorkAt(logDir, id, unsaved string, now time.Time) error {
 	path := filepath.Join(logDir, id+".dropped")
 	textbound.PruneStaleTempsAt(logDir, id+".*.tmp", textbound.StaleTempMaxAge, now)
@@ -1784,9 +1767,8 @@ func notLocalCtx(ctx context.Context, repoDir, lines string) string {
 	return strings.Join(kept, "\n")
 }
 
-// catFileReplyBytes is one `cat-file --batch-check=%(objectname)` reply line at its widest: a git
-// object id is at most 64 hex digits, then " missing" when this repo lacks the object, then the
-// newline.
+// catFileReplyBytes is one `cat-file --batch-check=%(objectname)` reply line at its widest: an
+// object id of at most 64 hex digits, " missing" when this repo lacks the object, and the newline.
 const catFileReplyBytes = 64 + len(" missing\n")
 
 // catFileBudget sizes the capture of n such replies. Charging less than a widest line overflows on
@@ -1802,13 +1784,13 @@ func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[str
 	}
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	// Hardened -c prefix as in gitrepo.GitCtx: cat-file reads repo config,
-	// and a crafted .git/config must not execute.
+	// Hardened -c prefix as in gitrepo.GitCtx: cat-file reads repo config, and a
+	// crafted .git/config must not execute.
 	c := execctx.Command(ctx, "git", append(gitrepo.SafeConfigArgs(), "-C", repoDir, "cat-file", "--batch-check=%(objectname)")...)
 	c.Stdin = strings.NewReader(strings.Join(shas, "\n") + "\n")
 	var out bytes.Buffer
-	// One reply line per query bounds the output; overflow fails closed
-	// below (nil = keep every line).
+	// One reply line per query bounds the output; overflow fails closed below
+	// (nil = keep every line).
 	outW := textbound.NewBoundedWriter(&out, catFileBudget(len(shas)))
 	c.Stdout = outW
 	if err := c.Run(); err != nil || outW.Err() != nil {
@@ -1836,12 +1818,11 @@ func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[str
 // and ignored ones not, through a scratch index so the machine's own index and files stay untouched.
 func worktreeCmd(s *session.Session) string {
 	q := remote.Path(wipIndexPath(s))
-	// The EXIT trap removes the scratch index and the <idx>.lock git leaves
-	// on failure, so a failed cp/add/write-tree leaks neither. The success
-	// path also removes them explicitly. The path reaches the trap via
-	// $WIP_IDX, never spliced into the trap string: q is quoted (and may be
-	// "$HOME"/'...'), so nesting it breaks the quoting, at worst executing
-	// path content when the trap fires.
+	// The EXIT trap removes the scratch index and the <idx>.lock git leaves on
+	// failure, so a failed cp/add/write-tree leaks neither; the success path also
+	// removes them. The path reaches the trap via $WIP_IDX, never spliced into the
+	// trap string: q is quoted (and may be "$HOME"/'...'), so nesting it breaks the
+	// quoting, at worst executing path content when the trap fires.
 	return fmt.Sprintf(`WIP_IDX=%[2]s && cd %[1]s && trap 'rm -f "$WIP_IDX" "$WIP_IDX.lock"' EXIT && rm -f %[2]s %[2]s.lock && { cp "$(git rev-parse --git-dir)/index" %[2]s 2>/dev/null; true; } && `+
 		`GIT_INDEX_FILE=%[2]s git add -A && t=$(GIT_INDEX_FILE=%[2]s git write-tree) && rm -f %[2]s %[2]s.lock`, remote.Path(s.Workdir), q)
 }
@@ -1849,11 +1830,11 @@ func worktreeCmd(s *session.Session) string {
 // wipIndexSeq disambiguates wipIndexPath's fallback name within one process.
 var wipIndexSeq atomic.Uint64
 
-// wipIndexPath returns a per-call unique scratch-index path in the session
-// dir, so concurrent pulls (or pull and rm's work check) cannot collide on
-// one index's .lock or read a half-built index. worktreeCmd's EXIT trap
-// removes it. A rand failure keeps the name unique (pid plus a per-process
-// counter) instead of sharing one fixed index that concurrent callers race on.
+// wipIndexPath returns a per-call unique scratch-index path in the session dir, so
+// concurrent pulls (or pull and rm's work check) cannot collide on one index's
+// .lock or read a half-built index. worktreeCmd's EXIT trap removes it. A rand
+// failure keeps the name unique (pid plus a per-process counter) instead of
+// sharing one fixed index that concurrent callers race on.
 func wipIndexPath(s *session.Session) string {
 	var b [8]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -1867,10 +1848,10 @@ type resumer interface {
 	Resume(context.Context, *session.Session) (bool, error)
 }
 
-// resumeWhile starts the background agent-hold loop interactive attach and
-// ssh run and returns the join func (defer it): every resumeEvery it asks a
-// resumable backend's agent to keep holding its VM while the interactive
-// session goes. No loop for other backends; the join is still safe.
+// resumeWhile starts the background agent-hold loop for interactive attach and
+// ssh and returns the join func (defer it): every resumeEvery it asks a resumable
+// backend's agent to keep holding its VM while the interactive session goes.
+// Other backends get no loop; the join is still safe.
 func (a *App) resumeWhile(ctx context.Context, s *session.Session) func() {
 	if !canResume(s) {
 		return func() {}

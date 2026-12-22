@@ -7,8 +7,8 @@ import (
 )
 
 // statusFull is the every-line reference parseStatusListing must equal: it walks the whole
-// listing, so the early return after the first path entry (the large-tree speed-up) is checked
-// against the output the unoptimized read produced instead of against nothing.
+// listing, so the early return after the first path entry (the large-tree speed-up) is
+// checked against the unoptimized read.
 func statusFull(listing string) (status, error) {
 	var st status
 	for line := range strings.SplitSeq(listing, "\n") {
@@ -34,10 +34,10 @@ func statusFull(listing string) (status, error) {
 	return st, nil
 }
 
-// The listing is read to its first path entry once the
-// branch and upstream headers are in, so every listing must parse to what the every-line
-// reference reads: the dirty flag, the ahead count and the branch survive, a listing whose
-// headers follow an entry is still walked, and an unreadable count is refused on both paths.
+// The listing is read to its first path entry once the branch and upstream headers are in,
+// so every listing must parse to what the every-line reference reads: dirty flag, ahead
+// count and branch survive, a listing whose headers follow an entry is still walked, and an
+// unreadable count is refused on both paths.
 func TestParseStatusListingMatchesFullWalk(t *testing.T) {
 	t.Parallel()
 	entries := "\n1 .M N... 100644 100644 100644 abcdef abcdef f.txt\n? untracked.txt"

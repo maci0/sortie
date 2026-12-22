@@ -21,9 +21,9 @@ For an organization, use `https://github.com/ORG` and `orgs/ORG/actions/runners/
 
 ## Check registration and cleanup
 
-Use `sortie logs --follow=false --tail 40 ID` for registration progress. Confirm the runner is online in the repository or organization before dispatching a matching workflow. A detached launch can succeed before registration finishes. Use a fresh registration token for a new launch. A restart reuses the uploaded environment, including an expired token.
+Use `sortie logs --follow=false --tail 40 ID` for registration progress. A detached launch can succeed before registration finishes, so confirm the runner is online in the repository or organization before dispatching a matching workflow. Each new launch needs a fresh registration token; a restart reuses the uploaded environment, including an expired token.
 
-By default, runner `sortie-ID` takes one job, deregisters and exits; with `GH_RUNNER_EPHEMERAL=0` it takes jobs until `sortie rm`, and a job-started hook deletes what one job left in the runner's home outside `_work`. `sortie rm` stops it gracefully; a runner that is still registered (any non-ephemeral one, or an ephemeral one that took no job) stays listed offline on GitHub until you delete it there:
+By default, runner `sortie-ID` takes one job, deregisters and exits; with `GH_RUNNER_EPHEMERAL=0` it takes jobs until `sortie rm` (the job-started hook above cleans up between jobs). `sortie rm` stops it gracefully; a runner that is still registered (any non-ephemeral one, or an ephemeral one that took no job) stays listed offline on GitHub until you delete it there:
 
 ```sh
 gh api -X DELETE repos/OWNER/REPO/actions/runners/$(gh api repos/OWNER/REPO/actions/runners --jq '.runners[]|select(.name=="sortie-ID").id')

@@ -52,10 +52,9 @@ func FuzzGrokStatusErr(f *testing.F) {
 		}))
 		defer srv.Close()
 		stubRPC(t, srv)
-		// rpc retries the read-only GetBackgroundComposerInfo
-		// (retry.Network: 5 attempts, 2s+ backoff); zero the backoff so
-		// a malformed body burns no seconds per seed (the mapping is
-		// per-response).
+		// rpc retries the read-only GetBackgroundComposerInfo (retry.Network: 5
+		// attempts, 2s+ backoff); zero the backoff so a malformed body burns no
+		// seconds per seed (the mapping is per-response).
 		oldSleep, oldBackoff := rpcSleep, rpcBackoffBase
 		rpcBackoffBase = 0
 		rpcSleep = func(ctx context.Context, d time.Duration) error { return nil }

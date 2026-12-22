@@ -199,8 +199,8 @@ exit 0
 		}
 	}
 
-	// A retry can overlap the original bootstrap:
-	// flock makes the second wait and reuse the first one's server.
+	// A retry can overlap the original bootstrap: flock makes the second wait
+	// and reuse the first one's server.
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
 	for i := range errs {

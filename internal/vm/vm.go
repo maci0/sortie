@@ -35,9 +35,9 @@ import (
 
 const dialTimeout = 45 * time.Second
 
-// Transport values on session records, restated so vm imports no session
-// package (callers project a session onto Conn). Keep in step with
-// session's transport constants.
+// Session transport values, duplicated so vm need not import session
+// (callers project a session onto Conn). Keep in sync with session's
+// constants.
 const (
 	transportSSH     = "ssh"
 	transportTailcat = "tailcat"
@@ -60,9 +60,9 @@ type Conn struct {
 // names, so this holds across its versions.
 var sshKeyExchanges = []string{ssh.KeyExchangeMLKEM768X25519, ssh.KeyExchangeCurve25519, ssh.KeyExchangeECDHP256, ssh.KeyExchangeECDHP384, ssh.KeyExchangeECDHP521, ssh.KeyExchangeDH14SHA256, ssh.KeyExchangeDH16SHA512, ssh.KeyExchangeDHGEXSHA256}
 
-// A connection is closed after keepaliveMisses unanswered keepalives sent
-// every keepaliveEvery, so a hung attach reconnects instead of freezing the
-// terminal. Vars so tests can shrink them.
+// keepaliveMisses unanswered keepalives, one per keepaliveEvery, close the
+// connection, so a hung attach reconnects instead of freezing the terminal.
+// Vars so tests can shrink them.
 var (
 	keepaliveEvery  = 15 * time.Second
 	keepaliveMisses = 3
@@ -78,9 +78,9 @@ func KeyPath() string {
 	home, err := textbound.HomeDir()
 	if err != nil {
 		// No home (HOME unset, no passwd entry): an empty Join would pick
-		// up a key planted in the launch cwd, and a temp-dir anchor any key
-		// sitting there. Anchor under a nonexistent path so every read
-		// fails naming the default; KeyPathErr reports the cause.
+		// up a key planted in the launch cwd, a temp-dir anchor any key
+		// there. A nonexistent anchor makes every read fail naming the
+		// default; KeyPathErr reports the cause.
 		home = filepath.Join(os.TempDir(), "sortie-no-home")
 	}
 	return filepath.Join(home, ".ssh", "id_ed25519")
@@ -89,9 +89,8 @@ func KeyPath() string {
 // KeyPathErr reports a set-but-relative SORTIE_SSH_KEY (it resolves against
 // the launch cwd, so another directory would authorize a different or
 // planted key) or, with it unset or blank, a missing home for the
-// ~/.ssh/id_ed25519 default. KeyPath stays total for display; the key-read
-// sites (fileKeySigner, auth) enforce this, and prepare/doctor check it up
-// front.
+// ~/.ssh/id_ed25519 default. KeyPath stays total for display; fileKeySigner
+// and auth enforce this, and prepare/doctor check it up front.
 func KeyPathErr() error {
 	if p := strings.Trim(os.Getenv("SORTIE_SSH_KEY"), " \t\r\n"); p != "" {
 		if !filepath.IsAbs(p) {
@@ -107,9 +106,9 @@ func KeyPathErr() error {
 
 // AgentSockErr reports a set-but-relative SSH_AUTH_SOCK (blank counts as
 // unset): it resolves against the launch cwd, so another directory would
-// dial a different or planted agent. auth() skips such a socket; callers
-// that dial the agent check this first (doctor in its SSH-key line, prepare
-// via HasUsableKey).
+// dial a different or planted agent. auth() skips such a socket; agent
+// callers check this first (doctor's SSH-key line, prepare via
+// HasUsableKey).
 func AgentSockErr() error {
 	if p := strings.Trim(os.Getenv("SSH_AUTH_SOCK"), " \t\r\n"); p != "" && !filepath.IsAbs(p) {
 		return fmt.Errorf("path in $SSH_AUTH_SOCK is relative (set an absolute path or unset it)")
@@ -137,9 +136,9 @@ func HasUsableKey() error {
 }
 
 // FileKeyPubAndErr derives, in one signer load, the file key's public half
-// (the authorized_keys line the cloud VM authorizes, with no comment or
-// personal data) or why the key is unusable. It never reads the sibling
-// .pub, so a mismatched or unparseable .pub cannot be acted on.
+// (the authorized_keys line the cloud VM authorizes, no comment or personal
+// data) or why the key is unusable. It never reads the sibling .pub, so a
+// mismatched or unparseable .pub cannot be acted on.
 func FileKeyPubAndErr() (pub string, err error) {
 	s, serr := fileKeySigner()
 	if serr != nil {
@@ -150,9 +149,9 @@ func FileKeyPubAndErr() (pub string, err error) {
 }
 
 // UsablePubKey returns one authorized_keys line ("<type> <base64>", no comment)
-// for a direct-SSH provider to install on a newly provisioned machine. It prefers
-// the unencrypted key file (derived from the private key, never the sibling .pub)
-// and falls back to the first key offered by ssh-agent.
+// for a direct-SSH provider to install on a new machine: the unencrypted key
+// file's (derived from the private key, never the sibling .pub), else the first
+// ssh-agent key's.
 func UsablePubKey() (string, error) {
 	if s, err := fileKeySigner(); err == nil {
 		return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey()))), nil
@@ -190,16 +189,16 @@ func fileKeySigner() (ssh.Signer, error) {
 	return ssh.ParsePrivateKey(b)
 }
 
-// maxKeyBytes caps a private-key read: a key is a few KB, and the read
-// runs on every Dial (every ls status probe included), so a planted/corrupt
-// multi-GB file must not buffer whole before ParsePrivateKey rejects it.
+// maxKeyBytes caps a private-key read: a key is a few KB, and every Dial
+// (every ls status probe included) reads it, so a planted/corrupt multi-GB
+// file must not buffer whole before ParsePrivateKey rejects it.
 const maxKeyBytes = 1 << 20
 
 // readCappedKey reads at most maxKeyBytes+1 bytes of path; longer is an
 // error.
 func readCappedKey(path string) ([]byte, error) {
 	// No-follow, regular file only: a symlink must not substitute a
-	// planted key (shared $HOME/.ssh, a swapped SORTIE_SSH_KEY target) for
+	// planted key (shared $HOME/.ssh, swapped SORTIE_SSH_KEY target) for
 	// the operator's own.
 	f, err := textbound.OpenNoFollowRegular(path)
 	if err != nil {
@@ -237,9 +236,9 @@ func authFor(transport string) (ssh.AuthMethod, func(), error) {
 
 // auth offers the unencrypted key file and every ssh-agent key; a passphrase-protected key file
 // works only through the agent. Agent signers sign over the agent connection (ssh/agent
-// delegates Sign to the client), so it must stay open through the handshake: every caller must
-// call the returned closer once its Dial finishes. Closing it earlier leaves signers that fail
-// with "use of closed network connection", and agent-only logins never authenticate.
+// delegates Sign to the client), so it must stay open through the handshake: callers call the
+// returned closer once their Dial finishes. Closing earlier makes signers fail with "use of
+// closed network connection", so agent-only logins never authenticate.
 func auth() (ssh.AuthMethod, func(), error) {
 	var signers []ssh.Signer
 	var reasons []string
@@ -266,9 +265,9 @@ func auth() (ssh.AuthMethod, func(), error) {
 	if sock := strings.Trim(os.Getenv("SSH_AUTH_SOCK"), " \t\r\n"); sock != "" && !filepath.IsAbs(sock) {
 		reasons = append(reasons, "ssh-agent: path in $SSH_AUTH_SOCK is relative (set an absolute path or unset it)")
 	} else if sock != "" {
-		// Bound the agent call: auth() runs before dial's retry loop, so an
-		// agent that accepts but never replies would hang every command
-		// (doctor's HasUsableKey included).
+		// Bounded: auth() runs before dial's retry loop, so an agent that
+		// accepts but never replies would hang every command (doctor's
+		// HasUsableKey included).
 		d := net.Dialer{Timeout: dialTimeout}
 		if conn, err := d.Dial("unix", sock); err == nil {
 			if derr := conn.SetDeadline(time.Now().Add(dialTimeout)); derr != nil {
@@ -309,8 +308,8 @@ func auth() (ssh.AuthMethod, func(), error) {
 var errHostKey = errors.New("SSH host key check failed")
 
 // pinnedHostKey verifies the server against one per-session SSH public key
-// ("<type> <base64>"), for ephemeral machines whose key is returned by an
-// external provider rather than recorded in ~/.ssh/known_hosts.
+// ("<type> <base64>"), for ephemeral machines whose key an external provider
+// returns instead of ~/.ssh/known_hosts recording it.
 func pinnedHostKey(line string) (ssh.HostKeyCallback, []string, error) {
 	pub, comment, opts, rest, err := ssh.ParseAuthorizedKey([]byte(line))
 	if err != nil || comment != "" || len(opts) != 0 || len(bytes.TrimSpace(rest)) != 0 {
@@ -391,8 +390,8 @@ var DialSleep func(ctx context.Context, d time.Duration) error
 
 // dialSleepMu guards DialSleep: cli.dispatch rewires it per run while
 // keepalive goroutines from earlier dials still read it. Production writes
-// go through SetDialSleep and reads through dialSleepFn; tests may assign
-// the var directly before any concurrent reader exists.
+// via SetDialSleep and reads via dialSleepFn; tests may assign the var
+// directly before any concurrent reader exists.
 var dialSleepMu sync.Mutex
 
 // SetDialSleep mirrors cli.App.Sleep into DialSleep; nil keeps retry's
@@ -426,7 +425,7 @@ func DialAttempts(ctx context.Context, s Conn, attempts int) (*VM, error) {
 	return dial(ctx, s, p)
 }
 
-// Probe connects to the session's machine with a single attempt, for one-off reachability and state
+// Probe connects to the session's machine in one attempt, for one-off reachability and state
 // checks; the caller owns any polling (wait already polls), so a dead machine is reported after
 // one failed dial, not the full backoff. Its explicit policy ignores test overrides of DialRetry.
 func Probe(ctx context.Context, s Conn) (*VM, error) {
@@ -520,8 +519,8 @@ func dialTailcat(ctx context.Context, addr string, am ssh.AuthMethod) (*VM, erro
 		_ = c.Close()
 		return nil, err
 	}
-	// The WireGuard tunnel already authenticated the server by the node key in its tailcat address, so
-	// the SSH host key adds nothing; tailcat's own ssh client does the same.
+	// The WireGuard tunnel already authenticated the server by the node key in its tailcat address,
+	// so the SSH host key adds nothing; tailcat's own ssh client skips it too.
 	return handshake(dctx, conn, "tailcat", c, &ssh.ClientConfig{
 		KeyExchanges: sshKeyExchanges,
 		Auth:         []ssh.AuthMethod{am}, HostKeyCallback: ssh.InsecureIgnoreHostKey(),
@@ -554,8 +553,8 @@ func handshake(ctx context.Context, conn net.Conn, addr string, tc io.Closer, cf
 		return nil, fmt.Errorf("SSH handshake: %w", err)
 	}
 	v := &VM{tc: tc, ssh: ssh.NewClient(cc, chans, reqs), done: make(chan struct{}), kaDone: make(chan struct{})}
-	// Cadence read before the goroutine exists: tests reassign these vars, and
-	// a read inside keepalive races that write whatever the join order.
+	// Read the cadence before the goroutine starts: tests reassign these vars,
+	// and a read inside keepalive races that write whatever the join order.
 	go v.keepalive(keepaliveEvery, keepaliveMisses)
 	return v, nil
 }
@@ -586,9 +585,9 @@ func (v *VM) keepalive(every time.Duration, maxMisses int) {
 	misses := 0
 	for {
 		if sleepFn != nil {
-			// Virtual cadence through DialSleep, so the miss-count teardown
-			// replays by count, not wall-clock arrival. Its own goroutine,
-			// so Close (done) interrupts a blocking injected wait.
+			// Virtual cadence via DialSleep, so the miss-count teardown
+			// replays by count, not wall-clock arrival. A separate goroutine
+			// lets Close (done) interrupt a blocking injected wait.
 			waited := make(chan struct{})
 			go func() {
 				_ = sleepFn(sleepCtx, every)
@@ -614,13 +613,13 @@ func (v *VM) keepalive(every time.Duration, maxMisses int) {
 		// Reply timeout: a per-iteration timer stopped on every exit (not
 		// time.After, which keeps a live timer per keepalive until it
 		// fires), selected on directly (a forwarder goroutine would block
-		// forever once the timer stops early). In virtual mode it is a
-		// DialSleep wait raced against the reply, so a hung peer times out
-		// on simulated time too.
+		// forever once the timer stops early). In virtual mode, a DialSleep
+		// wait raced against the reply, so a hung peer also times out on
+		// simulated time.
 		var kt *time.Timer
 		var timeout <-chan time.Time
 		// tickCancel ends this iteration's virtual timeout helper when the
-		// reply wins; otherwise each successful keepalive leaves one parked
+		// reply wins; without it each successful keepalive leaves one parked
 		// until sleepCtx ends.
 		var tickCancel context.CancelFunc
 		if sleepFn == nil {
@@ -657,9 +656,9 @@ func (v *VM) keepalive(every time.Duration, maxMisses int) {
 			tickCancel()
 		}
 		if misses++; misses >= maxMisses {
-			// teardown, not Close: Close joins this goroutine, which would
-			// deadlock; returning closes kaDone for any external Close. Via
-			// once: a racing Close must not close done twice (virtual
+			// teardown, not Close: Close joins this goroutine and would
+			// deadlock; returning closes kaDone for any external Close.
+			// Via once: a racing Close must not close done twice (virtual
 			// cadence makes the race certain).
 			v.once.Do(v.teardown)
 			return
@@ -746,9 +745,9 @@ func (c cappedWriter) Write(p []byte) (int, error) {
 
 // RunCtx runs cmd through the remote login shell, bounded by ctx. SSH sessions have no
 // context: cancelling ctx closes the whole connection (v.Close), the only teardown that
-// unblocks a Run whose peer ignores a channel close. ctx callers therefore own a connection
-// per bounded run (every caller here dials per operation) and must not reuse v after a
-// cancelled run.
+// unblocks a Run whose peer ignores a channel close. Callers therefore own a connection per
+// bounded run (every caller here dials per operation) and must not reuse v after a cancelled
+// run.
 func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -806,9 +805,9 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 	q := remote.Path(path)
 	// Unique temp per call: two uploads to one destination (a retried
 	// install, a double-launched sortie) sharing a temp would interleave
-	// writes and steal each other's bytes; with unique temps each is whole
-	// and the final mv wins atomically. The suffix is generated here, not on
-	// the machine, so the shell command stays a single quoted path.
+	// writes; with unique temps each is whole and the final mv wins
+	// atomically. The suffix is generated here, not on the machine, so the
+	// shell command stays a single quoted path.
 	rawTmp, err := uploadTempPath(path)
 	if err != nil {
 		return err
@@ -820,9 +819,9 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 	var errb bytes.Buffer
 	if err := v.RunCtx(ctx, cmd, r, io.Discard, cappedWriter{w: &errb, budget: budget}); err != nil {
 		// Remove the temp a failed upload (broken pipe mid-cat, chmod/mv
-		// failure) leaves in the session dir, and report a failed removal
-		// too. Fresh context: ctx may have expired (often why the upload
-		// failed); runCtxTimeout bounds a hung rm.
+		// failure) leaves in the session dir; report a failed removal too.
+		// Fresh context: ctx may have expired (often why the upload failed);
+		// runCtxTimeout bounds a hung rm.
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), runCtxTimeout)
 		cerr := v.RunCtx(cleanupCtx, "rm -f "+tmp, nil, io.Discard, io.Discard)
 		cleanupCancel()
@@ -847,16 +846,16 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 func uploadCmd(q, tmp string, mode os.FileMode) string {
 	// Each sync is a fallback chain, since some shells lack sync(1) or
 	// reject a file operand: sync FILE, whole-system sync, python3 fsync,
-	// perl IO::Handle sync. The directory target comes from dirname of the
+	// perl IO::Handle sync. The directory target is dirname of the
 	// already-quoted path, never spliced.
 	//
 	// The EXIT trap removes the staged temp when a step fails and when the
 	// connection dies mid-upload: cancelling ctx closes it (RunCtx), so
 	// sshd SIGHUPs this shell before upload logic can remove the temp, and
 	// the caller's cleanup run needs that same dead connection. tmp reaches
-	// the trap through $SORTIE_UPLOAD_TMP, never spliced into the trap
-	// string: it is quoted remote.Path output, so nesting it breaks the
-	// quoting. On success the temp is gone and the rm is a no-op.
+	// the trap via $SORTIE_UPLOAD_TMP, never spliced into the trap string:
+	// it is quoted remote.Path output, so nesting it breaks the quoting. On
+	// success the temp is gone and the rm is a no-op.
 	return fmt.Sprintf(`SORTIE_UPLOAD_TMP=%[2]s && trap 'rm -f "$SORTIE_UPLOAD_TMP"' EXIT && umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[2]s && chmod %[3]o %[2]s && `+
 		`(sync %[2]s 2>/dev/null || sync 2>/dev/null || python3 -c "import os,sys; fd=os.open(sys.argv[1],os.O_RDONLY); os.fsync(fd); os.close(fd)" %[2]s || perl -e 'open(F, $ARGV[0]) or exit 1; F->sync()' %[2]s) && `+
 		`{ mv -f %[2]s %[1]s 2>/dev/null || cp %[2]s %[1]s; } && `+
@@ -874,8 +873,8 @@ func uploadTempPath(path string) (string, error) {
 	return path + ".sortie-upload-" + hex.EncodeToString(b[:]), nil
 }
 
-// sha256Cmd verifies a remote file with whichever tool the machine has: GNU sha256sum
-// (Linux) or BSD shasum -a 256 (stock macOS, which has no sha256sum).
+// sha256Cmd hashes a remote file with GNU sha256sum (Linux) or, where absent, BSD
+// shasum -a 256 (stock macOS, which has no sha256sum).
 func sha256Cmd(path string) string {
 	q := remote.Path(path)
 	return "if command -v sha256sum >/dev/null; then sha256sum " + q + "; else shasum -a 256 " + q + "; fi"
@@ -905,21 +904,21 @@ func (v *VM) UploadVerifiedCtx(ctx context.Context, local, dst string, mode os.F
 var ErrLost = errors.New("connection to the VM lost")
 
 // hasBadTermChars reports whether s cannot be a terminfo name: invalid
-// UTF-8, a control or invisible format rune (textbound.HasControl, which
-// covers every control rune: category Cc is exactly r<0x20 and 0x7f..0x9f),
-// or any Unicode whitespace (unicode.IsSpace: NBSP, U+202F, U+3000, U+0085
-// too, so "xterm<NBSP>foo" falls back like "xterm foo", matching the help's
-// "containing whitespace/controls").
+// UTF-8, a control or invisible format rune (textbound.HasControl covers
+// every control rune: category Cc is exactly r<0x20 and 0x7f..0x9f), or any
+// Unicode whitespace (unicode.IsSpace, including NBSP, U+202F, U+3000,
+// U+0085, so "xterm<NBSP>foo" falls back like "xterm foo", matching the
+// help's "containing whitespace/controls").
 func hasBadTermChars(s string) bool {
 	return !utf8.ValidString(s) || textbound.HasControl(s) || strings.ContainsFunc(s, unicode.IsSpace)
 }
 
 // Interactive runs cmd on a remote PTY wired to this terminal in raw mode, forwarding resizes. It returns
-// nil only when the remote command exits 0 (a tmux detach included); a nonzero remote exit is
-// returned as *ssh.ExitError so callers map it to their own exit status, and ErrLost when the
-// connection drops. ctx ending (Ctrl-C/SIGTERM, or the Attach caller's cancel) closes the
-// connection like RunCtx, so a hung peer cannot pin the session; the error then wraps ctx.Err()
-// (Main maps it to 130) instead of ErrLost.
+// nil only when the remote command exits 0 (a tmux detach included), *ssh.ExitError on a nonzero
+// remote exit so callers map it to their own exit status, and ErrLost when the connection drops.
+// ctx ending (Ctrl-C/SIGTERM, or the Attach caller's cancel) closes the connection like RunCtx, so
+// a hung peer cannot pin the session; the error then wraps ctx.Err() (Main maps it to 130)
+// instead of ErrLost.
 func (v *VM) Interactive(ctx context.Context, cmd string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -939,7 +938,7 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 	}
 	// Trim padding (BOM, Unicode spaces included); a TERM still not a
 	// terminfo name would fail the pty request with a cryptic remote
-	// error, so fall back to the documented default.
+	// error, so use the documented default.
 	termName := textbound.TrimEnvToken(os.Getenv("TERM"))
 	if termName == "" || hasBadTermChars(termName) {
 		termName = "xterm-256color"
@@ -1003,7 +1002,7 @@ func attachWait(ctx context.Context) error {
 	return retry.Sleep(ctx, time.Second)
 }
 
-// Attach runs cmd interactively and reconnects while the connection keeps dropping, so a flaky network
+// Attach runs cmd interactively, reconnecting while the connection keeps dropping, so a flaky network
 // behaves like a slow one. reconnecting is called before each new attempt. A nonzero remote exit
 // (*ssh.ExitError from Interactive) is returned as-is, not retried: the command ended.
 func Attach(ctx context.Context, s Conn, cmd string, reconnecting func(err error)) error {

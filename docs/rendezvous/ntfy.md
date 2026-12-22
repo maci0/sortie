@@ -18,4 +18,4 @@ This channel is the default without `--rendezvous`. The bootstrap POSTs `tailcat
 
 ## Troubleshooting
 
-Both sides need outbound HTTPS to ntfy.sh. Use `sortie doctor --all` for local rendezvous diagnostics. Check service reachability and rate limits without sharing the session topic. A conflicting report prevents selection. Avoid retrying with an exposed topic. Review the existing session and [other channels](README.md) before launching again.
+Both sides need outbound HTTPS to ntfy.sh. Use `sortie doctor --all` for local rendezvous diagnostics. Check service reachability and rate limits without sharing the session topic. A conflicting report prevents selection. Do not retry with an exposed topic; review the existing session and [other channels](README.md) before launching again.

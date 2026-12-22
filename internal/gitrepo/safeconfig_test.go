@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-// A cloned repo's .git/config is attacker-controlled text when the operator
-// inspects an untrusted checkout: core.fsmonitor names a command git runs
-// on plain `git status`. GitCtx must pin that key (and peers) via -c so
-// merely reading the repo never executes it.
+// A cloned repo's .git/config is attacker-controlled when the operator
+// inspects an untrusted checkout: core.fsmonitor names a command git runs on
+// plain `git status`. GitCtx must pin that key (and peers) via -c so reading
+// the repo never executes it.
 func TestGitCtxIgnoresRepoLocalFsmonitor(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")

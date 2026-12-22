@@ -8,9 +8,9 @@ import (
 	"testing"
 )
 
-// trustedWorkspaces grows one entry per session
-// dir and Release never removes entries, so past maxTrustedWorkspaces a new
-// trust fails loudly rather than grow the settings file without bound.
+// trustedWorkspaces grows one entry per session dir and Release never
+// removes entries, so past maxTrustedWorkspaces a new trust fails rather
+// than grow the settings file without bound.
 func TestTrustAgyWorkspaceCap(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

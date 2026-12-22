@@ -19,4 +19,4 @@ sortie ssh desk
 sortie rm desk
 ```
 
-This example uses an existing server. Removal leaves it running. The shell profile takes no positional arguments, env file or container image. Use `sortie exec` for one command, `sortie cp` for files or a [custom script](custom.md) for a job with logs and an exit status.
+This example uses an existing server, which removal leaves running. The shell profile takes no positional arguments, env file or container image. Use `sortie exec` for one command, `sortie cp` for files or a [custom script](custom.md) for a job with logs and an exit status.

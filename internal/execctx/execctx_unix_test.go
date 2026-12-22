@@ -15,8 +15,8 @@ import (
 )
 
 // TestCommandCancelKillsGrandchildren checks process-group teardown: a
-// cancelled command's children must die with it, not outlive the call
-// holding its output pipes.
+// cancelled command's children die with it instead of outliving the call
+// and holding its output pipes.
 func TestCommandCancelKillsGrandchildren(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "grandchild.pid")
 	ctx, cancel := context.WithCancel(context.Background())

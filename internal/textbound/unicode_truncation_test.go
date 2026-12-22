@@ -15,9 +15,8 @@ func TestTruncateBytesDropsSplitGrapheme(t *testing.T) {
 	if !utf8.ValidString(got) || strings.HasSuffix(got, "e") {
 		t.Errorf("split NFD cluster kept base: suffix %q in %q", got[max(0, len(got)-3):], got)
 	}
-	// Complete cluster inside the cap is kept (NFD é wholly under 512:
-	// 509 + 1 + 2 bytes), and a bare "e" with nothing following it in
-	// the input (no mark after the cut) is a complete cluster too.
+	// A complete cluster inside the cap is kept (NFD é wholly under 512:
+	// 509 + 1 + 2 bytes), as is a bare "e" with no mark after the cut.
 	full := strings.Repeat("a", 509) + "e\u0301"
 	if got := TruncateBytes([]byte(full), 512); got != full {
 		t.Errorf("complete cluster under cap altered: %q", got)

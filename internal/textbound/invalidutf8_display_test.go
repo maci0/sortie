@@ -6,13 +6,13 @@ import (
 	"unicode/utf8"
 )
 
-// Peer bodies are not valid UTF-8 on the first latin-1 byte: a GitHub/ntfy/
-// grok error body or remote stderr echoing a POSIX filename with raw 0xFF
-// bytes must render as U+FFFD in the error the operator reads/pastes, not
-// as raw bytes. Snippet (fast path and strings.Map path alike) and
+// Peer bodies stop being valid UTF-8 at the first latin-1 byte: a
+// GitHub/ntfy/grok error body or remote stderr echoing a POSIX filename with
+// raw 0xFF bytes must render as U+FFFD in the error the operator
+// reads/pastes. Snippet (fast path and strings.Map path alike) and
 // TruncateBytes always emit valid UTF-8, one U+FFFD per invalid byte,
-// matching DisplayPath's shareable-path rule, so the encoding never
-// depends on an unrelated control byte in the same body.
+// matching DisplayPath's shareable-path rule, so the encoding never depends
+// on an unrelated control byte in the same body.
 func TestSnippetAndTruncateReplaceInvalidUTF8(t *testing.T) {
 	t.Parallel()
 	for _, in := range []string{
@@ -50,9 +50,9 @@ func TestSnippetAndTruncateReplaceInvalidUTF8(t *testing.T) {
 			t.Errorf("Snippet(valid %q) = %q", in, got)
 		}
 	}
-	// A cut must not manufacture a replacement rune from a straddle, and
-	// must not resurrect one the cut dropped half of: the replacement for
-	// a straddled invalid byte at the cap is dropped with its tail.
+	// A cut must neither manufacture a replacement rune from a straddle nor
+	// resurrect one it dropped half of: the replacement for a straddled
+	// invalid byte at the cap is dropped with its tail.
 	got := TruncateBytes([]byte("aaaa\xff"), 5)
 	if !utf8.ValidString(got) || len(got) > 5 {
 		t.Errorf("TruncateBytes cut at invalid byte = %q (%d bytes), want valid and <=5", got, len(got))

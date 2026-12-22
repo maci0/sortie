@@ -29,7 +29,7 @@ const (
 	maxAgySettingsBytes = 1 << 20
 	// maxTrustedWorkspaces caps trustedWorkspaces, which trustAgyWorkspace
 	// grows by one entry per session dir and Release never shrinks. Past it
-	// a new trust fails loudly instead of the file growing without bound.
+	// a new trust fails instead of growing the file without bound.
 	maxTrustedWorkspaces = 1024
 	// maxAgyLogBytes caps the agy log tail Status reads on every ls/status
 	// poll: the log grows for the agent's whole life, and the two refusal
@@ -225,8 +225,8 @@ func trustAgyWorkspace(dir string) error {
 	}
 	// Re-marshalling decoded values would corrupt ones this launch does not
 	// own (encoding/json turns invalid UTF-8 into U+FFFD, numbers go via
-	// float64). Keep raw json.RawMessage values and splice only the trusted
-	// entry; refuse non-UTF-8 files rather than rewrite them lossily.
+	// float64): keep raw json.RawMessage values, splice only the trusted
+	// entry, and refuse non-UTF-8 files rather than rewrite them lossily.
 	if !utf8.Valid(b) {
 		return fmt.Errorf("agy settings %s: not valid UTF-8", disp)
 	}
@@ -317,9 +317,9 @@ func trustAgyWorkspace(dir string) error {
 	return nil
 }
 
-// tmux runs the local tmux CLI, which has no other interface. ctx bounds
-// the call, plus tmuxTimeout, so a deadline-free ctx cannot hang status or
-// ls on a stuck tmux; the output is discarded, capped by maxTmuxOutputBytes.
+// tmux runs the local tmux CLI (it has no other interface), bounded by ctx
+// and tmuxTimeout so a deadline-free ctx cannot hang status or ls on a stuck
+// tmux. Output is discarded, capped at maxTmuxOutputBytes.
 func tmux(ctx context.Context, args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, tmuxTimeout)
 	defer cancel()

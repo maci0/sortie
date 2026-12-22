@@ -6,7 +6,7 @@
 
 ![sortie run nomad uploads NOMAD_SERVERS over SSH; the worker's Nomad client registers on private TCP 4647 with the managed server on the launcher, whose HTTP API stays on loopback.](../assets/diagrams/profiles-nomad.svg)
 
-On Linux or macOS (amd64 or arm64), use a trusted private network. Sortie selects the local `tailscale0` IPv4 address when available. Otherwise set the server's private IPv4 address in the **local shell**. Workers must already have a private route to TCP 4647. [Tailnet rendezvous](../rendezvous/tailnet.md) alone does not create that route. By default RPC has no TLS or authentication. See [managed TLS and ACLs](../nomad/security.md). Restrict that port to trusted workers. HTTP and gossip stay on loopback. Reserve ports 4646–4648 and use a trusted single-user host.
+On Linux or macOS (amd64 or arm64), use a trusted private network. Sortie selects the local `tailscale0` IPv4 address when available. Otherwise set the server's private IPv4 address in the **local shell**. Workers must already have a private route to TCP 4647; [tailnet rendezvous](../rendezvous/tailnet.md) alone does not create it. By default RPC has no TLS or authentication ([managed TLS and ACLs](../nomad/security.md)), so restrict that port to trusted workers. HTTP and gossip stay on loopback. Reserve ports 4646–4648 and use a trusted single-user host.
 
 ```sh
 export SORTIE_NOMAD_IP=10.0.0.10
@@ -15,7 +15,7 @@ sortie logs worker --follow=false
 curl -fsS http://127.0.0.1:4646/v1/nodes
 ```
 
-Replace the example address with your own. The first managed launch downloads and verifies Nomad 2.1.1, starts a detached single server and waits for a leader before provisioning. Concurrent launches share it. Use `sortie nomad start` to start it separately or restore it after a reboot. Keep the same address. A loopback IP works only for local tests with separate client ports.
+Replace the example address with your own. The first managed launch downloads and verifies Nomad 2.1.1, starts a detached single server and waits for a leader before provisioning. Concurrent launches share it. Use `sortie nomad start` to start it separately or restore it after a reboot, keeping the same address. A loopback IP works only for local tests with separate client ports.
 
 Use `sortie nomad status` to check the server and `sortie nomad logs` for up to 1 MiB of its latest log. `sortie nomad stop` shuts down the owned server once there are no saved managed worker sessions, live clients or unfinished jobs.
 

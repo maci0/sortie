@@ -8,11 +8,11 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// Once the tmux session exists, agy.Status
-// decides Refused/Failed/Running from the session log. Pins the full Status
-// mapping (the log-tail reader is pinned separately): a swapped or removed
-// marker check (RESOURCE_EXHAUSTED as Running, "Failed to send message" as
-// Refused) passes the tmux-only tests while ls/status lies.
+// Once the tmux session exists, agy.Status decides Refused/Failed/Running
+// from the session log. Pins the full Status mapping (the log-tail reader
+// is pinned separately): a swapped or removed marker check
+// (RESOURCE_EXHAUSTED as Running, "Failed to send message" as Refused)
+// passes the tmux-only tests while ls/status lies.
 func TestAgyStatusLogClassification(t *testing.T) {
 	s := &session.Session{ID: "1207-150000"}
 	a := agy{}
@@ -51,10 +51,10 @@ func TestAgyStatusLogClassification(t *testing.T) {
 	}
 }
 
-// With no tmux session, Release must
-// still remove the agy log (its only local side effect besides
-// kill-session) and return nil; a stale log would resurrect Refused/Failed
-// on a later Status once a new session reuses the ID.
+// With no tmux session, Release must still remove the agy log (its only
+// local side effect besides kill-session) and return nil; a stale log would
+// resurrect Refused/Failed on a later Status once a new session reuses the
+// ID.
 func TestAgyReleaseAbsentSessionRemovesLog(t *testing.T) {
 	s := &session.Session{ID: "1207-150000"}
 	a := agy{}

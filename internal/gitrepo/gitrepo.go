@@ -18,21 +18,19 @@ import (
 	"github.com/maci0/sortie/internal/textbound"
 )
 
-// gitTimeout bounds one local git call, so a hung or prompting git
-// (credential ask, lock wait) cannot block the caller forever.
+// gitTimeout bounds one local git call so a hung or prompting git
+// (credential ask, lock wait) cannot block forever.
 const gitTimeout = time.Minute
 
-// maxGitOutputBytes caps one git call's captured stdout (stderr has its own
-// textbound.ErrorSnippetBytes cap). Output here is paths, SHAs and status
-// lines; a runaway git must not grow this process without limit until the
-// timeout.
+// maxGitOutputBytes caps one git call's captured stdout (stderr is capped at
+// textbound.ErrorSnippetBytes). Output is paths, SHAs and status lines; a
+// runaway git must not grow this process without limit until the timeout.
 const maxGitOutputBytes = 32 << 20
 
-// SafeConfigArgs returns a copy (callers cannot mutate the shared pin) of
-// safeGitConfig for callers that run git directly: cli.localObjectsCtx
-// needs a stdin pipe GitCtx cannot thread. It runs only
-// cat-file --batch-check, which executes no drivers, so the static prefix
-// suffices.
+// SafeConfigArgs returns a copy (so callers cannot mutate the shared pin) of
+// safeGitConfig for callers running git directly: cli.localObjectsCtx needs
+// a stdin pipe GitCtx cannot thread. It runs only cat-file --batch-check,
+// which executes no drivers, so the static prefix suffices.
 func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 
 // safeGitConfig pins off repo-local keys naming a command git would run
@@ -61,16 +59,16 @@ var safeGitConfig = []string{
 
 // driverOverrides returns overrides neutralizing every filter, diff
 // textconv/command and merge driver command configured in the repo args
-// touch (filters run on status/add, textconv on diff, merge drivers only
-// on merge). Names come from the repo's config --list under the static
-// prefix (which executes nothing); a name that is not a bare token is
-// skipped, as git cannot address it by name either. A name containing "="
-// (filter.a=b.clean, attribute filter=a=b) cannot ride -c, which git splits
-// at the first "=" ("-c filter.a=b.clean=cat" sets filter.a), so it goes
-// to envPins: GIT_CONFIG_KEY_n=/GIT_CONFIG_VALUE_n= entries plus
-// GIT_CONFIG_COUNT, whose values are not split (as scripts/sortie-git-safe.sh).
-// A failed listing is an error: git without the pins would run the repo's
-// drivers (a config padded past the listing's output cap still parses for git).
+// touch (filters run on status/add, textconv on diff, merge drivers on
+// merge). Names come from the repo's config --list under the static prefix
+// (which executes nothing); a name that is not a bare token is skipped, as
+// git cannot address it either. A name containing "=" (filter.a=b.clean,
+// attribute filter=a=b) cannot ride -c, which git splits at the first "="
+// ("-c filter.a=b.clean=cat" sets filter.a), so it goes to envPins:
+// GIT_CONFIG_KEY_n=/GIT_CONFIG_VALUE_n= plus GIT_CONFIG_COUNT, whose values
+// are not split (as scripts/sortie-git-safe.sh). A failed listing is an
+// error: git without the pins would run the repo's drivers (a config padded
+// past the listing's output cap still parses for git).
 func driverOverrides(ctx context.Context, args []string) (overrides []string, envPins []string, err error) {
 	cfgArgs := append(append([]string{}, safeGitConfig...), configListArgs(args)...)
 	// Only local and worktree scope (and their includes) are neutralized,
@@ -116,13 +114,12 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 			key = keyField
 		}
 		// Git lowercases section and variable but not the subsection
-		// (driver name): a -c override for filter.evildrv.clean does not
-		// neutralize filter.EvilDrv.clean (verified against git config).
-		// So keep the name's spelling and fold only family/suffix,
-		// ASCII-only (Turkish İ never matches). The name is everything
-		// between the first and last dot, so dotted drivers are covered
-		// (filter.a.b.clean is driver "a.b", attribute filter=a.b); each
-		// component must be a bare token.
+		// (driver name): -c filter.evildrv.clean does not neutralize
+		// filter.EvilDrv.clean (verified against git config). So keep the
+		// name's spelling and fold only family/suffix, ASCII-only (Turkish İ
+		// never matches). The name is everything between the first and last
+		// dot, covering dotted drivers (filter.a.b.clean is driver "a.b",
+		// attribute filter=a.b); each component must be a bare token.
 		parts := strings.Split(key, ".")
 		if len(parts) < 3 {
 			continue
@@ -225,15 +222,14 @@ func runGit(ctx context.Context, argv []string) (string, error) {
 }
 
 // GitCtx runs the git CLI (no git API exists without vendoring one),
-// bounded by ctx and gitTimeout. It strips only the trailing LF or CRLF:
-// a repo path or branch may legally start or
-// end with a space or a Unicode space (e.g. " café" or a branch named "\u00a0lead"), and
-// strings.TrimSpace would silently rename it.
+// bounded by ctx and gitTimeout. It strips only the trailing LF or CRLF: a
+// repo path or branch may start or end with an ASCII or Unicode space
+// (" café", branch "\u00a0lead"), which strings.TrimSpace would rename.
 func GitCtx(ctx context.Context, args ...string) (string, error) { return gitCmd(ctx, nil, args...) }
 
-// GitStdinCtx is GitCtx with stdin fed from r, for git's --stdin batch modes
-// (update-ref, cat-file --batch-check): one process answers every item, where
-// a per-item run would spawn a process per item.
+// GitStdinCtx is GitCtx with stdin from r, for git's --stdin batch modes
+// (update-ref, cat-file --batch-check): one process answers every item
+// instead of one process per item.
 func GitStdinCtx(ctx context.Context, r io.Reader, args ...string) (string, error) {
 	return gitCmd(ctx, r, args...)
 }
@@ -259,9 +255,9 @@ func gitCmd(ctx context.Context, stdin io.Reader, args ...string) (string, error
 	c := execctx.Command(ctx, "git", append(append(append([]string{}, safeGitConfig...), overrides...), args...)...)
 	c.Stdin, c.Stdout, c.Stderr = stdin, outW, errW
 	c.Env = append(sanitizedGitEnv(), envPins...)
-	// Never echo argv ("-C <repo>", refspecs): the repo path names the
-	// user (as in ls/doctor, no free-form values in shareable errors). Show
-	// only the subcommand; the stderr snippet has $HOME redacted.
+	// Never echo argv ("-C <repo>", refspecs): the repo path names the user
+	// (as in ls/doctor, no free-form values in shareable errors). Show only
+	// the subcommand; the stderr snippet has $HOME redacted.
 	label := textbound.SingleLine(sub)
 	if err := c.Run(); err != nil {
 		if oerr := outW.Err(); oerr != nil {
@@ -281,9 +277,8 @@ func gitCmd(ctx context.Context, stdin io.Reader, args ...string) (string, error
 const maxConfigValueBytes = 64 << 10
 
 // configGet runs `git -C dir config --get key` and returns the trimmed
-// value. It uses the safe-config pins and sanitized env (a config read runs no
-// drivers, so the static pins suffice), with its own output cap and a 10s
-// deadline rather than gitTimeout.
+// value, with the static safe-config pins (a config read runs no drivers),
+// sanitized env, its own output cap and a 10s deadline instead of gitTimeout.
 func configGet(dir, key string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -323,11 +318,11 @@ func gitSubcommand(args []string) string {
 }
 
 // driverFreeSubcommand reports whether sub runs no repo-configured filter,
-// textconv or merge driver (rev-parse/rev-list resolve refs and ids,
-// config reads settings, remote/for-each-ref list refs, cat-file reads
-// objects by hash), so it needs no driverOverrides. Narrow on purpose:
-// only subcommands callers run on driver-free paths. Anything else
-// (status, diff, add, log, checkout, unknown) pays the listing.
+// textconv or merge driver (rev-parse/rev-list resolve refs and ids, config
+// reads settings, remote/for-each-ref list refs, cat-file reads objects by
+// hash), so it needs no driverOverrides. Deliberately narrow: only
+// subcommands callers run on driver-free paths. Anything else (status, diff,
+// add, log, checkout, unknown) pays the listing.
 func driverFreeSubcommand(sub string) bool {
 	switch sub {
 	case "rev-parse", "rev-list", "config", "remote", "for-each-ref", "cat-file":
@@ -357,9 +352,9 @@ func ParseGitHubRemote(url string) (string, bool) {
 	return m[1], true
 }
 
-// RepoOfDir reads dir's origin remote and returns owner/name when it is a
-// GitHub remote, else "": the identity of a checkout found by path (session's
-// restore fallback). A plain config read, on which no hooks or filters fire.
+// RepoOfDir returns owner/name of dir's GitHub origin remote, else "": the
+// identity of a checkout found by path (session's restore fallback). A plain
+// config read fires no hooks or filters.
 func RepoOfDir(dir string) string {
 	for _, key := range []string{"remote.origin.url", "remote.origin.pushurl"} {
 		out, err := configGet(dir, key)
@@ -407,8 +402,7 @@ type Info struct {
 const detachedHead = "(detached)"
 
 // status is what CheckCtx needs from one `git status --porcelain=v2 --branch`
-// run: the branch, how far ahead of its upstream it is, and whether the worktree
-// is dirty.
+// run: branch, commits ahead of upstream, and whether the worktree is dirty.
 type status struct {
 	branch      string
 	upstreamRef bool // branch.ab was reported: the upstream ref exists, so the ahead count is known
@@ -416,11 +410,11 @@ type status struct {
 	dirty       bool
 }
 
-// readStatus gets branch state and dirty flag in one git process,
-// where rev-parse --abbrev-ref HEAD, rev-parse @{u} and rev-list @{u}..HEAD
-// would be three more (each a process start plus ref resolution). Porcelain
-// v2 always reports branch.ab (status.aheadBehind only affects the long
-// format) except for a gone upstream ref, which rev-parse @{u} fails on.
+// readStatus gets branch state and dirty flag in one git process instead of
+// three more (rev-parse --abbrev-ref HEAD, rev-parse @{u}, rev-list
+// @{u}..HEAD, each a process start plus ref resolution). Porcelain v2 always
+// reports branch.ab (status.aheadBehind only affects the long format) except
+// for a gone upstream ref, which rev-parse @{u} fails on.
 func readStatus(ctx context.Context, top string) (status, error) {
 	// Submodule work trees are not scanned: their own config drivers are not
 	// in the listing driverOverrides pins. A moved submodule commit still shows.
@@ -431,9 +425,9 @@ func readStatus(ctx context.Context, top string) (status, error) {
 	return parseStatusListing(out)
 }
 
-// parseStatusListing reads one `git status --porcelain=v2 --branch` listing. Every header
-// precedes the path entries, so a listing that put an entry first falls back to walking all of
-// it; statusFull in the tests is the every-line reference it must equal.
+// parseStatusListing reads one `git status --porcelain=v2 --branch` listing.
+// Headers precede path entries; a listing that puts an entry first is walked
+// fully. statusFull in the tests is the every-line reference it must equal.
 func parseStatusListing(listing string) (status, error) {
 	var st status
 	for line := range strings.SplitSeq(listing, "\n") {
@@ -444,9 +438,8 @@ func parseStatusListing(listing string) (status, error) {
 			case "head":
 				st.branch = val
 			case "ab":
-				// "+N -M": commits ahead of and behind the upstream. Absent when the
-				// upstream ref is gone, so the ahead count is unknown there rather
-				// than zero.
+				// "+N -M": commits ahead of and behind the upstream. Absent when
+				// the upstream ref is gone: the ahead count is unknown, not zero.
 				ahead, _, _ := strings.Cut(strings.TrimPrefix(val, "+"), " ")
 				n, err := strconv.Atoi(ahead)
 				if err != nil {
@@ -459,12 +452,11 @@ func parseStatusListing(listing string) (status, error) {
 			}
 		default:
 			st.dirty = true // a path entry ("1 ", "2 ", "u ", "? ", "! ")
-			// Every header precedes the path entries, so once branch and
-			// upstream are read, the remaining entries can only repeat a
-			// dirty flag already set: a huge tree's listing (tens of
-			// thousands of lines) is not walked past the first entry.
-			// Without both headers the scan continues, so a listing that
-			// ordered them differently still reads them.
+			// Headers precede path entries, so once branch and upstream are
+			// read the rest only repeats the dirty flag: a huge tree's listing
+			// (tens of thousands of lines) stops at the first entry. Without
+			// both headers the scan continues, so a differently ordered
+			// listing still reads them.
 			if st.upstreamRef && st.branch != "" {
 				return st, nil
 			}

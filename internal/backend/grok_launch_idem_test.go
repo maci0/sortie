@@ -29,10 +29,9 @@ func TestGrokStartPayload(t *testing.T) {
 	}
 }
 
-// Re-running grok's launch on a
-// session with a recorded agent must not create a second one: it counts
-// against the plan limit and leaks a running VM the session file cannot
-// name (s.Agent would hold only the newcomer).
+// Re-running grok's launch on a session with a recorded agent must not
+// create a second one: it counts against the plan limit and leaks a running
+// VM the session file cannot name (s.Agent would hold only the newcomer).
 func TestGrokLaunchRerunAdoptsRecordedAgent(t *testing.T) {
 	s := &session.Session{ID: "20261207-150405", Backend: "grok", Agent: "agent-existing", Dir: t.TempDir()}
 	// No grok binary needed: the recorded-agent guard returns before any
@@ -45,10 +44,9 @@ func TestGrokLaunchRerunAdoptsRecordedAgent(t *testing.T) {
 	}
 }
 
-// provisionCloud on a provisioned session
-// (agent and address recorded) is a no-op: no second agent, no wait on a
-// fresh ntfy topic the running agent never posts to. A fresh session still
-// launches exactly once.
+// provisionCloud on a provisioned session (agent and address recorded) is a
+// no-op: no second agent, no wait on a fresh ntfy topic the running agent
+// never posts to. A fresh session still launches exactly once.
 func TestProvisionCloudRerunConverges(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK) // poll finds no address; waits time out below

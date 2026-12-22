@@ -252,10 +252,10 @@ Use sortie ps to find session IDs.
 Example: sortie -o json inspect 1207-150000
 `
 
-// cmdUsage is per-command help for commands without a flag.FlagSet: a "Usage: ..." line plus a
+// cmdUsage is per-command help for commands without a flag.FlagSet: a "Usage: ..." line and a
 // short note, printed by every help path (CMD --help, CMD -h, help CMD) instead of the global
-// text. wait, rm and update use their FlagSet usage instead, so flag defaults cannot drift; run and
-// doctor parse flags by hand, so their entries list them.
+// text. wait, rm and update use their FlagSet usage so flag defaults cannot drift; run and doctor
+// parse flags by hand, so their entries list them.
 var cmdUsage = map[string]string{
 	"profiles": "Usage: sortie profiles\n\nList built-in profiles and their required or paired environment keys. Supply paired keys together or omit both. No machine is started.\n\nExample: sortie -o json profiles\n",
 	"run":      runUsage,
@@ -323,31 +323,29 @@ type App struct {
 	// resumeWhile's loop. Single-goroutine Fprintf(a.Out/a.Err) needs no lock.
 	writeMu sync.Mutex
 	Store   session.Store
-	// storeFromEnv marks Store as session.DefaultStore() (production
-	// Main): only then does a relative XDG_STATE_HOME fail commands; an
-	// injected Store (tests, simulators) is the chosen location.
+	// storeFromEnv marks Store as session.DefaultStore() (production Main): only
+	// then does a relative XDG_STATE_HOME fail commands. An injected Store (tests,
+	// simulators) is the chosen location.
 	storeFromEnv bool
-	// realOut marks Out as the process stdout (production Main wraps it
-	// in a OnceWriter, so comparing Out to os.Stdout fails): the launch
-	// terminal check keys on it. Injected writers leave it false and skip
-	// the check.
+	// realOut marks Out as the process stdout for the launch terminal check
+	// (Main wraps it in a OnceWriter, so comparing Out to os.Stdout fails).
+	// Injected writers leave it false and skip the check.
 	realOut bool
-	// Now supplies session timestamps and ages, defaulting to time.Now.
-	// A simulator fixes it so every persisted instant derives from one instant;
-	// monotonic timers (retry, poll, keepalive) use real time unless their own
-	// seam is set, so this alone does not replay a run.
+	// Now supplies session timestamps and ages, defaulting to time.Now. A simulator
+	// fixes it so every persisted instant derives from one instant. Monotonic timers
+	// (retry, poll, keepalive) use real time unless their own seam is set, so this
+	// alone does not replay a run.
 	Now func() time.Time
 	// TopicReader supplies ntfy-topic entropy; nil uses crypto/rand (via
-	// backend.Env). A simulator passes a seeded reader so the topic (and the
-	// cloud prompt's topic URL) reproduces; never seeded in production.
+	// backend.Env). A simulator seeds it so the topic (and the cloud prompt's topic
+	// URL) reproduces; never seeded in production.
 	TopicReader io.Reader
-	// Sleep waits between `wait` polls; nil uses a real timer; ctx
-	// cancellation wins either way. A simulator sets it to advance virtual
-	// time. Via the wiring in dispatch/prepare/rm/update it also drives every
-	// retry.Do backoff: GitHub API and release downloads
-	// (github.Client.WithSleep), SSH dial (vm.DialSleep) and the grok Connect
-	// RPC (backend.SetRPCSleep), so a seeded run's whole attempt sequence
-	// replays on virtual time.
+	// Sleep waits between `wait` polls; nil uses a real timer; ctx cancellation wins
+	// either way. A simulator sets it to advance virtual time. Wired through
+	// dispatch/prepare/rm/update, it also drives every retry.Do backoff: GitHub API
+	// and release downloads (github.Client.WithSleep), SSH dial (vm.DialSleep) and
+	// the grok Connect RPC (backend.SetRPCSleep), so a seeded run's whole attempt
+	// sequence replays on virtual time.
 	Sleep func(ctx context.Context, d time.Duration) error
 }
 
@@ -372,15 +370,13 @@ func (a *App) errWriter() io.Writer {
 	return syncWriter{mu: &a.writeMu, w: a.Err}
 }
 
-// writeErrLocked writes s to a.Err under writeMu. resumeWhile's goroutine
-// and streamCmd's SSH copy (via errWriter, the same lock) can write a.Err
-// concurrently; the lock keeps a non-goroutine-safe sink (bytes.Buffer)
-// intact.
+// writeErrLocked writes s to a.Err under writeMu. resumeWhile's goroutine and
+// streamCmd's SSH copy (via errWriter, the same lock) can write a.Err concurrently;
+// the lock keeps a non-goroutine-safe sink (bytes.Buffer) intact.
 func (a *App) writeErrLocked(s string) {
-	// A nil sink (an App built without Err, which errWriter already
-	// tolerates) is discarded: fmt.Fprint on a nil writer panics, and
-	// resumeAgent writes from its own goroutine, where that panic ends the
-	// process.
+	// Discard a nil sink (an App built without Err, as errWriter tolerates):
+	// fmt.Fprint on a nil writer panics, and resumeAgent writes from its own
+	// goroutine, where that panic ends the process.
 	if a.Err == nil {
 		return
 	}
@@ -425,10 +421,9 @@ func (a *App) exit(ctx context.Context, err, werr error) int {
 	var code exitCode
 	switch {
 	case err == nil:
-		// Data that never reached stdout (closed fd, full disk) is not
-		// success: help, version, ls etc. ignore their Fprint errors, so the
-		// recorder is the only witness. A failed command keeps its own
-		// code/message below.
+		// Data that never reached stdout (closed fd, full disk) is not success:
+		// help, version, ls etc. ignore their Fprint errors, so the recorder is the
+		// only witness. A failed command keeps its own code/message below.
 		if werr != nil {
 			return a.report(kindIO, 1, "write stdout: "+textbound.RedactFSErr(werr).Error())
 		}
@@ -482,11 +477,10 @@ func (a *App) report(kind string, exit int, msg string) int {
 }
 
 func (a *App) dispatch(ctx context.Context, args []string) error {
-	// Mirror the injected clock and sleep into the package-level seams
-	// (dial, grok RPC, lock) whose call sites carry no App/Env, so a
-	// simulated run steps every retry backoff on virtual time (the GitHub
-	// client gets WithSleep per construction). Nil in production keeps the
-	// real timers.
+	// Mirror the injected clock and sleep into the package-level seams (dial, grok
+	// RPC, lock) whose call sites carry no App/Env, so a simulated run steps every
+	// retry backoff on virtual time (the GitHub client gets WithSleep per
+	// construction). Nil in production keeps the real timers.
 	vm.SetDialSleep(a.Sleep)
 	backend.SetRPCSleep(a.Sleep)
 	backend.SetRPCNow(a.Now)
@@ -510,12 +504,11 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			return usageErrf("%s is a global flag; put it before the command (sortie -o json %s)", tok, cmd)
 		}
 	}
-	// A relative XDG_STATE_HOME names no state dir: fail every
-	// store-backed command at startup (like cacheDir's relative rule)
-	// rather than silently use the home fallback store. Help/version/update
-	// need no store (update's cache dir fails on its own); doctor must run
-	// to report this. run is checked in App.run after parseRunFlags, so a
-	// usage error (exit 2) or --help wins.
+	// A relative XDG_STATE_HOME names no state dir: fail every store-backed
+	// command at startup (like cacheDir's relative rule) instead of silently using
+	// the home fallback store. Help/version/update need no store (update's cache
+	// dir fails on its own); doctor must run to report this. run is checked in
+	// App.run after parseRunFlags, so a usage error (exit 2) or --help wins.
 	localConfig := cmd == "config" && len(rest) == 1 && (rest[0] == "validate" || rest[0] == "view")
 	if a.storeFromEnv && !localConfig && storeBackedCmd(cmd) && !anyHelpArg(rest) {
 		if err := session.StateDirErr(); err != nil {
@@ -736,16 +729,15 @@ func printFlagDefaults(fs *flag.FlagSet) {
 	line("-h, --help", "show this help")
 }
 
-// isHelpArg reports whether the first argument is a help token
-// (isHelpToken), so `CMD -help` helps on every command instead of
-// falling through to a launch.
+// isHelpArg reports whether the first argument is a help token (isHelpToken), so
+// `CMD -help` helps on every command instead of falling through to a launch.
 func isHelpArg(args []string) bool {
 	return len(args) > 0 && isHelpToken(args[0])
 }
 
-// storeBackedCmd reports whether cmd needs the session store (and thus
-// the dispatch-time XDG_STATE_HOME gate). Help spellings as cmd are not
-// listed: dispatch handles them without the store.
+// storeBackedCmd reports whether cmd needs the session store (and so the
+// dispatch-time XDG_STATE_HOME gate). Help spellings as cmd are not listed:
+// dispatch handles them without the store.
 func storeBackedCmd(cmd string) bool {
 	if _, ok := extraHandlers[cmd]; ok {
 		return cmd != "manager" && cmd != "skill" && cmd != "completion" && cmd != "context" && cmd != "cache" && cmd != "lock"
@@ -757,23 +749,21 @@ func storeBackedCmd(cmd string) bool {
 	return false
 }
 
-// isHelpToken reports whether arg is a spelling the FlagSet commands
-// (wait, rm, update) treat as flag.ErrHelp: -h, --h, -help or --help,
-// each with an optional "=value" the flag package discards. Hand-parsed
-// commands accept the same set, so `CMD --help=x` and `CMD --h` show help
-// (stdout, exit 0) on every command. "--helpfoo" and "-he" are ordinary
-// flag arguments.
+// isHelpToken reports whether arg is a spelling the FlagSet commands (wait, rm,
+// update) treat as flag.ErrHelp: -h, --h, -help or --help, each with an optional
+// "=value" the flag package discards. Hand-parsed commands accept the same set, so
+// `CMD --help=x` and `CMD --h` show help (stdout, exit 0) on every command.
+// "--helpfoo" and "-he" are ordinary flag arguments.
 func isHelpToken(arg string) bool {
 	name, _, _ := strings.Cut(arg, "=")
 	return name == "-h" || name == "--h" || name == "-help" || name == "--help"
 }
 
-// anyHelpArg reports whether any argument before a "--" terminator is a
-// help token. The FlagSet commands (wait, rm, update) honor help anywhere
-// flags may appear; doctor matches, so `doctor --backend=ssh --help`
-// shows help, not a "doctor takes only ..." error. Commands with operands
-// (status ID, ssh COMMAND) check only the first argument, so a later -h
-// stays data.
+// anyHelpArg reports whether any argument before a "--" terminator is a help
+// token. The FlagSet commands (wait, rm, update) honor help anywhere flags may
+// appear; doctor matches, so `doctor --backend=ssh --help` shows help, not a
+// "doctor takes only ..." error. Commands with operands (status ID, ssh COMMAND)
+// check only the first argument, so a later -h stays data.
 func anyHelpArg(args []string) bool {
 	for _, arg := range args {
 		if arg == "--" {
@@ -786,9 +776,8 @@ func anyHelpArg(args []string) bool {
 	return false
 }
 
-// isFlagArg reports whether arg is "-" plus at least one character. A bare
-// "-" is an ordinary argument. "--" also matches; callers strip it
-// (stripDoubleDash) first.
+// isFlagArg reports whether arg is "-" plus at least one character; a bare "-" is
+// an ordinary argument. "--" also matches, so callers strip it (stripDoubleDash) first.
 func isFlagArg(arg string) bool { return len(arg) > 1 && arg[0] == '-' }
 
 // hasDoubleDash reports whether args opens with the "--" terminator, after
@@ -853,13 +842,13 @@ func (a *App) withSession(ctx context.Context, args []string, fn func(*session.S
 	return fn(s)
 }
 
-// resolveCtxTop is resolve's repo-top lookup; a var so a test can prove
-// the explicit-id path never calls (or hangs on) it.
+// resolveCtxTop is resolve's repo-top lookup, a var so a test can prove the
+// explicit-id path never calls (or hangs on) it.
 var resolveCtxTop = gitrepo.TopCtx
 
 func (a *App) resolve(ctx context.Context, id string) (*session.Session, error) {
-	// An explicit id skips the git lookup, so a broken/hung git (or a
-	// cancelled ctx) cannot block a command that named its session.
+	// An explicit id skips the git lookup, so a broken/hung git (or cancelled
+	// ctx) cannot block a command that named its session.
 	if id != "" {
 		if !session.ValidID(id) {
 			if !session.ValidName(id) {
@@ -963,10 +952,10 @@ func parseRunFlags(args []string) (runFlags, error) {
 				i++
 				v = args[i]
 			}
-			// Paths get the ASCII-only trim path envs get: an NBSP or BOM at
-			// either end is part of the file name. Other values are tokens or
-			// text, where Unicode-space padding and a BOM (editor/Windows
-			// clipboard) trim like ASCII space.
+			// Paths get the ASCII-only trim of path envs: an NBSP or BOM at either
+			// end is part of the file name. In other values (tokens, text),
+			// Unicode-space padding and a BOM (editor/Windows clipboard) trim like
+			// ASCII space.
 			if name == "env-file" {
 				v = strings.Trim(v, " \t\r\n")
 			} else {
@@ -1219,15 +1208,14 @@ func parseRunFlags(args []string) (runFlags, error) {
 	return f, nil
 }
 
-// foldBackendName canonicalizes a backend name (env or flag) for the closed
-// ASCII set backend registers: NFC + full case folding. strings.ToLower
-// alone misses fold-equal spellings: cases.Fold maps long-s to s, sharp-s
-// to ss, Kelvin sign to k; NFC collapses NFD spellings. No NFKC: fullwidth
-// forms are a different token, not a case variant, and stay unknown.
+// foldBackendName canonicalizes a backend name (env or flag) for the closed ASCII
+// set backend registers: NFC + full case folding. strings.ToLower alone misses
+// fold-equal spellings: cases.Fold maps long-s to s, sharp-s to ss, Kelvin sign to
+// k; NFC collapses NFD spellings. No NFKC: fullwidth forms are a different token,
+// not a case variant, and stay unknown.
 func foldBackendName(s string) string {
-	// ASCII fast path, identical to the general path (NFC is identity and
-	// Fold is lower-casing on ASCII): skips Fold's per-call caser
-	// allocation for the usual ASCII names.
+	// ASCII fast path, identical to the general path (on ASCII, NFC is identity
+	// and Fold lower-cases): skips Fold's per-call caser allocation.
 	ascii := true
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {
@@ -1281,11 +1269,10 @@ func qSessionDir(s *session.Session) string { return remote.Path(sessionDirPath(
 // remote login shell may be zsh.
 func tmuxTarget(s *session.Session) string { return remote.Quote("=sortie-" + s.ID) }
 
-// cacheDir holds verified release downloads. XDG_CACHE_HOME is a path
-// env (ASCII trim only, like XDG_STATE_HOME/SORTIE_SSH_KEY: a leading
-// Unicode space is a real path character) handled here, not by
-// os.UserCacheDir: blank counts as unset (as in DefaultStore), while
-// UserCacheDir errors on a padded or blank value as relative.
+// cacheDir holds verified release downloads. XDG_CACHE_HOME is a path env (ASCII
+// trim only, like XDG_STATE_HOME/SORTIE_SSH_KEY: a leading Unicode space is a real
+// path character) handled here, not by os.UserCacheDir: blank counts as unset (as
+// in DefaultStore), while UserCacheDir errors on a padded or blank value as relative.
 func cacheDir() (string, error) {
 	if d := strings.Trim(os.Getenv("XDG_CACHE_HOME"), " \t\r\n"); d != "" {
 		if !filepath.IsAbs(d) {
@@ -1294,9 +1281,9 @@ func cacheDir() (string, error) {
 		return filepath.Join(d, "sortie"), nil
 	}
 	if _, set := os.LookupEnv("XDG_CACHE_HOME"); set {
-		// Blank: os.UserCacheDir would call it relative, so use the
-		// platform default. textbound.HomeDir rejects an empty home, which
-		// would yield a cwd-relative ".cache/sortie".
+		// Blank: os.UserCacheDir would call it relative, so use the platform
+		// default. textbound.HomeDir rejects an empty home, which would yield a
+		// cwd-relative ".cache/sortie".
 		home, err := textbound.HomeDir()
 		if err != nil {
 			return "", err
@@ -1319,7 +1306,7 @@ func cacheDir() (string, error) {
 }
 
 func (a *App) step(format string, args ...any) {
-	// args carry operator/network text (tags, workdirs): an embedded
-	// newline/escape must not forge a log line or repaint the terminal.
+	// args carry operator/network text (tags, workdirs): an embedded newline or
+	// escape must not forge a log line or repaint the terminal.
 	a.writeErrLocked(fmt.Sprintf("%s\n", "==> "+textbound.SingleLine(textbound.RedactHome(fmt.Sprintf(format, args...)))))
 }

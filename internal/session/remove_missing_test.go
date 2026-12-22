@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-// Remove of a well-formed id whose store
-// directory does not exist yet is success ("a missing file is not an
-// error"), not a sync failure on the missing dir.
+// Remove of a well-formed id whose store directory does not exist yet
+// succeeds ("a missing file is not an error") rather than failing to sync
+// the missing dir.
 func TestRemoveMissingStoreDir(t *testing.T) {
 	st := Store{Dir: filepath.Join(t.TempDir(), "nope", "store")}
 	if err := st.Remove("20260102-150405"); err != nil {

@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-// With lockNow/lockSleep set, the acquire
-// deadline runs on virtual time: a held lock times out after virtual
-// lockTimeout without real waiting, and the poll loop never calls time.Sleep.
+// With lockNow/lockSleep set, the acquire deadline runs on virtual time: a
+// held lock times out after virtual lockTimeout without real waiting, and the
+// poll loop never calls time.Sleep.
 func TestTrustLockVirtualClock(t *testing.T) {
 	oldTimeout, oldNow, oldSleep := lockTimeout, lockNow, lockSleep
 	defer func() { lockTimeout, lockNow, lockSleep = oldTimeout, oldNow, oldSleep }()
@@ -63,10 +63,10 @@ func TestRPCNowTime(t *testing.T) {
 	}
 }
 
-// SetLockClock (fed App.Now/App.Sleep at
-// dispatch) makes a held trust lock time out on virtual time, paired both
-// ways: the injected clock advances by exactly the waits through the
-// injected sleep, and nil restores the real clock/timer.
+// SetLockClock (fed App.Now/App.Sleep at dispatch) makes a held trust lock
+// time out on virtual time, paired both ways: the injected clock advances
+// by exactly the waits through the injected sleep, and nil restores the
+// real clock/timer.
 func TestSetLockClockMirrorsAppClock(t *testing.T) {
 	oldTimeout, oldNow, oldSleep := lockTimeout, lockNow, lockSleep
 	defer func() { lockTimeout, lockNow, lockSleep = oldTimeout, oldNow, oldSleep }()

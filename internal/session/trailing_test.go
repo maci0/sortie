@@ -7,10 +7,9 @@ import (
 	"testing"
 )
 
-// A session file with trailing data after the JSON object (a second
-// object, or garbage) is corrupt per Load's contract ("unknown keys, mismatch,
-// unknown backend/transport are corrupt"), but Decode alone accepts the first
-// value and silently ignores the rest.
+// A session file with trailing data after the JSON object (a second object,
+// or garbage) is corrupt per Load's contract, but Decode alone accepts the
+// first value and silently ignores the rest.
 func TestLoadRejectsTrailingData(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
 	for name, tc := range map[string]struct{ id, body string }{

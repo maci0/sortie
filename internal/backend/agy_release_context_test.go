@@ -10,9 +10,8 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// A failed kill-session or log removal
-// must name the session or path and the cause, not hand back a bare tmux/OS
-// error the operator cannot place.
+// A failed kill-session or log removal must name the session or path and
+// the cause, not hand back a bare tmux/OS error the operator cannot place.
 func TestAgyReleaseErrorsNameTheOperation(t *testing.T) {
 	s := &session.Session{ID: "1207-150000"}
 	a := agy{}

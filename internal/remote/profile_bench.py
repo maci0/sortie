@@ -54,8 +54,8 @@ DOWNLOAD_URL = "https://github.com/maci0/sortie/releases/download/v0.12.0/rvm-ga
 CURL_FORMAT = "code=%{http_code} bytes=%{size_download} Bps=%{speed_download} first_byte_s=%{time_starttransfer} total_s=%{time_total}"
 CURL_TIMEOUT_S = 45
 # The pinned asset is 20,873,516 bytes (docs/labs/vm-benchmarks.md). Any other size is a
-# different body (an error page, a cut transfer), so it is refused instead of reported as a
-# download rate: a rate over another body is not the measurement the table names.
+# different body (an error page, a cut transfer), refused rather than reported as the
+# table's download rate.
 DOWNLOAD_BYTES = 20873516
 
 # Geekbench 6.7.1 Linux tarball from Primate Labs' CDN. SHA-256 pinned at first download on
@@ -70,8 +70,8 @@ GEEKBENCH_TOP = f"Geekbench-{GEEKBENCH_VERSION}-Linux"
 MAP_COUNT_PATH = "/proc/sys/vm/max_map_count"
 GEEKBENCH_MIN_MAP_COUNT = 262144
 DOWNLOAD_TIMEOUT_S = 300
-# A worker that never reaches the barrier times out here instead of hanging the profile; the
-# step wrapper in main() names the broken barrier and still prints the report.
+# A worker that never reaches the barrier times out instead of hanging the profile; main()'s
+# step wrapper names the broken barrier and still prints the report.
 POOL_START_TIMEOUT_S = 60
 
 
@@ -88,9 +88,8 @@ SCALES = {
     "small": Scale(hash_blocks=2, mem_mib=1, mem_reps=4, disk_mib=4, random_reads=64),
 }
 
-# The metrics each timed step records when it succeeds. A step that returns without them did
-# not measure what the report says it did, so the run is refused instead of saved with fewer
-# numbers than the workload names.
+# The metrics each timed step records on success. A step that returns without them did not
+# measure what the report claims, so the run is refused rather than saved with fewer numbers.
 STEP_METRICS = {
     "cpu": ("cpu_sha256_1_thread", "cpu_sha256_all_vcpus"),
     "memory": ("memory_copy",),
@@ -124,10 +123,10 @@ def script_sha256() -> str:
 
 
 def metric(metrics: list[dict[str, Any]], name: str, unit: str, value: float, label: str) -> None:
-    """Record one metric. A value that is not a positive finite number, or that rounds to zero
-    at the report's six decimals, comes of a timed region that covered no work (a clock that did
-    not move); `json.dumps` writes a non-finite one as a bare Infinity or NaN, and a zero rate
-    reads as a measurement, so the step is named instead of saving it."""
+    """Record one metric. A value that is not positive and finite, or rounds to zero at the
+    report's six decimals, comes from a timed region that covered no work (a clock that did not
+    move); `json.dumps` writes a non-finite one as bare Infinity or NaN, and a zero rate reads
+    as a measurement, so the step is named instead."""
     if not math.isfinite(value):
         raise ValueError(f"{name} is {value!r}, not a finite measurement")
     rounded = round(value, 6)
@@ -179,8 +178,8 @@ def disk_facts(paths: list[str]) -> list[dict[str, Any]]:
     try:
         table = mounts()
     except OSError as err:
-        # The filesystem type a df row names is not the rate's: an unreadable table reads as
-        # "unknown" with the reason said, instead of no report at all.
+        # The df rows' filesystem type is not a rate: an unreadable table gives "unknown"
+        # with the reason, not no report at all.
         say(f"MOUNTS unreadable ({err}); no filesystem type in this report")
         table = []
     facts = []
@@ -203,16 +202,14 @@ def disk_facts(paths: list[str]) -> list[dict[str, Any]]:
 
 
 def fs_block_size(st: os.statvfs_result) -> int:
-    """Bytes per filesystem block: st.f_frsize, else st.f_bsize. Some FUSE and network mounts
-    report f_frsize 0, and blocks times it would save a real disk as total 0 bytes; df falls
-    back the same way."""
+    """Bytes per filesystem block: st.f_frsize, else st.f_bsize (as df does). Some FUSE and
+    network mounts report f_frsize 0, which would save a real disk as total 0 bytes."""
     return st.f_frsize or st.f_bsize
 
 
 def parse_cpu_model(text: str) -> str:
-    """The CPU model from /proc/cpuinfo (Linux x86_64 writes one 'model name' per core): the
-    CPU and memory rates are that chip's numbers, so a saved run must name it. 'unknown'
-    when no line carries a model."""
+    """The CPU model from /proc/cpuinfo (Linux x86_64 writes one 'model name' per core), since
+    the CPU and memory rates are that chip's; 'unknown' when no line carries a model."""
     for line in text.split("\n"):
         key, _, value = line.partition(":")
         if key.strip() == "model name" and value.strip():
@@ -221,19 +218,19 @@ def parse_cpu_model(text: str) -> str:
 
 
 def load_average(path: str = "/proc/loadavg") -> list[float]:
-    """1/5/15-minute load average, read before the timed steps and again after them: every rate
-    here is wall time, so another tenant's work reads as this machine being slower. Its own
-    averaging window is far longer than the run, so the CPU window below is what shows work
-    arriving mid-run. Unreadable, or not three finite numbers, is named, so a saved report holds
-    no bare NaN/Infinity (not JSON) and no short list whose positions read as the wrong windows."""
+    """1/5/15-minute load average, read before and after the timed steps: every rate is wall
+    time, so another tenant's work reads as this machine being slower. Its averaging window is
+    far longer than the run, so the CPU window below shows work arriving mid-run. Unreadable, or
+    not three finite numbers, is named and saved empty: no bare NaN/Infinity (not JSON) and no
+    short list whose positions read as the wrong windows."""
     try:
         with open(path, encoding="utf-8") as f:
             vals = [float(x) for x in f.read().split()[:3]]
     except (OSError, ValueError) as err:
         say(f"LOADAVG unreadable ({err}); no load average in this report")
         return []
-    # float() accepts "nan" and "inf"; json.dumps then writes them bare. The three positions
-    # are the windows, so a short line is refused rather than saved one place off.
+    # float() accepts "nan" and "inf", which json.dumps writes bare. The positions are the
+    # windows, so a short line is refused rather than saved one place off.
     if len(vals) != 3 or not all(math.isfinite(v) for v in vals):
         say("LOADAVG not three finite numbers; no load average in this report")
         return []
@@ -245,11 +242,11 @@ CPU_JIFFY_HZ = 100
 
 
 def parse_cpu_seconds(text: str) -> tuple[float, float, float] | None:
-    """(busy, steal, total) CPU-seconds from /proc/stat's aggregate 'cpu' line, or None when it
-    is not the eight fields expected: user nice system idle iowait irq softirq steal. busy is
-    every field but idle and iowait; steal is time this machine wanted a vCPU the hypervisor ran
-    another guest on, which is another tenant's work reading as this machine being slower; total
-    is all eight, so a reading that went backwards at boot is told from a live one."""
+    """(busy, steal, total) CPU-seconds from /proc/stat's aggregate 'cpu' line, or None unless
+    it has the eight fields user nice system idle iowait irq softirq steal. busy is all but idle
+    and iowait; steal is time the hypervisor ran another guest on a vCPU this machine wanted
+    (another tenant's work reading as a slower machine); total is all eight, so a reading that
+    went backwards at boot is told from a live one."""
     for line in text.split("\n"):
         fields = line.split()
         if fields[:1] != ["cpu"]:
@@ -282,14 +279,14 @@ def cpu_window(start: tuple[float, float, float] | None,
                end: tuple[float, float, float] | None,
                wall: float) -> dict[str, float] | None:
     """Busy and steal CPU-seconds between two readings, with the wall seconds they cover: busy
-    near wall times the vCPUs means every vCPU was busy, and the steal inside it is another
-    tenant's work, not this chip's cost."""
+    near wall times vCPUs means every vCPU was busy; steal is another tenant's work, not this
+    chip's cost."""
     if start is None or end is None:
         return None
     if end[0] < start[0] or end[1] < start[1] or end[2] < start[2]:
-        # /proc/stat counts from zero at boot, so a field that went backwards is a reboot
-        # between the readings: no window, not negative CPU time. total is checked because a
-        # reboot can leave busy and steal above their old values on their own.
+        # /proc/stat counts from zero at boot, so a field that went backwards means a reboot
+        # between readings: no window, not negative CPU time. total is checked because a
+        # reboot can leave busy and steal above their old values.
         return None
     return {"busy": round(end[0] - start[0], 3),
             "steal": round(end[1] - start[1], 3),
@@ -299,9 +296,9 @@ def cpu_window(start: tuple[float, float, float] | None,
 def record_cpu_window(report: dict[str, Any], start: tuple[float, float, float] | None,
                       end: tuple[float, float, float] | None,
                       wall: float) -> dict[str, float] | None:
-    """Save the busy and stolen CPU-seconds of the timed steps, or say on stderr why the report
-    has none: the JSON line carries no marker, so the log is what tells it from a line written
-    before the field existed."""
+    """Save the timed steps' busy and stolen CPU-seconds, or say on stderr why the report has
+    none: the JSON line carries no marker, so only the log tells it from a line written before
+    the field existed."""
     window = cpu_window(start, end, wall)
     if window is None:
         say("CPU_WINDOW unavailable (no /proc/stat reading on both sides of the timed steps, or "
@@ -313,9 +310,9 @@ def record_cpu_window(report: dict[str, Any], start: tuple[float, float, float] 
 
 
 def curl_version() -> str:
-    """curl's own version line, or why there is none: the HTTPS rate and its time to first byte
-    are as much curl's TLS and HTTP stack as the link's, so a saved rate names the client that
-    measured it, as sha256_impl names the hash library behind the CPU rates."""
+    """curl's version line, or why there is none: the HTTPS rate and time to first byte are as
+    much curl's TLS and HTTP stack as the link's, so a saved rate names its client, as
+    sha256_impl names the hash library behind the CPU rates."""
     if shutil.which("curl") is None:
         say("CURL missing from PATH (the HTTPS step names it); no client version in this report")
         return "missing"
@@ -341,8 +338,8 @@ def system_facts(cpus: int) -> dict[str, Any]:
         "cpu": cpu,
         "mem_total_kib": int(first[1]),
         "uname": f"{u.sysname} {u.machine}",
-        # The SHA-256 rates come from a hash library, not from this script: _hashlib is
-        # OpenSSL's (SHA-NI), _sha256 CPython's own, and the two rank differently per chip.
+        # The SHA-256 rates are the hash library's, not this script's: _hashlib is OpenSSL's
+        # (SHA-NI), _sha256 CPython's own, and the two rank differently per chip.
         "sha256_impl": getattr(hashlib.sha256, "__module__", None) or "unknown",
         "python": sys.version.split()[0],
         "curl": curl_version(),
@@ -375,9 +372,9 @@ def bench_cpu(metrics: list[dict[str, Any]], scale: Scale, cpus: int) -> None:
     t = time.perf_counter()
     hash_blocks()
     metric(metrics, "cpu_sha256_1_thread", "MiB/s", per_thread_mib / (time.perf_counter() - t), "CPU_1_MiBps")
-    # Each worker times its own hashing and all hash at once, so the rate covers the work:
-    # pool construction, thread start-up, the join at shutdown and the submitting thread's
-    # own scheduling are not hashing and would read as this chip being slower.
+    # Each worker times its own hashing and all start at once, so the rate covers only the
+    # work: pool construction, thread start-up, the shutdown join and the submitting thread's
+    # scheduling would read as a slower chip.
     running = threading.Barrier(cpus + 1)
     go = threading.Event()
 
@@ -465,10 +462,9 @@ def bench_https(metrics: list[dict[str, Any]]) -> None:
     if out.returncode != 0:
         raise OSError(f"curl exited {out.returncode}")
     fields = curl_fields(out.stdout)
-    # curl measures the whole fetch over the body, so this rate covers connect, TLS and the
-    # body: it reads a fetch, not the link's bandwidth. Recorded through metric() like every
-    # other number, so a non-finite field (a zero-time fetch) is refused here too instead of
-    # written as NaN, which no reader parses.
+    # curl's rate spans connect, TLS and the body: a fetch, not the link's bandwidth. metric()
+    # refuses a non-finite field (a zero-time fetch) here too, rather than writing NaN, which
+    # no reader parses.
     metric(metrics, "https_download", "bytes/s", float(fields["Bps"]), "HTTPS_Bps")
     metric(metrics, "https_time_to_first_byte", "s", float(fields["first_byte_s"]), "HTTPS_TTFB_s")
     metric(metrics, "https_total_time", "s", float(fields["total_s"]), "HTTPS_TOTAL_s")
@@ -561,8 +557,8 @@ def run_geekbench(email: str, key: str) -> dict[str, Any]:
         say("bench profile: WARNING: unlicensed Geekbench uploads results publicly to browser.geekbench.com")
     say(f"bench profile: installing Geekbench {GEEKBENCH_VERSION}")
     binary = install_geekbench()
-    # The cached binary is trusted once its tarball verified, so the score names the exact bytes
-    # that produced it instead of the version directory they sit in.
+    # The cached binary is trusted once its tarball verified; hashing it names the exact bytes
+    # behind the score, not just their version directory.
     result: dict[str, Any] = {"version": GEEKBENCH_VERSION, "binary_sha256": file_sha256(binary),
                               "uploaded": not licensed}
     if licensed:
@@ -573,10 +569,9 @@ def run_geekbench(email: str, key: str) -> dict[str, Any]:
             raise OSError(f"geekbench6 --unlock exited {unlock.returncode}")
     argv = [binary, "--cpu"] + (["--no-upload"] if licensed else [])
     lines = []
-    # A score is wall time under load, so another tenant's work during the run reads as a slow
-    # chip; the load average moves over a minute and Geekbench's own load would make a post-run
-    # reading meaningless, so the busy and stolen CPU-seconds across the run are what tell the
-    # two apart.
+    # A score is wall time, so another tenant's work during the run reads as a slow chip. The
+    # load average moves over a minute and Geekbench's own load spoils a post-run reading, so
+    # the busy and stolen CPU-seconds across the run tell the two apart.
     restore = raise_map_count()
     window_wall = time.perf_counter()
     window_start = cpu_seconds()
@@ -599,9 +594,8 @@ def run_geekbench(email: str, key: str) -> dict[str, Any]:
         say(f"GEEKBENCH_CPU_WINDOW busy={window['busy']:.2f}s steal={window['steal']:.2f}s "
             f"wall={window['wall']:.2f}s")
     if proc.returncode != 0:
-        # A run that exited non-zero is a step named in errors: a score or result URL it printed
-        # is a partial number of a step that did not finish, dropped as every other failed
-        # step's metrics are. Its output stays in the log.
+        # A non-zero exit is a step named in errors: any score or result URL it printed is
+        # partial and dropped like every failed step's metrics. Its output stays in the log.
         return result
     text = "".join(lines)
     url = re.search(r"https://browser\.geekbench\.com/\S+", text)
@@ -611,9 +605,9 @@ def run_geekbench(email: str, key: str) -> dict[str, Any]:
         score = re.search(rf"{kind}-Core Score\s+(\d+)", text)
         if score:
             result[f"{kind.lower()}_core_score"] = int(score.group(1))
-    # Exit 0 with nothing to show is a run that did none of the work (a refused or aborted
-    # workload). A licensed run prints both scores; an unlicensed one prints only its result URL
-    # (seen with 6.7.1, 2026-12-11), so its scores stay absent rather than an error.
+    # Exit 0 with nothing to show did none of the work (a refused or aborted workload). A
+    # licensed run prints both scores; an unlicensed one prints only its result URL (seen with
+    # 6.7.1, 2026-12-11), so its absent scores are no error.
     if licensed:
         missing = [k for k in ("single_core_score", "multi_core_score") if k not in result]
     else:
@@ -625,9 +619,8 @@ def run_geekbench(email: str, key: str) -> dict[str, Any]:
 
 def unrecorded(errors: dict[str, str], metrics: list[dict[str, Any]],
                steps: list[str]) -> dict[str, str]:
-    """The steps that ran without raising and left some of their metrics out, named as
-    errors. A step already named keeps its own message; a step not in `steps` (a skipped
-    one) is not judged."""
+    """Errors for steps that ran without raising but left metrics out. A step already in
+    errors keeps its message; a step not in `steps` (skipped) is not judged."""
     have = {m["name"] for m in metrics}
     out: dict[str, str] = {}
     for step in steps:
@@ -640,19 +633,18 @@ def unrecorded(errors: dict[str, str], metrics: list[dict[str, Any]],
 
 
 def drop_step_metrics(metrics: list[dict[str, Any]], step: str) -> None:
-    """Remove a step's metrics, as run_step does for one that raised: a step named in errors
-    leaves no number behind, so every metric in the report belongs to a step that completed."""
+    """Remove a step's metrics, as run_step does for one that raised, so every metric in the
+    report belongs to a step that completed."""
     names = set(STEP_METRICS[step])
     metrics[:] = [m for m in metrics if m["name"] not in names]
 
 
 def run_step(errors: dict[str, str], name: str, step: Callable[[], Any],
              metrics: list[dict[str, Any]] | None = None) -> None:
-    """Run one timed step, naming a failure instead of ending the run: a report naming the steps
-    that ran and the ones that did not is a refused verdict, where a traceback is no result to
-    read. The metrics a failed step recorded before it raised are dropped, so every number in
-    the report belongs to a step `errors` does not name. BaseException (a signal) still ends the
-    run."""
+    """Run one timed step, naming a failure instead of ending the run: a report naming which
+    steps ran is a readable refusal, a traceback is not. A failed step's metrics recorded before
+    it raised are dropped, so every number belongs to a step `errors` does not name.
+    BaseException (a signal) still ends the run."""
     kept = len(metrics) if metrics is not None else 0
     try:
         step()
@@ -686,8 +678,8 @@ def main() -> int:
     say("BENCH_START")
     report: dict[str, Any] = {"profile": "geekbench" if geekbench_only else "bench",
                               "script_sha256": script_sha256(),
-                              # A saved line is shared and compared with another: it names when
-                              # it ran, which its rates, load average and free space cannot.
+                              # Saved lines are shared and compared: only this says when one
+                              # ran; its rates, load average and free space cannot.
                               "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                               "system": system_facts(cpus)}
     metrics: list[dict[str, Any]] = []
@@ -696,9 +688,9 @@ def main() -> int:
         scale = SCALES[scale_name]
         report["scale"] = scale_name
         report["workload"] = scale._asdict()
-        # Read around the timed steps: the deltas cover the window the rates do, which the
-        # minute-long load average cannot. A machine another tenant's work took then says so
-        # beside the rates instead of reading as a slow chip.
+        # Read around the timed steps: the deltas cover the rates' window, which the
+        # minute-long load average cannot, so another tenant's work shows beside the rates
+        # instead of reading as a slow chip.
         window_wall = time.perf_counter()
         window_start = cpu_seconds()
         steps = ["cpu", "memory", "disk", "https"]
@@ -707,26 +699,26 @@ def main() -> int:
         run_step(errors, "disk", lambda: bench_disk(metrics, scale), metrics)
         if os.environ.get("BENCH_SKIP_NET") == "1":
             steps.remove("https")
-            # Named in the report too: a saved line without the HTTPS metrics must say it
-            # skipped them, not read as a run that measured fewer steps.
+            # Named in the report: a saved line without HTTPS metrics must say it skipped
+            # them, not read as a run that measured fewer steps.
             report["skipped"] = ["https"]
             say("HTTPS skipped (BENCH_SKIP_NET=1)")
         else:
             run_step(errors, "https", lambda: bench_https(metrics), metrics)
-        # A step that returned without its metrics measured nothing: named here, so the
-        # report cannot read as a run that did less work than the workload names.
+        # A step that returned without its metrics measured nothing; name it so the report
+        # cannot read as a run that did less work than the workload names.
         for step, message in unrecorded(errors, metrics, steps).items():
             errors[step] = message
             say(f"{step.upper()}_ERROR {message}")
             drop_step_metrics(metrics, step)
-        # The timed steps are done: the same readings again, so a saved rate can say whether
-        # another tenant's work arrived while they ran. The load average moves over a minute,
-        # far slower than these steps, so the CPU window names the busy and stolen seconds
-        # inside them. Read before the Geekbench step, whose own load would be a high value.
+        # The same readings again, so a saved rate can say whether another tenant's work
+        # arrived during the timed steps. The load average moves over a minute, far slower
+        # than these steps, so the CPU window names the busy and stolen seconds inside them.
+        # Read before Geekbench, whose own load would read high.
         record_cpu_window(report, window_start, cpu_seconds(), time.perf_counter() - window_wall)
         end_load = load_average()
-        # Saved even when the reading failed, empty: load_average names the reason on stderr,
-        # and a report without the field reads as one written before it existed.
+        # Saved empty when the reading failed (load_average names why on stderr): a report
+        # without the field reads as one written before it existed.
         report["system"]["loadavg_end"] = end_load
         if end_load:
             say(f"LOADAVG_END {' '.join(f'{v:.2f}' for v in end_load)}")

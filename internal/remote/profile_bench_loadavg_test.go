@@ -3,9 +3,9 @@ package remote
 import "testing"
 
 // A load average spelling "nan" or "inf" parses through float()
-// and would reach the saved report as a bare NaN/Infinity, which is not JSON, and a line with
-// fewer than three numbers would put the 5- and 15-minute values in the 1- and 5-minute
-// positions; either reading is named on stderr and left out instead.
+// and would reach the saved report as bare NaN/Infinity (not JSON); a line with fewer than
+// three numbers would shift the 5- and 15-minute values into the 1- and 5-minute positions.
+// Either reading is named on stderr and left out.
 func TestBenchLoadAverageFinite(t *testing.T) {
 	const probe = `import contextlib, io, os, sys, tempfile
 sys.path.insert(0, sys.argv[1])

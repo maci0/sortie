@@ -6,12 +6,12 @@ import (
 )
 
 // FuzzParseGitHubRemote fuzzes the git-origin parser. Its result becomes
-// session.Repo (persisted via session.Load/validate), is interpolated into
-// GitHub API paths (/repos/<repo>/keys) and into remote shell commands, so
-// anything accepted must already satisfy session.validate's repo shape:
-// exactly owner/name, each [A-Za-z0-9._-], no "."/".." component, no
-// control/whitespace. The oracle is restated instead of importing session,
-// so this harness has no cycle risk and stays a pure function of the regex
+// session.Repo (persisted via session.Load/validate) and is interpolated
+// into GitHub API paths (/repos/<repo>/keys) and remote shell commands, so
+// anything accepted must satisfy session.validate's repo shape: exactly
+// owner/name, each [A-Za-z0-9._-], no "."/".." component, no
+// control/whitespace. The oracle is restated rather than importing session,
+// so the harness has no cycle risk and stays a pure function of the regex
 // contract.
 func FuzzParseGitHubRemote(f *testing.F) {
 	for _, s := range []string{
@@ -58,8 +58,7 @@ func FuzzParseGitHubRemote(f *testing.F) {
 				t.Fatalf("ParseGitHubRemote(%q) = %q; char %q outside session repo charset", url, got, r)
 			}
 		}
-		// The accepted repo must be reachable from the same URL spelling:
-		// re-running the parser on a canonical spelling returns it unchanged
+		// Re-parsing a canonical spelling returns the accepted repo unchanged
 		// (no hidden prefix/suffix the regex swallowed).
 		canonical := "https://github.com/" + got + ".git"
 		if again, ok := ParseGitHubRemote(canonical); !ok || again != got {

@@ -108,8 +108,7 @@ func (a *App) parseGlobalFlags(args []string) ([]string, error) {
 
 // misplacedGlobalOutput reports an -o/--output token cmd would reject as an unknown flag. It scans
 // only where the command accepts flags: it stops at "--", and for ssh and run at the first non-flag
-// argument, after which the words are the remote command or the profile and its arguments, where
-// the token is data.
+// argument (the remote command, or the profile and its arguments, where the token is data).
 func misplacedGlobalOutput(cmd string, args []string) (string, bool) {
 	for _, arg := range args {
 		if arg == "--" {

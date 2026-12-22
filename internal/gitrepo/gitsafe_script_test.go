@@ -9,7 +9,7 @@ import (
 )
 
 // scripts/sortie-git-safe.sh applies GitCtx's driver pins to interactive git. Each case plants
-// the evil filter where the case needs it and runs the wrapper; the filter must never run, and
+// the evil filter where the case needs it and runs the wrapper; the filter must never run and
 // the command must still work.
 func TestGitSafeScriptPinsDrivers(t *testing.T) {
 	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))

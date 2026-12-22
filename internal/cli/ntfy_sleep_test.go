@@ -8,12 +8,12 @@ import (
 	"github.com/maci0/sortie/internal/ntfy"
 )
 
-// App.Sleep (the `wait` poll seam) must reach the
-// ntfy client provisionCloud polls with, else a simulated launch burns real
-// 5s poll intervals while App.Sleep advances virtual time. start() wires it
-// via ntfy.Default().WithSleep(a.Sleep); this pins that the chained client
-// carries the injected func (internal/ntfy/virtual_sleep_test.go pins that
-// the client sleeps through it).
+// App.Sleep (the `wait` poll seam) must reach the ntfy client provisionCloud
+// polls with, else a simulated launch burns real 5s poll intervals while
+// App.Sleep advances virtual time. start() wires it via
+// ntfy.Default().WithSleep(a.Sleep); this pins that the chained client carries
+// the injected func (internal/ntfy/virtual_sleep_test.go pins that the client
+// sleeps through it).
 func TestAppSleepReachesNtfy(t *testing.T) {
 	t.Parallel()
 	called := false

@@ -17,9 +17,9 @@ import (
 // with no hasMore; a list that still reports hasMore fails rather than reads as complete.
 const maxGrokAgents = 1000
 
-// grokPromptReads caps concurrent prompt reads in GrokSortieAgents: one
-// conversation RPC per candidate agent, so sequentially the caller waits for
-// their sum (a round trip each) before it can report.
+// grokPromptReads caps concurrent prompt reads in GrokSortieAgents: each
+// candidate agent costs one conversation RPC, and reading them sequentially
+// makes the caller wait for the sum of their round trips.
 const grokPromptReads = 4
 
 var (
@@ -88,9 +88,9 @@ func GrokSortieAgents(ctx context.Context) ([]GrokAgent, error) {
 		}
 		candidates = append(candidates, GrokAgent{ID: c.ID, Name: c.Name, Status: st, Paused: paused})
 	}
-	// Read the prompts through grokPromptReads workers, keeping candidate
-	// order in the results: only the title says nothing about who launched
-	// the agent (rvm-gauntlet titled its runs the same way).
+	// Read prompts through grokPromptReads workers, keeping candidate order:
+	// the title alone does not show who launched the agent (rvm-gauntlet
+	// titled its runs the same way).
 	ours := make([]bool, len(candidates))
 	errs := make([]error, len(candidates))
 	jobs := make(chan int)

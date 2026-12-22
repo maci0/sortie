@@ -8,10 +8,10 @@ import (
 	"time"
 )
 
-// Workdir is the path setup.sh rm -rf's before publishing a fresh clone,
-// so Load/Save must pin it to the shapes backend.Workdir provisions:
-// grok /workspace, agy/ssh ~/.sortie/<id>/<repo-name>. A crafted file naming
-// "/", "~", a home dir or a sibling session's checkout must not load.
+// setup.sh rm -rf's Workdir before publishing a fresh clone, so Load/Save
+// must pin it to the shapes backend.Workdir provisions: grok /workspace,
+// agy/ssh ~/.sortie/<id>/<repo-name>. A crafted file naming "/", "~", a
+// home dir or a sibling session's checkout must not load.
 func TestWorkdirPinnedToProvisionedShapes(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
 	now := time.Date(2026, 12, 7, 15, 4, 5, 0, time.UTC)

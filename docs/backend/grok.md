@@ -16,7 +16,7 @@ Use a clean, pushed GitHub branch and an unencrypted SSH file key. Sortie uses y
 
 If Grok reports an error before publishing the address, Sortie shows the provider status and elapsed wait. An empty conversation and a failed conversation lookup produce different diagnostics. Neither establishes a provider timeout.
 
-If the agent declines SSH or the session wait, Sortie stops the launch without requesting another turn. To use a server you control, follow the [direct SSH guide](ssh.md). For example, run `sortie doctor --backend=ssh --host=user@worker --profile=shell` before launching.
+If the agent declines SSH or the session wait, Sortie stops the launch without requesting another turn. To use a server you control, follow the [direct SSH guide](ssh.md) and check it first, for example with `sortie doctor --backend=ssh --host=user@worker --profile=shell`.
 
 ## Keep a detached VM reachable
 
@@ -26,23 +26,21 @@ Use the built-in foreground command on a host that stays online. It accepts mult
 sortie keepalive --interval 10m desk
 ```
 
-Use `sortie inspect desk` to check without resuming, `sortie status desk` to allow a resume, or `sortie resume desk` for an explicit request. `--keep` affects release when a workload exits. It cannot keep a sleeping host connected. The repository also includes a polling script. Replace ID with the printed session ID.
+Use `sortie inspect desk` to check without resuming, `sortie status desk` to allow a resume, or `sortie resume desk` for an explicit request. `--keep` affects release when a workload exits; it cannot keep a sleeping host connected. The repository also includes a polling script (replace ID with the printed session ID):
 
 ```sh
 scripts/grok-keepalive.sh ID
 ```
 
-It calls `sortie status` every 600 seconds by default. Set `SORTIE_KEEPALIVE_SECONDS` to change the interval. Sortie can reopen a finished turn while the VM is needed. The agent holds its own turn with `sleep 3500`; the poll is the safety net for a turn that ended early. In an experiment a managed VM went SSH-down 12-15 minutes after its composer went idle, and a follow-up brought SSH back about 2-3 minutes later, so 600 s stays under the idle window.
+It calls `sortie status` every 600 seconds by default (`SORTIE_KEEPALIVE_SECONDS` changes it). Sortie can reopen a finished turn while the VM is needed. The agent holds its own turn with `sleep 3500`; the poll catches a turn that ended early. In an experiment a managed VM lost SSH 12-15 minutes after its composer went idle and a follow-up restored it about 2-3 minutes later, so 600 s stays under the idle window.
 
-The login sortie uses is the `cursor::session` token in `~/.grok/auth.json`, a 60-day JWT that sortie reads on every RPC and never refreshes. After it expires, `sortie status` and `sortie run` fail with 401 until the `grok`/`cursor-agent` CLI refreshes the file or `grok login` runs. A 60-day lifetime needs no refresh code for normal use.
+Sortie's login is the `cursor::session` token in `~/.grok/auth.json`, a 60-day JWT it reads on every RPC and never refreshes; that lifetime needs no refresh code for normal use. After it expires, `sortie status` and `sortie run` fail with 401 until the `grok`/`cursor-agent` CLI refreshes the file or `grok login` runs.
 
 A host-side keepalive can also be deterministic: `POST https://api2.cursor.sh/aiserver.v1.BackgroundComposerService/AddAsyncFollowupBackgroundComposer` with `Authorization: Bearer` set to that token and `{"bcId":AGENT,"followup":"Keepalive. Reply ok and end your turn."}`. It starts a turn and refreshes the idle timer; the agent may re-enter its `sleep 3500` loop. Poking every 30 minutes left a hibernation gap; 5-10 minutes keeps SSH reachable. The tokens visible in a running VM (`exec-daemon --trace-auth-token`, `--auth-token`) are OTLP and local-daemon credentials, not composer logins.
 
 ## Release and recovery
 
-Save any files with `sortie cp` first. Preview the target with `sortie rm --dry-run desk`. After confirming that the shell VM can be destroyed, run `sortie rm --force desk`. Use `sortie recover --scan` to list untracked agents after a launcher failure.
-
-Reauthenticate with `grok login` if the login expires. Explicit `sortie rm` releases the VM and permanently deletes its conversation. Cloud shell removal needs `--force`.
+Explicit `sortie rm` releases the VM and permanently deletes its conversation; cloud shell removal needs `--force`. Save files with `sortie cp` first and preview the target with `sortie rm --dry-run desk`. After confirming the shell VM can be destroyed, run `sortie rm --force desk`. After a launcher failure, `sortie recover --scan` lists untracked agents. Reauthenticate with `grok login` if the login expires.
 
 Cloud setup honors an exact `X.Y.Z` in `.bun-version` before installing locked dependencies.
 

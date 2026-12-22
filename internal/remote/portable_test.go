@@ -9,11 +9,11 @@ import (
 )
 
 // setup.sh must probe the machine architecture/OS instead of hardcoding the
-// x86_64-linux Zig index key, and must accept a BSD shasum fallback when
-// sha256sum is absent. Pin both so a regression to the hardcoded key fails
-// here even though CI runs only on Linux. The remote is gated to Linux
-// x86_64 above the Zig probe, so no macOS/aarch64 index key is reachable:
-// the probe fails loudly on anything else instead of dead branches for it.
+// x86_64-linux Zig index key, and accept a BSD shasum fallback when
+// sha256sum is absent. Pinned here because CI runs only on Linux. The
+// remote is gated to Linux x86_64 above the Zig probe, so no macOS/aarch64
+// key is reachable: the probe fails loudly on anything else rather than
+// carrying dead branches.
 func TestSetupShPortableProbes(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script test needs a POSIX shell")

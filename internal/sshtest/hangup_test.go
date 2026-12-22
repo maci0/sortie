@@ -10,11 +10,11 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// TestHangupKillsGrandchild pins the group kill: a command that spawns
-// a background grandchild inheriting stdout, then blocks reading
-// stdin, must not pin the session goroutine (and Wait) after the
-// client hangs up: killing only bash leaves the grandchild holding
-// the channel pipes, so Wait blocks until it exits on its own.
+// TestHangupKillsGrandchild pins the group kill: a command that backgrounds
+// a grandchild inheriting stdout, then blocks reading stdin, must not pin
+// the session goroutine (and Wait) after the client hangs up. Killing only
+// bash leaves the grandchild holding the channel pipes, so Wait blocks
+// until it exits on its own.
 func TestHangupKillsGrandchild(t *testing.T) {
 	clientHome := t.TempDir()
 	serverHome := t.TempDir()

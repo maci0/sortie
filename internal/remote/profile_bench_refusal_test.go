@@ -2,10 +2,10 @@ package remote
 
 import "testing"
 
-// A rate that is not a finite number (json.dumps would write
-// it as a bare Infinity or NaN no reader parses), or of zero or below the report's six decimals
-// (a timed region that covered no work), is named instead of saved; a positive value lands
-// rounded to six decimals.
+// A rate that is not finite (json.dumps would write a bare
+// Infinity or NaN no reader parses), or is zero or below the report's six decimals (a timed
+// region that covered no work), is named instead of saved; a positive value is saved rounded
+// to six decimals.
 func TestBenchMetricRefusesUnmeasurable(t *testing.T) {
 	const probe = `import math, sys
 sys.path.insert(0, sys.argv[1])
@@ -40,9 +40,8 @@ if metrics[-1] != {"name": "memory_copy", "unit": "MiB/s", "value": 15465.065432
 }
 
 // A step that records one number and then raises leaves no
-// number behind, so the report's metrics are the completed steps' work and a reader taking the
-// metrics list alone never reads a failed step's partial result as the whole workload's. A step
-// that succeeds keeps every metric it recorded.
+// number behind, so a reader of the metrics list alone never takes a failed step's partial
+// result for the workload's. A step that succeeds keeps every metric it recorded.
 func TestBenchFailedStepDropsItsMetrics(t *testing.T) {
 	const probe = `import sys
 sys.path.insert(0, sys.argv[1])

@@ -43,11 +43,11 @@ var AddressTimeout = 30 * time.Minute
 // session is a crashed launch. Derived here so the two bounds cannot drift.
 func BootWindow() time.Duration { return AddressTimeout + 5*time.Minute }
 
-// ValidatePubKey is validPubkey (the prompt-safety gate) with the key's path
-// named on failure, for cli.prepare's check that rejects a bad public-key line
-// before any machine starts. At launch the line is derived from the private
-// key (vm.FileKeyPubAndErr); doctor also validates a sibling .pub it finds.
-// The path, in the error and its regeneration hint, is collapsed (~/…) via
+// ValidatePubKey is validPubkey (the prompt-safety gate) naming the key's
+// path on failure; cli.prepare uses it to reject a bad public-key line before
+// any machine starts. At launch the line is derived from the private key
+// (vm.FileKeyPubAndErr); doctor also validates a sibling .pub it finds. The
+// path in the error and regeneration hint is collapsed (~/…) by
 // textbound.DisplayPath: doctor output and launch refusals are shareable and
 // must not leak the username-bearing home path.
 func ValidatePubKey(pubkey, keyPath string) (string, error) {
@@ -171,9 +171,8 @@ func holdPrompt(step1 string, waitS int, message string, general bool) string {
 	if message != "" {
 		steps += "2. Then do this, which I added for this run:\n" + message + "\n"
 	}
-	// One Duration, two renderings: the check compares whole seconds, so the minutes the
-	// prompt describes it in round up rather than truncate, or the prompt names a shorter
-	// wait than the shell waits.
+	// The shell check compares whole seconds; the prompt's minutes round up, else the
+	// prompt names a shorter wait than the shell waits.
 	orphanSecs := int(orphanAfter / time.Second)
 	orphanMins := (orphanSecs + 59) / 60
 	return fmt.Sprintf(`I own this cloud workspace and want %[1]s %[8]s.
@@ -327,8 +326,8 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			return err
 		}
 	}
-	// Record the agent ID before waiting for its address. If killed during the wait,
-	// rm/rollback can still find the running VM that counts against the plan limit.
+	// Record the agent ID before the address wait, so after a kill rm/rollback can
+	// still find the running VM that counts against the plan limit.
 	if env.Persist != nil {
 		if err := env.Persist(s); err != nil {
 			return fmt.Errorf("record agent %s: %w", s.Agent, err)
@@ -342,10 +341,9 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 		fmt.Fprintf(env.Log, "agent %s started; waiting for its VM to post an SSH address (up to %s)\n", s.Agent, max(time.Second, time.Until(deadline).Round(time.Second)))
 	}
 	resumed := false // one re-open per wait: polling must not spam followups
-	// lastStatusErr keeps the latest unreadable-status (Unknown) cause.
-	// Polling tolerates Unknown (a just-started agent may read it
-	// transiently), but the timeout error names the cause, so a dead login
-	// is told apart from a slow VM.
+	// lastStatusErr keeps the latest Unknown cause. Polling tolerates Unknown
+	// (transient on a just-started agent), but the timeout error names it so
+	// a dead login is told apart from a slow VM.
 	var lastStatusErr error
 	var statusWait time.Duration
 	started := time.Now()
@@ -402,9 +400,9 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 				return nil
 			}
 			// The agent ended its turn before posting its address (step 1
-			// done, no hold); Grok recycles a finished agent's
-			// VM. Re-open the turn once via Resume; no Resume, a failed
-			// re-open, or a state that moved on fails.
+			// done, no hold); Grok recycles a finished agent's VM. Re-open
+			// the turn once via Resume; no Resume, a failed re-open, or a
+			// state that moved on fails.
 			r, ok := b.(interface {
 				Resume(context.Context, *session.Session) (bool, error)
 			})

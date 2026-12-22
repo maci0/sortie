@@ -189,8 +189,8 @@ func FuzzDriverOverrides(f *testing.F) {
 		gitIn(t, dir, "config", "user.name", "t")
 		overrides, _, _ = driverOverrides(context.Background(), []string{"-C", dir, "status"})
 		gitArgs := append([]string{"-C", dir}, append(append([]string{}, overrides...), "status", "--porcelain")...)
-		// GitCtx re-derives overrides itself: a failure here is the harness's,
-		// not the oracle's (the override-set assertions above pin the contract).
+		// GitCtx re-derives overrides: a failure here is the harness's, not
+		// the oracle's (the override-set assertions above pin the contract).
 		_, _ = GitCtx(context.Background(), gitArgs...)
 		if _, err := os.Stat(sentinel); err == nil {
 			t.Fatalf("planted driver %q executed despite overrides %v", key, overrides)

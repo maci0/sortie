@@ -9,8 +9,8 @@ import (
 )
 
 func TestUploadPathQuotes(t *testing.T) {
-	// Upload quotes through remote.Path (the one shell-quoting owner); pin its shape here
-	// only as the prefix Upload relies on, plus the injection case.
+	// Upload quotes via remote.Path (the one shell-quoting owner); pin only the prefix
+	// Upload relies on, plus the injection case.
 	for path, wantPrefix := range map[string]string{
 		"~/x":             `"$HOME"/`,
 		"~/a'b; rm -rf ~": `"$HOME"/`,
@@ -25,7 +25,7 @@ func TestUploadPathQuotes(t *testing.T) {
 	if q := remote.Path("~/a'; touch pwned; echo 'x"); strings.Contains(q, "'; touch") && !strings.Contains(q, `'\''`) {
 		t.Errorf("shell metacharacters not escaped in %q", q)
 	}
-	// end-to-end through the test SSH server: a path with a space and quote lands as one file
+	// end to end via the test SSH server: a path with a space and quote lands as one file
 	_, s := setup(t)
 	v, err := Dial(context.Background(), s)
 	if err != nil {

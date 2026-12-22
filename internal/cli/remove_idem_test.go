@@ -7,10 +7,10 @@ import (
 	"testing"
 )
 
-// A previous rm wiped the machine and saved the
-// log, then died before forgetting the session (crash or Ctrl-C). A rerun
-// succeeds (the gone session dir is the wiped state) without truncating the
-// saved log, now the only copy, with an empty save.
+// A previous rm wiped the machine and saved the log, then died before
+// forgetting the session (crash or Ctrl-C). A rerun succeeds (the gone session
+// dir is the wiped state) without truncating the saved log, now the only copy,
+// with an empty save.
 func TestRemoveRerunAfterWipe(t *testing.T) {
 	f := newFixture(t)
 	// First rm drains the log, checks work, wipes; the pull lets it proceed.

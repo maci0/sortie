@@ -10,11 +10,10 @@ import (
 // API path. Its input is session.Repo, which a crafted session file or a
 // git origin can shape, so an accepted value must stay exactly two bare
 // [A-Za-z0-9._-] segments: a separator, "..", "?", "#", "%2f" or a
-// control in either segment would escape the intended endpoint (or
-// smuggle a query) via concatenation into api(). Acceptance must be
-// lossless both ways: joining the escaped form into the path template
-// and re-parsing yields exactly owner and name, and the session repo
-// oracle (owner/name, no "."/".." component) holds.
+// control in either would escape the endpoint (or smuggle a query) when
+// concatenated into api(). Acceptance must be lossless: the escaped form
+// joined into the path template re-parses to exactly owner and name, and
+// the session repo oracle (owner/name, no "."/".." component) holds.
 func FuzzRepoEscaped(f *testing.F) {
 	for _, s := range []string{
 		"maci0/sortie",
@@ -92,8 +91,8 @@ func FuzzRepoEscaped(f *testing.F) {
 			}
 		}
 		// PathEscape is the identity on this charset, so the accepted
-		// form must be the input itself: no decoding step may silently
-		// alias two spellings onto one endpoint.
+		// form is the input itself: no decoding may alias two spellings
+		// onto one endpoint.
 		if got != repo {
 			t.Fatalf("repoEscaped(%q) = %q, want identity on the bare charset", repo, got)
 		}

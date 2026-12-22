@@ -57,8 +57,8 @@ func TestFetchLatestMissingTagAndUnrelatedAsset(t *testing.T) {
 	}
 }
 
-// api() sends the pinned REST version and a JSON Content-Type with a body,
-// and no Content-Type without one.
+// api() sends the pinned REST version, and a JSON Content-Type only with a
+// body.
 func TestAPIRequestHeaders(t *testing.T) {
 	var gotVersion, gotCTPost, gotCTGet string
 	mux := http.NewServeMux()

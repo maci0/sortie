@@ -13,9 +13,9 @@ import (
 )
 
 // TestDialViaAgentOnlyKey proves the agent path end to end: with no usable key file, auth()
-// hands signing to the ssh-agent, and the agent connection must stay open through the
-// handshake. Closing it once the signers are snapshotted leaves them failing with "use of
-// closed network connection", so agent-only logins never authenticate.
+// hands signing to the ssh-agent, whose connection must stay open through the handshake.
+// Closing it once the signers are snapshotted makes them fail with "use of closed network
+// connection", so agent-only logins never authenticate.
 func TestDialViaAgentOnlyKey(t *testing.T) {
 	_, s := setup(t) // sshtest wrote the test client key under HOME/.ssh/id_ed25519
 
@@ -36,9 +36,9 @@ func TestDialViaAgentOnlyKey(t *testing.T) {
 	if err := kr.Add(agent.AddedKey{PrivateKey: priv}); err != nil {
 		t.Fatal(err)
 	}
-	// Unix socket paths cap near 108 bytes, so t.TempDir() can exceed it; a unique short
-	// directory under os.TempDir() keeps concurrent runs from colliding and a stale
-	// socket from a killed run from failing this one.
+	// Unix socket paths cap near 108 bytes, which t.TempDir() can exceed. A unique short
+	// directory under os.TempDir() keeps concurrent runs from colliding and a killed run's
+	// stale socket from failing this one.
 	sockDir, err := os.MkdirTemp(os.TempDir(), "sa")
 	if err != nil {
 		t.Fatal(err)

@@ -8,7 +8,7 @@ The [live matrix](../testing/README.md) used the working-tree CLI and isolated s
 | SSH to localhost | FFmpeg used Vulkan on an AMD Radeon RX 7900 XTX to scale 120 frames from 1280×720 to 640×360. It exited 0 and Sortie removed the session. |
 | Antigravity with ntfy | The agent declined SSH setup. Interrupting the launch triggered rollback. The local tmux session and saved record were gone. Remote termination was not independently verified. |
 
-GitRef requires a private origin. This checkout uses a public repository. The launcher lacked Tailscale and an external provider executable. A separate private GitHub repository accepted a temporary ref with a synthetic address. Sortie read its commit message and deleted the ref. A second API check found zero matching refs. That first check exercised the launcher side only.
+GitRef requires a private origin; this checkout's is public. The launcher lacked Tailscale and an external provider executable. A separate private GitHub repository accepted a temporary ref with a synthetic address. Sortie read its commit message and deleted the ref. A second API check found zero matching refs. That first check exercised the launcher side only.
 
 A follow-up used the Grok cloud CLI in a clean private checkout. The cloud agent published an empty commit carrying a synthetic address under a unique `refs/sortie/` ref. Sortie’s `GitRefRendezvous.WaitAddress` returned the expected value and deleted the ref. GitHub reported zero matching refs, and Grok reported the task finished. The synthetic payload tested address delivery without opening an SSH session.
 

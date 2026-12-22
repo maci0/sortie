@@ -2,10 +2,10 @@ package remote
 
 import "testing"
 
-// The four HTTPS numbers come from curl's -w line through
-// the same sink as every other metric, so a field that is not finite (a zero-time fetch) is a
-// refused step instead of a NaN that no strict JSON reader parses; a finite line records the
-// documented units and the transfer size.
+// The four HTTPS numbers go from curl's -w line through
+// the same sink as every other metric: a non-finite field (a zero-time fetch) is a refused
+// step, not a NaN no strict JSON reader parses; a finite line records the documented units
+// and the transfer size.
 func TestBenchHTTPSMetricsRefuseNonFinite(t *testing.T) {
 	stub := stubDir(t, map[string]string{"curl": "echo \"$BENCH_CURL_LINE\"\n"})
 	const probe = `import os, sys
@@ -46,8 +46,8 @@ if got != want:
 }
 
 // install_geekbench trusts a cached binary after its
-// tarball verified once, so the saved score names the SHA-256 of the bytes that produced it
-// instead of only the version directory they sit in.
+// tarball verified once, so the saved score names the SHA-256 of the bytes that produced it,
+// not only their version directory.
 func TestBenchGeekbenchResultNamesBinary(t *testing.T) {
 	const probe = `import hashlib, os, sys
 sys.path.insert(0, sys.argv[1])

@@ -6,9 +6,9 @@ import (
 	"time"
 )
 
-// TestSaveRejectsOversized checks writes enforce Load's cap: a
-// record over maxSessionFileBytes (Args is the only unbounded field)
-// must fail at Save, never ack a file Load then rejects as corrupt.
+// TestSaveRejectsOversized checks writes enforce Load's cap: a record over
+// maxSessionFileBytes (Args is the only unbounded field) must fail at Save,
+// never ack a file Load then rejects as corrupt.
 func TestSaveRejectsOversized(t *testing.T) {
 	t.Parallel()
 	st := Store{Dir: t.TempDir()}

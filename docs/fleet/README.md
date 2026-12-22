@@ -6,7 +6,7 @@
 
 ### Create a sortie.yaml project
 
-Compose reads `sortie.yaml` in the current directory by default. Run [`sortie compose init`](watch.md) to generate it, or save the example below to run two benchmarks on [Grok](../backend/grok.md). Review manifests before use. They can run scripts and upload files. Relative paths resolve from the directory where you run Sortie.
+Compose reads `sortie.yaml` in the current directory by default. Run [`sortie compose init`](watch.md) to generate it, or save the example below to run two benchmarks on [Grok](../backend/grok.md). Review manifests before use: they can run scripts and upload files. Relative paths resolve from the directory where you run Sortie.
 
 ```yaml
 services:
@@ -20,7 +20,7 @@ services:
 
 ### Launch and collect results
 
-Preview the project with `sortie config`. Once you’ve checked the plan, launch the replicas and wait for completion.
+Preview the plan with `sortie config`, then launch the replicas and wait for completion.
 
 ```sh
 sortie config
@@ -78,7 +78,7 @@ sortie exec renderer -- uname -a
 sortie logs --follow=false --tail 20 renderer
 ```
 
-Names start with an ASCII letter, allow letters, digits, dots, underscores and dashes, and have a 63-character limit. The `bc-` prefix belongs to Grok agents. Names and labels are visible in the local session record and in sortie-manager. Keep secrets in the SSH-uploaded env file. Use `ssh -- COMMAND` or `exec -- COMMAND` if a command matches a session name.
+Names start with an ASCII letter, contain letters, digits, dots, underscores and dashes, and are at most 63 characters. The `bc-` prefix belongs to Grok agents. Names and labels are visible in the local session record and in sortie-manager. Keep secrets in the SSH-uploaded env file. Use `ssh -- COMMAND` or `exec -- COMMAND` if a command matches a session name.
 
 Filters combine with AND. `ps -q` skips machine probes unless a status is required. `ps --all=false` selects running machines. `inspect` probes a machine and its workload. `status` may also request a new Grok agent turn. Use `resume ID` for an explicit request or `keepalive --interval 10m ID...` to check periodically. Keepalive ends when its foreground process exits.
 
@@ -94,15 +94,15 @@ sortie cp -r renderer:/tmp/frames ./frames
 sortie run --upload ./input:/tmp/input --download /tmp/result:./result --rm ./job.sh
 ```
 
-Use new destination paths. A trailing slash on a `cp` destination appends the source basename. SSH paths are relative to the remote login directory unless absolute or prefixed with `~/`. Transfers use temporary tar archives and compare SHA-256 digests before publishing. Allow space for staging on both machines. Remote hosts need tar, sha256sum or shasum, and GNU-compatible `mv -nT` for uploads. Only regular files and directories are supported. Transfers preserve owner execute permission and restrict access to the owner. Files staged outside the session directory survive removal on a persistent SSH server.
+Use new destination paths. A trailing slash on a `cp` destination appends the source basename. SSH paths are relative to the remote login directory unless absolute or prefixed with `~/`. Transfers stage through temporary tar archives, so allow space on both machines, and compare SHA-256 digests before publishing. Remote hosts need tar, sha256sum or shasum, and GNU-compatible `mv -nT` for uploads. Only regular files and directories are supported. Transfers preserve owner execute permission and restrict access to the owner. Files staged outside the session directory survive removal on a persistent SSH server.
 
 A script can put outputs under `artifacts/` in the default session working directory. Use `sortie artifacts ls ID` and `sortie artifacts pull ID ./out` or `sortie export ID ./out`. Keep a cloud VM with `--keep` for later retrieval. Docker sees the session directory through a bind mount. Staging elsewhere on the host does not mount that path into the container.
 
-Managed foreground runs use `--download`, `--publish`, `--timeout`, `--ttl` or `--rm` and wait without attaching. Watch logs in another terminal. A timeout requests a stop and preserves the session. TTL starts at provisioning and requests ordinary removal on completion or expiry. Required downloads run before removal. Transfer failures leave the session for recovery. Cleanup never implies `rm --force`. These limits require the local process to stay alive. Interrupting the client can leave the machine running. `wait --timeout` limits only the wait.
+Managed foreground runs use `--download`, `--publish`, `--timeout`, `--ttl` or `--rm` and wait without attaching. Watch logs in another terminal. A timeout requests a stop and preserves the session. TTL starts at provisioning and requests ordinary removal on completion or expiry. Required downloads run before removal. Transfer failures leave the session for recovery. Cleanup never implies `rm --force`. These limits require the local process to stay alive; interrupting the client can leave the machine running. `wait --timeout` limits only the wait.
 
 `stop` targets the workload and tmux session. It publishes exit 143 if no exit code was recorded. `start` and `restart` reuse an existing script and its environment on a reachable machine. They append to the log. Repeating a script can repeat its external effects. Start a new run for Gauntlet. Shell sessions have no workload. Cloud machines released by their provider cannot restart.
 
-`history --since 24h` shows local observations. `events` prints records and follows new ones. A client records starts, observed exits, controls and removals under the state directory's `events/` directory. Repeated waits can record the same exit. The journal contains ID, time, backend, profile, action and exit code. No automatic retention policy runs. `recover ID` saves a reachable log. `logs --saved ID` uses the numeric ID even after removal. `recover --scan` lists untracked Grok agents without adopting or deleting them. See [recovery](../recovery.md).
+`history --since 24h` shows local observations. `events` prints records and follows new ones. A client records starts, observed exits, controls and removals under the state directory's `events/` directory, with ID, time, backend, profile, action and exit code. Repeated waits can record the same exit. No automatic retention policy runs. `recover ID` saves a reachable log. `logs --saved ID` uses the numeric ID even after removal. `recover --scan` lists untracked Grok agents without adopting or deleting them. See [recovery](../recovery.md).
 
 ## Batches
 
@@ -127,7 +127,7 @@ Sortie can sample a host over SSH without a separate monitoring agent. The [Noma
 sortie run -d -e OTEL_EXPORTER_OTLP_ENDPOINT gauntlet
 ```
 
-The collector must be reachable from the worker. Use builds of Gauntlet and microagent with OTLP export support. Verify the collector receives both services. A version string alone does not establish that a build includes an exporter. Sortie appends `sortie.session.id`, `sortie.backend` and `sortie.profile` to the resource attributes when an OTLP endpoint is supplied. It leaves service naming, exporter settings and sampling to the worker. Environment values travel over SSH.
+The collector must be reachable from the worker. Use builds of Gauntlet and microagent with OTLP export support. Verify the collector receives both services: a version string alone does not establish that a build includes an exporter. Sortie appends `sortie.session.id`, `sortie.backend` and `sortie.profile` to the resource attributes when an OTLP endpoint is supplied. It leaves service naming, exporter settings and sampling to the worker. Environment values travel over SSH.
 
 [sortie-manager](https://github.com/maci0/sortie-manager) keeps its existing SSH collector and Gauntlet loopback Prometheus scrape. Its authenticated metrics page includes `sortie_manager_machine_info` with machine, backend, profile and state. Match the machine label to `sortie.session.id`. Names and user labels stay out of this metric. The anonymous page exposes only manager process metrics. No additional listener or inbound VM port is required.
 

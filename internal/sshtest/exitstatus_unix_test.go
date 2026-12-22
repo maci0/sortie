@@ -9,10 +9,10 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// TestSignalKilledCommandReports255 pins the exit-status field for a command
-// that reported no status of its own: exec.ExitError.ExitCode() is -1 there,
-// so converting it to the wire's uint32 field reported 4294967295, which no
-// shell produces and sortie's client refuses to exit with. sshd sends 255.
+// TestSignalKilledCommandReports255 pins exit-status 255, as sshd sends, for
+// a command that reported no status: exec.ExitError.ExitCode() is -1 there,
+// and converting it to the wire's uint32 field reported 4294967295, which no
+// shell produces and sortie's client refuses to exit with.
 func TestSignalKilledCommandReports255(t *testing.T) {
 	clientHome, serverHome := t.TempDir(), t.TempDir()
 	s := Start(t, clientHome, serverHome)

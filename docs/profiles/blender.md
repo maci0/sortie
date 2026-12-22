@@ -8,7 +8,7 @@ For a first run, follow the [eight-frame example](#end-to-end-example-render-eig
 
 ![Sortie launches render-a and render-b over SSH. Both read shared scene assets, render disjoint PNG ranges, and write to the shared mount read by the launcher.](../assets/diagrams/profiles-blender.svg)
 
-Blender writes the main render as numbered PNGs. Sortie carries commands and logs over SSH. Choose shared storage or copy inputs and outputs with `sortie cp`, managed transfers or rsync.
+Blender writes the main render as numbered PNGs. Sortie carries only commands and logs over SSH, so choose shared storage or copy inputs and outputs with `sortie cp`, managed transfers or rsync.
 
 | Output location | How to collect the sequence |
 | --- | --- |
@@ -26,7 +26,7 @@ rsync -a render-a:/shared/renders/shot/ ./renders/shot/
 
 ## Render one scene with managed transfers
 
-For a self-contained scene, choose fresh worker paths and a new local destination. This example stages a file, runs Blender, then downloads the output directory. Keep the launcher running.
+For a self-contained scene, choose fresh worker paths and a new local destination. This example stages a file, runs Blender, then downloads the output directory; keep the launcher running.
 
 ```sh
 sortie run --backend=ssh --host=render-a --name preview \
@@ -34,7 +34,7 @@ sortie run --backend=ssh --host=render-a --name preview \
   blender /tmp/preview.blend /tmp/preview-frames 1 8
 ```
 
-Verify the eight local PNGs before `sortie rm preview`. The staged paths under `/tmp` survive session removal on this SSH host. Clean them up separately. For [batch launches](../fleet/README.md#batches), assign distinct ranges explicitly. Identical replicas would render the same frames.
+Verify the eight local PNGs before `sortie rm preview`. The staged paths under `/tmp` survive session removal on this SSH host; clean them up separately. For [batch launches](../fleet/README.md#batches), assign distinct ranges explicitly, since identical replicas would render the same frames.
 
 ## Render an existing scene on shared storage
 
@@ -60,7 +60,7 @@ for frame in $(seq 1 100); do
 done
 ```
 
-After the original worker stops, rerun any missing range. Once you verify the output, use `sortie rm ID` for each session. Frames on the share survive session cleanup.
+After the original worker stops, rerun any missing range. Once the output is verified, run `sortie rm ID` for each session; frames on the share survive session cleanup.
 
 ## End-to-end example: render eight frames
 

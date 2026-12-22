@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// A kill mid-download strands its .download-* temp inside the tag dir
-// (the deferred Remove never runs); the next prune must reclaim it once
-// stranded past StaleTempMaxAge, while a concurrent fetch's fresh
-// in-flight temp and unrelated files survive.
+// A kill mid-download strands its .download-* temp in the tag dir (the
+// deferred Remove never runs); the next prune must reclaim it once older
+// than StaleTempMaxAge, while a concurrent fetch's fresh temp and
+// unrelated files survive.
 func TestPruneReleaseCacheSweepsStrandedDownloads(t *testing.T) {
 	repoDir := t.TempDir()
 	for _, tag := range []string{"v1.0.0", "v1.1.0"} {
@@ -26,14 +26,13 @@ func TestPruneReleaseCacheSweepsStrandedDownloads(t *testing.T) {
 	if err := os.WriteFile(stranded, []byte("partial"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Age it past StaleTempMaxAge: prune sweeps only stranded (old) temps,
-	// never a concurrent fetch's fresh in-flight one (age-gated like every
-	// other sweep; see PruneStaleTemps).
+	// Age it past StaleTempMaxAge: prune is age-gated like every other
+	// sweep (see PruneStaleTemps).
 	mt := time.Now().Add(-2 * time.Hour)
 	if err := os.Chtimes(stranded, mt, mt); err != nil {
 		t.Fatal(err)
 	}
-	// A fresh temp is an in-flight download by another fetch: it must survive.
+	// A fresh temp is another fetch's in-flight download: it must survive.
 	live := filepath.Join(repoDir, "v1.1.0", ".download-live123")
 	if err := os.WriteFile(live, []byte("partial"), 0o600); err != nil {
 		t.Fatal(err)

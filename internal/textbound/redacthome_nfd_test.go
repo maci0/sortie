@@ -7,8 +7,8 @@ import (
 )
 
 // An NFD spelling of $HOME in peer text must collapse too: macOS tools
-// report paths NFD while $HOME/env may be NFC, and byte matching the raw
-// or NFC spelling alone misses the other form, leaking the home path.
+// report paths NFD while $HOME/env may be NFC, and byte matching either
+// spelling alone misses the other, leaking the home path.
 func TestRedactHomeNFD(t *testing.T) {
 	root := t.TempDir()
 	nfcHome := root + "/caf\u00e9"

@@ -10,8 +10,8 @@ import (
 )
 
 // api() carries the GitHub token: a redirect to a different host (or an
-// https downgrade) must be refused before the token can follow it there.
-// A same-host hop still works, so ordinary API redirects keep flowing.
+// https downgrade) must be refused before the token follows it. A
+// same-host hop still works.
 func TestAPIRedirectRefusedCrossHost(t *testing.T) {
 	var leaked atomic.Bool
 	evil := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

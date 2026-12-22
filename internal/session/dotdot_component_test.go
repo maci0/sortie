@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-// Scanning for the component is the fast path over splitting the path into a
-// slice, so the old composition stays the reference a rerun compares against:
-// setup.sh rm -rf's Workdir, so a ".." the scan misses is a broad removal.
+// The component scan replaces splitting the path into a slice, which stays
+// the reference it is compared against: setup.sh rm -rf's Workdir, so a ".."
+// the scan misses is a broad removal.
 func TestHasDotDotComponentMatchesSplitReference(t *testing.T) {
 	t.Parallel()
 	reference := func(path string) bool {

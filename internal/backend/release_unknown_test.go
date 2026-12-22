@@ -11,10 +11,9 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// With an unreadable (Unknown)
-// status, grok Release must NOT archive: archiving blind and reporting
-// success forgets a maybe-live agent; failing closed keeps the session
-// for an rm retry.
+// With an unreadable (Unknown) status, grok Release must NOT archive:
+// archiving blind and reporting success forgets a maybe-live agent; failing
+// closed keeps the session for an rm retry.
 func TestGrokReleaseUnknownDoesNotArchive(t *testing.T) {
 	var archives atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

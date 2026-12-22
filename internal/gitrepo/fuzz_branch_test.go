@@ -13,9 +13,9 @@ import (
 // --upload-pack= command execution), and ref-format violations (controls,
 // banned chars, "..", "//", "@{", trailing ".lock"/"."/"/") must refuse
 // before any session or remote command is built from it. Accepted names
-// must satisfy the full contract restated here (the session.validate
-// branch oracle plus the format-rune bans), because Check is the early,
-// named gate and a branch it accepts must be able to Save.
+// must satisfy the contract restated here (the session.validate branch
+// oracle plus the format-rune bans): Check is the early, named gate, and a
+// branch it accepts must be able to Save.
 func FuzzValidBranch(f *testing.F) {
 	for _, s := range []string{
 		"main",
@@ -95,9 +95,8 @@ func FuzzValidBranch(f *testing.F) {
 				t.Fatalf("ValidBranch(%q) accepted control rune %U", name, r)
 			}
 		}
-		// The session mirror must agree: session.validate restates these
-		// shapes, so an accepted branch must not carry the session-side
-		// bans either (ASCII space is in both).
+		// session.validate restates these shapes, so an accepted branch must
+		// not carry the session-side bans either (ASCII space is in both).
 		if strings.ContainsAny(name, " ~^:?*[") || strings.Contains(name, "\\") {
 			t.Fatalf("ValidBranch(%q) accepted a name session.validate refuses", name)
 		}

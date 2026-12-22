@@ -9,11 +9,11 @@ import (
 	"time"
 )
 
-// TestConfigGetBoundByWaitDelay pins configGet to execctx: a fake
-// git that exits at once but leaves a child holding its stdout pipe must
-// not pin Output until that child exits on its own (30s here). execctx's
-// WaitDelay bounds the wait instead (~5s); a plain CommandContext would
-// wait the full 30s, holding the goroutine and pipe fd.
+// TestConfigGetBoundByWaitDelay pins configGet to execctx: a fake git that
+// exits at once but leaves a child holding its stdout pipe must not block
+// until that child exits (30s here). execctx's WaitDelay bounds the wait
+// (~5s); a plain CommandContext would wait the full 30s, holding the
+// goroutine and pipe fd.
 func TestConfigGetBoundByWaitDelay(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell fake git")
@@ -31,10 +31,10 @@ func TestConfigGetBoundByWaitDelay(t *testing.T) {
 	}
 }
 
-// A config value past the cap must fail, not buffer whole: configGet
-// reads a repo-controlled .git/config (its origin URL), so an unbounded
-// Output() lets a planted config allocate without limit on the restore
-// path. A stub git on PATH spews past the cap.
+// A config value past the cap must fail, not buffer whole: configGet reads
+// a repo-controlled .git/config (its origin URL), so an unbounded Output()
+// lets a planted config allocate without limit on the restore path. A stub
+// git on PATH spews past the cap.
 func TestConfigGetCapsOutput(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("stub git is a shell script")

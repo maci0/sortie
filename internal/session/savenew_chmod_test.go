@@ -7,10 +7,9 @@ import (
 	"time"
 )
 
-// THREAT_MODEL states the state dir is chmodded
-// 0700 on every save. SaveNew is a save-class write and must tighten a
-// pre-existing wider dir like save() does, not leave session files
-// world-readable-traversable.
+// THREAT_MODEL states the state dir is chmodded 0700 on every save. SaveNew
+// must tighten a pre-existing wider dir like save() does, not leave session
+// files world-readable-traversable.
 func TestSaveNewTightensStateDir(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

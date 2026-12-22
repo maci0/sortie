@@ -54,11 +54,10 @@ func TestReplaceFileKeepsPrevious(t *testing.T) {
 	}
 }
 
-// Re-running replaceFile with the same src
-// bytes (double-invoked update, retry after a lost response) converges: dst
-// stays installed and .prev keeps the pre-update binary. Without the
-// same-bytes guard the rerun hard-links the just-installed binary over
-// .prev, destroying the only rollback copy.
+// Re-running replaceFile with the same src bytes (double-invoked update, retry
+// after a lost response) converges: dst stays installed and .prev keeps the
+// pre-update binary. Without the same-bytes guard the rerun hard-links the
+// just-installed binary over .prev, destroying the only rollback copy.
 func TestReplaceFileRerunSameBinary(t *testing.T) {
 	src, dst := replaceFixture(t)
 	if _, err := replaceFileAt(src, dst, time.Time{}); err != nil {
@@ -93,9 +92,8 @@ func TestReplaceFilePrevFailureFailsClosed(t *testing.T) {
 	}
 }
 
-// The logs dir both rm paths share is created 0700 under
-// a missing store dir, and a pre-existing wider dir is tightened. Parent
-// fsync is unobservable here.
+// The logs dir both rm paths share is created 0700 under a missing store dir,
+// and a pre-existing wider dir is tightened. Parent fsync is unobservable here.
 func TestEnsureLogDir(t *testing.T) {
 	store := filepath.Join(t.TempDir(), "state", "sortie")
 	logDir := filepath.Join(store, "logs")

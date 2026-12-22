@@ -8,7 +8,8 @@ import (
 )
 
 // A read over the cap returns limit+1 bytes and ErrFileTooLarge without
-// buffering the whole file. At-cap reads return all bytes. Missing files return ErrNotExist.
+// buffering the whole file; at-cap reads return all bytes; missing files
+// return ErrNotExist.
 func TestReadCappedFileBoundsReads(t *testing.T) {
 	t.Parallel()
 	p := filepath.Join(t.TempDir(), "f")

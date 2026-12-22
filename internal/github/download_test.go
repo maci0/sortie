@@ -24,8 +24,8 @@ func TestDownloadRefusesForeignHosts(t *testing.T) {
 		if _, err := c.download(context.Background(), url); err == nil {
 			t.Errorf("download(%q) succeeded", url)
 		}
-		// downloadTo streams the (larger) binary and must refuse the same URLs, or the
-		// checksums file is guarded but the binary it verifies is not.
+		// downloadTo (the binary) must refuse the same URLs, or only the checksums
+		// file is guarded.
 		dst := filepath.Join(t.TempDir(), "bin")
 		if _, err := c.downloadTo(context.Background(), url, dst); err == nil {
 			t.Errorf("downloadTo(%q) succeeded", url)
@@ -36,9 +36,9 @@ func TestDownloadRefusesForeignHosts(t *testing.T) {
 	}
 }
 
-// A non-200 asset download mirrors api(): a coded statusError carrying the
-// server body snippet, for both download and downloadTo, so callers match
-// the status numerically instead of string-matching a bare status line.
+// A non-200 asset download (download and downloadTo) mirrors api(): a
+// coded statusError with the body snippet, so callers match the status
+// numerically, not by string.
 func TestDownloadStatusErrorCarriesCodeAndBody(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)

@@ -5,13 +5,11 @@ import (
 	"testing"
 )
 
-// Invisible Cf/Mn runes must not survive display
-// sanitizers or pass HasControl: Arabic number/head marks, shorthand/
-// musical format, tag characters, and Mongolian free variation
-// selectors are all dropped by IDNA mapping (two spellings collapse
-// onto one A-label) and invisible in identifiers, so HasControl
-// (the one session/branch/TERM gate) must refuse them and
-// Snippet/TruncateBytes must not pass them to the terminal.
+// Invisible Cf/Mn runes (Arabic number/head marks, shorthand/musical
+// format, tag characters, Mongolian free variation selectors) are dropped
+// by IDNA mapping (two spellings collapse onto one A-label) and invisible in
+// identifiers, so HasControl (the one session/branch/TERM gate) must refuse
+// them and Snippet/TruncateBytes must not pass them to the terminal.
 func TestInvisibleFormatRunesRefusedAndDropped(t *testing.T) {
 	t.Parallel()
 	for _, r := range []rune{
@@ -37,10 +35,9 @@ func TestInvisibleFormatRunesRefusedAndDropped(t *testing.T) {
 			t.Errorf("TrimEnvToken kept edge U+%04X: %q", r, got)
 		}
 	}
-	// A legitimate combining mark and an emoji variation selector are
-	// not format runes for these gates: NFD é passes HasControl, and
-	// U+FE0F in an emoji branch stays accepted (HasControl's VS
-	// exception).
+	// A combining mark and an emoji variation selector are not format runes
+	// for these gates: NFD é passes HasControl, and U+FE0F in an emoji
+	// branch stays accepted (HasControl's VS exception).
 	if HasControl("café") {
 		t.Error("HasControl refused legitimate NFD combining mark")
 	}

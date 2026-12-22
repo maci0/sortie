@@ -18,11 +18,11 @@ sortie help rendezvous tailnet
 sortie run --backend=grok --rendezvous=tailnet -d shell
 ```
 
-Before launching, check the local Tailscale and MagicDNS result in `doctor --all`. It cannot verify the Grok runtime secret or VM reachability.
+Before launching, check the local Tailscale and MagicDNS result in `doctor --all`, which cannot verify the Grok runtime secret or VM reachability.
 
-A profile env file arrives over SSH after discovery, too late to configure this step. Check the Grok runtime secret, MagicDNS resolution and access from the launcher to port 8467 if the address never arrives.
+A profile env file arrives over SSH after discovery, too late to configure this step. If the address never arrives, check the Grok runtime secret, MagicDNS resolution and access from the launcher to port 8467.
 
-The userspace Tailscale instance serves the address report. A [Nomad](../profiles/nomad.md) worker still needs a private route **from the VM to the server** on TCP 4647. The discovery ACL above deliberately grants no such access.
+The userspace Tailscale instance serves only the address report: a [Nomad](../profiles/nomad.md) worker still needs a private route **from the VM to the server** on TCP 4647. The discovery ACL above deliberately grants no such access.
 
 ## Bootstrap
 
@@ -43,6 +43,6 @@ The VM downloads the pinned Tailscale release (`tailscaleVersion`, checksum from
 
 ## Verification
 
-Run `scripts/e2e/tailnet.sh` from the repository root. Two ephemeral Tailscale clients join a local test control server. The guest publishes a synthetic address through Serve. Sortie resolves its short MagicDNS name and reads the address on port 8467. The runner uses a temporary copy of the module files and may download test dependencies. It needs no account, auth key or system daemon.
+Run `scripts/e2e/tailnet.sh` from the repository root. Two ephemeral Tailscale clients join a local test control server; the guest publishes a synthetic address through Serve, and Sortie resolves its short MagicDNS name and reads the address on port 8467. The runner uses a temporary copy of the module files, may download test dependencies and needs no account, auth key or system daemon.
 
 `TestTailnetPostCmd` exercises the bootstrap with a fake CLI. `TestTailnetWaitAddress` uses a fake Serve endpoint. The [live verification record](../labs/live-verification.md) tracks Grok setup separately.

@@ -13,10 +13,10 @@ import (
 )
 
 // A 429 carrying Retry-After must space the retry by at least that hint,
-// not by the smaller fixed backoff: the server said when it will accept the
-// next call, and re-hitting early just earns another 429. The hint here is
-// 1s but the policy Base is 1ms, so only the hint can explain a >=1s wait:
-// the real second is the assertion, not burned backoff.
+// not the smaller fixed backoff: re-hitting before the server's stated
+// time earns another 429. The hint is 1s and the policy Base 1ms, so only
+// the hint explains a >=1s wait: the real second is the assertion, not
+// burned backoff.
 func TestAPIHonorsRetryAfter(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

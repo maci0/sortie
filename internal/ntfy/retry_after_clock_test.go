@@ -11,9 +11,9 @@ import (
 )
 
 // TestWaitAddressRetryAfterDateUsesInjectedClock pins the HTTP-date form:
-// github/grok parse Retry-After against their injected clock, so ntfy must
-// too: a date hint 2s past the injected instant waits 2s even when the
-// host wall clock is hours away (a simulated run's seeded instant).
+// like github/grok, ntfy must parse Retry-After against its injected clock,
+// so a date hint 2s past the injected instant waits 2s even when the host
+// wall clock is hours away (a simulated run's seeded instant).
 func TestWaitAddressRetryAfterDateUsesInjectedClock(t *testing.T) {
 	t.Parallel()
 	injected := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)

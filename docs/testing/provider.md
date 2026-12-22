@@ -11,7 +11,7 @@ The runner builds Sortie with module downloads disabled and puts a fixture
 `sortie-provider-loopback` on its temporary PATH. The fixture returns an
 ephemeral loopback SSH address and host key. Sortie uses a generated client
 key, isolated state and a private tmux socket. The test needs no cloud
-resources, SSH daemon configuration or changes to the host setup.
+resources, SSH daemon configuration or host setup changes.
 
 - The lifecycle case checks the provision request's protocol, session ID,
   public key and repeated options. Sortie connects using the provider's

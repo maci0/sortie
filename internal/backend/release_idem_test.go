@@ -11,10 +11,10 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// A second Release (rm retried after a crash
-// between Release and session removal) must succeed. A second Archive may
-// error server-side, stranding the session forever, so Release reads
-// status first and skips archiving a stopped/archived agent.
+// A second Release (rm retried after a crash between Release and session
+// removal) must succeed. A second Archive may error server-side, stranding
+// the session forever, so Release reads status first and skips archiving a
+// stopped/archived agent.
 func TestGrokReleaseIdempotent(t *testing.T) {
 	var archives atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

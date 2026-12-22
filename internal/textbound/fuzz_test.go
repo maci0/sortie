@@ -52,11 +52,10 @@ func FuzzTruncateBytes(f *testing.F) {
 		}
 		for _, r := range got {
 			if r == utf8.RuneError {
-				// Only a genuine invalid byte in the input may survive as
-				// RuneError; a cut must never manufacture one. Truncation
-				// drops an incomplete tail, so when the whole input fit
-				// under the cap, a RuneError in the output requires
-				// invalid UTF-8 input.
+				// Only a genuine invalid input byte may survive as
+				// RuneError; a cut must never manufacture one. When the
+				// whole input fit under the cap, a RuneError in the output
+				// requires invalid UTF-8 input.
 				if max >= len(in) && utf8.Valid(in) {
 					t.Fatalf("TruncateBytes manufactured U+FFFD from valid input %q: %q", in, got)
 				}
@@ -100,8 +99,8 @@ func FuzzTruncateBytes(f *testing.F) {
 // FuzzBoundedWriterAndSnippet fuzzes the writer cap and the two display
 // sanitizers together: a BoundedWriter over fuzzed chunks must never accept
 // more than its cap, must surface ErrOverflow once past it, and must never
-// crash on zero/negative caps or empty writes; Snippet on the same
-// bytes must not leak ESC or CR and must stay valid UTF-8 when the input was.
+// crash on zero/negative caps or empty writes; Snippet on the same bytes
+// must not leak ESC or CR and must stay valid UTF-8 when the input was.
 func FuzzBoundedWriterAndSnippet(f *testing.F) {
 	for _, s := range []string{
 		"hello",

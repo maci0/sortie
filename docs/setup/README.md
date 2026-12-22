@@ -16,7 +16,7 @@ contexts:
 ```
 
 - `sortie context ls` lists contexts and marks the current one with `*`.
-- `sortie context show` displays saved settings and inherited defaults for the active context. Use `sortie context show [NAME]` to select a context for display.
+- `sortie context show [NAME]` displays saved settings and inherited defaults for the active or named context.
 - `sortie context use NAME` saves your selection. To use only `defaults`, remove
   `current_context` from the file.
 
