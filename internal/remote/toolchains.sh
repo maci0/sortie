@@ -82,10 +82,11 @@ install_bun() {
 
 # Node at the .nvmrc/.node-version pin from nodejs.org, checked against its SHASUMS256.txt.
 install_node() {
-  local v tmp sha f first
+  local v tmp sha f first current
   v=$(sed -n '1s/^v\{0,1\}\([0-9][0-9.]*\)[[:space:]]*$/\1/p' "$1")
   first=$(head -n 1 "$1")
   case $v in *.*.*) ;; *) echo "$1: want an exact version (X.Y.Z), got: $first" >&2; return 1 ;; esac
+  if command -v node >/dev/null && current=$(node --version) && [ "$current" = "v$v" ]; then return 0; fi
   f=node-v$v-linux-x64.tar.xz
   tmp=$(mktemp -d) || return 1
   fetch -o "$tmp/$f" "https://nodejs.org/dist/v$v/$f" &&

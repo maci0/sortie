@@ -82,9 +82,8 @@ func RedactHome(s string) string {
 	return s
 }
 
-// HomeDir returns the user's home directory, treating an empty result as an
-// error: os.UserHomeDir returns ("", nil) for an empty-but-set $HOME, and
-// filepath.Join("", ...) is then cwd-relative, the cwd dependence the XDG
+// HomeDir returns the user's home directory, never an empty one without an
+// error: filepath.Join("", ...) is cwd-relative, the cwd dependence the XDG
 // rules in session.DefaultStore/cli.cacheDir prevent. Callers building paths
 // from the home must not ignore the error.
 func HomeDir() (string, error) {

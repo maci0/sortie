@@ -18,6 +18,8 @@ func statusFull(listing string) (status, error) {
 			switch key {
 			case "head":
 				st.branch = val
+			case "upstream":
+				st.upstream = val
 			case "ab":
 				ahead, _, _ := strings.Cut(strings.TrimPrefix(val, "+"), " ")
 				n, err := strconv.Atoi(ahead)

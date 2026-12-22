@@ -57,10 +57,9 @@ func TestKeyPathNoHomeNotCwdRelative(t *testing.T) {
 	t.Setenv("HOME", "")
 	t.Setenv("SORTIE_SSH_KEY", "")
 	if runtime.GOOS != "windows" {
-		// os.UserHomeDir may resolve via passwd despite an empty HOME;
-		// assert the not-relative invariant only when it cannot.
+		// Some platforms have a home without HOME.
 		if h, err := textbound.HomeDir(); err == nil || h != "" {
-			t.Skip("passwd home available")
+			t.Skip("home available without HOME")
 		}
 	}
 	got := KeyPath()

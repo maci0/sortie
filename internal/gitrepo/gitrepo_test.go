@@ -270,6 +270,28 @@ func TestCheck(t *testing.T) {
 	})
 }
 
+// The machine clones origin, so pushing to another remote is not enough.
+func TestCheckUpstreamOnOtherRemote(t *testing.T) {
+	local := newRepo(t, "git@github.com:maci0/zos.git", "clean")
+	bare := filepath.Join(filepath.Dir(local), "origin.git")
+	gitRun(t, local, "remote", "add", "fork", bare)
+	gitRun(t, local, "push", "-q", "-u", "fork", "main")
+	inRepo(t, local)
+	if _, err := CheckCtx(t.Context()); err != nil {
+		t.Errorf("same commit on both remotes: %v", err)
+	}
+	gitRun(t, local, "commit", "-q", "--allow-empty", "-m", "fork only")
+	gitRun(t, local, "push", "-q", "fork", "main")
+	if _, err := CheckCtx(t.Context()); err == nil || !strings.Contains(err.Error(), "origin lacks") {
+		t.Errorf("commit missing on origin: %v", err)
+	}
+	gitRun(t, local, "checkout", "-q", "-b", "topic")
+	gitRun(t, local, "push", "-q", "-u", "fork", "topic")
+	if _, err := CheckCtx(t.Context()); err == nil || !strings.Contains(err.Error(), "not known on origin") {
+		t.Errorf("branch missing on origin: %v", err)
+	}
+}
+
 // CheckCtx reads branch state from one porcelain v2 status; a user's
 // status.aheadBehind=false must not hide an unpushed branch.
 func TestCheckAheadBehindConfig(t *testing.T) {

@@ -412,6 +412,7 @@ const detachedHead = "(detached)"
 // run: branch, commits ahead of upstream, and whether the worktree is dirty.
 type status struct {
 	branch      string
+	upstream    string
 	upstreamRef bool // branch.ab was reported: the upstream ref exists, so the ahead count is known
 	ahead       int
 	dirty       bool
@@ -444,6 +445,8 @@ func parseStatusListing(listing string) (status, error) {
 			switch key, val, _ := strings.Cut(strings.TrimPrefix(line, "# branch."), " "); key {
 			case "head":
 				st.branch = val
+			case "upstream":
+				st.upstream = val
 			case "ab":
 				// "+N -M": commits ahead of and behind the upstream. Absent when
 				// the upstream ref is gone: the ahead count is unknown, not zero.
@@ -516,5 +519,15 @@ func CheckCtx(ctx context.Context) (Info, error) {
 		return r, errors.New("origin is not a GitHub repo")
 	}
 	r.Repo = repo
+	// The machine clones origin, so an upstream on another remote or branch proves nothing.
+	if st.upstream != "origin/"+r.Branch {
+		n, err := GitCtx(ctx, "-C", top, "rev-list", "--count", "refs/remotes/origin/"+r.Branch+"..HEAD")
+		if err != nil {
+			return r, fmt.Errorf("branch %s is not known on origin; push it there first: %w", r.Branch, err)
+		}
+		if n != "0" {
+			return r, fmt.Errorf("branch %s has commits origin lacks; the VM clones origin, push there first", r.Branch)
+		}
+	}
 	return r, nil
 }

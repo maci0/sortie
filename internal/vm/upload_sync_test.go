@@ -51,7 +51,7 @@ func TestUploadFailsWithoutSync(t *testing.T) {
 	if p := os.Getenv("PATH"); p == "" {
 		t.Skip("no PATH to preserve")
 	}
-	cmd := uploadCmd("~/a/b/f", "~/a/b/f.sortie-upload-x", 0o600)
+	cmd := uploadCmd("~/a/b/f", "~/a/b/f.sortie-upload-x", 0o600, 7)
 	if !strings.Contains(cmd, "sync") && !strings.Contains(cmd, "dd ") {
 		t.Errorf("upload command does not sync before ack: %s", cmd)
 	}
@@ -62,7 +62,7 @@ func TestUploadFailsWithoutSync(t *testing.T) {
 // must fail, not fall through to the cp fallback and ack.
 func TestUploadStepFailureDoesNotPublish(t *testing.T) {
 	bin := t.TempDir()
-	for _, tool := range []string{"sh", "cat", "mkdir", "dirname", "mv", "cp", "rm", "sync"} {
+	for _, tool := range []string{"sh", "cat", "mkdir", "dirname", "mv", "cp", "rm", "sync", "wc"} {
 		p, err := exec.LookPath(tool)
 		if err != nil {
 			t.Skipf("%s not installed", tool)
@@ -76,7 +76,7 @@ func TestUploadStepFailureDoesNotPublish(t *testing.T) {
 	}
 	dir := t.TempDir()
 	dst, tmp := filepath.Join(dir, "f"), filepath.Join(dir, "f.sortie-upload-x")
-	c := exec.Command(filepath.Join(bin, "sh"), "-c", uploadCmd(dst, tmp, 0o600))
+	c := exec.Command(filepath.Join(bin, "sh"), "-c", uploadCmd(dst, tmp, 0o600, 7))
 	c.Env = []string{"PATH=" + bin}
 	c.Stdin = strings.NewReader("payload")
 	if out, err := c.CombinedOutput(); err == nil {
@@ -90,5 +90,58 @@ func TestUploadStepFailureDoesNotPublish(t *testing.T) {
 	// connection cancellation closed.
 	if _, err := os.Stat(tmp); err == nil {
 		t.Error("upload with failing chmod left the staged temp behind")
+	}
+}
+
+// A dropped connection ends cat's input like a complete upload does.
+func TestShortUploadDoesNotPublish(t *testing.T) {
+	dir := t.TempDir()
+	dst, tmp := filepath.Join(dir, "f"), filepath.Join(dir, "f.sortie-upload-x")
+	if err := os.WriteFile(dst, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	upload := func(body string) error {
+		c := exec.Command("sh", "-c", uploadCmd(dst, tmp, 0o600, 7))
+		c.Stdin = strings.NewReader(body)
+		return c.Run()
+	}
+	if err := upload("payl"); err == nil {
+		t.Error("short upload succeeded")
+	}
+	if b, err := os.ReadFile(dst); err != nil || string(b) != "old" {
+		t.Errorf("destination = %q, %v", b, err)
+	}
+	if err := upload("payload"); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(dst); err != nil || string(b) != "payload" {
+		t.Errorf("destination = %q, %v", b, err)
+	}
+}
+
+func TestReaderSize(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(path, []byte("payload"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if n := readerSize(f); n != 7 {
+		t.Errorf("file = %d", n)
+	}
+	if _, err := f.Seek(3, 0); err != nil {
+		t.Fatal(err)
+	}
+	if n := readerSize(f); n != 4 {
+		t.Errorf("file at offset 3 = %d", n)
+	}
+	if n := readerSize(strings.NewReader("abc")); n != 3 {
+		t.Errorf("strings.Reader = %d", n)
+	}
+	if n := readerSize(endless{}); n != -1 {
+		t.Errorf("unsized reader = %d", n)
 	}
 }

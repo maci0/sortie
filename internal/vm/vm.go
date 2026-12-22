@@ -71,7 +71,7 @@ var (
 )
 
 // KeyPath is the SSH key a cloud VM's tailcat server authorizes; its public half goes into the agent
-// prompt. For TransportSSH, ssh-agent keys are offered too. Env paths trim only ASCII
+// prompt. For transportSSH, ssh-agent keys are offered too. Env paths trim only ASCII
 // whitespace: a leading Unicode space (U+00A0 etc.) is a legitimate path character.
 func KeyPath() string {
 	if p := strings.Trim(os.Getenv("SORTIE_SSH_KEY"), " \t\r\n"); p != "" {
@@ -272,18 +272,9 @@ func auth() (ssh.AuthMethod, func(), error) {
 		// HasUsableKey included).
 		d := net.Dialer{Timeout: dialTimeout}
 		if conn, err := d.Dial("unix", sock); err == nil {
-			if derr := conn.SetDeadline(time.Now().Add(dialTimeout)); derr != nil {
-				reasons = append(reasons, "ssh-agent: "+derr.Error())
-				_ = conn.Close()
-			} else if more, err := agent.NewClient(conn).Signers(); err == nil {
-				// signers stay usable through the handshake; dialTimeout bounds that
-				if derr := conn.SetDeadline(time.Time{}); derr != nil {
-					reasons = append(reasons, "ssh-agent: "+derr.Error())
-					_ = conn.Close()
-				} else {
-					signers = append(signers, more...)
-					closeAgent = func() { _ = conn.Close() }
-				}
+			if more, err := agent.NewClient(agentConn{conn}).Signers(); err == nil {
+				signers = append(signers, more...)
+				closeAgent = func() { _ = conn.Close() }
 			} else {
 				reasons = append(reasons, "ssh-agent: "+err.Error())
 				_ = conn.Close()
@@ -304,6 +295,26 @@ func auth() (ssh.AuthMethod, func(), error) {
 	return ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
 		return signers, nil
 	}), closeAgent, nil
+}
+
+// agentConn gives each ssh-agent request dialTimeout: closing the SSH connection does not unblock
+// a handshake waiting for a signature. A failed read closes it, since a late reply would answer
+// the next request.
+type agentConn struct{ net.Conn }
+
+func (c agentConn) Write(p []byte) (int, error) {
+	if err := c.SetDeadline(time.Now().Add(dialTimeout)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Write(p)
+}
+
+func (c agentConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if err != nil {
+		_ = c.Close()
+	}
+	return n, err
 }
 
 // errHostKey marks a host key that is unknown or does not match known_hosts; never retried.
@@ -331,6 +342,21 @@ func pinnedHostKey(line string) (ssh.HostKeyCallback, []string, error) {
 	}, algos, nil
 }
 
+// certAlgos are the host certificate types a @cert-authority line can vouch for, whatever the
+// authority's own key type.
+var certAlgos = []string{ssh.CertAlgoED25519v01, ssh.CertAlgoECDSA256v01, ssh.CertAlgoECDSA384v01, ssh.CertAlgoECDSA521v01, ssh.CertAlgoRSASHA512v01, ssh.CertAlgoRSASHA256v01}
+
+// certAuthority reports whether k's known_hosts line is a @cert-authority one, which knownhosts
+// does not expose.
+func certAuthority(k knownhosts.KnownKey) bool {
+	b, err := os.ReadFile(k.Filename)
+	if err != nil {
+		return false
+	}
+	lines := bytes.Split(b, []byte("\n"))
+	return k.Line > 0 && k.Line <= len(lines) && bytes.HasPrefix(bytes.TrimSpace(lines[k.Line-1]), []byte("@cert-authority"))
+}
+
 // knownHosts verifies host keys against ~/.ssh/known_hosts like ssh (ssh-backend sessions only).
 // It also returns the key algorithms recorded for addr: x/crypto reports another offered key type
 // as a mismatch, so the handshake asks only for the recorded types, as OpenSSH does.
@@ -351,6 +377,10 @@ func knownHosts(addr string) (ssh.HostKeyCallback, []string, error) {
 	probe, _ := ssh.NewPublicKey(ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public())
 	if ke, ok := errors.AsType[*knownhosts.KeyError](cb(addr, &net.TCPAddr{}, probe)); ok {
 		for _, k := range ke.Want {
+			if certAuthority(k) {
+				algos = append(algos, certAlgos...)
+				continue
+			}
 			if k.Key.Type() == ssh.KeyAlgoRSA {
 				algos = append(algos, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256)
 			}
@@ -372,7 +402,7 @@ func knownHosts(addr string) (ssh.HostKeyCallback, []string, error) {
 
 // VM holds a live SSH connection to the session's machine. Concurrent and repeated Close calls are safe.
 type VM struct {
-	tc   io.Closer // the tailcat client the connection is carried in; nil for TransportSSH
+	tc   io.Closer // the tailcat client the connection is carried in; nil for transportSSH
 	ssh  *ssh.Client
 	done chan struct{}
 	// kaDone closes when the keepalive goroutine exits; nil on hand-built
@@ -455,6 +485,7 @@ func dial(ctx context.Context, s Conn, policy retry.Policy) (*VM, error) {
 		return nil, err
 	}
 	defer done() // agent signers need their connection until the handshake below finishes
+	defer context.AfterFunc(ctx, done)()
 	// Once, outside the retry loop: knownhosts.New re-reads and re-parses
 	// the whole ~/.ssh/known_hosts.
 	var hk ssh.HostKeyCallback
@@ -788,13 +819,14 @@ func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, st
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	s, err := v.ssh.NewSession()
-	if err != nil {
-		return err
-	}
-	defer s.Close()
+	// Before NewSession, which waits for the peer.
 	stop := context.AfterFunc(ctx, func() { v.Close() })
 	defer stop()
+	s, err := v.ssh.NewSession()
+	if err != nil {
+		return errors.Join(err, ctx.Err())
+	}
+	defer s.Close()
 	// The ssh copy stops reading on a write error, which leaves the command blocked on a full
 	// window and Run waiting for its exit status.
 	gate := &writeGate{failed: make(chan struct{})}
@@ -903,8 +935,9 @@ func (v *VM) LongOutputCtx(ctx context.Context, cmd string) (string, error) {
 }
 
 // UploadCtx writes r to path on the machine with the given mode, creating parent directories,
-// bounded by ctx and by uploadStall without progress. path may start with ~/; it is shell-quoted here (remote.Path), so callers
-// must pass the raw path, never a quoted one.
+// bounded by ctx and by uploadStall without progress. path may start with ~/; it is shell-quoted
+// here (remote.Path), so callers must pass the raw path, never a quoted one. When r's size is
+// known, a short upload never replaces path.
 func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.Reader) error {
 	watch, ctx := stall.New(ctx, uploadStall)
 	defer watch.Stop()
@@ -919,7 +952,11 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 		return err
 	}
 	tmp := remote.Path(rawTmp)
-	cmd := uploadCmd(q, tmp, mode)
+	size := readerSize(r)
+	if size >= 0 {
+		r = io.LimitReader(r, size) // a file growing meanwhile must still match
+	}
+	cmd := uploadCmd(q, tmp, mode, size)
 	budget := &byteBudget{}
 	budget.rem.Store(boundedRunBytes)
 	var errb bytes.Buffer
@@ -940,6 +977,25 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 	return nil
 }
 
+// readerSize is how many bytes r has left, or -1 if unknown.
+func readerSize(r io.Reader) int64 {
+	switch r := r.(type) {
+	case interface{ Len() int }:
+		return int64(r.Len())
+	case *os.File:
+		fi, err := r.Stat()
+		if err != nil || !fi.Mode().IsRegular() {
+			return -1
+		}
+		at, err := r.Seek(0, io.SeekCurrent)
+		if err != nil || at > fi.Size() {
+			return -1
+		}
+		return fi.Size() - at
+	}
+	return -1
+}
+
 // uploadCmd is the remote half of UploadCtx: stage to a unique temp,
 // chmod, fsync the temp, rename over the destination, then fsync the
 // destination directory, so the deploy key, microagent config, and binaries
@@ -948,8 +1004,13 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 // cross-filesystem (temp and destination are siblings, so mv should be
 // atomic; cp keeps the upload whole-or-fail on odd hosts). A host with no
 // sync mechanism fails the upload via the && chain instead of acking, and
-// the caller removes the temp.
-func uploadCmd(q, tmp string, mode os.FileMode) string {
+// the caller removes the temp. A size of 0 or more is checked before the
+// rename: cat sees a dropped connection as a normal end of input.
+func uploadCmd(q, tmp string, mode os.FileMode, size int64) string {
+	check := ""
+	if size >= 0 {
+		check = fmt.Sprintf(`{ [ "$(($(wc -c < %s)))" -eq %d ] || { echo "incomplete upload" >&2; false; }; } && `, tmp, size)
+	}
 	// Each sync is a fallback chain, since some shells lack sync(1) or
 	// reject a file operand: sync FILE, whole-system sync, python3 fsync,
 	// perl IO::Handle sync. The directory target is dirname of the
@@ -962,10 +1023,10 @@ func uploadCmd(q, tmp string, mode os.FileMode) string {
 	// the trap via $SORTIE_UPLOAD_TMP, never spliced into the trap string:
 	// it is quoted remote.Path output, so nesting it breaks the quoting. On
 	// success the temp is gone and the rm is a no-op.
-	return fmt.Sprintf(`SORTIE_UPLOAD_TMP=%[2]s && trap 'rm -f "$SORTIE_UPLOAD_TMP"' EXIT && umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[2]s && chmod %[3]o %[2]s && `+
+	return fmt.Sprintf(`SORTIE_UPLOAD_TMP=%[2]s && trap 'rm -f "$SORTIE_UPLOAD_TMP"' EXIT && umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[2]s && %[4]schmod %[3]o %[2]s && `+
 		`(sync %[2]s 2>/dev/null || sync 2>/dev/null || python3 -c "import os,sys; fd=os.open(sys.argv[1],os.O_RDONLY); os.fsync(fd); os.close(fd)" %[2]s || perl -e 'open(F, $ARGV[0]) or exit 1; F->sync()' %[2]s) && `+
 		`{ mv -f %[2]s %[1]s 2>/dev/null || cp %[2]s %[1]s; } && `+
-		`(sync "$(dirname %[1]s)" 2>/dev/null || sync 2>/dev/null || python3 -c "import os,sys; fd=os.open(sys.argv[1],os.O_RDONLY); os.fsync(fd); os.close(fd)" "$(dirname %[1]s)" || perl -e 'open(F, $ARGV[0]) or exit 1; F->sync()' "$(dirname %[1]s)")`, q, tmp, mode)
+		`(sync "$(dirname %[1]s)" 2>/dev/null || sync 2>/dev/null || python3 -c "import os,sys; fd=os.open(sys.argv[1],os.O_RDONLY); os.fsync(fd); os.close(fd)" "$(dirname %[1]s)" || perl -e 'open(F, $ARGV[0]) or exit 1; F->sync()' "$(dirname %[1]s)")`, q, tmp, mode, check)
 }
 
 // uploadTempPath returns a per-call unique sibling of path for UploadCtx's
@@ -1033,8 +1094,14 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 	if !term.IsTerminal(fd) {
 		return errors.New("stdin is not a terminal")
 	}
+	// Before NewSession and RequestPty, which wait for the peer.
+	stop := context.AfterFunc(ctx, func() { v.Close() })
+	defer stop()
 	s, err := v.ssh.NewSession()
 	if err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return errors.Join(err, cerr)
+		}
 		return fmt.Errorf("%w: %w", ErrLost, err)
 	}
 	defer s.Close()
@@ -1050,6 +1117,12 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 		termName = "xterm-256color"
 	}
 	if err := s.RequestPty(termName, h, w, ssh.TerminalModes{ssh.ECHO: 1}); err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return errors.Join(err, cerr)
+		}
+		if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
+			return fmt.Errorf("%w: %w", ErrLost, err)
+		}
 		return err
 	}
 	old, err := term.MakeRaw(fd)
@@ -1077,10 +1150,10 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 			}
 		}
 	}()
-	s.Stdin, s.Stdout, s.Stderr = os.Stdin, os.Stdout, os.Stderr
-	stop := context.AfterFunc(ctx, func() { v.Close() })
+	ended := make(chan struct{})
+	s.Stdin, s.Stdout, s.Stderr = terminalInput().reader(ended), os.Stdout, os.Stderr
 	err = s.Run(cmd)
-	stop()
+	close(ended)
 	if cerr := ctx.Err(); cerr != nil {
 		if err != nil {
 			return errors.Join(err, cerr)

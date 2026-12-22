@@ -456,11 +456,10 @@ func ValidLabel(s string) bool {
 	return ok && sessionName.MatchString(k) && v != "" && len(v) <= 256 && !textbound.HasControl(v) && utf8.ValidString(v)
 }
 
+// Named returns the session with this name, or nil. A corrupt session file is an error only when no
+// readable session has the name.
 func (st Store) Named(name string) (*Session, error) {
 	all, err := st.List()
-	if err != nil {
-		return nil, err
-	}
 	var found *Session
 	for _, s := range all {
 		if s.Name == name {
@@ -470,7 +469,10 @@ func (st Store) Named(name string) (*Session, error) {
 			found = s
 		}
 	}
-	return found, nil
+	if found != nil {
+		return found, nil
+	}
+	return nil, err
 }
 
 // ValidProviderName reports whether name is a valid sortie-provider-<name> suffix.
@@ -630,8 +632,21 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 	return nil
 }
 
-// Save writes s atomically, so a crash never leaves a half-written session behind.
+// corruptError marks one unreadable session file in List's joined error.
+type corruptError struct{ error }
+
+func (e corruptError) Unwrap() error { return e.error }
+
+// Save writes s atomically, so a crash never leaves a half-written session behind. Only Rename
+// changes a stored name: a launch still saving its own copy must not undo one.
 func (st Store) Save(s *Session) error {
+	if cur, err := st.Load(s.ID); err == nil {
+		s.Name = cur.Name
+	}
+	return st.replace(s)
+}
+
+func (st Store) replace(s *Session) error {
 	return st.save(s, func(tmp string) error { return os.Rename(tmp, st.path(s.ID)) })
 }
 
@@ -641,7 +656,7 @@ func (st Store) Save(s *Session) error {
 // saves for a claimed session use Save.
 func (st Store) SaveNew(s *Session) error {
 	return st.save(s, func(tmp string) error {
-		return st.claimName(s, func() error {
+		return st.claimName(s.ID, s.Name, func() error {
 			err := os.Link(tmp, st.path(s.ID))
 			if errors.Is(err, os.ErrExist) {
 				return ErrExists
@@ -651,18 +666,28 @@ func (st Store) SaveNew(s *Session) error {
 	})
 }
 
-func (st Store) claimName(s *Session, publish func() error) error {
-	if s.Name != "" {
-		lock := filepath.Join(st.Dir, ".name-"+s.Name)
-		if err := os.Mkdir(lock, 0700); err != nil {
-			return fmt.Errorf("lock session name: %w", err)
+// nameLockAge is far beyond the moment a name lock is held, so an older one belongs to a killed process.
+const nameLockAge = time.Minute
+
+func (st Store) claimName(id, name string, publish func() error) error {
+	if name != "" {
+		lock := filepath.Join(st.Dir, ".name-"+name)
+		err := os.Mkdir(lock, 0700)
+		if errors.Is(err, os.ErrExist) {
+			if fi, serr := os.Lstat(lock); serr == nil && time.Since(fi.ModTime()) > nameLockAge {
+				_ = os.Remove(lock)
+				err = os.Mkdir(lock, 0700)
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("lock session name: %w", textbound.RedactFSErr(err))
 		}
 		defer os.Remove(lock)
-		existing, err := st.Named(s.Name)
-		if err != nil {
+		existing, err := st.Named(name)
+		if err != nil && !errors.As(err, new(corruptError)) {
 			return err
 		}
-		if existing != nil && existing.ID != s.ID {
+		if existing != nil && existing.ID != id {
 			return errors.New("session name already in use")
 		}
 	}
@@ -673,12 +698,17 @@ func (st Store) Rename(id, name string) error {
 	if !ValidName(name) {
 		return errors.New("invalid session name")
 	}
-	s, err := st.Load(id)
-	if err != nil {
-		return err
+	if !st.Exists(id) {
+		return NotFoundError{"no session " + id}
 	}
-	s.Name = name
-	return st.claimName(s, func() error { return st.Save(s) })
+	return st.claimName(id, name, func() error {
+		s, err := st.Load(id)
+		if err != nil {
+			return err
+		}
+		s.Name = name
+		return st.replace(s)
+	})
 }
 
 // Remove deletes the session file; a missing file is not an error.
@@ -819,7 +849,7 @@ func (st Store) List() ([]*Session, error) {
 			if errors.As(err, new(NotFoundError)) {
 				continue // removed by another sortie process since ReadDir
 			}
-			corrupt = append(corrupt, err)
+			corrupt = append(corrupt, corruptError{err})
 			continue
 		}
 		out = append(out, s)

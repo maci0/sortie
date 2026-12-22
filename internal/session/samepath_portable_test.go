@@ -111,9 +111,9 @@ func TestSamePathGonePathsNeverCaseFold(t *testing.T) {
 func TestDefaultStoreNoHomeNotCwdRelative(t *testing.T) {
 	t.Setenv("HOME", "")
 	t.Setenv("XDG_STATE_HOME", "")
-	// os.UserHomeDir may still resolve via passwd; only assert when it cannot.
+	// Some platforms have a home without HOME.
 	if _, err := textbound.HomeDir(); err == nil {
-		t.Skip("passwd home available; empty-HOME fallback not exercised")
+		t.Skip("home available without HOME; fallback not exercised")
 	}
 	dir := DefaultStore().Dir
 	if !filepath.IsAbs(dir) {

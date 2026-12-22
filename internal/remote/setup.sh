@@ -84,10 +84,11 @@ if [ ! -d "$WORKDIR/.git" ]; then
       mv -T "$clone_tmp/repo/.git" "$WORKDIR/.git" 2>/dev/null || return 0
       [ -e "$WORKDIR/.git/$marker" ] || return 0
       for entry in "$clone_tmp"/repo/* "$clone_tmp"/repo/.[!.]* "$clone_tmp"/repo/..?*; do
-        [ -e "$entry" ] || continue
+        # -L: a link moved before its target, or a broken one, fails -e.
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
         [ -e "$WORKDIR/.git/$marker" ] || return 0
         dest="$WORKDIR/$(basename "$entry")"
-        mv -T "$entry" "$dest" 2>/dev/null || [ -e "$dest" ]
+        mv -T "$entry" "$dest" 2>/dev/null || [ -e "$dest" ] || [ -L "$dest" ]
       done
       rm -f "$WORKDIR/.git/$marker"
     }

@@ -26,6 +26,13 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - Stream `job logs` without a time limit and list jobs with thousands of allocations. Ride out short Nomad outages in `job wait` and worker registration.
 - Start restart and publish monitors for rolling replacements. Hold a reconciled slot while its restart monitor is running, and probe slots concurrently.
 - Let Ctrl-C end the wait for the managed Nomad or update lock. Check fleet uploads without reading every file twice.
+- Keep the previous remote file when an upload is cut short.
+- Keep the first input typed after `attach` reconnects. Let Ctrl-C end a wait for a silent SSH server or an ssh-agent key that needs a touch.
+- Accept servers trusted through a `@cert-authority` line in `known_hosts`.
+- Refuse to launch when `origin` lacks the branch's commits, even if another remote has them.
+- Copy repository symlinks such as `CLAUDE.md` into the machine's checkout whatever their target. Skip the Node download when the pinned version is installed.
+- Keep a `rename` made during a launch. Launch named sessions beside a corrupt session file and after a killed launch left its name lock.
+- Stop `sortie-git-safe.sh` from running pager and signature programs named by the repository.
 
 ### Documentation
 

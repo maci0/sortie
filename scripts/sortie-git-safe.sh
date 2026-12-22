@@ -3,7 +3,8 @@
 # prefix, so a crafted .git/config in an untrusted checkout cannot execute
 # code while you inspect it (core.fsmonitor off, pager cat, hooks /dev/null,
 # sshCommand batch-mode ssh, credential helper cleared, protocol.allow=user,
-# diff.external cleared, attributes file /dev/null), plus pins for every
+# diff.external cleared, attributes file /dev/null, git's own signature
+# programs), plus pins for every
 # filter/textconv/merge driver the repo config names (clean/smudge/textconv
 # to cat, process/external-command/merge drivers emptied). Same policy as
 # internal/gitrepo applies to the tool's own git calls.
@@ -161,4 +162,7 @@ case $sub in
     ;;
   *) ;;
 esac
-exec "$real_git" -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c "core.attributesFile=$devnull" "$@"
+# GIT_PAGER also beats pager.<command>, which core.pager does not. The gpg programs are git's own
+# defaults: a format with %G? or log.showSignature runs whatever the repo names.
+export GIT_PAGER=cat
+exec "$real_git" -c gpg.program=gpg -c gpg.openpgp.program=gpg -c gpg.x509.program=gpgsm -c gpg.ssh.program=ssh-keygen -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c "core.attributesFile=$devnull" "$@"

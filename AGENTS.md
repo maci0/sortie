@@ -34,10 +34,10 @@ Touching any Markdown file, comment or docstring means reviewing the whole file 
 Update help, README usage and schema in the same change as each new command or flag.
 
 - In `internal/cli/cli.go`, give each top-level command one summary line in `usage`. Only per-command `fs.Usage` and `cmdUsage` describe flags.
-- Use the `setUsage` FlagSet for `wait`, `rm` and `update` (`internal/cli/cmds.go`, `internal/cli/update.go`). For hand-parsed `up` and `doctor` (no FlagSet) and flagless commands, use `cmdUsage[cmd]` in `internal/cli/cli.go` (`upUsage` for `up`).
-- Route `help CMD` through `cmdUsage` or the `wait`/`rm`/`update` switch for FlagSet owners.
+- Use the `setUsage` FlagSet for `logs`, `wait`, `rm` and `update` (`internal/cli/cmds.go`, `internal/cli/update.go`) and for `stats` and the `compose` subcommands that own flags. For hand-parsed `run` and `doctor` (no FlagSet) and flagless commands, use `cmdUsage[cmd]` in `internal/cli/cli.go`.
+- Route `help CMD` through `cmdUsage` or the `logs`/`wait`/`rm`/`update` switch for FlagSet owners.
 - In `schemaCommands` (`internal/cli/schema.go`), include args, `output_fields` matching `-o json`, error kinds and effects. `TestSchemaEntries` and `TestJSONOutputMatchesSchema` check both directions. Register new error kinds in `errorKinds` (`internal/cli/output.go`).
-- Add `profile_NAME.sh` or `.py` in `internal/remote`. `remote.Profiles` exposes them in `--profile` and `up --help`. Add a README Profiles row. Register keys whose absence causes script exit 2 in `profileEnvs` (`internal/cli/profile.go`) to fail before provisioning.
+- Add `profile_NAME.sh` or `.py` in `internal/remote`. `remote.Profiles` exposes them in `--profile` and `run --help`. Add a README Profiles row. Register keys whose absence causes script exit 2 in `profileEnvs` (`internal/cli/profile.go`) to fail before provisioning.
 
 ### Secrets and remote commands
 

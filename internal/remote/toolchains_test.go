@@ -165,3 +165,18 @@ func TestBunPin(t *testing.T) {
 		}
 	}
 }
+
+func TestToolchainsKeepsPinnedNode(t *testing.T) {
+	t.Parallel()
+	for version, want := range map[string]bool{"v22.11.0": false, "v20.0.0": true} {
+		home, dir, path := toolchainsEnv(t, map[string]string{".nvmrc": "v22.11.0\n"}, map[string]string{
+			"node": "#!/bin/sh\necho " + version + "\n",
+			"curl": "#!/bin/sh\necho \"$@\" >> \"$HOME/downloads\"\nexit 1\n",
+		})
+		out, err := runToolchains(t, home, dir, path)
+		_, statErr := os.Stat(filepath.Join(home, "downloads"))
+		if downloaded := statErr == nil; downloaded != want || (err != nil) != want {
+			t.Errorf("node %s: downloaded = %v, %v\n%s", version, downloaded, err, out)
+		}
+	}
+}

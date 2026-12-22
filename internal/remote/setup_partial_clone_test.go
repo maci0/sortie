@@ -42,6 +42,11 @@ case "$1" in
       exit 128
     fi
     mkdir -p "$last/.git"
+    echo rules > "$last/ZRULES.md"
+    ln -s ZRULES.md "$last/CLAUDE.md"
+    echo rules > "$last/AGENTS.md"
+    ln -s AGENTS.md "$last/GEMINI.md"
+    ln -s missing "$last/broken"
     exit 0 ;;
   remote)
     if [ "$2" = get-url ]; then echo "https://github.com/o/r.git"; fi
@@ -69,6 +74,12 @@ esac
 	}
 	if _, serr := os.Stat(filepath.Join(work, ".git")); serr != nil {
 		t.Fatalf("rerun did not produce a checkout (.git missing): %v", serr)
+	}
+	// Links move whether their target moved first, moves later or never existed.
+	for link, target := range map[string]string{"CLAUDE.md": "ZRULES.md", "GEMINI.md": "AGENTS.md", "broken": "missing"} {
+		if got, err := os.Readlink(filepath.Join(work, link)); err != nil || got != target {
+			t.Errorf("symlink %s = %q, %v", link, got, err)
+		}
 	}
 	b, _ := os.ReadFile(stubLog)
 	if !strings.Contains(string(b), "clone") {
