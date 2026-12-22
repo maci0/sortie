@@ -167,6 +167,9 @@ func TestBunPin(t *testing.T) {
 }
 
 func TestToolchainsKeepsPinnedNode(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("toolchains.sh runs only on Linux x86_64")
+	}
 	t.Parallel()
 	for version, want := range map[string]bool{"v22.11.0": false, "v20.0.0": true} {
 		home, dir, path := toolchainsEnv(t, map[string]string{".nvmrc": "v22.11.0\n"}, map[string]string{
