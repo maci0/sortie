@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -64,7 +65,7 @@ func TestMonitorHoldsTimedOutSessionUntilTTL(t *testing.T) {
 func TestForegroundTimeoutHandsTTLToMonitor(t *testing.T) {
 	old := monitorExe
 	t.Cleanup(func() { monitorExe = old })
-	monitorExe = func() (string, error) { return "/bin/true", nil }
+	monitorExe = func() (string, error) { return exec.LookPath("true") }
 	for _, tc := range []struct {
 		name  string
 		flags runFlags

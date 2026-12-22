@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -81,7 +82,7 @@ func TestComposeRollingReadiness(t *testing.T) {
 	write("sortie.yaml", strings.Replace(string(body), "    replicas: 2", "    replicas: 2\n    restart: on-failure", 1))
 	oldExe := monitorExe
 	t.Cleanup(func() { monitorExe = oldExe })
-	monitorExe = func() (string, error) { return "/bin/true", nil }
+	monitorExe = func() (string, error) { return exec.LookPath("true") }
 	run("", "--yes")
 	if strings.Count(f.out.String(), "replacement ready, removed predecessor") != 2 || f.app.Store.Exists(first.ID) || f.app.Store.Exists(second.ID) {
 		t.Fatalf("rolling update: %s", f.out)
