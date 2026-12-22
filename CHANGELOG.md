@@ -4,6 +4,10 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ## Unreleased
 
+### Breaking
+
+- Remove a session at its `--ttl` even when an earlier `--timeout` stopped the workload. Such sessions were kept indefinitely. Removal still refuses unsaved work, and a foreground run with `--download` keeps its session.
+
 ### Fixed
 
 - Stop uploads (`cp`, `sync`, `run --upload`, launch files) only after two minutes without progress. The former limit ended any upload at two minutes in total.
@@ -11,12 +15,12 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - Keep an SSH connection while the machine still sends data. A slow link carrying a large transfer delayed keepalive replies and could be closed as dead.
 - End `pull`, release downloads and the managed Nomad download for lack of progress, not total time. Allow `pull` 15 minutes to fetch a large bundle into the local repository, up from one.
 - Apply the documented startup limit to setup scripts, clones, profile launch and rolling replacements. Shorter hidden limits (15 and 30 minutes) ended slow setups early. Removing a replaced session no longer stops at five minutes.
-- Let toolchain, k0s, Nomad, Paseo and runner downloads on the machine continue on slow links. Each stops after 60 seconds below 1 KiB/s.
+- Let toolchain, k0s, Nomad, Paseo, runner, Tailcat and Tailscale downloads on the machine continue on slow links. Each stops after 60 seconds below 1 KiB/s.
 - Accept any amount of provider diagnostic output, keep its last line in errors and tolerate background processes that outlive the provider.
 - Release the budget reservation when a provider, Antigravity or a logged-out Grok launch fails before creation. Finish checking a lost Grok launch reply after Ctrl-C and name the agent when the result is unknown.
-- Use the proxy environment variables for GitHub, ntfy and Grok requests. Retry GitHub rate limits.
-- Let Ctrl-C end the wait for another launch's Antigravity trust or Grok environment lock. Keep cached releases that the running command still needs.
-- Check detached commits and every stash before `rm` clears a checkout. `pull` now saves both, and never overwrites a branch named `wip`.
+- Use the proxy environment variables for GitHub, ntfy and Grok requests. Retry GitHub rate limits, and poll a Git ref rendezvous less often as the wait grows.
+- Let Ctrl-C end the wait for another launch's Antigravity trust or Grok environment lock. Keep cached releases fetched within a day, which this or another launch may still need.
+- Check detached commits, every stash and linked worktrees before `rm` clears a checkout. `pull` now saves them, and never overwrites a branch named `wip`.
 - Save pulled refs durably from a linked worktree. Keep hard-linked files in directory downloads.
 - Report a full local disk during a download at once instead of waiting for the remote command. Remove remote temporary files after an interrupted `cp` or `sync`.
 - Keep `wait` running through SSH outages shorter than five minutes. A `--timeout` or TTL is now the only limit while it applies.
@@ -25,7 +29,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - Retry a monitor's failed stop or removal for about two hours. Previously one unreachable moment left the workload running past its deadline.
 - Stream `job logs` without a time limit and list jobs with thousands of allocations. Ride out short Nomad outages in `job wait` and worker registration.
 - Start restart and publish monitors for rolling replacements. Hold a reconciled slot while its restart monitor is running, and probe slots concurrently.
-- Let Ctrl-C end the wait for the managed Nomad or update lock. Check fleet uploads without reading every file twice.
+- Let Ctrl-C end the wait for the managed Nomad or update lock. Check fleet uploads without reading every file twice. Release the Nomad lock before `job` and `node` print.
 - Keep the previous remote file when an upload is cut short.
 - Keep the first input typed after `attach` reconnects. Let Ctrl-C end a wait for a silent SSH server or an ssh-agent key that needs a touch.
 - Accept servers trusted through a `@cert-authority` line in `known_hosts`.

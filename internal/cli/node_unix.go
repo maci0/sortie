@@ -17,8 +17,8 @@ func (a *App) managedNode(ctx context.Context, action string, args []string) err
 	if err != nil {
 		return err
 	}
-	defer unlock()
 	result, err := nomadNodeOperation(ctx, client, action, first(args))
+	unlock() // before printing: a blocked pipe must not hold the lock
 	if err != nil {
 		return err
 	}

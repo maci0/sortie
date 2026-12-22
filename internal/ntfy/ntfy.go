@@ -114,6 +114,9 @@ type Client struct {
 	HTTP *http.Client
 	// PollEvery overrides the poll interval; zero uses pollEvery (5s). Tests set it small.
 	PollEvery time.Duration
+	// PollMax, above the interval, slows a long wait: each pause is then a tenth of the time
+	// already waited, up to PollMax. Zero keeps a fixed interval.
+	PollMax time.Duration
 	// Sleep waits between polls; nil uses a real timer. A simulator sets it
 	// to advance virtual time; like the real timer, it returns ctx.Err()
 	// when ctx ends.
@@ -191,7 +194,7 @@ func (c *Client) WaitWith(ctx context.Context, poll func(context.Context) (strin
 	}
 	var lastErr error
 	var empty, failed int
-	var elapsed time.Duration // virtual time spent waiting (Sleep-injected mode)
+	var elapsed time.Duration // sum of the waits
 	timeoutErr := func() (string, error) {
 		if parent.Err() == context.DeadlineExceeded {
 			// Avoid including poll URLs, topics or peer-controlled response bodies.
@@ -227,7 +230,7 @@ func (c *Client) WaitWith(ctx context.Context, poll func(context.Context) (strin
 			// server), like the github/grok clients' Permanent: return now.
 			return "", err
 		}
-		wait := every
+		wait := max(every, min(elapsed/10, c.PollMax))
 		if err == nil {
 			empty++
 		} else {

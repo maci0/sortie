@@ -178,7 +178,7 @@ PROFILE              see sortie profiles for built-ins and required environment 
 --restart=POLICY     no (default) or on-failure for a detached script
 --supervise          monitor one detached workload locally (Unix)
 -p, --publish=L:R    forward local loopback L to remote loopback R while waiting
---timeout=DUR        stop a workload after DUR, keeping the session
+--timeout=DUR        stop a workload after DUR, keeping the session until any --ttl
 --ttl=DUR            request safe cleanup at completion or lifetime limit
 --rm                 request safe removal after a foreground workload finishes
 --dry-run            print a plan without provisioning

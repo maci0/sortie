@@ -36,3 +36,23 @@ func TestWaitAddressVirtualSleep(t *testing.T) {
 		t.Errorf("waits = %v, want [1h0m0s]", waits)
 	}
 }
+
+// With PollMax set, a long wait polls less often, and never slower than PollMax.
+func TestWaitWithSlowsLongWait(t *testing.T) {
+	t.Parallel()
+	var waits []time.Duration
+	c := &Client{PollEvery: 5 * time.Second, PollMax: 30 * time.Second,
+		Sleep: func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }}
+	empty := func(context.Context) (string, error) { return "", nil }
+	if _, err := c.WaitWith(t.Context(), empty, 30*time.Minute, func() error { return nil }); err == nil {
+		t.Fatal("no timeout")
+	}
+	if waits[0] != 5*time.Second || waits[len(waits)-1] != 30*time.Second || len(waits) > 100 {
+		t.Errorf("%d waits from %s to %s", len(waits), waits[0], waits[len(waits)-1])
+	}
+	for i := 1; i < len(waits); i++ {
+		if waits[i] < waits[i-1] {
+			t.Fatalf("wait %d shrank from %s to %s", i, waits[i-1], waits[i])
+		}
+	}
+}

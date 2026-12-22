@@ -320,13 +320,13 @@ func tailscaleURL() string {
 
 // fetchCmd copies the cached tarball for url to dst, else downloads it.
 func fetchCmd(url, dst string) string {
-	return `{ cp ` + downloadCache + `/` + path.Base(url) + ` ` + dst + ` 2>/dev/null || curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 120 -o ` + dst + ` ` + url + `; }`
+	return `{ cp ` + downloadCache + `/` + path.Base(url) + ` ` + dst + ` 2>/dev/null || curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o ` + dst + ` ` + url + `; }`
 }
 
 // prefetchCmd fills downloadCache during a Build. A failure only costs the boot a download.
 func prefetchCmd() string {
 	dl := func(url string) string {
-		return `curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 120 -o ` + downloadCache + `/` + path.Base(url) + ` ` + url
+		return `curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o ` + downloadCache + `/` + path.Base(url) + ` ` + url
 	}
 	return `{ mkdir -p ` + downloadCache + ` && ` + dl(tailcatURL()) + ` && ` + dl(tailscaleURL()) + `; } || true`
 }

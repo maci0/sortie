@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/maci0/sortie/internal/retry"
 )
@@ -31,8 +32,8 @@ func TestRateLimited403Retries(t *testing.T) {
 	}
 }
 
-// A fleet fetches every pinned version before it uploads the first.
-func TestPruneKeepsVersionsFetchedByThisProcess(t *testing.T) {
+// A fleet fetches every pinned version before it uploads the first, and other processes share the cache.
+func TestPruneKeepsRecentlyFetchedVersions(t *testing.T) {
 	root := t.TempDir()
 	mkdir := func(tag string) {
 		t.Helper()
@@ -41,6 +42,10 @@ func TestPruneKeepsVersionsFetchedByThisProcess(t *testing.T) {
 		}
 	}
 	mkdir("v0.1.0")
+	old := time.Now().Add(-2 * releaseInUse)
+	if err := os.Chtimes(filepath.Join(root, "v0.1.0"), old, old); err != nil {
+		t.Fatal(err)
+	}
 	for _, tag := range []string{"v1.0.0", "v2.0.0", "v3.0.0"} {
 		mkdir(tag)
 		pruneReleaseCache(root, tag)

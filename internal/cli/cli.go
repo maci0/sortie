@@ -185,7 +185,8 @@ These limits end at readiness and do not limit the workload or attached session.
   --restart=POLICY     no (default) or on-failure for a detached script
   --supervise          monitor one detached workload locally (Unix)
   -p, --publish=L:R    forward local loopback port L to remote R while waiting
-  --ttl=DUR            deadline from launch, request safe removal on expiry
+  --ttl=DUR            deadline from launch, request safe removal on expiry,
+                       also after an earlier --timeout
   --timeout=DUR        wait at most DUR for the workload, then request a stop
   --rm                 wait and remove after completion and successful downloads
   --dry-run            preview the launch without contacting a provider

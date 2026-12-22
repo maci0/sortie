@@ -47,3 +47,26 @@ func TestFetchLatestPrunesStaleCacheTags(t *testing.T) {
 		t.Errorf("newest other tag pruned: %v", err)
 	}
 }
+
+// A cached version is in use again once fetched, however old its download is.
+func TestFetchRefreshesCachedVersion(t *testing.T) {
+	content := []byte("fake-binary")
+	const tag = "v2.0.0"
+	srv := releaseServer(t, Gauntlet, tag, content, sha256Hex(content), nil, nil)
+	c := tlsTestClient(srv, "")
+	cache := t.TempDir()
+	path, _, _, err := c.FetchLatest(t.Context(), Gauntlet, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * releaseInUse)
+	if err := os.Chtimes(filepath.Dir(path), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := c.FetchLatest(t.Context(), Gauntlet, cache); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(filepath.Dir(path)); err != nil || time.Since(fi.ModTime()) > releaseInUse {
+		t.Errorf("cached version still looks unused: %v, %v", fi.ModTime(), err)
+	}
+}

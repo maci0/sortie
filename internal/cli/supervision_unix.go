@@ -128,6 +128,7 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 			return 1
 		}
 	}
+	held := false // stopped at Deadline, waiting for Expires
 	for ctx.Err() == nil && matches() {
 		s, err := a.Store.Load(id)
 		var missing session.NotFoundError
@@ -141,6 +142,14 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 			if ctx.Err() != nil {
 				return 1
 			}
+			if !held && !p.Expires.IsZero() {
+				expiry, end := context.WithDeadline(ctx, p.Expires)
+				defer end() // reached once
+				wait, held = expiry, true
+				a.monitorRetry(expiry, matches, func() error { return a.control(expiry, s, "stop") })
+				a.record(s, "timed_out", nil)
+				continue
+			}
 			// Removal stops the workload too, so an expired machine need not stop cleanly first.
 			stop := func() error { return a.control(ctx, s, "stop") }
 			if p.Remove {
@@ -148,14 +157,19 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 			} else if !a.monitorRetry(ctx, matches, stop) {
 				return 1
 			}
-			a.record(s, "timed_out", nil)
+			if !held {
+				a.record(s, "timed_out", nil)
+			}
+		} else if held {
+			_ = a.sleep(wait, time.Minute)
+			continue
 		} else {
 			if forwarding == nil && p.Publish != "" {
 				forwarding = make(chan struct{})
-				go func() {
+				go func(ctx context.Context) {
 					defer close(forwarding)
-					_ = a.forwardPort(wait, s, l, r, true)
-				}()
+					_ = a.forwardPort(ctx, s, l, r, true)
+				}(wait)
 			}
 			state, err := runState(wait, s)
 			code, codeErr := strconv.Atoi(strings.TrimPrefix(state, "exited "))

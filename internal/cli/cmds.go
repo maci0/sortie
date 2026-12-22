@@ -530,8 +530,17 @@ func dropPulledRefs(ctx context.Context, s *session.Session) error {
 // stashesCmd sets $stashes to the commit of every stash entry, one per line.
 const stashesCmd = `{ stashes=$(git log -g --format=%H refs/stash -- 2>/dev/null); [ -n "$stashes" ] || stashes=$(git rev-parse -q --verify refs/stash); true; }`
 
+// linkedCmd runs body for every linked worktree, after worktreeCmd in the same shell, with $w its
+// path, $g its git directory, $t the tree of everything in it and $h its HEAD commit ("" if unborn).
+func linkedCmd(body string) string {
+	return `top=$(git rev-parse --show-toplevel) && git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r w; do ` +
+		`if [ "$w" != "$top" ] && [ -e "$w/.git" ]; then rm -f "$WIP_IDX"; g=$(git -C "$w" rev-parse --absolute-git-dir) || exit 1; cp "$g/index" "$WIP_IDX" 2>/dev/null; ` +
+		`GIT_INDEX_FILE="$WIP_IDX" git -C "$w" add -A && t=$(GIT_INDEX_FILE="$WIP_IDX" git -C "$w" write-tree) || exit 1; ` +
+		`h=$(git -C "$w" rev-parse -q --verify HEAD); ` + body + `; fi; done`
+}
+
 // pull copies the commits made on the machine since the run started (plus a
-// detached HEAD, stashes and uncommitted work, snapshotted under refs/sortie/) into the local repo as
+// detached HEAD, stashes, uncommitted work and linked worktrees, snapshotted under refs/sortie/) into the local repo as
 // refs/remotes/sortie-ID/*, via a git bundle streamed over SSH, with no GitHub push.
 func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if !s.Gauntlet() {
@@ -563,12 +572,17 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	//
 	// Fetch maps branches and snapshots into one namespace, so $p keeps the snapshots clear
 	// of branches with their names.
-	cmd := worktreeCmd(s) + ` && p= && while [ -n "$(git for-each-ref "refs/heads/${p}wip" "refs/heads/${p}detached" "refs/heads/${p}stash")" ]; do p="sortie-$p"; done && ` +
+	snapshot := func(args string) string {
+		return `$(GIT_COMMITTER_DATE='1970-01-01T00:00:00Z' GIT_AUTHOR_DATE='1970-01-01T00:00:00Z' git -c user.name=sortie -c user.email=sortie@invalid commit-tree "$t" ` + args + ` -m 'uncommitted work on the machine')`
+	}
+	cmd := worktreeCmd(s) + ` && p= && while [ -n "$(git for-each-ref "refs/heads/${p}wip" "refs/heads/${p}detached" "refs/heads/${p}stash" "refs/heads/${p}worktree")" ]; do p="sortie-$p"; done && ` +
 		`git for-each-ref --format='delete %(refname)' refs/sortie/ | git update-ref --stdin && ` +
 		stashesCmd + ` && printf '%s\n' "$stashes" | { n=0; while read -r c; do if [ -n "$c" ]; then git update-ref "refs/sortie/${p}stash/$n" "$c" || exit 1; n=$((n+1)); fi; done; } && ` +
 		`{ git symbolic-ref -q HEAD >/dev/null || git update-ref "refs/sortie/${p}detached" HEAD; } && ` +
 		`if [ "$t" != "$(git rev-parse 'HEAD^{tree}')" ]; then ` +
-		`git update-ref "refs/sortie/${p}wip" "$(GIT_COMMITTER_DATE='1970-01-01T00:00:00Z' GIT_AUTHOR_DATE='1970-01-01T00:00:00Z' git -c user.name=sortie -c user.email=sortie@invalid commit-tree "$t" -p HEAD -m 'uncommitted work on the machine')"; fi && git bundle create - --branches --glob='refs/sortie/*' ^` + remote.Quote(s.Base)
+		`git update-ref "refs/sortie/${p}wip" "` + snapshot("-p HEAD") + `"; fi && ` +
+		linkedCmd(`if [ "$t" = "$(git -C "$w" rev-parse -q --verify 'HEAD^{tree}')" ]; then if git -C "$w" symbolic-ref -q HEAD >/dev/null; then c=; else c=$h; fi; elif [ -n "$h" ]; then c=`+snapshot(`-p "$h"`)+` || exit 1; else c=`+snapshot("")+` || exit 1; fi; `+
+			`[ -z "$c" ] || git update-ref "refs/sortie/${p}worktree/${g##*/}" "$c" || exit 1`) + ` && git bundle create - --branches --glob='refs/sortie/*' ^` + remote.Quote(s.Base)
 	// The bundle streams to the temp file, capped at maxBundleBytes; ErrOverflow fails pull.
 	bundleW := textbound.NewBoundedWriter(f, maxBundleBytes)
 	watch, pullCtx := stall.New(ctx, pullTimeout)
@@ -1620,11 +1634,13 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 	if !s.Gauntlet() { // a script profile has no checkout to check
 		return v.RunCtx(ctx, removeSessionCmd(s, cloud), nil, nil, nil)
 	}
+	// git log --stdin stops at a blank line, which $stashes is when empty, so it comes last.
 	// -n maxDrainCheckLines+1 bounds the transfer; the extra line proves the
 	// listing exceeded the cap.
-	out, checkErr := v.LongOutputCtx(ctx, worktreeCmd(s)+` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; `+
-		stashesCmd+` && printf '%s\n' "$stashes" | `+
-		fmt.Sprintf("git log -n %d --format='%%H %%s' --stdin HEAD --branches --not --remotes; }", maxDrainCheckLines+1))
+	out, checkErr := v.LongOutputCtx(ctx, worktreeCmd(s)+` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; } && `+
+		linkedCmd(`[ "$t" = "$(git -C "$w" rev-parse -q --verify 'HEAD^{tree}')" ] || echo "$t uncommitted changes"`)+` && `+
+		stashesCmd+` && { git worktree list --porcelain | sed -n '/^HEAD 0*$/d; s/^HEAD //p'; printf '%s\n' "$stashes"; } | `+
+		fmt.Sprintf("git log -n %d --format='%%H %%s' --stdin HEAD --branches --not --remotes", maxDrainCheckLines+1))
 	// Over the cap is a failed check (.dropped records "unchecked:").
 	if checkErr == nil && out != "" && workCheckLines(out) > maxDrainCheckLines {
 		checkErr = fmt.Errorf("machine work check lists more than %d lines", maxDrainCheckLines)
@@ -1663,13 +1679,15 @@ func isObjectID(sha string) bool {
 }
 
 // workCheckLines counts the commits in rm's work check: one line each, less the
-// "<tree> uncommitted changes" marker worktreeCmd echoes when the worktree differs
-// from HEAD. Counting the marker would fail a complete listing that reaches the
+// "<tree> uncommitted changes" marker of each worktree that differs from its
+// HEAD. Counting the markers would fail a complete listing that reaches the
 // cap, losing the SHA evidence to "unchecked:".
 func workCheckLines(out string) int {
 	n := strings.Count(out, "\n") + 1 // OutputCtx trims one trailing newline
-	first, _, _ := strings.Cut(out, "\n")
-	if sha, rest, ok := strings.Cut(first, " "); ok && rest == "uncommitted changes" && isObjectID(sha) {
+	for line := range strings.SplitSeq(out, "\n") {
+		if sha, rest, ok := strings.Cut(line, " "); !ok || rest != "uncommitted changes" || !isObjectID(sha) {
+			break // the markers come first
+		}
 		n--
 	}
 	return n

@@ -76,36 +76,41 @@ func (a *App) managedJob(ctx context.Context, action string, args []string) erro
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	result, err := nomadJobOperation(ctx, client, action, args)
+	unlock() // before printing: a blocked pipe must not hold the lock
+	if err != nil {
+		return err
+	}
+	return a.printJobResult(result)
+}
+
+func nomadJobOperation(ctx context.Context, client *http.Client, action string, args []string) (jobResult, error) {
 	switch action {
 	case "run":
 		id, eval, err := registerNomadJob(ctx, client, args[0])
-		if err != nil {
-			return err
-		}
 		status := "submitted"
-		return a.printJobResult(jobResult{ID: &id, Status: &status, Evaluation: &eval})
+		return jobResult{ID: &id, Status: &status, Evaluation: &eval}, err
 	case "ls":
 		jobs := []nomadJobRow{}
 		if err := nomadReadAPI(ctx, client, "jobs"+nomadDefaultNamespace, &jobs); err != nil {
-			return err
+			return jobResult{}, err
 		}
 		if jobs == nil {
 			jobs = []nomadJobRow{}
 		}
-		return a.printJobResult(jobResult{Jobs: jobs})
+		return jobResult{Jobs: jobs}, nil
 	case "stop":
 		id, status := args[0], "stopped"
 		if _, err := readNomadJob(ctx, client, id); err != nil {
-			return err
+			return jobResult{}, err
 		}
 		var response struct{ EvalID string }
 		if err := nomadAPI(ctx, client, http.MethodDelete, "job/"+id+nomadDefaultNamespace, nil, &response); err != nil {
-			return err
+			return jobResult{}, err
 		}
-		return a.printJobResult(jobResult{ID: &id, Status: &status, Evaluation: &response.EvalID})
+		return jobResult{ID: &id, Status: &status, Evaluation: &response.EvalID}, nil
 	}
-	return usageErrf("unknown job operation")
+	return jobResult{}, usageErrf("unknown job operation")
 }
 
 func (a *App) printJobResult(result jobResult) error {

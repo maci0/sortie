@@ -10,7 +10,7 @@ import (
 func TestPruneReleaseCacheKeepsTwoNewest(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	now := time.Now()
+	now := time.Now().Add(-2 * releaseInUse)
 	tags := []string{"v1", "v2", "v3", "v4"}
 	for i, tag := range tags {
 		dir := filepath.Join(root, tag)

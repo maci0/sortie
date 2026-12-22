@@ -261,3 +261,63 @@ func TestCleanupRedialsClosedConnection(t *testing.T) {
 		t.Error("file left behind")
 	}
 }
+
+// Work in linked worktrees, wherever they are, is refused by plain rm and saved by pull.
+func TestLinkedWorktreeWorkIsSalvaged(t *testing.T) {
+	f := newFixture(t)
+	repo := filepath.Join(f.remoteD, "repo")
+	git(t, repo, "push", "-q", "origin", "HEAD:main")
+	git(t, repo, "fetch", "-q", "origin")
+	git(t, f.local, "fetch", "-q", "origin")
+	outside := filepath.Join(t.TempDir(), "it's here", "topic-tree")
+	detached := filepath.Join(f.remoteD, "detached")
+	gone := filepath.Join(f.remoteD, "gone")
+	git(t, repo, "worktree", "add", "-q", "-b", "topic", outside)
+	git(t, repo, "worktree", "add", "-q", "--detach", detached)
+	git(t, repo, "worktree", "add", "-q", "--detach", gone)
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "draft"), []byte("dirty"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(when string) {
+		t.Helper()
+		if err := f.run("rm", f.s.ID); err == nil || !strings.Contains(err.Error(), "1 line(s) of work that is neither on GitHub nor pulled") {
+			t.Fatalf("rm with %s = %v, want a refusal", when, err)
+		}
+	}
+	refused("uncommitted work")
+	if err := os.Rename(filepath.Join(outside, "draft"), filepath.Join(f.remoteD, "draft")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, detached, "commit", "-q", "--allow-empty", "-m", "detached in worktree")
+	refused("a detached commit")
+	if err := os.Rename(filepath.Join(f.remoteD, "draft"), filepath.Join(outside, "draft")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.run("pull", f.s.ID); err != nil {
+		t.Fatalf("pull: %v\n%s", err, f.err)
+	}
+	ns := "sortie-" + f.s.ID + "/worktree/"
+	if got := git(t, f.local, "show", ns+"topic-tree:draft"); got != "dirty" {
+		t.Errorf("draft = %q", got)
+	}
+	if got := git(t, f.local, "log", "-1", "--format=%s", ns+"detached"); got != "detached in worktree" {
+		t.Errorf("detached = %q", got)
+	}
+	if got := git(t, outside, "status", "--porcelain"); got != "?? draft" {
+		t.Errorf("pull changed the worktree: %q", got)
+	}
+	if err := f.run("rm", f.s.ID); err != nil {
+		t.Fatalf("rm after pull: %v", err)
+	}
+}
+
+func TestWorkCheckLinesSkipsEveryMarker(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	out := sha + " uncommitted changes\n" + sha + " uncommitted changes\n" + sha + " first\n" + sha + " uncommitted changes"
+	if n := workCheckLines(out); n != 2 {
+		t.Errorf("commits = %d, want 2", n)
+	}
+}

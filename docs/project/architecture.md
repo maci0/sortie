@@ -85,7 +85,7 @@ Fleet commands resolve names to numeric IDs. The event journal records observati
 
 ## Detached workload supervision
 
-On Unix, `-d` with `--ttl`, `--timeout` or `--publish` starts a local monitor for one workload. `-d --supervise` opts in without those settings. TTL runs from launch and requests safe removal on completion or expiry. A workload timeout runs from workload startup and requests a stop on expiry, retaining the session for recovery. When both are set, the earlier deadline determines cleanup. Published ports bind to loopback and forward over SSH. Monitor plans live in the session store’s `supervisor/` directory. Use `sortie supervisor status` to inspect them and `sortie supervisor start` to restart pending monitors after interruption. Deadlines and forwarding depend on the launcher staying online. Explicit `--rm` and `--download` require a foreground workload.
+On Unix, `-d` with `--ttl`, `--timeout` or `--publish` starts a local monitor for one workload. `-d --supervise` opts in without those settings. TTL runs from launch and requests safe removal on completion or expiry. A workload timeout runs from workload startup and requests a stop on expiry, retaining the session for recovery. With a later TTL, the stopped session stays until the TTL removes it. A foreground run hands that TTL to a monitor on Unix, unless it has downloads to collect. Published ports bind to loopback and forward over SSH. Monitor plans live in the session store’s `supervisor/` directory. Use `sortie supervisor status` to inspect them and `sortie supervisor start` to restart pending monitors after interruption. Deadlines and forwarding depend on the launcher staying online. Explicit `--rm` and `--download` require a foreground workload.
 
 ## Managed Nomad
 

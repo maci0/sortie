@@ -80,7 +80,9 @@ var errRefCleanup = errors.New("could not delete rendezvous ref")
 // WaitAddress polls refs/sortie/<topic> until it carries an address, then deletes the ref. A ref
 // whose message holds no address is an error: only this session's topic names it.
 func (g GitRefRendezvous) WaitAddress(ctx context.Context, topic string, timeout time.Duration, alive func() error) (string, error) {
-	addr, err := g.Timing.WaitWith(ctx, func(ctx context.Context) (string, error) {
+	timing := *g.Timing
+	timing.PollMax = 30 * time.Second // the API's hourly quota is shared by every launch
+	addr, err := timing.WaitWith(ctx, func(ctx context.Context) (string, error) {
 		poll, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		msg, err := g.GH.SortieRefMessage(poll, g.Repo, topic)

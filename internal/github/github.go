@@ -18,7 +18,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -590,6 +589,9 @@ func (c *Client) FetchRelease(ctx context.Context, a Asset, cacheDir string, rel
 		return "", "", "", fmt.Errorf("%s %s: %w", a.Repo, rel.Tag, err)
 	}
 	path = filepath.Join(cacheDir, "releases", a.Repo, rel.Tag, bin)
+	// Before the hash: another process may be pruning.
+	now := time.Now()
+	_ = os.Chtimes(filepath.Dir(path), now, now)
 	if got, err := FileSHA256(path); err == nil && got == want {
 		pruneReleaseCache(filepath.Join(cacheDir, "releases", a.Repo), rel.Tag)
 		return path, rel.Tag, want, nil
@@ -642,8 +644,8 @@ func (c *Client) FetchRelease(ctx context.Context, a Asset, cacheDir string, rel
 // newest other, so a reader of the previous release still finds its binary).
 const keepCacheTags = 2
 
-// fetchedTags holds the version dirs this process handed out.
-var fetchedTags sync.Map
+// releaseInUse is how long a fetched version stays, far longer than a launch takes to upload it.
+const releaseInUse = 24 * time.Hour
 
 // pruneReleaseCache keeps keep (the just-fetched tag) plus the newest
 // keepCacheTags-1 other version dirs under repoDir and removes the rest.
@@ -652,10 +654,9 @@ var fetchedTags sync.Map
 // Best-effort: a failed removal waits for the next fetch and never fails
 // this one.
 //
-// Tags this process fetched stay too: a fleet fetches every pinned version before
-// it uploads the first.
+// A version fetched within releaseInUse stays too: this or another process may
+// still upload it.
 func pruneReleaseCache(repoDir, keep string) {
-	fetchedTags.Store(filepath.Join(repoDir, keep), true)
 	ents, err := os.ReadDir(repoDir)
 	if err != nil {
 		return
@@ -695,7 +696,8 @@ func pruneReleaseCache(repoDir, keep string) {
 			continue
 		}
 		dir := filepath.Join(repoDir, v.name)
-		if _, used := fetchedTags.Load(dir); !used {
+		// .Abs: a far future time comes from a clock step, not a fetch.
+		if fi, err := os.Stat(dir); err == nil && time.Since(fi.ModTime()).Abs() > releaseInUse {
 			_ = os.RemoveAll(dir)
 		}
 	}

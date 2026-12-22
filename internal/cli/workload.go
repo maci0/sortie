@@ -172,6 +172,7 @@ func (a *App) pollKeepalive(ctx context.Context, targets []*session.Session, con
 
 func (a *App) finishRun(ctx context.Context, s *session.Session, f runFlags) error {
 	wait := ctx
+	expires := time.Now().Add(f.ttl)
 	expiry := f.ttl > 0 && (f.timeout == 0 || f.ttl <= f.timeout)
 	if expiry {
 		f.timeout = f.ttl
@@ -194,7 +195,16 @@ func (a *App) finishRun(ctx context.Context, s *session.Session, f runFlags) err
 		return fmt.Errorf("port forwarding stopped, kept session %s: %w", s.ID, <-forward)
 	}
 	if errors.Is(wait.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
-		if stopErr := a.control(ctx, s, "stop"); stopErr != nil {
+		stopErr := a.control(ctx, s, "stop")
+		kept := "retained for recovery"
+		// Uncollected downloads exist only on the machine, so they outlive the TTL.
+		if !expiry && f.ttl > 0 && len(f.downloads) == 0 && monitorSupported {
+			if err := a.startPlan(s, monitorPlan{Created: s.Created, Deadline: time.Now(), Remove: true, Expires: expires}); err != nil {
+				return errors.Join(stopErr, fmt.Errorf("session %s timed out, but the monitor for its TTL failed: %w", s.ID, err))
+			}
+			kept += " until its TTL"
+		}
+		if stopErr != nil {
 			stopErr = fmt.Errorf("timeout, failed to stop %s: %w", s.ID, stopErr)
 			if !expiry {
 				return stopErr
@@ -203,7 +213,7 @@ func (a *App) finishRun(ctx context.Context, s *session.Session, f runFlags) err
 			a.writeErrLocked("warning: " + textbound.SingleLine(textbound.RedactHome(stopErr.Error())) + "\n")
 		}
 		if !expiry {
-			return fmt.Errorf("session %s timed out, retained for recovery", s.ID)
+			return fmt.Errorf("session %s timed out, %s", s.ID, kept)
 		}
 		err = exitCode(124)
 	}

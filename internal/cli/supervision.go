@@ -20,11 +20,14 @@ const monitorName = "sortie-session-monitor"
 var monitorExe = os.Executable
 
 type monitorPlan struct {
-	Created  time.Time
+	Created time.Time
+	// Deadline stops the workload. Remove then removes the session, as does the workload's end.
 	Deadline time.Time
 	Remove   bool
-	Publish  string
-	Retries  int
+	// Expires is a TTL later than Deadline: the stopped session stays until then.
+	Expires time.Time
+	Publish string
+	Retries int
 }
 
 func init() {
@@ -47,9 +50,13 @@ func (a *App) schedule(ctx context.Context, s *session.Session, f runFlags) erro
 		p.Remove = true
 	}
 	if t := time.Now().Add(f.timeout); f.timeout > 0 && (p.Deadline.IsZero() || t.Before(p.Deadline)) {
+		p.Expires = p.Deadline
 		p.Deadline = t
-		p.Remove = false
 	}
+	return a.startPlan(s, p)
+}
+
+func (a *App) startPlan(s *session.Session, p monitorPlan) error {
 	path := filepath.Join(a.Store.Dir, "supervisor", s.ID)
 	if err := writeMonitorJSON(path, p); err != nil {
 		return err
