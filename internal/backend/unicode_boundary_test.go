@@ -13,7 +13,7 @@ import (
 func TestTrustAgyStoresCanonicalForm(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	path := writeHomeFile(t, ".gemini/antigravity-cli/settings.json", "{\"trustedWorkspaces\":[]}")
-	if err := trustAgyWorkspace("/r/café/"); err != nil {
+	if err := trustAgyWorkspace(t.Context(), "/r/café/"); err != nil {
 		t.Fatal(err)
 	}
 	out, _ := os.ReadFile(path)
@@ -22,7 +22,7 @@ func TestTrustAgyStoresCanonicalForm(t *testing.T) {
 	}
 	// Canonical entry is the NFC cleaned path; re-trust in either form is a no-op.
 	before := string(out)
-	if err := trustAgyWorkspace("/r/café"); err != nil {
+	if err := trustAgyWorkspace(t.Context(), "/r/café"); err != nil {
 		t.Fatal(err)
 	}
 	after, _ := os.ReadFile(path)
@@ -48,7 +48,7 @@ func TestTrustAgyPreservesUnrelatedSettings(t *testing.T) {
 	bad := append([]byte(`{"trustedWorkspaces":[],"x":"`), 0xff)
 	bad = append(bad, '"', '}')
 	badPath := writeHomeFile(t, ".gemini/antigravity-cli/settings.json", string(bad))
-	if err := trustAgyWorkspace("/tmp/repo"); err == nil {
+	if err := trustAgyWorkspace(t.Context(), "/tmp/repo"); err == nil {
 		t.Error("trustAgyWorkspace accepted settings with invalid UTF-8")
 	}
 	if out, _ := os.ReadFile(badPath); string(out) != string(bad) {
@@ -56,7 +56,7 @@ func TestTrustAgyPreservesUnrelatedSettings(t *testing.T) {
 	}
 	t.Setenv("HOME", t.TempDir())
 	path := writeHomeFile(t, ".gemini/antigravity-cli/settings.json", `{"trustedWorkspaces":[],"n":9007199254740993,"f":1.50}`)
-	if err := trustAgyWorkspace("/tmp/repo"); err != nil {
+	if err := trustAgyWorkspace(t.Context(), "/tmp/repo"); err != nil {
 		t.Fatal(err)
 	}
 	out, _ := os.ReadFile(path)
@@ -70,7 +70,7 @@ func TestTrustRejectsInvalidUTF8Dir(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	bad := string([]byte{0xff}) + "/repo"
 	agyPath := writeHomeFile(t, ".gemini/antigravity-cli/settings.json", "{\"trustedWorkspaces\":[],\"other\":\"keep\"}")
-	if err := trustAgyWorkspace(bad); err == nil {
+	if err := trustAgyWorkspace(t.Context(), bad); err == nil {
 		t.Error("trustAgyWorkspace accepted invalid-UTF8 dir")
 	}
 	out, _ := os.ReadFile(agyPath)

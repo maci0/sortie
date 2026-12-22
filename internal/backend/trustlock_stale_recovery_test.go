@@ -29,7 +29,7 @@ func TestTrustLockRecoversCrashedHolder(t *testing.T) {
 	lockTimeout = time.Minute
 
 	target := filepath.Join(t.TempDir(), "settings.json")
-	if _, err := acquireTrustLock(target); err != nil {
+	if _, err := acquireTrustLock(t.Context(), target); err != nil {
 		t.Fatal(err)
 	}
 	// Never released: a holder killed mid-write.
@@ -38,7 +38,7 @@ func TestTrustLockRecoversCrashedHolder(t *testing.T) {
 	lockNow = func() time.Time { return now }
 	lockSleep = func(d time.Duration) { now = now.Add(d) }
 
-	l, err := acquireTrustLock(target)
+	l, err := acquireTrustLock(t.Context(), target)
 	if err != nil {
 		t.Fatalf("rerun acquire over crashed holder's lock: %v (stale lock must be breakable)", err)
 	}
@@ -49,7 +49,7 @@ func TestTrustLockRecoversCrashedHolder(t *testing.T) {
 	// The recovered holder is exclusive: a third acquire under a short
 	// deadline times out.
 	lockTimeout = 50 * time.Millisecond
-	if _, err := acquireTrustLock(target); err == nil {
+	if _, err := acquireTrustLock(t.Context(), target); err == nil {
 		t.Fatal("third acquire entered alongside recovered holder")
 	}
 }

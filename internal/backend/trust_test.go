@@ -29,7 +29,7 @@ func TestTrustAgyWorkspace(t *testing.T) {
 	settings := map[string]any{"trustedWorkspaces": []any{"/existing"}, "other": "keep"}
 	b, _ := json.Marshal(settings)
 	path := writeHomeFile(t, ".gemini/antigravity-cli/settings.json", string(b))
-	if err := trustAgyWorkspace("/new"); err != nil {
+	if err := trustAgyWorkspace(t.Context(), "/new"); err != nil {
 		t.Fatal(err)
 	}
 	out, _ := os.ReadFile(path)
@@ -41,7 +41,7 @@ func TestTrustAgyWorkspace(t *testing.T) {
 	if len(list) != 2 || list[0] != "/existing" || list[1] != "/new" || got["other"] != "keep" {
 		t.Errorf("settings after trust = %v", got)
 	}
-	if err := trustAgyWorkspace("/new"); err != nil {
+	if err := trustAgyWorkspace(t.Context(), "/new"); err != nil {
 		t.Fatal(err)
 	}
 	out2, _ := os.ReadFile(path)
@@ -54,11 +54,11 @@ func TestTrustAgyWorkspace(t *testing.T) {
 	}
 	// corrupt settings and missing settings both fail, never silently proceed
 	writeHomeFile(t, ".gemini/antigravity-cli/settings.json", "{bad")
-	if err := trustAgyWorkspace("/x"); err == nil {
+	if err := trustAgyWorkspace(t.Context(), "/x"); err == nil {
 		t.Error("trustAgyWorkspace over corrupt settings succeeded")
 	}
 	t.Setenv("HOME", t.TempDir())
-	if err := trustAgyWorkspace("/x"); err == nil {
+	if err := trustAgyWorkspace(t.Context(), "/x"); err == nil {
 		t.Error("trustAgyWorkspace with no settings file succeeded")
 	}
 }

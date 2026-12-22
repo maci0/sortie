@@ -95,18 +95,18 @@ func grokEnvLockTarget(repo string) (string, error) {
 
 // acquireGrokEnvLock serializes one repo's environment deploy/restore;
 // the caller re-reads the environment inside it.
-func acquireGrokEnvLock(repo string) (*trustLock, error) {
+func acquireGrokEnvLock(ctx context.Context, repo string) (*trustLock, error) {
 	target, err := grokEnvLockTarget(repo)
 	if err != nil {
 		return nil, err
 	}
-	return acquireTrustLock(target)
+	return acquireTrustLock(ctx, target)
 }
 
 // Grok boots the last successful build, even after a newer environment reads back.
 // Keep only reusable setup in snapshots. Session topics belong in the launch prompt.
 func prepareGrokEnv(ctx context.Context, repo string, install bool) error {
-	lock, err := acquireGrokEnvLock(repo)
+	lock, err := acquireGrokEnvLock(ctx, repo)
 	if err != nil {
 		return fmt.Errorf("lock the Grok environment of %s: %w", repo, err)
 	}

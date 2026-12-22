@@ -20,11 +20,11 @@ func TestTrustAgyWorkspaceCap(t *testing.T) {
 	}
 	b, _ := json.Marshal(map[string]any{"trustedWorkspaces": list})
 	path := writeHomeFile(t, ".gemini/antigravity-cli/settings.json", string(b))
-	if err := trustAgyWorkspace("/new"); err == nil {
+	if err := trustAgyWorkspace(t.Context(), "/new"); err == nil {
 		t.Error("trustAgyWorkspace past cap succeeded")
 	}
 	// An already-trusted dir still short-circuits at cap (no growth).
-	if err := trustAgyWorkspace("/stale-0"); err != nil {
+	if err := trustAgyWorkspace(t.Context(), "/stale-0"); err != nil {
 		t.Errorf("trustAgyWorkspace for existing entry at cap: %v", err)
 	}
 	out, err := os.ReadFile(path)

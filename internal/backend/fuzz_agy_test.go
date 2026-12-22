@@ -45,7 +45,7 @@ func FuzzTrustAgyWorkspace(f *testing.F) {
 		t.Setenv("HOME", home)
 		path := writeHomeFile(t, ".gemini/antigravity-cli/settings.json", string(settings))
 		before := settings
-		err := trustAgyWorkspace(dir)
+		err := trustAgyWorkspace(t.Context(), dir)
 		after, rerr := os.ReadFile(path)
 		if rerr != nil {
 			t.Fatalf("settings vanished after trustAgyWorkspace(%q): %v", dir, rerr)
@@ -118,7 +118,7 @@ func FuzzTrustAgyWorkspace(f *testing.F) {
 		}
 		// Rerun is byte-identical: dedup holds across the persistence
 		// boundary, not just in the first rewrite.
-		if err := trustAgyWorkspace(dir); err != nil {
+		if err := trustAgyWorkspace(t.Context(), dir); err != nil {
 			t.Fatalf("rerun trustAgyWorkspace(%q): %v", dir, err)
 		}
 		again, _ := os.ReadFile(path)

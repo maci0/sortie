@@ -11,14 +11,14 @@ import (
 // alone adopts it, the versioned key does not.
 func TestTrustLockReleaseKeepsSuccessorWithReusedInode(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "settings.json")
-	a, err := acquireTrustLock(target)
+	a, err := acquireTrustLock(t.Context(), target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(a.path); err != nil {
 		t.Fatal(err)
 	}
-	b, err := acquireTrustLock(target)
+	b, err := acquireTrustLock(t.Context(), target)
 	if err != nil {
 		t.Fatalf("successor acquire: %v", err)
 	}

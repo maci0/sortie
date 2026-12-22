@@ -25,6 +25,7 @@ func TestGrokCreateReconciliation(t *testing.T) {
 		{"ended", 503, "", "ERROR", false, true, false},
 		{"not found", 502, "", "missing", false, false, false},
 		{"refused", 429, "reached the limit", "", false, false, true},
+		{"logged out", 401, "", "", false, false, true},
 		{"unrelated error", 400, "invalid request", "", false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

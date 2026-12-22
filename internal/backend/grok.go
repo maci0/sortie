@@ -148,7 +148,7 @@ var (
 	// keep-alive connections pool across calls and retries instead of one
 	// TCP+TLS+HTTP/2 handshake per ls Status poll. Tests replace the whole
 	// pointer (srv.Client()).
-	rpcHTTPClient  = &http.Client{Timeout: rpcTimeout, Transport: &http.Transport{MaxIdleConns: 4, MaxIdleConnsPerHost: 2, IdleConnTimeout: 90 * time.Second}}
+	rpcHTTPClient  = &http.Client{Timeout: rpcTimeout, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConns: 4, MaxIdleConnsPerHost: 2, IdleConnTimeout: 90 * time.Second}}
 	rpcBackoffBase = retry.Network.Base
 	// rpcSleep waits between Connect retries; nil is retry's real timer. A
 	// simulator sets it (SetRPCSleep) so backoff steps virtual time.
@@ -460,7 +460,7 @@ func (g grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err
 	if lerr != nil {
 		return false, lerr
 	}
-	lock, lerr := acquireTrustLock(target)
+	lock, lerr := acquireTrustLock(ctx, target)
 	if lerr != nil {
 		// Fail soft with (false, nil), claiming no resume: a lock held past
 		// lockTimeout must not error the caller's work; the next poll retries.

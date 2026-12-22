@@ -12,12 +12,12 @@ import (
 // once ours is gone.
 func TestTrustLockDoubleReleaseKeepsSuccessor(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "settings.json")
-	a, err := acquireTrustLock(target)
+	a, err := acquireTrustLock(t.Context(), target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	a.release()
-	b, err := acquireTrustLock(target)
+	b, err := acquireTrustLock(t.Context(), target)
 	if err != nil {
 		t.Fatalf("successor acquire: %v", err)
 	}

@@ -123,23 +123,32 @@ func sortieCacheDir() (string, error) {
 	return userCacheDir()
 }
 
-// launch runs the agy TUI in a detached local tmux session: remote agents have no print or ACP mode
-// ("--remote-agent does not support --print yet"), and tmux keeps the conversation open after we exit.
-func (agy) launch(ctx context.Context, s *session.Session, prompt string) error {
+// prepareAgy does everything that can fail before an agent exists and returns its log path.
+func prepareAgy(ctx context.Context, s *session.Session) (string, error) {
 	for _, bin := range []string{"agy", "tmux"} {
 		if _, err := exec.LookPath(bin); err != nil {
-			return fmt.Errorf("%s not found: %w", bin, err)
+			return "", fmt.Errorf("%s not found: %w", bin, err)
 		}
 	}
-	if err := trustAgyWorkspace(s.Dir); err != nil {
-		return err
+	if err := trustAgyWorkspace(ctx, s.Dir); err != nil {
+		return "", err
 	}
 	logPath, err := agyLog(s)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
-		return err
+		return "", err
+	}
+	return logPath, nil
+}
+
+// launch runs the agy TUI in a detached local tmux session: remote agents have no print or ACP mode
+// ("--remote-agent does not support --print yet"), and tmux keeps the conversation open after we exit.
+func (agy) launch(ctx context.Context, s *session.Session, prompt string) error {
+	logPath, err := prepareAgy(ctx, s)
+	if err != nil {
+		return &ProvisionNotStarted{Err: err}
 	}
 	s.Agent = tmuxName(s)
 	// Bounded like every tmux call: a hung tmux server must not pin launch.
@@ -202,7 +211,7 @@ func adoptLaunchedSession(ctx context.Context, s *session.Session) bool {
 }
 
 // trustAgyWorkspace adds dir to agy's trusted workspaces, so the CLI starts without a trust prompt.
-func trustAgyWorkspace(dir string) error {
+func trustAgyWorkspace(ctx context.Context, dir string) error {
 	home, herr := textbound.HomeDir()
 	if herr != nil {
 		return fmt.Errorf("agy settings: home directory: %w", herr)
@@ -211,7 +220,7 @@ func trustAgyWorkspace(dir string) error {
 	disp := textbound.DisplayPath(path) // shareable errors: never the raw $HOME path
 	// Serialize the read-modify-write (trustlock.go): concurrent launches
 	// otherwise lose each other's entry.
-	lock, lerr := acquireTrustLock(path)
+	lock, lerr := acquireTrustLock(ctx, path)
 	if lerr != nil {
 		return fmt.Errorf("agy settings %s: %w", disp, textbound.RedactFSErr(lerr))
 	}

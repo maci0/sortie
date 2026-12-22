@@ -51,7 +51,7 @@ func TestTrustDedupNFCNFD(t *testing.T) {
 	// agy: NFD existing entry must match NFC query.
 	t.Setenv("HOME", t.TempDir())
 	path := writeHomeFile(t, ".gemini/antigravity-cli/settings.json", "{\"trustedWorkspaces\":[\"/r/cafe\\u0301\"],\"other\":\"keep\"}")
-	if err := trustAgyWorkspace(nfc); err != nil {
+	if err := trustAgyWorkspace(t.Context(), nfc); err != nil {
 		t.Fatal(err)
 	}
 	out, _ := os.ReadFile(path)
@@ -69,7 +69,7 @@ func TestTrustDedupNFCNFD(t *testing.T) {
 	}
 	// Re-trust leaves the file unchanged.
 	before := string(out)
-	if err := trustAgyWorkspace(nfd); err != nil {
+	if err := trustAgyWorkspace(t.Context(), nfd); err != nil {
 		t.Fatal(err)
 	}
 	after, _ := os.ReadFile(path)

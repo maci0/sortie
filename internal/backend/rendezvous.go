@@ -42,7 +42,7 @@ func (NtfyRendezvous) describe() string { return "sends the address to my privat
 
 func (n NtfyRendezvous) postCmd(topic, addr string) (string, error) {
 	// Base and topic are spliced unquoted into the shell block: validPromptBase and
-	// validPromptTopic (tailcatBlockPost) keep shell syntax and URL reshaping out.
+	// validPromptTopic keep shell syntax and URL reshaping out.
 	if err := validPromptBase(n.Base); err != nil {
 		return "", err
 	}
@@ -142,7 +142,8 @@ func (TailnetRendezvous) postCmd(topic, addr string) (string, error) {
 func (t TailnetRendezvous) WaitAddress(ctx context.Context, topic string, timeout time.Duration, alive func() error) (string, error) {
 	c := t.HTTP
 	if c == nil {
-		c = &http.Client{Timeout: tailnetGetTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		// No proxy: only this tailnet resolves the name.
+		c = &http.Client{Timeout: tailnetGetTimeout, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}
 	url := fmt.Sprintf("http://%s/", net.JoinHostPort(topic, strconv.Itoa(TailnetPort)))
 	return t.Timing.WaitWith(ctx, func(ctx context.Context) (string, error) {

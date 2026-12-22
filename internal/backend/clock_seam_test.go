@@ -15,7 +15,7 @@ func TestTrustLockVirtualClock(t *testing.T) {
 	defer func() { lockTimeout, lockNow, lockSleep = oldTimeout, oldNow, oldSleep }()
 	lockTimeout = 10 * time.Second
 	target := filepath.Join(t.TempDir(), "settings.json")
-	holder, err := acquireTrustLock(target)
+	holder, err := acquireTrustLock(t.Context(), target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestTrustLockVirtualClock(t *testing.T) {
 			now = now.Add(time.Hour) // safety: never spin forever if seam regresses
 		}
 	}
-	if _, err := acquireTrustLock(target); err == nil {
+	if _, err := acquireTrustLock(t.Context(), target); err == nil {
 		t.Fatal("second acquire succeeded on virtual clock while holder held lock")
 	}
 	if polls == 0 {
@@ -72,7 +72,7 @@ func TestSetLockClockMirrorsAppClock(t *testing.T) {
 	defer func() { lockTimeout, lockNow, lockSleep = oldTimeout, oldNow, oldSleep }()
 	lockTimeout = 10 * time.Second
 	target := filepath.Join(t.TempDir(), "settings.json")
-	holder, err := acquireTrustLock(target)
+	holder, err := acquireTrustLock(t.Context(), target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestSetLockClockMirrorsAppClock(t *testing.T) {
 		func(_ context.Context, d time.Duration) error { waits = append(waits, d); now = now.Add(d); return nil },
 	)
 	start := time.Now()
-	if _, err := acquireTrustLock(target); err == nil {
+	if _, err := acquireTrustLock(t.Context(), target); err == nil {
 		t.Fatal("second acquire succeeded on mirrored clock while holder held lock")
 	}
 	if len(waits) == 0 {

@@ -12,7 +12,7 @@ import (
 func TestTrustLockReleaseKeepsSuccessor(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "settings.json")
 
-	a, err := acquireTrustLock(target)
+	a, err := acquireTrustLock(t.Context(), target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +20,7 @@ func TestTrustLockReleaseKeepsSuccessor(t *testing.T) {
 	if err := os.Remove(a.path); err != nil {
 		t.Fatal(err)
 	}
-	b, err := acquireTrustLock(target)
+	b, err := acquireTrustLock(t.Context(), target)
 	if err != nil {
 		t.Fatalf("successor acquire: %v", err)
 	}
@@ -44,7 +44,7 @@ func TestTrustLockConcurrentAcquireExclusive(t *testing.T) {
 	maxHolders := 0
 	for range 16 {
 		wg.Go(func() {
-			l, err := acquireTrustLock(target)
+			l, err := acquireTrustLock(t.Context(), target)
 			if err != nil {
 				t.Errorf("acquire: %v", err)
 				return

@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -42,7 +43,7 @@ var apiBase = "https://api.github.com"
 // defaultHTTPClient is shared by New and the zero-value fallbacks, so one
 // Transport pools connections for every API call and release download.
 // apiClient and assetClient copy it before setting CheckRedirect; never mutate it.
-var defaultHTTPClient = &http.Client{Timeout: httpTimeout, Transport: &http.Transport{MaxIdleConns: 4, MaxIdleConnsPerHost: 2, IdleConnTimeout: 90 * time.Second}}
+var defaultHTTPClient = &http.Client{Timeout: httpTimeout, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConns: 4, MaxIdleConnsPerHost: 2, IdleConnTimeout: 90 * time.Second}}
 
 const (
 	// HostKey pins github.com's ed25519 SSH host key for the VM's deploy-key alias.
@@ -175,6 +176,12 @@ func transient(code int) bool {
 	return code == http.StatusTooManyRequests || code >= 500
 }
 
+// rateLimited reports a 403 that only asks to wait.
+func rateLimited(resp *http.Response) bool {
+	return resp.StatusCode == http.StatusForbidden &&
+		(resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0")
+}
+
 // statusError is a non-2xx response. Callers match Code via errors.As, not
 // the status text, whose wording is the peer's.
 type statusError struct {
@@ -241,7 +248,7 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 		if resp.StatusCode/100 != 2 {
 			body, rerr := textbound.StatusSnippet(resp.Body)
 			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: body, Err: rerr}
-			if transient(resp.StatusCode) {
+			if transient(resp.StatusCode) || rateLimited(resp) {
 				// Honor the server's Retry-After (429 rate limits, 503).
 				return retry.After(err, retry.ParseRetryAfter(resp.Header, c.nowTime()))
 			}
@@ -635,13 +642,20 @@ func (c *Client) FetchRelease(ctx context.Context, a Asset, cacheDir string, rel
 // newest other, so a reader of the previous release still finds its binary).
 const keepCacheTags = 2
 
+// fetchedTags holds the version dirs this process handed out.
+var fetchedTags sync.Map
+
 // pruneReleaseCache keeps keep (the just-fetched tag) plus the newest
 // keepCacheTags-1 other version dirs under repoDir and removes the rest.
 // Order is by tag version, not mtime, which a restore, `touch` or clock
 // step can move. Unparseable tags sort below parseable ones, by name.
 // Best-effort: a failed removal waits for the next fetch and never fails
 // this one.
+//
+// Tags this process fetched stay too: a fleet fetches every pinned version before
+// it uploads the first.
 func pruneReleaseCache(repoDir, keep string) {
+	fetchedTags.Store(filepath.Join(repoDir, keep), true)
 	ents, err := os.ReadDir(repoDir)
 	if err != nil {
 		return
@@ -680,7 +694,10 @@ func pruneReleaseCache(repoDir, keep string) {
 			othersKept++
 			continue
 		}
-		_ = os.RemoveAll(filepath.Join(repoDir, v.name))
+		dir := filepath.Join(repoDir, v.name)
+		if _, used := fetchedTags.Load(dir); !used {
+			_ = os.RemoveAll(dir)
+		}
 	}
 }
 

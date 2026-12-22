@@ -12,7 +12,7 @@ import (
 func TestGrokLockFileNames(t *testing.T) {
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
-	env, err := acquireGrokEnvLock("github.com/o/r")
+	env, err := acquireGrokEnvLock(t.Context(), "github.com/o/r")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +21,7 @@ func TestGrokLockFileNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := acquireTrustLock(target)
+	res, err := acquireTrustLock(t.Context(), target)
 	if err != nil {
 		t.Fatal(err)
 	}

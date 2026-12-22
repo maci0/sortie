@@ -10,7 +10,7 @@ func TestTrustAgyPreservesUnrelatedNumbers(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	path := writeHomeFile(t, ".gemini/antigravity-cli/settings.json",
 		`{"trustedWorkspaces":[],"n":9007199254740993,"f":1.50,"keep":"x"}`)
-	if err := trustAgyWorkspace("/new"); err != nil {
+	if err := trustAgyWorkspace(t.Context(), "/new"); err != nil {
 		t.Fatal(err)
 	}
 	out, _ := os.ReadFile(path)

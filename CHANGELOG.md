@@ -12,6 +12,10 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - End `pull`, release downloads and the managed Nomad download for lack of progress, not total time. Allow `pull` 15 minutes to fetch a large bundle into the local repository, up from one.
 - Apply the documented startup limit to setup scripts, clones, profile launch and rolling replacements. Shorter hidden limits (15 and 30 minutes) ended slow setups early. Removing a replaced session no longer stops at five minutes.
 - Let toolchain, k0s, Nomad, Paseo and runner downloads on the machine continue on slow links. Each stops after 60 seconds below 1 KiB/s.
+- Accept any amount of provider diagnostic output, keep its last line in errors and tolerate background processes that outlive the provider.
+- Release the budget reservation when a provider, Antigravity or a logged-out Grok launch fails before creation. Finish checking a lost Grok launch reply after Ctrl-C and name the agent when the result is unknown.
+- Use the proxy environment variables for GitHub, ntfy and Grok requests. Retry GitHub rate limits.
+- Let Ctrl-C end the wait for another launch's Antigravity trust or Grok environment lock. Keep cached releases that the running command still needs.
 
 ### Documentation
 

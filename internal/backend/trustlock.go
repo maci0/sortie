@@ -94,8 +94,7 @@ func SetLockClock(now func() time.Time, sleep func(ctx context.Context, d time.D
 		return
 	}
 	lockSleep = func(d time.Duration) {
-		// No ctx reaches the poll loop, which re-checks its deadline
-		// after every poll, so a failed wait surfaces as its timeout error.
+		// The poll loop re-checks its ctx and deadline after every poll.
 		_ = sleep(context.Background(), d)
 	}
 	lockMu.Unlock()
@@ -119,7 +118,7 @@ func lockFileKey(st os.FileInfo) fileKey {
 	return fileKey{dev: dev, ino: ino, mtime: st.ModTime(), size: st.Size()}
 }
 
-func acquireTrustLock(target string) (*trustLock, error) {
+func acquireTrustLock(ctx context.Context, target string) (*trustLock, error) {
 	lockPath := target + ".lock"
 	disp := textbound.DisplayPath(lockPath)
 	// Monotonic deadline (time.Now carries a monotonic reading): a
@@ -173,6 +172,9 @@ func acquireTrustLock(target string) (*trustLock, error) {
 		}
 		if lockNowTime().After(deadline) {
 			return nil, fmt.Errorf("trust lock %s: held by another launch for over %s", disp, lockTimeout)
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("trust lock %s: %w", disp, err)
 		}
 		lockSleepFor(lockPoll)
 	}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 
 	"github.com/maci0/sortie/internal/session"
@@ -43,17 +44,23 @@ func (grok) launch(ctx context.Context, s *session.Session, prompt string) error
 	if status, ok := errors.AsType[*rpcStatusError](err); ok && status.Code/100 == 4 && strings.Contains(status.Body, "reached the limit") {
 		return &ProvisionNotStarted{Err: errors.New("grok refused the agent: plan limit of running cloud agents reached; stop one with sortie rm")}
 	}
-	if ambiguousGrokMutation(ctx, err) {
-		// Never repeat the create. Keep a confirmed terminal agent for rollback.
-		probe, cancel := context.WithTimeout(ctx, rpcTimeout)
+	if status, ok := errors.AsType[*rpcStatusError](err); ok && (status.Code == http.StatusUnauthorized || status.Code == http.StatusForbidden) {
+		return &ProvisionNotStarted{Err: fmt.Errorf("start Grok agent: %w", err)}
+	}
+	// Ctrl-C can land after Grok accepted the request, so the lookup ignores it.
+	if live := context.WithoutCancel(ctx); ambiguousGrokMutation(live, err) {
+		// Never repeat the create. Keep a confirmed agent for rollback.
+		probe, cancel := context.WithTimeout(live, rpcTimeout)
 		defer cancel()
 		candidate := *s
 		candidate.Agent = id
 		if st, lookupErr := (grok{}).StatusErr(probe, &candidate); lookupErr == nil {
 			s.Agent = id
-			if st == Running {
+			if st == Running && ctx.Err() == nil {
 				return nil
 			}
+		} else {
+			err = fmt.Errorf("%w (if it was created, release it with sortie rm --force %s)", err, id)
 		}
 	}
 	return fmt.Errorf("start Grok agent: %w", err)

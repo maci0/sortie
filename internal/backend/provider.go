@@ -1,7 +1,6 @@
 package backend
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -9,9 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
-	"slices"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -27,7 +24,7 @@ const (
 	providerBinPrefix       = "sortie-provider-"
 	maxProviderLineBytes    = 64 << 10
 	maxProviderStdoutBytes  = 1 << 20
-	maxProviderStderrBytes  = 64 << 10
+	maxProviderStderrBytes  = 256 << 10 // logged; the rest is discarded
 	maxProviderHandleBytes  = 256
 	providerWaitDelay       = 5 * time.Second
 )
@@ -147,7 +144,7 @@ func (b providerBackend) Provision(ctx context.Context, s *session.Session, env 
 	}
 	binPath, err := b.lookPath()
 	if err != nil {
-		return err
+		return &ProvisionNotStarted{Err: err}
 	}
 	reqBytes, err := json.Marshal(providerProvisionReq{
 		Protocol:  providerProtocolVersion,
@@ -156,78 +153,33 @@ func (b providerBackend) Provision(ctx context.Context, s *session.Session, env 
 		Options:   b.opts,
 	})
 	if err != nil {
-		return fmt.Errorf("%s provision: encode request: %w", ProviderBinary(b.name), err)
+		return &ProvisionNotStarted{Err: fmt.Errorf("%s provision: encode request: %w", ProviderBinary(b.name), err)}
 	}
 	reqBytes = append(reqBytes, '\n')
 
 	cmd := execctx.Command(ctx, binPath, "provision")
 	cmd.Stdin = bytes.NewReader(reqBytes)
 	cmd.WaitDelay = providerWaitDelay
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return fmt.Errorf("%s provision: stdout pipe: %w", ProviderBinary(b.name), err)
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return fmt.Errorf("%s provision: stderr pipe: %w", ProviderBinary(b.name), err)
-	}
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("%s provision: start: %w", ProviderBinary(b.name), err)
-	}
-
-	var stderrBuf bytes.Buffer
-	stderrW := textbound.NewBoundedWriter(&stderrBuf, maxProviderStderrBytes)
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		sc := bufio.NewScanner(io.LimitReader(stderr, maxProviderStderrBytes*4))
-		sc.Buffer(make([]byte, 4096), maxProviderLineBytes)
-		for sc.Scan() {
-			line := sc.Text()
-			_, _ = stderrW.Write([]byte(line + "\n"))
-			if env.Log != nil {
-				clean := strings.TrimSpace(textbound.SingleLine(textbound.RedactHome(line)))
-				if clean != "" {
-					fmt.Fprintf(env.Log, "==> %s: %s\n", b.name, clean)
-				}
-			}
-		}
-	})
-
 	var (
 		gotHandle  string
 		gotAddr    string
 		gotUser    string
 		gotHostKey string
-		parseErr   error
 	)
-	limitedOut := io.LimitReader(stdout, maxProviderStdoutBytes+1)
-	sc := bufio.NewScanner(limitedOut)
-	sc.Buffer(make([]byte, 4096), maxProviderLineBytes)
-	totalRead := 0
-	for sc.Scan() {
-		lineBytes := sc.Bytes()
-		totalRead += len(lineBytes) + 1
-		if totalRead > maxProviderStdoutBytes {
-			parseErr = fmt.Errorf("%s provision: stdout exceeded %d bytes", ProviderBinary(b.name), maxProviderStdoutBytes)
-			break
-		}
-		trimmed := bytes.TrimSpace(lineBytes)
-		if len(trimmed) == 0 {
-			continue
+	stdout := &lineWriter{limit: maxProviderStdoutBytes, line: func(line string) error {
+		if line = strings.TrimSpace(line); line == "" {
+			return nil
 		}
 		var msg providerProvisionMsg
-		if err := json.Unmarshal(trimmed, &msg); err != nil {
-			parseErr = fmt.Errorf("%s provision: invalid JSON response: %w", ProviderBinary(b.name), err)
-			break
+		if err := json.Unmarshal([]byte(line), &msg); err != nil {
+			return fmt.Errorf("invalid JSON response: %w", err)
 		}
 		if msg.Handle != "" {
 			if !validProviderHandle(msg.Handle) {
-				parseErr = fmt.Errorf("%s provision: invalid machine handle", ProviderBinary(b.name))
-				break
+				return errors.New("invalid machine handle")
 			}
 			if gotHandle != "" && gotHandle != msg.Handle {
-				parseErr = fmt.Errorf("%s provision: conflicting handles reported", ProviderBinary(b.name))
-				break
+				return errors.New("conflicting handles reported")
 			}
 			if gotHandle == "" {
 				gotHandle = msg.Handle
@@ -235,8 +187,7 @@ func (b providerBackend) Provision(ctx context.Context, s *session.Session, env 
 				s.Agent = gotHandle
 				if env.Persist != nil {
 					if perr := env.Persist(s); perr != nil {
-						parseErr = fmt.Errorf("persist handle: %w", perr)
-						break
+						return fmt.Errorf("persist handle: %w", perr)
 					}
 				}
 			}
@@ -244,31 +195,34 @@ func (b providerBackend) Provision(ctx context.Context, s *session.Session, env 
 		if msg.Addr != "" {
 			user, addr, herr := parseProviderAddr(msg.User, msg.Addr)
 			if herr != nil {
-				parseErr = fmt.Errorf("%s provision: %w", ProviderBinary(b.name), herr)
-				break
+				return herr
 			}
 			if msg.HostKey != "" && !session.ValidHostKey(msg.HostKey) {
-				parseErr = fmt.Errorf("%s provision: invalid host_key", ProviderBinary(b.name))
-				break
+				return errors.New("invalid host_key")
 			}
 			gotAddr = addr
 			gotUser = user
 			gotHostKey = msg.HostKey
 		}
+		return nil
+	}}
+	stderr := &providerStderr{name: b.name, log: env.Log}
+	errLines := &lineWriter{line: stderr.add}
+	cmd.Stdout, cmd.Stderr = stdout, errLines
+	// Start and Wait, not Run: only a failed start proves the provider created nothing.
+	if err := cmd.Start(); err != nil {
+		return &ProvisionNotStarted{Err: fmt.Errorf("%s provision: start: %w", ProviderBinary(b.name), err)}
 	}
-	if parseErr == nil {
-		if serr := sc.Err(); serr != nil {
-			parseErr = fmt.Errorf("%s provision: read stdout: %w", ProviderBinary(b.name), serr)
-		}
+	waitErr := providerWait(cmd.Wait())
+	_ = errLines.flush()
+	parseErr := stdout.flush()
+	if parseErr != nil {
+		parseErr = fmt.Errorf("%s provision: %w", ProviderBinary(b.name), parseErr)
 	}
-	// Drain remaining stdout on early parse error so Wait does not stall.
-	_, _ = io.Copy(io.Discard, stdout)
-	wg.Wait()
-	waitErr := cmd.Wait()
 	if waitErr != nil {
 		// Keep a protocol violation beside the exit status: "exit status 1"
 		// alone hides that the plugin's stdout broke the contract.
-		msg := providerStderrSummary(stderrBuf.String())
+		msg := stderr.last
 		switch {
 		case msg != "" && parseErr != nil:
 			return fmt.Errorf("%s provision failed: %s (%w); %w", ProviderBinary(b.name), msg, waitErr, parseErr)
@@ -312,13 +266,10 @@ func (b providerBackend) StatusErr(ctx context.Context, s *session.Session) (Sta
 	}
 	cmd := execctx.Command(ctx, binPath, "status", s.Agent)
 	cmd.WaitDelay = providerWaitDelay
-	var outBuf, errBuf bytes.Buffer
+	var outBuf bytes.Buffer
 	outW := textbound.NewBoundedWriter(&outBuf, maxProviderLineBytes)
-	errW := textbound.NewBoundedWriter(&errBuf, maxProviderStderrBytes)
 	cmd.Stdout = outW
-	cmd.Stderr = errW
-	if err := cmd.Run(); err != nil {
-		msg := providerStderrSummary(errBuf.String())
+	if msg, err := runProvider(cmd); err != nil {
 		if msg != "" {
 			return Unknown, fmt.Errorf("%s status: %s (%w)", ProviderBinary(b.name), msg, err)
 		}
@@ -351,11 +302,7 @@ func (b providerBackend) Release(ctx context.Context, s *session.Session) error 
 	}
 	cmd := execctx.Command(ctx, binPath, "release", s.Agent)
 	cmd.WaitDelay = providerWaitDelay
-	var errBuf bytes.Buffer
-	cmd.Stdout = io.Discard
-	cmd.Stderr = textbound.NewBoundedWriter(&errBuf, maxProviderStderrBytes)
-	if err := cmd.Run(); err != nil {
-		msg := providerStderrSummary(errBuf.String())
+	if msg, err := runProvider(cmd); err != nil {
 		if msg != "" {
 			return fmt.Errorf("%s release: %s (%w)", ProviderBinary(b.name), msg, err)
 		}
@@ -388,13 +335,88 @@ func validProviderHandle(h string) bool {
 	return !textbound.HasVariationSelector(h)
 }
 
-func providerStderrSummary(s string) string {
-	lines := strings.Split(strings.TrimSpace(s), "\n")
-	for _, line := range slices.Backward(lines) {
-		clean := strings.TrimSpace(textbound.SingleLine(textbound.RedactHome(line)))
-		if clean != "" {
-			return textbound.TruncateBytes([]byte(clean), 240)
+// lineWriter hands complete lines to line. It never fails a write, so the provider never blocks or
+// dies on a full or closed pipe: after an error or past limit it discards the rest.
+type lineWriter struct {
+	line  func(string) error
+	limit int // total bytes; zero is unlimited, with overlong lines split
+	total int
+	buf   []byte
+	err   error
+}
+
+func (w *lineWriter) Write(p []byte) (int, error) {
+	n := len(p)
+	w.total += n
+	for w.err == nil && len(p) > 0 {
+		end := bytes.IndexByte(p, '\n')
+		part, rest := p, []byte(nil)
+		if end >= 0 {
+			part, rest = p[:end], p[end+1:]
 		}
+		if room := maxProviderLineBytes - len(w.buf); len(part) > room {
+			if w.limit > 0 {
+				w.err = fmt.Errorf("line exceeds %d bytes", maxProviderLineBytes)
+				break
+			}
+			part, rest, end = part[:room], p[room:], room
+		}
+		w.buf = append(w.buf, part...)
+		if end >= 0 {
+			w.err = w.line(string(w.buf))
+			w.buf = w.buf[:0]
+		}
+		p = rest
 	}
-	return ""
+	if w.err == nil && w.limit > 0 && w.total > w.limit {
+		w.err = fmt.Errorf("stdout exceeded %d bytes", w.limit)
+	}
+	return n, nil
+}
+
+// flush handles an unterminated last line and returns the first error.
+func (w *lineWriter) flush() error {
+	if w.err == nil && len(w.buf) > 0 {
+		w.err = w.line(string(w.buf))
+		w.buf = nil
+	}
+	return w.err
+}
+
+// providerStderr logs a provider's lines, up to a cap, and keeps the last one for errors.
+type providerStderr struct {
+	name   string
+	log    io.Writer
+	logged int
+	last   string
+}
+
+func (e *providerStderr) add(line string) error {
+	clean := strings.TrimSpace(textbound.SingleLine(textbound.RedactHome(line)))
+	if clean == "" {
+		return nil
+	}
+	e.last = textbound.TruncateBytes([]byte(clean), 240)
+	if e.logged += len(line); e.log != nil && e.logged <= maxProviderStderrBytes {
+		fmt.Fprintf(e.log, "==> %s: %s\n", e.name, clean)
+	}
+	return nil
+}
+
+// runProvider runs cmd and returns the last line of its stderr with its error.
+func runProvider(cmd *exec.Cmd) (string, error) {
+	e := &providerStderr{}
+	w := &lineWriter{line: e.add}
+	cmd.Stderr = w
+	err := providerWait(cmd.Run())
+	_ = w.flush()
+	return e.last, err
+}
+
+// providerWait accepts a provider that exited 0 but left a child (a VM, a tunnel) holding its pipes.
+func providerWait(err error) error {
+	if errors.Is(err, exec.ErrWaitDelay) {
+		return nil
+	}
+	return err
 }

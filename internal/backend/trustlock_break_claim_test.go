@@ -20,7 +20,7 @@ func TestTrustLockBreakClaimSerializesWaiters(t *testing.T) {
 	lockTimeout = time.Hour
 
 	target := filepath.Join(t.TempDir(), "settings.json")
-	if _, err := acquireTrustLock(target); err != nil {
+	if _, err := acquireTrustLock(t.Context(), target); err != nil {
 		t.Fatal(err)
 	} // a crashed holder: never released
 	lockPath := target + ".lock"
@@ -45,7 +45,7 @@ func TestTrustLockBreakClaimSerializesWaiters(t *testing.T) {
 	lockSleep = func(d time.Duration) { now = now.Add(d) }
 	done := make(chan *trustLock, 1)
 	go func() {
-		l, err := acquireTrustLock(target)
+		l, err := acquireTrustLock(t.Context(), target)
 		if err != nil {
 			done <- nil
 			return

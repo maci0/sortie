@@ -1,0 +1,103 @@
+//go:build unix
+
+package backend
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/maci0/sortie/internal/session"
+)
+
+func fakeProvider(t *testing.T, body string) providerBackend {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ProviderBinary("fake")), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return providerBackend{name: "fake"}
+}
+
+const providerAnswer = `echo '{"handle":"h1","addr":"192.0.2.1"}'` + "\n"
+
+// However much a provider writes to stderr, it runs to its end and its last line names the error.
+func TestProviderNoisyStderr(t *testing.T) {
+	flood := "head -c 700000 /dev/zero | tr '\\0' x >&2; echo >&2; yes progress | head -n 60000 >&2\n"
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	s := &session.Session{ID: "1207-150000"}
+	if err := fakeProvider(t, flood+providerAnswer).Provision(ctx, s, Env{}); err != nil || s.Agent != "h1" || s.Addr == "" {
+		t.Fatalf("provision = %v, session %+v", err, s)
+	}
+	done := filepath.Join(t.TempDir(), "done")
+	if err := fakeProvider(t, flood+"touch "+done+"\n").Release(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(done); err != nil {
+		t.Error("release was killed before it finished")
+	}
+	err := fakeProvider(t, flood+"echo quota exhausted >&2; exit 1\n").Provision(ctx, &session.Session{ID: "1207-150001"}, Env{})
+	if err == nil || !strings.Contains(err.Error(), "quota exhausted") {
+		t.Errorf("err = %v, want the last stderr line", err)
+	}
+}
+
+// A VM or tunnel left running keeps the pipes open after the provider exits.
+func TestProviderBackgroundChild(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	s := &session.Session{ID: "1207-150000"}
+	pid := filepath.Join(t.TempDir(), "pid")
+	err := fakeProvider(t, "sleep 60 & echo $! > "+pid+"\n"+providerAnswer).Provision(ctx, s, Env{})
+	if err != nil || s.Agent != "h1" {
+		t.Fatalf("provision = %v, agent %q", err, s.Agent)
+	}
+	b, err := os.ReadFile(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Kill(child, syscall.SIGKILL); err != nil {
+		t.Errorf("the background child did not survive: %v", err)
+	}
+}
+
+// Failures before anything could start leave nothing to reconcile.
+func TestProvisionNotStartedBeforeLaunch(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	s := &session.Session{ID: "1207-150000", Dir: "/r"}
+	for name, err := range map[string]error{
+		"provider": providerBackend{name: "fake"}.Provision(t.Context(), s, Env{}),
+		"agy":      agy{}.launch(t.Context(), s, "prompt"),
+	} {
+		if _, ok := errors.AsType[*ProvisionNotStarted](err); !ok || s.Agent != "" {
+			t.Errorf("%s: %v, agent %q", name, err, s.Agent)
+		}
+	}
+}
+
+func TestTrustLockWaitStopsOnCancel(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "x")
+	held, err := acquireTrustLock(t.Context(), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.release()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := acquireTrustLock(ctx, target); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
+	}
+}

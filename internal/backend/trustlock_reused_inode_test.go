@@ -22,7 +22,7 @@ func TestTrustLockWaiterDoesNotBreakReusedInodeSuccessor(t *testing.T) {
 	lockTimeout = staleAfter + 10*time.Second
 
 	target := filepath.Join(t.TempDir(), "settings.json")
-	crashed, err := acquireTrustLock(target)
+	crashed, err := acquireTrustLock(t.Context(), target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestTrustLockWaiterDoesNotBreakReusedInodeSuccessor(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			s, err := acquireTrustLock(target)
+			s, err := acquireTrustLock(t.Context(), target)
 			if err != nil {
 				t.Error(err)
 				return
@@ -53,7 +53,7 @@ func TestTrustLockWaiterDoesNotBreakReusedInodeSuccessor(t *testing.T) {
 		}
 	}
 
-	_, err = acquireTrustLock(target)
+	_, err = acquireTrustLock(t.Context(), target)
 	if err == nil {
 		if successor != nil {
 			successor.release()
