@@ -16,6 +16,12 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - Release the budget reservation when a provider, Antigravity or a logged-out Grok launch fails before creation. Finish checking a lost Grok launch reply after Ctrl-C and name the agent when the result is unknown.
 - Use the proxy environment variables for GitHub, ntfy and Grok requests. Retry GitHub rate limits.
 - Let Ctrl-C end the wait for another launch's Antigravity trust or Grok environment lock. Keep cached releases that the running command still needs.
+- Check detached commits and every stash before `rm` clears a checkout. `pull` now saves both, and never overwrites a branch named `wip`.
+- Save pulled refs durably from a linked worktree. Keep hard-linked files in directory downloads.
+- Report a full local disk during a download at once instead of waiting for the remote command. Remove remote temporary files after an interrupted `cp` or `sync`.
+- Keep `wait` running through SSH outages shorter than five minutes. A `--timeout` or TTL is now the only limit while it applies.
+- Continue a TTL removal when the workload does not stop cleanly. Clear root-owned session files where passwordless `sudo` is available.
+- Show output from failed setup scripts. Skip damaged history records with a warning.
 
 ### Documentation
 

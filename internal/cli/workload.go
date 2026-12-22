@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -14,6 +15,10 @@ import (
 	"github.com/maci0/sortie/internal/textbound"
 	"github.com/maci0/sortie/internal/vm"
 )
+
+// stopGrace is how long stop waits after SIGTERM: k0s drains its worker and resets first.
+// A var so tests can shrink it.
+var stopGrace = 2 * time.Minute
 
 func (a *App) control(ctx context.Context, s *session.Session, op string) error {
 	if op == "resume" {
@@ -59,7 +64,7 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 	cmd += "{ " + stopRunCmd(s) + "; } || exit 1; "
 	cmd += `if [ -s profile.pid ] && [ ! -e exit-code ]; then
  p=$(cat profile.pid); case "$p" in ""|*[!0-9]*) exit 1;; esac
- for i in 1 2 3 4 5; do kill -0 "$p" 2>/dev/null || break; sleep 1; done
+ i=0; while kill -0 "$p" 2>/dev/null && [ "$i" -lt ` + strconv.Itoa(int(stopGrace/time.Second)) + ` ]; do sleep 1; i=$((i+1)); done
  if kill -0 "$p" 2>/dev/null; then echo "profile still running" >&2; exit 1; fi
  fi; `
 	if op != "stop" {
@@ -71,7 +76,7 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 		cmd += "if [ ! -f exit-code ]; then echo 143 > .control/stopped && mv .control/stopped exit-code; fi"
 	}
 	cmd += ")"
-	if _, err = v.OutputCtx(ctx, cmd); err != nil {
+	if _, err = v.LongOutputCtx(ctx, cmd); err != nil {
 		return fmt.Errorf("%s workload: %w", op, err)
 	}
 	a.record(s, op, nil)
@@ -190,7 +195,12 @@ func (a *App) finishRun(ctx context.Context, s *session.Session, f runFlags) err
 	}
 	if errors.Is(wait.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
 		if stopErr := a.control(ctx, s, "stop"); stopErr != nil {
-			return fmt.Errorf("timeout, failed to stop %s: %w", s.ID, stopErr)
+			stopErr = fmt.Errorf("timeout, failed to stop %s: %w", s.ID, stopErr)
+			if !expiry {
+				return stopErr
+			}
+			// Removal stops the profile too, and an expired machine must not outlive its TTL.
+			a.writeErrLocked("warning: " + textbound.SingleLine(textbound.RedactHome(stopErr.Error())) + "\n")
 		}
 		if !expiry {
 			return fmt.Errorf("session %s timed out, retained for recovery", s.ID)

@@ -97,7 +97,12 @@ func (a *App) cp(ctx context.Context, args []string) error {
 	return nil
 }
 
+// pack writes src to w as a tar. A nil w only checks that every file can be packed and opened.
 func pack(ctx context.Context, w io.Writer, src string, recursive bool) error {
+	check := w == nil
+	if check {
+		w = io.Discard
+	}
 	tw := tar.NewWriter(w)
 	err := filepath.WalkDir(src, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
@@ -115,6 +120,16 @@ func pack(ctx context.Context, w io.Writer, src string, recursive bool) error {
 		}
 		if !e.IsDir() && !info.Mode().IsRegular() {
 			return errors.New("only regular files and directories can be copied")
+		}
+		if check {
+			if e.IsDir() {
+				return nil
+			}
+			f, err := textbound.OpenNoFollowRegular(p)
+			if err != nil {
+				return err
+			}
+			return f.Close()
 		}
 		rel, err := filepath.Rel(src, p)
 		if err != nil {
@@ -216,7 +231,7 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 		defer func() {
 			cleanup, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
 			defer cancel()
-			_ = v.RunCtx(cleanup, "rm -rf "+q, nil, nil, nil)
+			_ = v.CleanupCtx(cleanup, "rm -rf "+q)
 		}()
 		if err = v.RunCtx(ctx, "umask 077; mkdir -p "+remote.Path(parent)+" && mkdir "+q, nil, nil, nil); err != nil {
 			return fmt.Errorf("create transfer directory: %w", err)
@@ -244,12 +259,15 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 	}
 	defer os.RemoveAll(tmp)
 	// Unlink the archive before tar runs so cancellation needs no follow-up SSH command.
+	// GNU tar stores a second hard link as a link member, which unpack refuses.
 	cmd := `(umask 077; stage=$(mktemp -d /tmp/.sortie-XXXXXXXXXX) || exit
 trap 'rm -rf "$stage"' EXIT
 exec 3>"$stage/archive" 4<"$stage/archive" 5<"$stage/archive" || exit
 rm "$stage/archive" && rmdir "$stage" || exit
 trap - EXIT
-tar -cf - -C ` + remote.Path(parent) + " -- " + remote.Quote(path.Base(p)) + " >&3 && " + copySHA + " <&4 && cat <&5)"
+h=
+if tar --hard-dereference --version >/dev/null 2>&1; then h=--hard-dereference; fi
+tar $h -cf - -C ` + remote.Path(parent) + " -- " + remote.Quote(path.Base(p)) + " >&3 && " + copySHA + " <&4 && cat <&5)"
 	digest := &copyDigestWriter{body: w}
 	if err = v.RunCtx(ctx, cmd, nil, digest, nil); err != nil {
 		return err

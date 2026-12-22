@@ -42,8 +42,10 @@ const (
 	pullTimeout = 15 * time.Minute
 	// waitInterval is wait's default poll period; each poll is one short SSH command.
 	waitInterval = time.Minute
-	// waitMisses is how many polls in a row may fail before wait gives up on the machine.
+	// waitMisses is how many polls in a row must fail, over at least waitOutage, before wait
+	// gives up on the machine.
 	waitMisses = 5
+	waitOutage = 5 * time.Minute
 	// resumeEvery is how often interactive attach and ssh check that a cloud agent still holds its VM.
 	resumeEvery = 2 * time.Minute
 	// listProbes caps concurrent Status probes (and probe workers) in ls.
@@ -418,8 +420,13 @@ func (a *App) wait(ctx context.Context, args []string) error {
 	}
 	return a.waitSession(ctx, s, *every, true)
 }
+
+// waitSession polls until the profile exits. A ctx with a deadline outlasts any outage: its
+// caller still has a timeout to enforce.
 func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Duration, emit bool) error {
 	misses := 0
+	var lost time.Time
+	_, bounded := ctx.Deadline()
 	triedResume := false
 	var v *vm.VM
 	closeProbe := func() {
@@ -449,7 +456,10 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 				triedResume = true
 				a.resumeAgent(ctx, s, false)
 			}
-			if misses++; misses >= waitMisses {
+			if misses == 0 {
+				lost = a.now()
+			}
+			if misses++; misses >= waitMisses && !bounded && a.now().Sub(lost) >= waitOutage {
 				return fmt.Errorf("machine unreachable %d times in a row: %w", misses, err)
 			}
 		case st == "gone":
@@ -517,8 +527,11 @@ func dropPulledRefs(ctx context.Context, s *session.Session) error {
 	return err
 }
 
-// pull copies the commits made on the machine since the run started (plus any
-// uncommitted work, snapshotted as refs/sortie/wip) into the local repo as
+// stashesCmd sets $stashes to the commit of every stash entry, one per line.
+const stashesCmd = `{ stashes=$(git log -g --format=%H refs/stash -- 2>/dev/null); [ -n "$stashes" ] || stashes=$(git rev-parse -q --verify refs/stash); true; }`
+
+// pull copies the commits made on the machine since the run started (plus a
+// detached HEAD, stashes and uncommitted work, snapshotted under refs/sortie/) into the local repo as
 // refs/remotes/sortie-ID/*, via a git bundle streamed over SSH, with no GitHub push.
 func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if !s.Gauntlet() {
@@ -547,9 +560,15 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	errW := textbound.NewBoundedWriter(&errb, textbound.ErrorSnippetBytes)
 	// Epoch dates make the same tree+parent produce the same wip commit, so an
 	// unchanged rerun does not move the ref under the user.
-	cmd := worktreeCmd(s) + ` && if [ "$t" != "$(git rev-parse 'HEAD^{tree}')" ]; then ` +
-		`git update-ref refs/sortie/wip "$(GIT_COMMITTER_DATE='1970-01-01T00:00:00Z' GIT_AUTHOR_DATE='1970-01-01T00:00:00Z' git -c user.name=sortie -c user.email=sortie@invalid commit-tree "$t" -p HEAD -m 'uncommitted work on the machine')"; ` +
-		`else git update-ref -d refs/sortie/wip 2>/dev/null; true; fi && git bundle create - --branches --glob='refs/sortie/*' ^` + remote.Quote(s.Base)
+	//
+	// Fetch maps branches and snapshots into one namespace, so $p keeps the snapshots clear
+	// of branches with their names.
+	cmd := worktreeCmd(s) + ` && p= && while [ -n "$(git for-each-ref "refs/heads/${p}wip" "refs/heads/${p}detached" "refs/heads/${p}stash")" ]; do p="sortie-$p"; done && ` +
+		`git for-each-ref --format='delete %(refname)' refs/sortie/ | git update-ref --stdin && ` +
+		stashesCmd + ` && printf '%s\n' "$stashes" | { n=0; while read -r c; do if [ -n "$c" ]; then git update-ref "refs/sortie/${p}stash/$n" "$c" || exit 1; n=$((n+1)); fi; done; } && ` +
+		`{ git symbolic-ref -q HEAD >/dev/null || git update-ref "refs/sortie/${p}detached" HEAD; } && ` +
+		`if [ "$t" != "$(git rev-parse 'HEAD^{tree}')" ]; then ` +
+		`git update-ref "refs/sortie/${p}wip" "$(GIT_COMMITTER_DATE='1970-01-01T00:00:00Z' GIT_AUTHOR_DATE='1970-01-01T00:00:00Z' git -c user.name=sortie -c user.email=sortie@invalid commit-tree "$t" -p HEAD -m 'uncommitted work on the machine')"; fi && git bundle create - --branches --glob='refs/sortie/*' ^` + remote.Quote(s.Base)
 	// The bundle streams to the temp file, capped at maxBundleBytes; ErrOverflow fails pull.
 	bundleW := textbound.NewBoundedWriter(f, maxBundleBytes)
 	watch, pullCtx := stall.New(ctx, pullTimeout)
@@ -594,7 +613,11 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	// git fetch fsyncs nothing, and rm/drain may wipe the machine (the source)
 	// right after pull returns: make the fetched objects, refs and their dirs
 	// durable before acking, or a power loss loses the only copy.
-	if err := syncFetchedRefs(gitDir, ns); err != nil {
+	commonDir, err := commonGitDir(ctx, s.Dir)
+	if err != nil {
+		return err
+	}
+	if err := syncFetchedRefs(commonDir, ns); err != nil {
 		return fmt.Errorf("pull is not durable on the local repo %s: %w (rerun pull before rm)", textbound.DisplayPath(s.Dir), err)
 	}
 	refs, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "for-each-ref", "--format=%(refname:short) %(subject)", ns)
@@ -613,6 +636,15 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	// Commit subjects are remote-controlled: strip controls/bidi.
 	fmt.Fprintln(a.Out, textbound.Snippet(refs))
 	return nil
+}
+
+// commonGitDir returns the git dir that holds dir's objects and refs, which a linked worktree shares.
+func commonGitDir(ctx context.Context, dir string) (string, error) {
+	common, err := gitrepo.GitCtx(ctx, "-C", dir, "rev-parse", "--git-common-dir")
+	if err == nil && !filepath.IsAbs(common) {
+		common = filepath.Join(dir, common)
+	}
+	return common, err
 }
 
 // syncFetchedRefs fsyncs the files a pull fetch created (pack files, loose
@@ -1591,7 +1623,8 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 	// -n maxDrainCheckLines+1 bounds the transfer; the extra line proves the
 	// listing exceeded the cap.
 	out, checkErr := v.LongOutputCtx(ctx, worktreeCmd(s)+` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; `+
-		fmt.Sprintf("git log -n %d --format='%%H %%s' --branches --not --remotes; }", maxDrainCheckLines+1))
+		stashesCmd+` && printf '%s\n' "$stashes" | `+
+		fmt.Sprintf("git log -n %d --format='%%H %%s' --stdin HEAD --branches --not --remotes; }", maxDrainCheckLines+1))
 	// Over the cap is a failed check (.dropped records "unchecked:").
 	if checkErr == nil && out != "" && workCheckLines(out) > maxDrainCheckLines {
 		checkErr = fmt.Errorf("machine work check lists more than %d lines", maxDrainCheckLines)

@@ -59,7 +59,7 @@ func (a *App) record(s *session.Session, action string, code *int) {
 	f, err := os.CreateTemp(dir, t.Format("20060102T150405.000000000-")+"*")
 	if err == nil {
 		defer os.Remove(f.Name())
-		err = errors.Join(json.NewEncoder(f).Encode(event{t.Format(time.RFC3339Nano), s.ID, action, s.Backend, s.ProfileName(), code}), f.Close())
+		err = errors.Join(json.NewEncoder(f).Encode(event{t.Format(time.RFC3339Nano), s.ID, action, s.Backend, s.ProfileName(), code}), f.Sync(), f.Close())
 		if err == nil {
 			err = os.Rename(f.Name(), f.Name()+".json")
 		}
@@ -108,7 +108,8 @@ func (a *App) history(ctx context.Context, args []string, follow bool) error {
 			f.Close()
 			t, parseErr := time.Parse(time.RFC3339Nano, e.Time)
 			if err != nil || parseErr != nil || !session.ValidID(e.ID) || textbound.HasControl(e.Action+e.Backend+e.Profile) {
-				return errors.New("invalid event record")
+				a.writeErrLocked(fmt.Sprintf("warning: skipped invalid event record %s\n", textbound.SingleLine(entry.Name())))
+				continue
 			}
 			if t.Before(cutoff) || fs.NArg() > 0 && fs.Arg(0) != e.ID {
 				continue

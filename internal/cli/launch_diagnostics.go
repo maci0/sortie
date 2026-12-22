@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"slices"
@@ -66,11 +67,11 @@ func launchError(err error, s *session.Session, l *launch) error {
 	return launchDiagnostic{textbound.TruncateBytes([]byte(msg), launchDiagnosticBytes), err}
 }
 
-func runLaunchCommand(ctx context.Context, v *vm.VM, cmd string) error {
+func runLaunchCommand(ctx context.Context, v *vm.VM, cmd string, stdin io.Reader) error {
 	var output bytes.Buffer
 	w := textbound.NewBoundedWriter(&output, textbound.ErrorSnippetBytes)
 	sink := drainLaunchOutput{w}
-	err := v.RunCtx(ctx, cmd, nil, sink, sink)
+	err := v.RunCtx(ctx, cmd, stdin, sink, sink)
 	if err != nil && output.Len() > 0 {
 		snippet := output.String()
 		if w.Err() != nil {

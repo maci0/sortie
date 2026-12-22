@@ -28,7 +28,8 @@ import (
 )
 
 // rollbackTimeout bounds the cleanup after a failed or interrupted launch or a transfer.
-const rollbackTimeout = 2 * time.Minute
+// A var so tests can shrink it.
+var rollbackTimeout = 2 * time.Minute
 
 // launchLimit bounds preflight and, separately, everything start does, setup scripts and
 // clones included. Shell needs no workload setup. Other profiles can spend 30 minutes on
@@ -567,7 +568,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		return s, err
 	}
 	a.step("preparing the checkout at %s", s.Workdir)
-	if err := runLaunchCommand(ctx, v, "bash "+remote.Path(sessionDirPath(s)+"/setup.sh")); err != nil {
+	if err := runLaunchCommand(ctx, v, "bash "+remote.Path(sessionDirPath(s)+"/setup.sh"), nil); err != nil {
 		return s, fmt.Errorf("setup on the machine failed: %w", err)
 	}
 	return s, ctx.Err()
@@ -621,15 +622,18 @@ func (a *App) rollback(s *session.Session, l *launch) error {
 	defer cancel()
 	var errs []error
 	if s.Addr != "" && !l.backend.Cloud() && s.Runs() {
-		v, err := vm.Dial(ctx, connOf(s))
+		// One attempt under its own limit: a silent machine must not use up the time to release it.
+		wipe, stop := context.WithTimeout(ctx, rollbackTimeout/2)
+		v, err := vm.Probe(wipe, connOf(s))
 		if err != nil {
 			errs = append(errs, fmt.Errorf("wipe session %s on the machine: dial: %w", s.ID, err))
 		} else {
-			if err := runLaunchCommand(ctx, v, wipeCmd(s, false)); err != nil {
+			if err := runLaunchCommand(wipe, v, wipeCmd(s, false), nil); err != nil {
 				errs = append(errs, fmt.Errorf("wipe session %s on the machine: %w", s.ID, err))
 			}
 			v.Close()
 		}
+		stop()
 	}
 	if err := l.backend.Release(ctx, s); err != nil {
 		errs = append(errs, fmt.Errorf("release %s resource %s: %w", s.Backend, s.Agent, err))
@@ -708,8 +712,12 @@ func cloudMarkerCmd(path string) string {
 }
 
 func removeSessionCmd(s *session.Session, cloud bool) string {
-	cmd := "rm -rf " + qSessionDir(s)
+	// A container or a profile using sudo may leave directories only root can empty.
+	d := qSessionDir(s)
+	cmd := "{ rm -rf " + d + " 2>/dev/null || sudo -n rm -rf " + d + "; }"
 	if cloud {
+		// The machine goes away with its files, so a failed wipe must not keep it.
+		cmd = "{ " + cmd + " || true; }"
 		// Synced: the release file is the only signal that ends the cloud
 		// agent's turn. Unsynced, it can roll back on a VM crash after rm
 		// deleted the session (and its local record), stranding the VM on a

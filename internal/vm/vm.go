@@ -381,6 +381,7 @@ type VM struct {
 	once   sync.Once
 	// received counts bytes read from the connection; nil on hand-built VMs.
 	received *atomic.Int64
+	conn     Conn // what dial connected to, for CleanupCtx
 }
 
 // countingConn counts received bytes: any of them proves the peer alive.
@@ -491,6 +492,7 @@ func dial(ctx context.Context, s Conn, policy retry.Policy) (*VM, error) {
 		}
 		return nil, fmt.Errorf("machine unreachable (stopped, or not up yet): %w", err)
 	}
+	v.conn = s
 	return v, nil
 }
 
@@ -781,7 +783,7 @@ func (c cappedWriter) Write(p []byte) (int, error) {
 // context: cancelling ctx closes the whole connection (v.Close), the only teardown that
 // unblocks a Run whose peer ignores a channel close. Callers therefore own a connection per
 // bounded run (every caller here dials per operation) and must not reuse v after a cancelled
-// run.
+// run. A failing stdout or stderr writer (disk full, size cap) ends the run with that error.
 func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -793,8 +795,20 @@ func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, st
 	defer s.Close()
 	stop := context.AfterFunc(ctx, func() { v.Close() })
 	defer stop()
-	s.Stdin, s.Stdout, s.Stderr = stdin, stdout, stderr
-	err = s.Run(cmd)
+	// The ssh copy stops reading on a write error, which leaves the command blocked on a full
+	// window and Run waiting for its exit status.
+	gate := &writeGate{failed: make(chan struct{})}
+	s.Stdin, s.Stdout, s.Stderr = stdin, gate.wrap(stdout), gate.wrap(stderr)
+	done := make(chan error, 1)
+	go func() { done <- s.Run(cmd) }()
+	select {
+	case err = <-done:
+	case <-gate.failed:
+		// s.Close, not v.Close: the caller may still need the connection. Run's goroutine
+		// ends with the channel, and the gate keeps it off the writers from here.
+		_ = s.Close()
+		err = gate.err
+	}
 	if ctx.Err() != nil {
 		if err != nil {
 			return errors.Join(err, ctx.Err())
@@ -802,6 +816,58 @@ func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, st
 		return ctx.Err()
 	}
 	return err
+}
+
+// writeGate passes writes through until one fails, then refuses every later one.
+type writeGate struct {
+	mu     sync.Mutex
+	err    error // written before failed closes
+	failed chan struct{}
+}
+
+func (g *writeGate) wrap(w io.Writer) io.Writer {
+	if w == nil {
+		return nil
+	}
+	return gatedWriter{g, w}
+}
+
+type gatedWriter struct {
+	g *writeGate
+	w io.Writer
+}
+
+func (w gatedWriter) Write(p []byte) (int, error) {
+	w.g.mu.Lock()
+	defer w.g.mu.Unlock()
+	if w.g.err != nil {
+		return 0, w.g.err
+	}
+	n, err := w.w.Write(p)
+	if err == nil && n < len(p) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		w.g.err = err
+		close(w.g.failed)
+	}
+	return n, err
+}
+
+// CleanupCtx runs cmd to remove what an earlier run left behind. A cancelled run closes the
+// connection, so it dials once more then.
+func (v *VM) CleanupCtx(ctx context.Context, cmd string) error {
+	select {
+	case <-v.done:
+		again, err := Probe(ctx, v.conn)
+		if err != nil {
+			return err
+		}
+		defer again.Close()
+		v = again
+	default:
+	}
+	return v.RunCtx(ctx, cmd, nil, nil, nil)
 }
 
 // OutputCtx is LongOutputCtx for short probes, also bounded by runCtxTimeout.

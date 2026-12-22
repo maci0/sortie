@@ -251,7 +251,7 @@ func (a *App) launchProfile(ctx context.Context, v *vm.VM, s *session.Session, l
 		return err
 	}
 	a.step("starting profile %s", s.Profile)
-	if err := runLaunchCommand(ctx, v, "bash "+remote.Path(d+"/launch.sh")); err != nil {
+	if err := runLaunchCommand(ctx, v, "bash "+remote.Path(d+"/launch.sh"), nil); err != nil {
 		return fmt.Errorf("profile launch on the machine failed: %w", err)
 	}
 	return nil

@@ -129,3 +129,23 @@ func TestKeepaliveCountsReceivedData(t *testing.T) {
 	}
 	v.Close()
 }
+
+// A full disk or size cap ends the run at once and leaves the connection usable.
+func TestRunCtxEndsOnWriteError(t *testing.T) {
+	_, s := setup(t)
+	v := dialTest(t, s)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	full := errors.New("disk full")
+	err := v.RunCtx(ctx, "yes", nil, writerFunc(func([]byte) (int, error) { return 0, full }), nil)
+	if !errors.Is(err, full) || ctx.Err() != nil {
+		t.Fatalf("err = %v, ctx = %v", err, ctx.Err())
+	}
+	if out, err := v.OutputCtx(ctx, "echo ok"); err != nil || out != "ok" {
+		t.Fatalf("next run = %q, %v", out, err)
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

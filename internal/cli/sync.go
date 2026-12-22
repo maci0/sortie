@@ -155,7 +155,7 @@ func syncUploadFile(ctx context.Context, v *vm.VM, local, dst string) (bool, err
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
 		defer cancel()
-		_ = v.RunCtx(cleanup, syncParents(stage)+"rm -f -- "+staged, nil, nil, nil)
+		_ = v.CleanupCtx(cleanup, syncParents(stage)+"rm -f -- "+staged)
 	}()
 	got, err = v.LongOutputCtx(ctx, syncDigest+staged)
 	if err != nil {

@@ -102,7 +102,7 @@ func (a *App) setupEnvironment(ctx context.Context, v *vm.VM, f runFlags) error 
 		}
 	}
 	for i, data := range f.setup {
-		if err := v.RunCtx(ctx, "bash -eu -s", bytes.NewReader(data), nil, nil); err != nil {
+		if err := runLaunchCommand(ctx, v, "bash -eu -s", bytes.NewReader(data)); err != nil {
 			return fmt.Errorf("setup script %d failed: %w", i+1, err)
 		}
 	}
