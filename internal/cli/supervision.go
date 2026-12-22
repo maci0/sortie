@@ -16,6 +16,9 @@ import (
 
 const monitorName = "sortie-session-monitor"
 
+// monitorExe is a test seam: a test binary started as a monitor would run every test.
+var monitorExe = os.Executable
+
 type monitorPlan struct {
 	Created  time.Time
 	Deadline time.Time

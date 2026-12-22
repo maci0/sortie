@@ -22,6 +22,10 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - Keep `wait` running through SSH outages shorter than five minutes. A `--timeout` or TTL is now the only limit while it applies.
 - Continue a TTL removal when the workload does not stop cleanly. Clear root-owned session files where passwordless `sudo` is available.
 - Show output from failed setup scripts. Skip damaged history records with a warning.
+- Retry a monitor's failed stop or removal for about two hours. Previously one unreachable moment left the workload running past its deadline.
+- Stream `job logs` without a time limit and list jobs with thousands of allocations. Ride out short Nomad outages in `job wait` and worker registration.
+- Start restart and publish monitors for rolling replacements. Hold a reconciled slot while its restart monitor is running, and probe slots concurrently.
+- Let Ctrl-C end the wait for the managed Nomad or update lock. Check fleet uploads without reading every file twice.
 
 ### Documentation
 

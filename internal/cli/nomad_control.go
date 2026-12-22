@@ -63,7 +63,7 @@ func inspectManagedNomad(dir string) (nomadResult, error) {
 
 func (a *App) nomadControl(ctx context.Context, stop bool) (nomadResult, error) {
 	dir := filepath.Join(a.Store.Dir, "nomad")
-	unlock, err := lockInstallDir(dir)
+	unlock, err := lockInstallDir(ctx, dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nomadResult{Status: "stopped"}, nil
 	}
@@ -109,7 +109,7 @@ func (a *App) nomadControl(ctx context.Context, stop bool) (nomadResult, error) 
 		if err := a.sleep(ctx, 200*time.Millisecond); err != nil {
 			return nomadResult{}, fmt.Errorf("could not confirm managed Nomad stopped: %w", err)
 		}
-		unlock, err := lockInstallDir(dir)
+		unlock, err := lockInstallDir(ctx, dir)
 		if err != nil {
 			return nomadResult{}, err
 		}
@@ -143,12 +143,12 @@ func nomadStopPending(request string) (bool, error) {
 	return false, os.Remove(request)
 }
 
-func acceptNomadStopRequest(dir, name string, store session.Store) (func(), bool) {
+func acceptNomadStopRequest(ctx context.Context, dir, name string, store session.Store) (func(), bool) {
 	request := filepath.Join(dir, nomadStopRequest)
 	if _, err := os.Stat(request); err != nil {
 		return nil, false
 	}
-	unlock, err := lockInstallDir(dir)
+	unlock, err := lockInstallDir(ctx, dir)
 	if err != nil {
 		return nil, false
 	}

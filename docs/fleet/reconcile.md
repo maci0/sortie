@@ -49,7 +49,7 @@ sortie reconcile --file sortie.yaml --yes
 sortie reconcile --file sortie.yaml --yes --watch --interval 1m
 ```
 
-Preview is the default and `--dry-run` forces it. Preview validates local launch inputs and checks existing workers without provisioning or resuming them. `--yes` permits launching missing workers and replacing terminal ones. A worker is eligible for replacement after a valid exit code (including 0 and the status `sortie stop` produces), a provider's stopped status, or Grok's confirmed archived or cancelled state. Unreachable workers, uncertain states and conflicting records hold their slots.
+Preview is the default and `--dry-run` forces it. Preview validates local launch inputs and checks existing workers without provisioning or resuming them. `--yes` permits launching missing workers and replacing terminal ones. A worker is eligible for replacement after a valid exit code (including 0 and the status `sortie stop` produces), a provider's stopped status, or Grok's confirmed archived or cancelled state. Unreachable workers, uncertain states, conflicting records and failed workers with a running restart monitor hold their slots.
 
 A replacement gets a new session ID and name. Its predecessor remains available for logs, recovery and deliberate cleanup. Leave retired workers stopped while their replacements are active. The project lock serializes Compose mutations and reconcile passes. If an interrupted process leaves the lock behind, confirm that no process is operating on the project before removing its empty `.lock` directory under the state directory's `fleets/`.
 

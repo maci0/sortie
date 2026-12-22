@@ -35,7 +35,7 @@ func startMonitor(path string, start bool) (bool, error) {
 	if err != nil || !start {
 		return false, err
 	}
-	exe, err := os.Executable()
+	exe, err := monitorExe()
 	if err != nil {
 		return false, err
 	}
@@ -73,6 +73,22 @@ func monitorMain(ctx context.Context, args []string) int {
 	}
 	syscall.CloseOnExec(3)
 	return runMonitor(ctx, a, id, path, p, matches)
+}
+
+// monitorTries spreads attempts at a stop or removal over about two hours, so a sleeping laptop
+// or an unreachable machine does not leave a workload past its deadline.
+const monitorTries = 16
+
+func (a *App) monitorRetry(ctx context.Context, matches func() bool, do func() error) bool {
+	for i := range monitorTries {
+		if do() == nil {
+			return true
+		}
+		if a.sleep(ctx, min(15*time.Second<<i, 10*time.Minute)) != nil || !matches() {
+			break
+		}
+	}
+	return false
 }
 
 func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, matches func() bool) int {
@@ -125,7 +141,11 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 			if ctx.Err() != nil {
 				return 1
 			}
-			if err = a.control(ctx, s, "stop"); err != nil {
+			// Removal stops the workload too, so an expired machine need not stop cleanly first.
+			stop := func() error { return a.control(ctx, s, "stop") }
+			if p.Remove {
+				_ = stop()
+			} else if !a.monitorRetry(ctx, matches, stop) {
 				return 1
 			}
 			a.record(s, "timed_out", nil)
@@ -167,7 +187,7 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 				continue
 			}
 		}
-		if p.Remove && a.remove(ctx, []string{id}) != nil {
+		if p.Remove && !a.monitorRetry(ctx, matches, func() error { return a.remove(ctx, []string{id}) }) {
 			return 1
 		}
 		break

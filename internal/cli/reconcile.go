@@ -6,9 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/maci0/sortie/internal/backend"
@@ -202,6 +204,45 @@ func (cfg composeSpec) reconcileJobs(st fleetState) ([]job, error) {
 	return jobs, nil
 }
 
+type workerState struct {
+	replace bool
+	reason  string
+}
+
+// reconcileStates probes the head of every slot, listProbes at a time: one unreachable machine
+// can take minutes.
+func (a *App) reconcileStates(ctx context.Context, jobs []job, current []*session.Session) map[string]workerState {
+	states := map[string]workerState{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, listProbes)
+	for _, j := range jobs {
+		head, _ := reconcileHead(j, current)
+		if head == nil {
+			continue
+		}
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			var w workerState
+			if ctx.Err() == nil {
+				w.replace, w.reason = reconcileState(ctx, head)
+			}
+			// A live monitor may still restart a failed worker: replacing it too would run the work twice.
+			if w.replace && strings.HasPrefix(w.reason, "exited ") && w.reason != "exited 0" {
+				if live, err := startMonitor(filepath.Join(a.Store.Dir, "supervisor", head.ID), false); err == nil && live {
+					w = workerState{false, "held: restart monitor is active"}
+				}
+			}
+			mu.Lock()
+			states[head.ID] = w
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+	return states
+}
+
 type workerObservation struct {
 	job
 	head      *session.Session
@@ -224,10 +265,11 @@ func (a *App) reconcilePass(ctx context.Context, cfg composeSpec, st fleetState,
 		names[s.Name] = true
 	}
 
+	current := st.current(all)
+	states := a.reconcileStates(ctx, active, current)
 	observed := make([]workerObservation, 0, len(active))
 	idle := map[string][]string{}
 	startedChanged := false
-	current := st.current(all)
 	for _, j := range active {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -237,7 +279,7 @@ func (a *App) reconcilePass(ctx context.Context, cfg composeSpec, st fleetState,
 		if head != nil {
 			startedChanged = startedChanged || !st.Started[j.run.name]
 			st.Started[j.run.name] = true
-			w.replace, w.reason = reconcileState(ctx, head)
+			w.replace, w.reason = states[head.ID].replace, states[head.ID].reason
 		}
 		if w.reason == "exited 0" {
 			idle[j.service] = append(idle[j.service], head.ID)

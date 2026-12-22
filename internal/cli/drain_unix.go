@@ -24,7 +24,7 @@ func (a *App) drainNomad(ctx context.Context, id string) error {
 	}
 
 	dir := filepath.Join(a.Store.Dir, "nomad")
-	unlock, err := lockInstallDir(dir)
+	unlock, err := lockInstallDir(ctx, dir)
 	if err != nil {
 		return err
 	}
@@ -99,7 +99,7 @@ func readyNomadNode(ctx context.Context, client *http.Client, sessionID string) 
 			return "", false, err
 		}
 		if node.ID != candidate.ID || node.Status != "ready" {
-			return "", false, errors.New("Nomad node state changed during verification; retry drain")
+			return "", false, nomadUnavailable{errors.New("Nomad node state changed during verification; retry drain")}
 		}
 		if node.Meta["sortie_session_id"] != sessionID {
 			continue

@@ -13,7 +13,7 @@ import (
 )
 
 func (a *App) managedNode(ctx context.Context, action string, args []string) error {
-	client, _, unlock, err := a.lockManagedNomad()
+	client, _, unlock, err := a.lockManagedNomad(ctx)
 	if err != nil {
 		return err
 	}

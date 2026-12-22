@@ -2,5 +2,7 @@
 
 package cli
 
+import "context"
+
 // lockInstallDir is unreachable on Windows: replaceFileAt refuses self-update there before locking.
-func lockInstallDir(string) (func(), error) { return func() {}, nil }
+func lockInstallDir(context.Context, string) (func(), error) { return func() {}, nil }

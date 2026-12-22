@@ -30,7 +30,7 @@ func TestReplaceFileRefusesSymlinkDst(t *testing.T) {
 	if err := os.Symlink(victim, dst); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := replaceFileAt(src, dst, time.Time{}); err == nil || !strings.Contains(err.Error(), "symlink") {
+	if _, err := replaceFileAt(t.Context(), src, dst, time.Time{}); err == nil || !strings.Contains(err.Error(), "symlink") {
 		t.Fatalf("symlinked dst: err = %v, want symlink refusal", err)
 	}
 	if b, err := os.ReadFile(victim); err != nil || string(b) != "precious" {
@@ -52,7 +52,7 @@ func TestReplaceFileRefusesSymlinkDst(t *testing.T) {
 	if err := os.Symlink(victim, dst2+".prev"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := replaceFileAt(src, dst2, time.Time{}); err == nil || !strings.Contains(err.Error(), "symlink") {
+	if _, err := replaceFileAt(t.Context(), src, dst2, time.Time{}); err == nil || !strings.Contains(err.Error(), "symlink") {
 		t.Fatalf("symlinked .prev: err = %v, want symlink refusal", err)
 	}
 	if b, err := os.ReadFile(dst2); err != nil || string(b) != "old" {

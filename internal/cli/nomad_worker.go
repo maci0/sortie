@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,11 @@ import (
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/vm"
 )
+
+// nomadUnavailable wraps a failure that a later try may not meet.
+type nomadUnavailable struct{ error }
+
+func (e nomadUnavailable) Unwrap() error { return e.error }
 
 func (a *App) waitNomadWorker(ctx context.Context, v *vm.VM, s *session.Session) error {
 	ctx, cancel := context.WithTimeout(ctx, 7*time.Minute)
@@ -46,8 +52,9 @@ func (a *App) waitNomadWorker(ctx context.Context, v *vm.VM, s *session.Session)
 			return fmt.Errorf("Nomad worker exited before registration (status %s)", code)
 		}
 		if secureManaged {
+			// Another node's change or a slow reply says nothing about this worker.
 			ready, err := a.secureNomadWorkerReady(ctx, s, security)
-			if err != nil {
+			if err != nil && !errors.As(err, new(nomadUnavailable)) {
 				return fmt.Errorf("verify managed Nomad worker: %w", err)
 			}
 			if ready {

@@ -47,11 +47,15 @@ func nomadAPI(ctx context.Context, client *http.Client, method, path string, bod
 	}
 	r, err := client.Do(req)
 	if err != nil {
-		return err
+		return nomadUnavailable{err}
 	}
 	defer r.Body.Close()
 	if r.StatusCode != http.StatusOK {
-		return fmt.Errorf("Nomad API %s: HTTP %d", path, r.StatusCode)
+		err := fmt.Errorf("Nomad API %s: HTTP %d", path, r.StatusCode)
+		if r.StatusCode == http.StatusTooManyRequests || r.StatusCode >= 500 {
+			return nomadUnavailable{err}
+		}
+		return err
 	}
 	if r.Header.Get("X-Nomad-NextToken") != "" {
 		return errors.New("incomplete Nomad API response")
@@ -59,10 +63,10 @@ func nomadAPI(ctx context.Context, client *http.Client, method, path string, bod
 	if v == nil {
 		return nil
 	}
-	const limit = 4 << 20
+	const limit = 64 << 20 // about 3 KB per allocation of a job
 	data, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 	if err != nil {
-		return err
+		return nomadUnavailable{err}
 	}
 	if len(data) > limit {
 		return errors.New("Nomad API response exceeds size limit")
@@ -94,7 +98,7 @@ func (a *App) ensureNomad(ctx context.Context, ip string) error {
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	unlock, err := lockInstallDir(dir)
+	unlock, err := lockInstallDir(ctx, dir)
 	if err != nil {
 		return err
 	}
@@ -316,7 +320,7 @@ func superviseNomad(ctx context.Context, args []string) int {
 			return 1
 		case <-ctx.Done():
 		case <-stopPoll.C:
-			unlock, ok := acceptNomadStopRequest(dir, args[0], store)
+			unlock, ok := acceptNomadStopRequest(ctx, dir, args[0], store)
 			if !ok {
 				continue
 			}
@@ -334,7 +338,7 @@ func superviseNomad(ctx context.Context, args []string) int {
 			if time.Since(idleSince) < idle {
 				continue
 			}
-			unlock, err := lockInstallDir(dir)
+			unlock, err := lockInstallDir(ctx, dir)
 			if err != nil {
 				continue
 			}
@@ -368,7 +372,7 @@ func (a *App) secureNomadWorkerReady(ctx context.Context, s *session.Session, se
 		return false, err
 	}
 	if nomadLeader(string(name), nomadReader(client)) != s.NomadIP+":4647" {
-		return false, errors.New("the session's managed Nomad server is unavailable")
+		return false, nomadUnavailable{errors.New("the session's managed Nomad server is unavailable")}
 	}
 	nodeID, _, err := readyNomadNode(ctx, client, s.ID)
 	return nodeID != "", err

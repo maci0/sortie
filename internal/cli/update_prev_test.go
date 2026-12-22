@@ -27,7 +27,7 @@ func replaceFixture(t *testing.T) (src, dst string) {
 // failed replace leaves dst intact.
 func TestReplaceFileKeepsPrevious(t *testing.T) {
 	src, dst := replaceFixture(t)
-	if kept, err := replaceFileAt(src, dst, time.Time{}); err != nil || !kept {
+	if kept, err := replaceFileAt(t.Context(), src, dst, time.Time{}); err != nil || !kept {
 		t.Fatalf("replaceFile = kept %v, err %v; want kept=true, err=nil", kept, err)
 	}
 	if b, err := os.ReadFile(dst); err != nil || string(b) != "new-binary" {
@@ -46,7 +46,7 @@ func TestReplaceFileKeepsPrevious(t *testing.T) {
 	if err := os.WriteFile(src, []byte("newer-binary"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if kept, err := replaceFileAt(src, dst, time.Time{}); err != nil || !kept {
+	if kept, err := replaceFileAt(t.Context(), src, dst, time.Time{}); err != nil || !kept {
 		t.Fatalf("replaceFile (second) = kept %v, err %v; want kept=true, err=nil", kept, err)
 	}
 	if b, err := os.ReadFile(prev); err != nil || string(b) != "new-binary" {
@@ -60,10 +60,10 @@ func TestReplaceFileKeepsPrevious(t *testing.T) {
 // just-installed binary over .prev, destroying the only rollback copy.
 func TestReplaceFileRerunSameBinary(t *testing.T) {
 	src, dst := replaceFixture(t)
-	if _, err := replaceFileAt(src, dst, time.Time{}); err != nil {
+	if _, err := replaceFileAt(t.Context(), src, dst, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := replaceFileAt(src, dst, time.Time{}); err != nil {
+	if _, err := replaceFileAt(t.Context(), src, dst, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(dst); err != nil || string(b) != "new-binary" {
@@ -84,7 +84,7 @@ func TestReplaceFilePrevFailureFailsClosed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(prev, "keep"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := replaceFileAt(src, dst, time.Time{}); err == nil {
+	if _, err := replaceFileAt(t.Context(), src, dst, time.Time{}); err == nil {
 		t.Fatal("unusable prev succeeded, want fail-closed")
 	}
 	if b, err := os.ReadFile(dst); err != nil || string(b) != "old-binary" {

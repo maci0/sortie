@@ -86,7 +86,7 @@ func TestNomadStopRefusesForeignServerAndBusyJobs(t *testing.T) {
 			if err := os.WriteFile(request, nil, 0600); err != nil {
 				t.Fatal(err)
 			}
-			unlock, ok := acceptNomadStopRequest(dir, name, store)
+			unlock, ok := acceptNomadStopRequest(t.Context(), dir, name, store)
 			if ok {
 				unlock()
 			}

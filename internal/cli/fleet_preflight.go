@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"io"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -63,7 +62,7 @@ func (a *App) preflightFleet(ctx context.Context, jobs []job, dry bool) error {
 				}
 			}
 			uploads = append(uploads, p)
-			if err = pack(ctx, io.Discard, t.local, true); err != nil {
+			if err = pack(ctx, nil, t.local, true); err != nil {
 				return fmt.Errorf("%s upload: %w", target, textbound.RedactFSErr(err))
 			}
 		}

@@ -124,6 +124,11 @@ func (a *App) rollSlot(ctx context.Context, cfg composeSpec, st fleetState, l *l
 	}
 	result.ID = s.ID
 	a.record(s, "started", nil)
+	if l.flags.supervise {
+		if err := a.schedule(ctx, s, l.flags); err != nil {
+			return fmt.Errorf("replacement %s launched but monitor failed: %w", s.ID, err)
+		}
+	}
 	if old.Backend != "ssh" && (old.Addr == s.Addr || old.Agent != "" && old.Agent == s.Agent && old.Backend == s.Backend && old.Provider == s.Provider) {
 		return fmt.Errorf("replacement and predecessor %s share a cloud machine identity", old.ID)
 	}

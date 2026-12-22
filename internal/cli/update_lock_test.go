@@ -21,13 +21,13 @@ func TestReplaceFileWaitsForInstallDirLock(t *testing.T) {
 	if err := os.WriteFile(src, []byte("new"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	unlock, err := lockInstallDir(dir)
+	unlock, err := lockInstallDir(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := replaceFileAt(src, dst, time.Time{})
+		_, err := replaceFileAt(t.Context(), src, dst, time.Time{})
 		done <- err
 	}()
 	select {

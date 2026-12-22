@@ -87,7 +87,7 @@ func (a *App) update(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	keptPrev, err := replaceFileAt(path, self, a.now())
+	keptPrev, err := replaceFileAt(ctx, path, self, a.now())
 	if err != nil {
 		return fmt.Errorf("replace %s: %w", textbound.DisplayPath(self), err)
 	}
@@ -141,13 +141,13 @@ func refuseSymlinkDst(dst string) error {
 // copy exists, so the caller never promises a missing .prev. Windows cannot rename over a running
 // (locked) executable and has no directory Sync, so it is refused before dst is touched; update
 // assumes a POSIX host (README). A zero now means the wall clock (PruneStaleTempsAt).
-func replaceFileAt(src, dst string, now time.Time) (bool, error) {
+func replaceFileAt(ctx context.Context, src, dst string, now time.Time) (bool, error) {
 	if runtime.GOOS == "windows" {
 		return false, errors.New("self-update is not supported on Windows; build sortie from source")
 	}
 	// Serialize with any other update of this install dir: interleaved, the second would link dst
 	// after the first replaced it, so .prev would hold the new release instead of the old one.
-	unlock, err := lockInstallDir(filepath.Dir(dst))
+	unlock, err := lockInstallDir(ctx, filepath.Dir(dst))
 	if err != nil {
 		return false, fmt.Errorf("lock %s for update: %w", textbound.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
 	}

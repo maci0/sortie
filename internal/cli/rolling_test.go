@@ -74,6 +74,14 @@ func TestComposeRollingReadiness(t *testing.T) {
 	}
 	// Each readiness check sees its predecessor. The second sees the first already removed.
 	manifest("true", fmt.Sprintf("first=\"$HOME/.sortie/%s\"; second=\"$HOME/.sortie/%s\"; test -d \"$second\"; if [ -f \"$HOME/roll-checked\" ]; then test ! -e \"$first\"; else test -d \"$first\" && touch \"$HOME/roll-checked\"; fi", first.ID, second.ID), 3)
+	body, err := os.ReadFile("sortie.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("sortie.yaml", strings.Replace(string(body), "    replicas: 2", "    replicas: 2\n    restart: on-failure", 1))
+	oldExe := monitorExe
+	t.Cleanup(func() { monitorExe = oldExe })
+	monitorExe = func() (string, error) { return "/bin/true", nil }
 	run("", "--yes")
 	if strings.Count(f.out.String(), "replacement ready, removed predecessor") != 2 || f.app.Store.Exists(first.ID) || f.app.Store.Exists(second.ID) {
 		t.Fatalf("rolling update: %s", f.out)
@@ -86,6 +94,14 @@ func TestComposeRollingReadiness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, s := range current {
+		if !slices.Contains(s.Labels, "rolling=true") {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(f.app.Store.Dir, "supervisor", s.ID)); err != nil {
+			t.Fatalf("replacement %s has no restart monitor: %v", s.ID, err)
+		}
+	}
 	if err := os.Mkdir("result.txt", 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -95,8 +111,7 @@ func TestComposeRollingReadiness(t *testing.T) {
 		}
 	}
 	manifest("true", "true", 4)
-	body, err := os.ReadFile("sortie.yaml")
-	if err != nil {
+	if body, err = os.ReadFile("sortie.yaml"); err != nil {
 		t.Fatal(err)
 	}
 	write("sortie.yaml", strings.Replace(string(body), "    replicas: 2", "    replicas: 2\n    download: [result.txt:./result.txt]", 1))

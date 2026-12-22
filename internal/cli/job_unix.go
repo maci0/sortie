@@ -19,9 +19,9 @@ import (
 
 const nomadDefaultNamespace = "?namespace=default"
 
-func (a *App) lockManagedNomad() (*http.Client, string, func(), error) {
+func (a *App) lockManagedNomad(ctx context.Context) (*http.Client, string, func(), error) {
 	dir := filepath.Join(a.Store.Dir, "nomad")
-	unlock, err := lockInstallDir(dir)
+	unlock, err := lockInstallDir(ctx, dir)
 	stopped := errors.New("managed Nomad is stopped; run sortie nomad start")
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, "", nil, stopped
@@ -72,7 +72,7 @@ func (a *App) managedJob(ctx context.Context, action string, args []string) erro
 	if action == "logs" {
 		return a.jobLogs(ctx, args)
 	}
-	client, _, unlock, err := a.lockManagedNomad()
+	client, _, unlock, err := a.lockManagedNomad(ctx)
 	if err != nil {
 		return err
 	}
@@ -189,23 +189,40 @@ type nomadJobAlloc struct {
 }
 
 func readNomadJobAllocs(ctx context.Context, client *http.Client, id string) ([]nomadJobAlloc, error) {
+	// Thousands of allocations outgrow the timeout for small reads.
+	long := *client
+	long.Timeout = 30 * time.Second
 	var allocs []nomadJobAlloc
-	err := nomadReadAPI(ctx, client, "job/"+id+"/allocations"+nomadDefaultNamespace, &allocs)
+	err := nomadReadAPI(ctx, &long, "job/"+id+"/allocations"+nomadDefaultNamespace, &allocs)
 	return allocs, err
 }
 
 func (a *App) waitJob(ctx context.Context, id string) error {
 	var initial *nomadJob
+	var failing time.Time
 	for {
-		client, _, unlock, err := a.lockManagedNomad()
+		client, _, unlock, err := a.lockManagedNomad(ctx)
 		if err != nil {
 			return err
 		}
 		job, done, err := checkNomadJob(ctx, client, id, initial)
 		unlock()
+		if errors.As(err, new(nomadUnavailable)) {
+			if failing.IsZero() {
+				failing = a.now()
+			}
+			if a.now().Sub(failing) >= waitOutage {
+				return err
+			}
+			if err := a.sleep(ctx, time.Second); err != nil {
+				return err
+			}
+			continue
+		}
 		if err != nil {
 			return err
 		}
+		failing = time.Time{}
 		if done {
 			status := "complete"
 			return a.printJobResult(jobResult{ID: &id, Status: &status})

@@ -67,7 +67,7 @@ func (a *App) jobLogs(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	client, address, unlock, err := a.lockManagedNomad()
+	client, address, unlock, err := a.lockManagedNomad(ctx)
 	if err != nil {
 		return err
 	}
@@ -106,9 +106,11 @@ func openNomadJobLog(ctx context.Context, client *http.Client, address string, o
 	if err != nil {
 		return nil, err
 	}
+	// The client's timeout would cut the body off. Nomad sends a followed log's headers with its
+	// first byte, so only a snapshot can expect them soon.
 	logClient := *client
-	if opts.follow {
-		logClient.Timeout = 0
+	logClient.Timeout = 0
+	if !opts.follow {
 		switch transport := client.Transport.(type) {
 		case *secureNomadTransport:
 			streamTransport := *transport
