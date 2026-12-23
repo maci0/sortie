@@ -222,6 +222,8 @@ PROFILE              see sortie profiles for built-ins and required environment 
                      (repeatable; wins over an --env-file line); NAME=VALUE is refused
 --image=REF          run the script profile in this container image (privileged, host network)
 -d, --detach         start the run, print its ID and do not attach
+-i, --interactive, -t, --tty
+                     accepted for docker run compatibility; a foreground run attaches a terminal
 --keep               keep a cloud VM alive after the profile exits
 --message=TEXT       extra instructions for a cloud agent (no secrets: it is part of the prompt)
 --rendezvous=NAME    how a cloud VM reports its address: tailcat (default), ntfy, gitref, tailnet or boot (both Grok only); see docs/rendezvous/README.md
