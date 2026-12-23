@@ -18,6 +18,8 @@ Confirm the resource's identity or absence with the provider first and remove wh
 
 After inspecting the session, rerun `sortie rm ID`. `cleanup` retries the existing work and log checks. `drained` means the drain step completed or the removal rules allowed skipping it; the retry proceeds to release. `released` skips drain and release and retries the remaining cleanup. A session interrupted before a provisioning request can proceed directly to local and deploy-key cleanup. If the process stopped between a release call and its checkpoint, the release may be retried with the same saved handle. External providers must [accept release after deletion](../backend/provider.md).
 
+`sortie prune --yes` forgets a session in `cleanup` once Grok confirms its agent archived or cancelled, and keeps the conversation. It refuses one in `drained`, whose conversation `rm` still has to delete.
+
 The usual `rm` protections apply. If a drain checkpoint was written under `--force`, pass `--force` again to complete its pending release. Force cannot override an unidentified provisioning request; only `sortie journal --no-resource ID` can. Interrupted Gauntlet provisioning requires a GitHub token so cleanup can search by deploy-key title even if the key ID never reached disk. If GitHub refuses to list the repository's keys and no key ID was recorded, or the repository is gone too, `rm` finishes and names the key that may remain.
 
 ## Local records
