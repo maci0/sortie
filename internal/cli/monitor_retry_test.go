@@ -252,3 +252,62 @@ func TestMonitorLeavesSupersededWorker(t *testing.T) {
 		})
 	}
 }
+
+// Timers stand still while the computer sleeps. A deadline that passed meanwhile applies as soon as it wakes.
+func TestMonitorDeadlinePassesDuringSleep(t *testing.T) {
+	for name, tc := range map[string]struct {
+		plan  monitorPlan
+		ends  bool // the workload fails during the first sleep
+		waits int
+	}{
+		"timeout":          {monitorPlan{}, false, 1},
+		"ttl":              {monitorPlan{Remove: true}, false, 1},
+		"timeout then ttl": {monitorPlan{Remove: true, Expires: time.Now().Add(3 * time.Hour)}, false, 2},
+		"failed meanwhile": {monitorPlan{Remove: true, Retries: 1}, true, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := keptWorkload(t)
+			if err := os.WriteFile(filepath.Join(f.remoteD, "launch.sh"), []byte("#!/bin/sh\ntouch \"$HOME/started\"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			plan, now := tc.plan, time.Now()
+			plan.Created, plan.Deadline = f.s.Created, now.Add(time.Hour)
+			path := filepath.Join(f.app.Store.Dir, "supervisor", f.s.ID)
+			if err := writeMonitorJSON(path, plan); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			waits := 0
+			f.app.Now = func() time.Time { return now }
+			f.app.Sleep = func(ctx context.Context, _ time.Duration) error { // the lid is closed for two hours
+				now = now.Add(2 * time.Hour)
+				if waits++; waits > tc.waits {
+					cancel()
+				}
+				if tc.ends {
+					if err := os.WriteFile(filepath.Join(f.remoteD, "exit-code"), []byte("7\n"), 0o600); err != nil {
+						t.Error(err)
+					}
+				}
+				return ctx.Err()
+			}
+			matches := func() bool { _, err := os.Stat(path); return err == nil }
+			if status := runMonitor(ctx, f.app, f.s.ID, path, plan, matches); status != 0 || matches() || waits != tc.waits {
+				t.Errorf("monitor = %d after %d waits, pending = %v", status, waits, matches())
+			}
+			if _, err := os.Stat(filepath.Join(f.srv.Home, "stopped")); err != nil {
+				t.Errorf("workload not stopped: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(f.srv.Home, "started")); err == nil {
+				t.Error("workload started again after its deadline")
+			}
+			if exists := f.app.Store.Exists(f.s.ID); exists == plan.Remove {
+				t.Errorf("session exists = %v", exists)
+			}
+			if code, ok := f.app.lastExit(f.s.ID); ok != tc.ends || ok && code != 7 {
+				t.Errorf("recorded exit = %d, %v", code, ok)
+			}
+		})
+	}
+}

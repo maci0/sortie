@@ -171,6 +171,21 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 		})
 	}
 	held := false // stopped at Deadline, waiting for Expires
+	// Timers can stand still while the computer sleeps, so the clock ends wait, too.
+	passed := func() bool {
+		t := p.Deadline
+		if held {
+			t = p.Expires
+		}
+		return !t.IsZero() && !a.now().Before(t)
+	}
+	pause := func(d time.Duration) {
+		if passed() {
+			cancel()
+		} else {
+			_ = a.sleep(wait, d)
+		}
+	}
 	for ctx.Err() == nil && matches() {
 		s, err := a.Store.Load(id)
 		var missing session.NotFoundError
@@ -187,7 +202,7 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 			if !held && !p.Expires.IsZero() {
 				expiry, end := context.WithDeadline(ctx, p.Expires)
 				defer end() // reached once
-				wait, held = expiry, true
+				wait, cancel, held = expiry, end, true
 				retry(expiry, func() error { return a.control(expiry, s, "stop") })
 				a.record(s, "timed_out", nil)
 				continue
@@ -203,7 +218,7 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 				a.record(s, "timed_out", nil)
 			}
 		} else if held {
-			_ = a.sleep(wait, time.Minute)
+			pause(time.Minute)
 			continue
 		} else {
 			until := wait // wait may be replaced while the tunnels run
@@ -214,13 +229,13 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 			state, err := runState(wait, s)
 			code, codeErr := strconv.Atoi(strings.TrimPrefix(state, "exited "))
 			if err != nil || !strings.HasPrefix(state, "exited ") || codeErr != nil || code < 0 || code > 255 {
-				_ = a.sleep(wait, 2*time.Second)
+				pause(2 * time.Second)
 				continue
 			}
 			a.record(s, "exited", &code)
-			if retries < p.Retries && code != 0 && code != 130 && code != 143 {
+			if retries < p.Retries && code != 0 && code != 130 && code != 143 && !passed() {
 				delay := min(time.Second<<retries, 30*time.Second)
-				if a.sleep(wait, delay) != nil || !matches() {
+				if a.sleep(wait, delay) != nil || !matches() || passed() {
 					continue
 				}
 				// Held until the workload runs, so a removal cannot begin meanwhile.
