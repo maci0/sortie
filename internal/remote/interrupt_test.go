@@ -56,7 +56,7 @@ func TestInterruptRecordsStatusAndReleases(t *testing.T) {
 func TestInterruptedInstallDoesNotStartGauntlet(t *testing.T) {
 	machineOnly(t)
 	for name, install := range map[string]string{
-		"install dies":   ": > \"$HOME/up\"\nsleep 30\n",
+		"install dies":   ": > \"$HOME/up\"\nsleep 300\n",
 		"install fails":  "trap 'exit 1' INT\n: > \"$HOME/up\"\nwhile :; do sleep 0.05; done\n",
 		"install passes": "trap 'exit 0' INT\n: > \"$HOME/up\"\nwhile :; do sleep 0.05; done\n",
 	} {
@@ -109,6 +109,27 @@ func TestFailedInstallStartsGauntlet(t *testing.T) {
 	}
 }
 
+// Ctrl-C while the script still writes its running marker to disk must not end it there: the marker stays,
+// so nothing starts the run again, and without an exit status or a release the VM stays up.
+func TestInterruptedMarkerSyncReleases(t *testing.T) {
+	machineOnly(t)
+	for name, argv := range map[string][]string{"gauntlet": {"run.sh"}, "profile": {"launch.sh", "run"}} {
+		t.Run(name, func(t *testing.T) {
+			vars := Vars{ID: "id1", Dir: "~/.sortie/id1", Workdir: "~/work", Cloud: true, Release: "~/.sortie-release"}
+			home, d := sessionHome(t, vars, "", map[string][]byte{
+				".sortie/id1/launch.sh":     Launch(),
+				".sortie/id1/profile":       []byte("#!/bin/sh\nexit 130\n"),
+				".sortie/id1/toolchains.sh": []byte("exit 0\n"),
+				// The first sync is the marker's.
+				"stub/sync":  []byte("#!/bin/bash\n[ -e \"$HOME/up\" ] && exit 0\n: > \"$HOME/up\"\nuntil [ -e \"$HOME/signalled\" ]; do sleep 0.05; done\n"),
+				"stub/shell": []byte("#!/bin/sh\n"),
+			})
+			out := interruptScript(t, home, append([]string{filepath.Join(d, argv[0])}, argv[1:]...)...)
+			assertInterrupted(t, home, d, out)
+		})
+	}
+}
+
 // interruptScript runs a session script in its own process group, signals the group as Ctrl-C does once
 // the script's child has created ~/up, creates ~/signalled and returns the output after the script ends.
 // Commands in ~/stub come first on PATH, and ~/stub/shell is the login shell the script ends in.
@@ -138,7 +159,7 @@ func interruptScript(t *testing.T, home string, argv ...string) string {
 		if err != nil {
 			t.Errorf("%s: %v", argv[0], err)
 		}
-	case <-time.After(20 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatalf("%s did not end after the interrupt", argv[0])
 	}
 	return out.String()
@@ -155,10 +176,10 @@ func assertInterrupted(t *testing.T, home, d, out string) {
 	}
 }
 
-// waitForFile polls for path, failing the test after 10s.
+// waitForFile polls for path, failing the test after waitLimit.
 func waitForFile(t *testing.T, path string) {
 	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(waitLimit); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if _, err := os.Stat(path); err == nil {
 			return
 		}

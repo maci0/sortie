@@ -28,6 +28,8 @@ if ! command -v "$bin" >/dev/null 2>&1; then
   exit 2
 fi
 
+# sortie handles Ctrl-C itself and exits 130, which must not pass for a failed poll.
+trap 'exit 130' INT
 while true; do
   for id in "$@"; do
     "$bin" status "$id" || true

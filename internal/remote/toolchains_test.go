@@ -183,3 +183,46 @@ func TestToolchainsKeepsPinnedNode(t *testing.T) {
 		}
 	}
 }
+
+// A Cargo.toml without a rust-toolchain file names no toolchain: rustup needs a default then, or
+// every cargo call fails.
+func TestToolchainsRustDefault(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("toolchains.sh runs only on Linux x86_64")
+	}
+	t.Parallel()
+	// Stands in for rustup-init: installs a cargo that, like rustup's, needs a pin or a default.
+	init := `#!/bin/bash
+while [ $# -gt 0 ]; do [ "$1" = --default-toolchain ] && default=$2; shift; done
+mkdir -p "$HOME/.cargo/bin"
+printf '#!/bin/bash\n[ -f rust-toolchain ] || [ -f rust-toolchain.toml ] || [ %s != none ] || { echo "no default is configured" >&2; exit 1; }\n' "$default" > "$HOME/.cargo/bin/cargo"
+chmod +x "$HOME/.cargo/bin/cargo"
+echo "$default" > "$HOME/default"
+`
+	curl := `#!/bin/bash
+out=/dev/stdout
+while [ $# -gt 0 ]; do case $1 in -o) out=$2; shift 2 ;; --proto | --proto-redir | --connect-timeout | --speed-*) shift 2 ;; -*) shift ;; *) url=$1; shift ;; esac; done
+case $url in
+  */rustup-init) cat "$HOME/rustup-init" > "$out" ;;
+  */rustup-init.sha256) sha256sum "$HOME/rustup-init" ;;
+  *) exit 1 ;;
+esac
+`
+	for pin, want := range map[string]string{"": "stable", "rust-toolchain": "none", "rust-toolchain.toml": "none"} {
+		repo := map[string]string{"Cargo.toml": "[package]\n"}
+		if pin != "" {
+			repo[pin] = "[toolchain]\nchannel = \"1.90.0\"\n"
+		}
+		home, dir, path := toolchainsEnv(t, repo, map[string]string{"curl": curl})
+		if err := os.WriteFile(filepath.Join(home, "rustup-init"), []byte(init), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		out, err := runToolchains(t, home, dir, path)
+		if err != nil {
+			t.Errorf("pin %q: %v\n%s", pin, err, out)
+		}
+		if b, _ := os.ReadFile(filepath.Join(home, "default")); string(b) != want+"\n" {
+			t.Errorf("pin %q: rustup-init got default toolchain %q, want %s", pin, b, want)
+		}
+	}
+}

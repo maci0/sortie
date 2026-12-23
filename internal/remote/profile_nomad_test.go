@@ -1,7 +1,9 @@
 package remote
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -183,5 +185,80 @@ func TestNomadProfileWritesPrivateTLSFiles(t *testing.T) {
 	}
 	if strings.Contains(r.stdout+r.stderr+string(config), "external-node-reader") {
 		t.Fatal("profile disclosed the worker token")
+	}
+}
+
+// Nomad builds an exec task's root with plain mkdir calls, so the agent's umask applies to it. Under the
+// 077 that protects the profile's own files, tasks, which run as nobody, could not enter /bin or /usr.
+func TestNomadProfileAgentUmask(t *testing.T) {
+	machineOnly(t)
+	stub := stubDir(t, map[string]string{
+		"id":    "echo 1000",
+		"uname": "echo 'Linux x86_64'\n",
+		"sudo":  "shift\n[ \"$1\" = mkdir ] && { umask > \"$HOME/mkdir-umask\"; exit 0; }\nexec \"$@\"\n",
+	})
+	home := t.TempDir()
+	version := pinnedVersion(t, "profile_nomad.sh", "NOMAD_VERSION")
+	seedBinary(t, home, "nomad", version)
+	if err := os.WriteFile(filepath.Join(home, ".sortie", "nomad", version, "nomad"), []byte("#!/bin/sh\numask > \"$HOME/agent-umask\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := runProfile(t, "profile_nomad.sh", stub, home, []string{"NOMAD_SERVERS=10.0.0.1:4647"}, nil)
+	if r.code != 0 {
+		t.Fatalf("exit %d stderr %q", r.code, r.stderr)
+	}
+	for _, name := range []string{"mkdir-umask", "agent-umask"} {
+		if b, err := os.ReadFile(filepath.Join(home, name)); err != nil || strings.TrimSpace(string(b)) != "0022" {
+			t.Errorf("%s = %q, %v, want 0022", name, b, err)
+		}
+	}
+	if fi, err := os.Stat(filepath.Join(r.d, "nomad-client.hcl")); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("the client configuration is not private: %v, %v", fi, err)
+	}
+}
+
+// The profile's stdin is the pane's terminal. There needrestart, which Ubuntu runs after every install,
+// asks which services to restart and waits, unless debconf is told that nobody answers.
+func TestNomadProfileUnzipInstallAsksNothing(t *testing.T) {
+	machineOnly(t)
+	stub := bashStubDir(t, map[string]string{
+		"id":    "echo 1000",
+		"uname": "echo 'Linux x86_64'\n",
+		"sudo":  "shift\nexec \"$@\"\n",
+		"apt-get": `[[ " $* " != *" install "* ]] || echo "${DEBIAN_FRONTEND:-asks}" > "$HOME/frontend"
+[ ! -t 0 ] || echo terminal >> "$HOME/frontend"
+[[ " $* " != *" install "* ]] || exit 7
+`,
+	})
+	// A PATH without unzip: only the tools the profile uses before the install.
+	for _, tool := range []string{"bash", "env", "curl", "sha256sum", "mktemp", "mkdir"} {
+		p, err := exec.LookPath(tool)
+		if err != nil {
+			t.Skipf("%s not on PATH", tool)
+		}
+		if err := os.Symlink(p, filepath.Join(stub, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	terminal, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer terminal.Close()
+	script, err := filepath.Abs("profile_nomad.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	cmd := exec.Command(filepath.Join(stub, "bash"), script)
+	cmd.Dir = home
+	cmd.Env = []string{"HOME=" + home, "PATH=" + stub, "NOMAD_SERVERS=10.0.0.1:4647"}
+	cmd.Stdin = terminal
+	out, err := cmd.CombinedOutput()
+	if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 7 {
+		t.Fatalf("profile ended with %v, want the stub's 7\n%s", err, out)
+	}
+	if b, err := os.ReadFile(filepath.Join(home, "frontend")); err != nil || string(b) != "noninteractive\n" {
+		t.Errorf("apt-get install ran with frontend and stdin %q, %v", b, err)
 	}
 }

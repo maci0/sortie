@@ -82,7 +82,7 @@ esac
 				if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != tc.code {
 					t.Errorf("profile ended with %v, want exit %d", err, tc.code)
 				}
-			case <-time.After(10 * time.Second):
+			case <-time.After(waitLimit):
 				t.Error("profile still running after the stop")
 			}
 			if _, err := os.Stat(container); err == nil {

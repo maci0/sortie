@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 // FuzzRenderVarsQuoting fuzzes Render (with Quote/Path), the sole quoting
@@ -65,7 +64,7 @@ func FuzzRenderVarsQuoting(f *testing.F) {
 		script := string(rendered) +
 			`printf '%s\0' "$ID" "$D" "$REPO" "$BRANCH" "$WORKDIR" "$GN" "$GE" "$HAVE_KEY" "$KEEP" "$CLOUD" "$RELEASE"` + "\n" +
 			`for a in "${ARGS[@]}"; do printf '%s\0' "$a"; done` + "\n"
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), waitLimit)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, bashPath, "-c", script)
 		cmd.Env = []string{"HOME=/home/fuzz", "PATH=/usr/bin:/bin"}

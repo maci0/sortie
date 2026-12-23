@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 )
 
 // profileRun is one run of a profile script: its exit code, output, and the temp $HOME and
@@ -25,9 +24,6 @@ type profileRun struct {
 // profileGuarded are the host tools a profile test must never reach: privilege, the real
 // agents, the network, and package installs.
 var profileGuarded = []string{"sudo", "k0s", "nomad", "podman", "curl", "apt-get"}
-
-// profileTimeout bounds one script run, so a wedged script fails instead of hanging.
-const profileTimeout = 30 * time.Second
 
 // runProfile runs `bash <script> args...` (python3 for a .py script) from session dir
 // $HOME/.sortie/sess1 with only env, HOME and PATH set, so no variable of the test process
@@ -59,7 +55,7 @@ func runProfile(t *testing.T, script, stub, home string, env, args []string) pro
 	}
 	guard := stubDir(t, guards)
 	guardLog := filepath.Join(guard, "guard.log")
-	ctx, cancel := context.WithTimeout(context.Background(), profileTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), waitLimit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, interp, append([]string{abs}, args...)...)
 	cmd.Dir = d
@@ -81,7 +77,7 @@ func runProfile(t *testing.T, script, stub, home string, env, args []string) pro
 		t.Fatal(err)
 	}
 	if ctx.Err() != nil {
-		t.Fatalf("%s did not finish within %v", script, profileTimeout)
+		t.Fatalf("%s did not finish within %v", script, waitLimit)
 	}
 	if hits, err := os.ReadFile(guardLog); err == nil {
 		t.Errorf("%s reached guarded host tools:\n%s", script, hits)
