@@ -409,7 +409,7 @@ Start a machine, run a launch profile on it, and attach; with --detach, print th
 - `--connect-attempts` (integer) initial SSH attempts, 1-20 · default `5`
 - `--restart` (string) restart a failed detached script · default `no` · `no`, `on-failure`
 - `--supervise` (boolean) monitor one detached workload locally (Unix)
-- `--ttl` (duration) deadline from launch, request safe removal on expiry, also after an earlier --timeout
+- `--ttl` (duration) deadline from launch, request safe removal on completion or expiry, also after an earlier --timeout
 - `--upload` (string[]) LOCAL:REMOTE file or directory to stage before launch (repeatable, new paths only)
 - `--setup` (string[]) local Bash script to run on the machine after uploads and before the profile (repeatable, in order; failure ends the launch)
 - `--download` (string[]) REMOTE:LOCAL results to copy after waiting (repeatable, in order, new paths only; keeps the VM)
@@ -430,7 +430,7 @@ Start a machine, run a launch profile on it, and attach; with --detach, print th
 - `-d, --detach` (boolean) start the run, print its ID and do not attach
 - `-i, --interactive` (boolean) accepted for docker run compatibility; a foreground run attaches a terminal
 - `-t, --tty` (boolean) accepted for docker run compatibility; a foreground run attaches a terminal
-- `--keep` (boolean) keep a cloud VM alive after the profile exits
+- `--keep` (boolean) keep a cloud VM alive after the profile exits; --timeout, --publish, --download and --restart=on-failure do the same, unless --ttl or --rm removes the session
 - `--message` (string) extra instructions for a cloud agent (no secrets)
 - `--rendezvous` (string) how a cloud VM reports its address (tailcat goes straight to this host; ntfy depends on ntfy.sh, which limits and bans busy IP addresses; gitref needs a private repo; tailnet needs Grok, TS_AUTHKEY on the VM and this host on the tailnet; boot needs Grok and starts SSH from its environment) · default `tailcat` · `tailcat`, `ntfy`, `gitref`, `tailnet`, `boot`
 - `PROFILE` (string, required) after the flags: a launch profile (bench, blender, buildkit, code-server, devcontainer, docker, gauntlet, geekbench, ghrunner, jupyter, k0s, nomad, ollama, paseo, playwright, postgres, ray, redis, shell, vllm), or a path containing / to your own #! script
