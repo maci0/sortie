@@ -180,12 +180,17 @@ func (a *App) saveFleetState(cfg composeSpec, st fleetState) error {
 	return publishFleetFile(a.fleetStatePath(cfg)+".json", b, false)
 }
 
+var errProjectLocked = errors.New("another command holds the lock")
+
 func (a *App) lockFleet(cfg composeSpec) (func(), error) {
 	p := a.fleetStatePath(cfg) + ".lock"
 	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
 		return nil, err
 	}
 	if err := os.Mkdir(p, 0700); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			err = fmt.Errorf("%w (%w)", errProjectLocked, err)
+		}
 		return nil, fmt.Errorf("lock Compose project: %w", err)
 	}
 	return func() { _ = os.Remove(p) }, nil

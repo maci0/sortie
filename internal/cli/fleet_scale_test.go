@@ -2,11 +2,14 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/maci0/sortie/internal/session"
 )
@@ -99,5 +102,36 @@ func TestRunningServicesIgnoreLocalLaunchFiles(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestReconcileWatchOutlastsProjectLock(t *testing.T) {
+	a, out, file := slotFixture(t, "services:\n  worker:\n    backend: ssh\n    host: localhost\n    profile: bench\n    reconcile: true\npools:\n  worker:\n    max: 0\n")
+	warnings := &bytes.Buffer{}
+	a.Err = warnings
+	cfg, err := readCompose(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := a.lockFleet(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.dispatch(t.Context(), []string{"reconcile", "--file", file, "--yes"}); err == nil || !strings.Contains(err.Error(), "lock Compose project") {
+		t.Fatalf("one pass on a locked project: %v", err)
+	}
+	passes := 0
+	a.Sleep = func(context.Context, time.Duration) error {
+		if passes++; passes == 1 {
+			if !strings.Contains(warnings.String(), "lock Compose project") {
+				t.Errorf("skipped a pass without a warning: %q", warnings)
+			}
+			unlock()
+			return nil
+		}
+		return context.Canceled
+	}
+	if err := a.reconcile(t.Context(), []string{"--file", file, "--yes", "--watch"}); !errors.Is(err, context.Canceled) || passes != 2 {
+		t.Fatalf("watch ended after %d passes: %v\n%s", passes, err, out)
 	}
 }

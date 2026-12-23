@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"flag"
 	"fmt"
 	"maps"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 func init() {
@@ -81,6 +83,11 @@ func (a *App) reconcile(ctx context.Context, args []string) error {
 	}
 	for {
 		err := a.reconcileProject(ctx, cfg, *limit, preview)
+		if *watch && errors.Is(err, errProjectLocked) {
+			// Another Compose command is changing the project. Read its result on the next pass.
+			a.writeErrLocked("warning: skipped a pass: " + textbound.SingleLine(textbound.RedactHome(err.Error())) + "\n")
+			err = nil
+		}
 		if err != nil || !*watch {
 			return err
 		}
