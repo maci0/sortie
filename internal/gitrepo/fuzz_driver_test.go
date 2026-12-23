@@ -15,12 +15,11 @@ import (
 // commands git runs on status/diff/add), so every dangerous local entry must
 // yield a concrete neutral pin with the subsection's exact spelling (git
 // subsection names are case-sensitive and may contain dots: filter.a.b.clean
-// is driver "a.b"), and no pin may be invented for a non-local scope, an
-// unknown family/suffix, or a name that cannot ride in an override key.
+// is driver "a.b"), and no pin may be invented for a non-local scope or an
+// unknown family/suffix.
 // Pins are `-c family.name.suffix=<neutral>` argv pairs, except names
 // containing "=" (filter.a=b.clean), which a -c key cannot express (git
 // splits at the first "=") and which pin through the GIT_CONFIG env tier.
-// No pin may carry whitespace/control or a leading dash in the key.
 func FuzzDriverOverrides(f *testing.F) {
 	for _, c := range [][]string{
 		{"filter.EvilDrv.clean", "evil-cmd"},
@@ -94,15 +93,6 @@ func FuzzDriverOverrides(f *testing.F) {
 				continue
 			}
 			name := strings.Join(parts[1:len(parts)-1], ".")
-			namesOK := true
-			for _, comp := range parts[1 : len(parts)-1] {
-				if !validDriverName(comp) {
-					namesOK = false
-				}
-			}
-			if !namesOK {
-				continue
-			}
 			family, suffix := parts[0], strings.ToLower(parts[len(parts)-1])
 			isFamily := func(w string) bool { return asciiFoldEq(family, w) }
 			var neutral string
@@ -128,24 +118,17 @@ func FuzzDriverOverrides(f *testing.F) {
 				t.Fatalf("driverOverrides(%q=%q) = %v, want -c pairs", key, val, overrides)
 			}
 			kv := overrides[i+1]
-			if strings.HasPrefix(kv, "-") || strings.ContainsAny(kv, " \t\r\n") {
+			if strings.HasPrefix(kv, "-") || strings.Contains(kv, "\n") {
 				t.Fatalf("driverOverrides(%q=%q) emitted unsafe override %q", key, val, kv)
 			}
 			got[kv] = kv
-			// Every emitted override must parse as family.name.suffix=value
-			// with a valid (possibly dotted) driver name.
+			// Every emitted override must parse as family.name.suffix=value.
 			k, _, ok := strings.Cut(kv, "=")
 			if !ok {
 				t.Fatalf("driverOverrides(%q=%q) emitted %q without =", key, val, kv)
 			}
-			parts := strings.Split(k, ".")
-			if len(parts) < 3 {
+			if strings.Count(k, ".") < 2 {
 				t.Fatalf("driverOverrides(%q=%q) emitted malformed key %q", key, val, kv)
-			}
-			for _, comp := range parts[1 : len(parts)-1] {
-				if !validDriverName(comp) {
-					t.Fatalf("driverOverrides(%q=%q) emitted invalid driver name part %q in %q", key, val, comp, kv)
-				}
 			}
 		}
 		// Names containing "=" cannot ride a -c key (git splits at the
@@ -162,7 +145,7 @@ func FuzzDriverOverrides(f *testing.F) {
 			case strings.HasPrefix(k, "GIT_CONFIG_VALUE_"):
 				n := strings.TrimPrefix(k, "GIT_CONFIG_VALUE_")
 				got[envKeys["GIT_CONFIG_KEY_"+n]+"="+v] = envKeys["GIT_CONFIG_KEY_"+n] + "=" + v
-			case k == "GIT_CONFIG_COUNT":
+			case k == "GIT_CONFIG_COUNT", kv == noLazyFetch:
 			default:
 				t.Fatalf("driverOverrides(%q=%q) emitted unexpected env pin %q", key, val, kv)
 			}

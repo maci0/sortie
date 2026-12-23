@@ -552,16 +552,21 @@ func (s *Session) validUTF8Fields() error {
 			return err
 		}
 	}
-	for i, a := range s.Args {
-		if err := validUTF8("args", a); err != nil {
-			return fmt.Errorf("%w (args[%d])", err, i)
+	for _, f := range []struct {
+		name string
+		v    []string
+	}{{"args", s.Args}, {"cache_paths", s.CachePaths}} {
+		for i, v := range f.v {
+			if err := validUTF8(f.name, v); err != nil {
+				return fmt.Errorf("%w (%s[%d])", err, f.name, i)
+			}
 		}
 	}
 	return nil
 }
 
-// save writes s to a unique temp in the store dir and invokes publish(tmpName) to install it.
-func (st Store) save(s *Session, publish func(tmp string) error) error {
+// prepare checks that a loaded copy of s would equal s.
+func (s *Session) prepare() error {
 	s.Created = normalizeCreated(s.Created)
 	if err := checkID(s.ID); err != nil {
 		return err
@@ -569,13 +574,15 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 	if err := s.validate(); err != nil {
 		return err
 	}
-	if err := s.validUTF8Fields(); err != nil {
-		return err
-	}
+	return s.validUTF8Fields()
+}
+
+// create makes the store directory if it is missing.
+func (st Store) create() error {
 	// Snapshot the missing chain before MkdirAll, which hides which levels
 	// are new: each needs its entry fsynced in its parent before the ack, or
 	// the first session can vanish on power loss despite the file+dir
-	// fsyncs below (see textbound.MissingDirs).
+	// fsyncs in write (see textbound.MissingDirs).
 	created := textbound.MissingDirs(st.Dir)
 	if err := os.MkdirAll(st.Dir, 0o700); err != nil {
 		return storeDirErr(st.Dir, err)
@@ -584,6 +591,37 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 	if err := os.Chmod(st.Dir, 0o700); err != nil {
 		return storeDirErr(st.Dir, err)
 	}
+	for _, d := range created {
+		if err := syncDir(filepath.Dir(d)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var errStoreBusy = errors.New("locked by another sortie process")
+
+// storeLockWait bounds the wait for another writer, which holds the lock for a few fsyncs.
+var storeLockWait = 30 * time.Second
+
+// lock makes this process the store's only writer. Every write first reads the stored record or the
+// other sessions' names, so a second writer in between would lose its change.
+func (st Store) lock() (unlock func(), err error) {
+	for deadline := time.Now().Add(storeLockWait); ; time.Sleep(10 * time.Millisecond) {
+		unlock, err := tryLockStore(st.Dir)
+		if errors.Is(err, errStoreBusy) && time.Now().Before(deadline) {
+			continue
+		}
+		if err != nil {
+			return nil, storeDirErr(st.Dir, err)
+		}
+		return unlock, nil
+	}
+}
+
+// write installs s with publish(tmpName), from a unique temp in the store dir. The caller holds the
+// lock and has prepared s.
+func (st Store) write(s *Session, publish func(tmp string) error) error {
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return fmt.Errorf("session %s: marshal: %w", s.ID, err)
@@ -626,14 +664,6 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 	if err := syncDir(st.Dir); err != nil {
 		return fmt.Errorf("session %s: %w", s.ID, err)
 	}
-	// syncDir(st.Dir) made the file entry durable; in a fresh store also
-	// fsync each new directory's parent, deepest first, or the acked session
-	// can roll back to no store dir at all.
-	for _, d := range created {
-		if err := syncDir(filepath.Dir(d)); err != nil {
-			return fmt.Errorf("session %s: %w", s.ID, err)
-		}
-	}
 	return nil
 }
 
@@ -642,17 +672,35 @@ type corruptError struct{ error }
 
 func (e corruptError) Unwrap() error { return e.error }
 
+// update runs change, which writes s, under the store's lock.
+func (st Store) update(s *Session, change func() error) error {
+	if err := s.prepare(); err != nil {
+		return err
+	}
+	if err := st.create(); err != nil {
+		return err
+	}
+	unlock, err := st.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return change()
+}
+
 // Save writes s atomically, so a crash never leaves a half-written session behind. Only Rename
 // changes a stored name: a launch still saving its own copy must not undo one.
 func (st Store) Save(s *Session) error {
-	if cur, err := st.Load(s.ID); err == nil {
-		s.Name = cur.Name
-	}
-	return st.replace(s)
+	return st.update(s, func() error {
+		if cur, err := st.Load(s.ID); err == nil {
+			s.Name = cur.Name
+		}
+		return st.replace(s)
+	})
 }
 
 func (st Store) replace(s *Session) error {
-	return st.save(s, func(tmp string) error { return os.Rename(tmp, st.path(s.ID)) })
+	return st.write(s, func(tmp string) error { return os.Rename(tmp, st.path(s.ID)) })
 }
 
 // SaveNew is Save that fails with ErrExists instead of overwriting. Two launches in the
@@ -660,8 +708,11 @@ func (st Store) replace(s *Session) error {
 // leaking a machine; the link is atomic, so exactly one racer installs its file. Later
 // saves for a claimed session use Save.
 func (st Store) SaveNew(s *Session) error {
-	return st.save(s, func(tmp string) error {
-		return st.claimName(s.ID, s.Name, func() error {
+	return st.update(s, func() error {
+		if err := st.checkName(s.ID, s.Name); err != nil {
+			return err
+		}
+		return st.write(s, func(tmp string) error {
 			err := os.Link(tmp, st.path(s.ID))
 			if errors.Is(err, os.ErrExist) {
 				return ErrExists
@@ -671,32 +722,19 @@ func (st Store) SaveNew(s *Session) error {
 	})
 }
 
-// nameLockAge is far beyond the moment a name lock is held, so an older one belongs to a killed process.
-const nameLockAge = time.Minute
-
-func (st Store) claimName(id, name string, publish func() error) error {
-	if name != "" {
-		lock := filepath.Join(st.Dir, ".name-"+name)
-		err := os.Mkdir(lock, 0700)
-		if errors.Is(err, os.ErrExist) {
-			if fi, serr := os.Lstat(lock); serr == nil && time.Since(fi.ModTime()) > nameLockAge {
-				_ = os.Remove(lock)
-				err = os.Mkdir(lock, 0700)
-			}
-		}
-		if err != nil {
-			return fmt.Errorf("lock session name: %w", textbound.RedactFSErr(err))
-		}
-		defer os.Remove(lock)
-		existing, err := st.Named(name)
-		if err != nil && !errors.As(err, new(corruptError)) {
-			return err
-		}
-		if existing != nil && existing.ID != id {
-			return errors.New("session name already in use")
-		}
+// checkName refuses a name that another readable session has. The caller holds the lock.
+func (st Store) checkName(id, name string) error {
+	if name == "" {
+		return nil
 	}
-	return publish()
+	existing, err := st.Named(name)
+	if err != nil && !errors.As(err, new(corruptError)) {
+		return err
+	}
+	if existing != nil && existing.ID != id {
+		return errors.New("session name already in use")
+	}
+	return nil
 }
 
 func (st Store) Rename(id, name string) error {
@@ -706,14 +744,20 @@ func (st Store) Rename(id, name string) error {
 	if !st.Exists(id) {
 		return NotFoundError{"no session " + id}
 	}
-	return st.claimName(id, name, func() error {
-		s, err := st.Load(id)
-		if err != nil {
-			return err
-		}
-		s.Name = name
-		return st.replace(s)
-	})
+	unlock, err := st.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := st.checkName(id, name); err != nil {
+		return err
+	}
+	s, err := st.Load(id)
+	if err != nil {
+		return err
+	}
+	s.Name = name
+	return st.replace(s)
 }
 
 // Remove deletes the session file; a missing file is not an error.
@@ -721,11 +765,19 @@ func (st Store) Remove(id string) error {
 	if err := checkID(id); err != nil {
 		return err
 	}
-	err := os.Remove(st.path(id))
-	if errors.Is(err, os.ErrNotExist) {
-		// Missing file or never-created store dir: nothing removed, nothing to
+	if _, err := os.Lstat(st.path(id)); errors.Is(err, os.ErrNotExist) {
+		// Missing file or never-created store dir: nothing to lock, remove or
 		// sync (and the dir must not be created here).
 		return nil
+	}
+	unlock, err := st.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	err = os.Remove(st.path(id))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil // another process removed it since
 	}
 	if err != nil {
 		return fmt.Errorf("session %s remove: %w", id, textbound.RedactFSErr(err))

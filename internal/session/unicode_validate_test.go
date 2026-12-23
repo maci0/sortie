@@ -58,3 +58,14 @@ func TestValidateDirUnicodeSpaceRelative(t *testing.T) {
 		t.Error("Save accepted NBSP-prefixed relative dir")
 	}
 }
+
+// A cache path may hold any byte on the command line, and JSON would store U+FFFD for one that is
+// not UTF-8: a later cache-save would then look for another directory and save nothing.
+func TestSaveRejectsInvalidUTF8CachePath(t *testing.T) {
+	st := Store{Dir: t.TempDir()}
+	s := &Session{ID: "0101-000000", Backend: "ssh", CachePaths: []string{"~/ok", "~/caf\xe9"}}
+	if err := st.SaveNew(s); err == nil || !strings.Contains(err.Error(), "cache_paths") {
+		got, lerr := st.Load(s.ID)
+		t.Errorf("SaveNew = %v, stored %+v, %v", err, got, lerr)
+	}
+}

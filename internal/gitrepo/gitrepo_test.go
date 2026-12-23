@@ -27,6 +27,25 @@ func TestParseGitHubRemoteInternal(t *testing.T) {
 		"https://github.com/maci0/zos.git?x=1":                   "",
 		"github.com/maci0/zos.git":                               "maci0/zos",
 		"git@github.com:maci0/zos.git\nhttps://evil.example/x/y": "",
+		// Other spellings git itself takes for the same repo.
+		"https://GitHub.com/maci0/zos.git":                       "maci0/zos",
+		"git@GitHub.com:maci0/zos.git":                           "maci0/zos",
+		"https://maci0@github.com/maci0/zos.git":                 "maci0/zos",
+		"https://x-access-token:s3cret@github.com/maci0/zos.git": "maci0/zos",
+		"https://github.com:443/maci0/zos.git":                   "maci0/zos",
+		"ssh://git@github.com:22/maci0/zos.git":                  "maci0/zos",
+		"ssh://git@ssh.github.com:443/maci0/zos.git":             "maci0/zos",
+		"org-123@github.com:maci0/zos.git":                       "maci0/zos",
+		// The host is what follows the last @ before the path.
+		"https://github.com@evil.example/maci0/zos.git":   "",
+		"https://github.com:x@evil.example/maci0/zos.git": "",
+		"https://evil.example/@github.com/maci0/zos.git":  "",
+		"https://evil.example#@github.com/maci0/zos.git":  "",
+		"https://evil.example?@github.com/maci0/zos.git":  "",
+		"https://evil.example\\@github.com/maci0/zos.git": "",
+		"https://github.com.evil.example/maci0/zos.git":   "",
+		"https://notgithub.com/maci0/zos.git":             "",
+		"evil.example:x@github.com:maci0/zos.git":         "",
 	} {
 		got, ok := ParseGitHubRemote(url)
 		if got != want || ok != (want != "") {

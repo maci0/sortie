@@ -131,10 +131,11 @@ func TrimEnvToken(s string) string {
 // identifiers.
 //
 // Beyond Cf (bidi/zero-width/BOM), it covers invisible runes IDNA/terminal
-// renderers silently drop or treat as breaks: U+034F (combining grapheme
-// joiner, Mn), U+115F/U+1160 (Hangul fillers, Lo but blank), U+17B4/U+17B5
-// (Khmer inherent aq/aa, Mn), U+180E (Mongolian vowel separator, Cf),
-// U+2065 (unassigned, reserved in the U+2060 block), variation selectors
+// renderers silently drop or treat as breaks: Unicode's
+// Other_Default_Ignorable_Code_Point (U+034F combining grapheme joiner, the
+// blank Hangul fillers U+115F, U+1160, U+3164 and U+FFA0, Khmer inherent
+// aq/aa U+17B4/U+17B5, and reserved code points such as U+2065),
+// U+180E (Mongolian vowel separator, Cf), variation selectors
 // U+FE00..U+FE0F and U+E0100..U+E01EF (Mn; invisible apart from emoji
 // presentation, which error snippets do not preserve), and U+2028/U+2029
 // (Zl/Zp): interior ones forge a second visual/log line like LF, so
@@ -151,8 +152,8 @@ func TrimEnvToken(s string) string {
 // FE00..FE0F/E0100..E01EF for emoji, so it refuses the Mongolian selectors;
 // no legit emoji sequence uses them.
 func isFormat(r rune) bool {
-	return r == 0xad || r == 0x061c || r == 0x034f || r == 0x115f || r == 0x1160 ||
-		r == 0x17b4 || r == 0x17b5 || r == 0x180e ||
+	return r == 0xad || r == 0x061c || r == 0x180e ||
+		unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r) ||
 		(r >= 0x200b && r <= 0x200f) ||
 		(r >= 0x2028 && r <= 0x2029) ||
 		(r >= 0x202a && r <= 0x202e) || (r >= 0x2060 && r <= 0x206f) ||

@@ -50,6 +50,10 @@ func TestValidBranch(t *testing.T) {
 		{"x.locky", true},
 		{"@x", true},
 		{"x@", true},
+		{".x", false}, // git check-ref-format refuses these in any component
+		{"x/.y", false},
+		{"x.lock/y", false},
+		{"x/y.z", true},
 	} {
 		if got := ValidBranch(tc.name); got != tc.want {
 			t.Errorf("ValidBranch(%q) = %v, want %v", tc.name, got, tc.want)

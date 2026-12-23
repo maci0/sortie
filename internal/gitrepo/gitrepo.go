@@ -38,8 +38,13 @@ func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 // core.pager, credential helpers, core.sshCommand and hooks (fetch/log
 // paths). -c beats local config and GIT_CONFIG_* env, so a crafted
 // .git/config cannot run code when the operator only inspects a checkout.
-// protocol.allow=user keeps local path transports but blocks ext:: command
-// execution. diff.external and core.attributesFile cover attribute-driven
+// url.<base>.insteadOf can turn the path a fetch names into any URL, so
+// ext:: (a command) and git:// (core.gitProxy, where the repo's value wins
+// over -c) are refused, and core.askPass is cleared. protocol.allow=user
+// keeps local path transports. A fetch also asks core.alternateRefsCommand
+// for refs, starts maintenance (gc.recentObjectsHook, and gc.pruneExpire
+// decides what it deletes) and fetches in submodules, whose own config
+// driverOverrides does not list. diff.external and core.attributesFile cover attribute-driven
 // external diff. Per-driver commands (filter.<name>.clean on status/add,
 // diff.<name>.textconv on diff) need a concrete name, since git 2.43
 // ignores a wildcard "-c filter.*.clean=": GitCtx appends driverOverrides.
@@ -52,17 +57,31 @@ var safeGitConfig = []string{
 	"-c", "core.hooksPath=" + os.DevNull,
 	"-c", "core.sshCommand=ssh -oBatchMode=yes",
 	"-c", "credential.helper=",
+	"-c", "core.askPass=",
 	"-c", "protocol.allow=user",
+	"-c", "protocol.ext.allow=never",
+	"-c", "protocol.git.allow=never",
+	"-c", "core.alternateRefsCommand=true",
+	"-c", "maintenance.auto=false",
+	"-c", "fetch.recurseSubmodules=false",
 	"-c", "diff.external=",
 	"-c", "core.attributesFile=" + os.DevNull,
 }
 
+// noLazyFetch stops git fetching a partial clone's missing objects.
+const noLazyFetch = "GIT_NO_LAZY_FETCH=1"
+
 // driverOverrides returns overrides neutralizing every filter, diff
-// textconv/command and merge driver command configured in the repo args
-// touch (filters run on status/add, textconv on diff, merge drivers on
-// merge). Names come from the repo's config --list under the static prefix
-// (which executes nothing); a name that is not a bare token is skipped, as
-// git cannot address it either. A name containing "=" (filter.a=b.clean,
+// textconv/command and merge driver command and every hook configured in the
+// repo args touch (filters run on status/add, textconv on diff, merge drivers
+// on merge). core.hooksPath covers hook files only: git also runs
+// hook.<name>.command, on status (post-index-change) and on any ref update.
+// A partial clone fetches missing objects on any read and runs
+// remote.<name>.uploadpack for a local URL; the repo's value wins over -c, so
+// a repo that names one gets no such fetch.
+// Names come from the repo's config --list under the static prefix
+// (which executes nothing). Git takes any name without a newline or NUL, so
+// none is skipped. A name containing "=" (filter.a=b.clean,
 // attribute filter=a=b) cannot ride -c, which git splits at the first "="
 // ("-c filter.a=b.clean=cat" sets filter.a), so it goes to envPins:
 // GIT_CONFIG_KEY_n=/GIT_CONFIG_VALUE_n= plus GIT_CONFIG_COUNT, whose values
@@ -82,6 +101,7 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		return nil, nil, fmt.Errorf("list repo config drivers: %w", err)
 	}
 	seen := map[string]bool{}
+	lazyFetch := true
 	add := func(family, name, suffix, val string) {
 		// The key keeps the subsection's exact (case-sensitive) spelling;
 		// family/suffix are lowercased only to dedup.
@@ -119,19 +139,9 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		// name's spelling and fold only family/suffix, ASCII-only (Turkish İ
 		// never matches). The name is everything between the first and last
 		// dot, covering dotted drivers (filter.a.b.clean is driver "a.b",
-		// attribute filter=a.b); each component must be a bare token.
+		// attribute filter=a.b).
 		parts := strings.Split(key, ".")
 		if len(parts) < 3 {
-			continue
-		}
-		nameOK := true
-		for _, comp := range parts[1 : len(parts)-1] {
-			if !validDriverName(comp) {
-				nameOK = false
-				break
-			}
-		}
-		if !nameOK {
 			continue
 		}
 		family, name, suffix := parts[0], strings.Join(parts[1:len(parts)-1], "."), strings.ToLower(parts[len(parts)-1])
@@ -157,28 +167,23 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 			if suffix == "driver" {
 				add(family, name, suffix, "")
 			}
+		case isFamily("HOOK"):
+			if suffix == "command" {
+				add(family, name, "enabled", "false")
+			}
+		case isFamily("REMOTE"):
+			if suffix == "uploadpack" {
+				lazyFetch = false
+			}
 		}
 	}
 	if len(envPins) > 0 {
 		envPins = append(envPins, fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(envPins)/2))
 	}
+	if !lazyFetch {
+		envPins = append(envPins, noLazyFetch)
+	}
 	return overrides, envPins, nil
-}
-
-// validDriverName reports whether name is a bare token usable in a driver
-// override key: no whitespace, controls, ;#"\[] or leading dash. "=" is
-// allowed (driverOverrides routes it to the env tier). Case is kept: git
-// does not fold subsections.
-func validDriverName(name string) bool {
-	if name == "" || strings.HasPrefix(name, "-") {
-		return false
-	}
-	for _, r := range name {
-		if r < 0x21 || r == 0x7f || strings.ContainsRune(" \t\r\n;#\"\\[]", r) {
-			return false
-		}
-	}
-	return true
 }
 
 // configListArgs targets the driver listing at the -C dirs before the
@@ -253,7 +258,9 @@ func gitCmd(ctx context.Context, limit time.Duration, stdin io.Reader, args ...s
 	// --list` process (three of a launch's CheckCtx calls are driver-free).
 	sub := gitSubcommand(args)
 	var overrides, envPins []string
-	if !driverFreeSubcommand(sub) {
+	if driverFreeSubcommand(sub) {
+		envPins = []string{noLazyFetch} // they read commits and refs, which every partial clone has
+	} else {
 		var err error
 		if overrides, envPins, err = driverOverrides(ctx, args); err != nil {
 			return "", fmt.Errorf("git %s: %w", textbound.SingleLine(sub), err)
@@ -325,9 +332,9 @@ func gitSubcommand(args []string) string {
 }
 
 // driverFreeSubcommand reports whether sub runs no repo-configured filter,
-// textconv or merge driver (rev-parse/rev-list resolve refs and ids, config
+// textconv, merge driver or hook (rev-parse/rev-list resolve refs and ids, config
 // reads settings, remote/for-each-ref list refs, cat-file reads objects by
-// hash), so it needs no driverOverrides. Deliberately narrow: only
+// hash, and gitCmd forbids lazy fetches), so it needs no driverOverrides. Deliberately narrow: only
 // subcommands callers run on driver-free paths. Anything else (status, diff,
 // add, log, checkout, unknown) pays the listing.
 func driverFreeSubcommand(sub string) bool {
@@ -341,7 +348,10 @@ func driverFreeSubcommand(sub string) bool {
 // TopCtx finds the working directory's repo root within ctx.
 func TopCtx(ctx context.Context) (string, error) { return GitCtx(ctx, "rev-parse", "--show-toplevel") }
 
-var githubRemote = regexp.MustCompile(`^(?:https://|ssh://)?(?:git@)?github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
+// githubRemote matches a URL (optional user info and port) or the scp-like
+// form. The host is case-insensitive, and ssh.github.com is GitHub's SSH over
+// port 443. User info stops at any character that could end the host part.
+var githubRemote = regexp.MustCompile(`^(?:(?:https|ssh)://(?:[^/?#@\\\s]+@)?(?i:(?:ssh\.)?github\.com)(?::[0-9]+)?/|(?:[^/:?#@\\\s]+@)?(?i:github\.com)[:/])([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
 
 // ParseGitHubRemote returns owner/name for a github.com remote URL.
 func ParseGitHubRemote(url string) (string, bool) {
@@ -377,11 +387,16 @@ func RepoOfDir(dir string) string {
 
 // ValidBranch reports whether name is safe as a git branch argv word.
 func ValidBranch(name string) bool {
-	if name == "" || !utf8.ValidString(name) || strings.HasPrefix(name, "-") || strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") || strings.HasSuffix(name, ".lock") || strings.HasSuffix(name, ".") {
+	if name == "" || !utf8.ValidString(name) || strings.HasPrefix(name, "-") || strings.HasSuffix(name, ".") {
 		return false
 	}
-	if strings.Contains(name, "..") || strings.Contains(name, "//") || strings.Contains(name, "@{") || name == "@" {
+	if strings.Contains(name, "..") || strings.Contains(name, "@{") || name == "@" {
 		return false
+	}
+	for part := range strings.SplitSeq(name, "/") {
+		if part == "" || part[0] == '.' || strings.HasSuffix(part, ".lock") {
+			return false
+		}
 	}
 	// textbound.HasControl refuses C1 controls and invisible format runes
 	// (variation selectors pass: emoji branches carry U+FE0F); invalid UTF-8,
