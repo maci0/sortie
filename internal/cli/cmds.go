@@ -616,6 +616,12 @@ func dropPulledRefs(ctx context.Context, s *session.Session) error {
 // stashesCmd sets $stashes to the commit of every stash entry, one per line.
 const stashesCmd = `{ stashes=$(git log -g --format=%H refs/stash -- 2>/dev/null); [ -n "$stashes" ] || stashes=$(git rev-parse -q --verify refs/stash); true; }`
 
+// refsCmd sets $refs to every ref outside branches, remotes and stashes that can name a commit made on the
+// machine, one per line: a landing Gauntlet parked for a checked-out branch, a tag, notes. A clone brings the
+// server's tags, so those from before the launch do not count. It needs worktreeCmd before it in the same shell.
+const refsCmd = `refs=$(git for-each-ref --format='%(refname) %(objecttype)%(*objecttype) %(creatordate:unix)') && ` +
+	`refs=$(printf '%s\n' "$refs" | awk -v since="$since" '$1 != "" && $1 !~ "^refs/(heads|remotes|sortie)/" && $1 != "refs/stash" && $2 !~ "(blob|tree)$" && ($1 !~ "^refs/tags/" || $3 >= since) {print $1}')`
+
 // linkedCmd runs body for every linked worktree, after worktreeCmd in the same shell, with $w its
 // path, $g its git directory, $t the tree of everything in it and $h its HEAD commit ("" if unborn).
 func linkedCmd(body string) string {
@@ -635,8 +641,8 @@ var nestedCmd = `nested() { l=$(git -C "$1" -c core.quotePath=false ls-tree -r "
 	`b=; [ -z "$3" ] || b=$(git -C "$1" rev-parse -q --verify "${3}:${p}" 2>/dev/null); cd "$1/$p" || exit 1; git cat-file -e "$b^{commit}" 2>/dev/null || b=; ` +
 	`rm -f "$WIP_IDX"; cp "$(git rev-parse --git-dir)/index" "$WIP_IDX" 2>/dev/null; ` +
 	`GIT_INDEX_FILE="$WIP_IDX" git add -A && t=$(GIT_INDEX_FILE="$WIP_IDX" git write-tree) || exit 1; ` +
-	`o=$([ "$t" = "$(git rev-parse -q --verify 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; ` + stashesCmd + `; ` +
-	`{ sed 's/^/^/' "$(git rev-parse --git-path shallow)" 2>/dev/null; printf '%s\n' "$stashes"; } | ` +
+	`o=$([ "$t" = "$(git rev-parse -q --verify 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; ` + stashesCmd + ` && ` + refsCmd + ` && ` +
+	`{ sed 's/^/^/' "$(git rev-parse --git-path shallow)" 2>/dev/null; printf '%s\n%s\n' "$refs" "$stashes" | sed '/^$/d'; } | ` +
 	fmt.Sprintf(`git log -n %d --format='%%H %%s' --stdin HEAD --branches --not --remotes ${b:+"$b"}) || exit 1; `, maxDrainCheckLines+1) +
 	`[ -z "$o" ] || printf '` + nestedPrefix + `%s: %s\n' "$4$p" "$o"; nested "$PWD" "$t" "$b" "$4$p/" ) || exit 1; fi; done; }`
 
@@ -661,8 +667,8 @@ const lfsCmd = `store=$(git rev-parse --git-common-dir)/lfs/objects && stored() 
 // lfsPrefix starts each line lfsCmd prints. Like nestedPrefix, it is no object ID.
 const lfsPrefix = "Git LFS file "
 
-// pull copies the commits made on the machine since the run started (plus a
-// detached HEAD, stashes, uncommitted work and linked worktrees, snapshotted under refs/sortie/) into the local repo as
+// pull copies the commits made on the machine since the run started (plus a detached HEAD, stashes, uncommitted
+// work, linked worktrees and the refs of refsCmd, kept under refs/sortie/) into the local repo as
 // refs/remotes/sortie-ID/*, via a git bundle streamed over SSH, with no GitHub push.
 func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if !s.Gauntlet() {
@@ -697,9 +703,10 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	snapshot := func(args string) string {
 		return `$(GIT_COMMITTER_DATE='1970-01-01T00:00:00Z' GIT_AUTHOR_DATE='1970-01-01T00:00:00Z' git -c user.name=sortie -c user.email=sortie@invalid commit-tree "$t" ` + args + ` -m 'uncommitted work on the machine')`
 	}
-	cmd := worktreeCmd(s) + ` && p= && while [ -n "$(git for-each-ref "refs/heads/${p}wip" "refs/heads/${p}detached" "refs/heads/${p}stash" "refs/heads/${p}worktree")" ]; do p="sortie-$p"; done && ` +
+	cmd := worktreeCmd(s) + ` && p= && while [ -n "$(git for-each-ref "refs/heads/${p}wip" "refs/heads/${p}detached" "refs/heads/${p}stash" "refs/heads/${p}worktree" "refs/heads/${p}ref")" ]; do p="sortie-$p"; done && ` +
 		`git for-each-ref --format='delete %(refname)' refs/sortie/ | git update-ref --stdin && ` +
 		stashesCmd + ` && printf '%s\n' "$stashes" | { n=0; while read -r c; do if [ -n "$c" ]; then git update-ref "refs/sortie/${p}stash/$n" "$c" || exit 1; n=$((n+1)); fi; done; } && ` +
+		refsCmd + ` && printf '%s\n' "$refs" | { while IFS= read -r r; do if [ -n "$r" ]; then git update-ref "refs/sortie/${p}ref/${r#refs/}" "$r" || exit 1; fi; done; } && ` +
 		`{ git symbolic-ref -q HEAD >/dev/null || git update-ref "refs/sortie/${p}detached" HEAD; } && ` +
 		`if [ "$t" != "$(git rev-parse 'HEAD^{tree}')" ]; then ` +
 		`git update-ref "refs/sortie/${p}wip" "` + snapshot("-p HEAD") + `"; fi && ` +
@@ -1901,17 +1908,17 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 	if !s.Gauntlet() { // a script profile has no checkout to check
 		return wipeSessionDir(ctx, v, s, cloud)
 	}
-	// git log --stdin stops at a blank line, which $stashes is when empty, so it comes last.
+	// git log --stdin stops at a blank line, which an empty $refs or $stashes would be.
 	// -n maxDrainCheckLines+1 bounds the transfer; the extra line proves the
 	// listing exceeded the cap. A merge's combined diff leaves out what a parent already has.
 	base := remote.Quote(s.Base)
-	const heads = `{ git worktree list --porcelain | sed -n '/^HEAD 0*$/d; s/^HEAD //p'; printf '%s\n' "$stashes"; }`
+	const heads = `{ git worktree list --porcelain | sed -n '/^HEAD 0*$/d; s/^HEAD //p'; printf '%s\n%s\n' "$refs" "$stashes" | sed '/^$/d'; }`
 	const unsavedRevs = ` --stdin HEAD --branches --not --remotes`
 	out, checkErr := v.LongOutputCtx(ctx, worktreeCmd(s)+` && `+nestedCmd+` && `+lfsCmd+` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; } && `+
 		`nested . "$t" `+base+` "" && lfs git diff-tree -r HEAD "$t" && `+
 		linkedCmd(`[ "$t" = "$(git -C "$w" rev-parse -q --verify 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; nested "$w" "$t" `+base+` "" || exit 1; `+
 			`lfs git diff-tree -r "${h:-$(git hash-object -t tree /dev/null)}" "$t" || exit 1`)+` && `+
-		stashesCmd+` && `+heads+` | lfs git -c log.showRoot=true log --format= --raw --no-abbrev --no-renames -c`+unsavedRevs+` && `+
+		stashesCmd+` && `+refsCmd+` && `+heads+` | lfs git -c log.showRoot=true log --format= --raw --no-abbrev --no-renames -c`+unsavedRevs+` && `+
 		heads+` | `+fmt.Sprintf("git log -n %d --format='%%H %%s'", maxDrainCheckLines+1)+unsavedRevs)
 	// Over the cap is a failed check (.dropped records "unchecked:").
 	if checkErr == nil && out != "" && workCheckLines(out) > maxDrainCheckLines {
@@ -2164,7 +2171,8 @@ func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[str
 }
 
 // worktreeCmd enters the checkout and sets $t to the tree of everything in it, untracked files included
-// and ignored ones not, through a scratch index so the machine's own index and files stay untouched.
+// and ignored ones not, through a scratch index so the machine's own index and files stay untouched. It sets
+// $since for refsCmd to a day before the launch, as the two clocks can differ.
 func worktreeCmd(s *session.Session) string {
 	q := remote.Path(wipIndexPath(s))
 	// The EXIT trap removes the scratch index and the <idx>.lock git leaves on
@@ -2174,7 +2182,7 @@ func worktreeCmd(s *session.Session) string {
 	// quoting, at worst executing path content when the trap fires. Only bash runs an EXIT
 	// trap for both signals of a lost connection, SIGPIPE and SIGHUP, so the second trap makes them an exit.
 	return fmt.Sprintf(`WIP_IDX=%[2]s && cd %[1]s && trap 'rm -f "$WIP_IDX" "$WIP_IDX.lock"' EXIT && trap 'exit 1' HUP PIPE TERM && rm -f %[2]s %[2]s.lock && { cp "$(git rev-parse --git-dir)/index" %[2]s 2>/dev/null; true; } && `+
-		`GIT_INDEX_FILE=%[2]s git add -A && t=$(GIT_INDEX_FILE=%[2]s git write-tree) && rm -f %[2]s %[2]s.lock`, remote.Path(s.Workdir), q)
+		`GIT_INDEX_FILE=%[2]s git add -A && t=$(GIT_INDEX_FILE=%[2]s git write-tree) && rm -f %[2]s %[2]s.lock && since=%[3]d`, remote.Path(s.Workdir), q, s.Created.AddDate(0, 0, -1).Unix())
 }
 
 // wipIndexSeq disambiguates wipIndexPath's fallback name within one process.
