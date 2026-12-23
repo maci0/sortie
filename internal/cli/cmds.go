@@ -237,7 +237,7 @@ func (a *App) ssh(ctx context.Context, args []string, requireCommand bool) error
 		}
 		args = stripDoubleDash(args[1:])
 	}
-	if requireCommand && len(args) == 0 {
+	if requireCommand && strings.TrimSpace(strings.Join(args, " ")) == "" {
 		return usageErrf("exec: COMMAND required (see sortie exec --help)")
 	}
 	if tty && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
