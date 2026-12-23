@@ -73,7 +73,7 @@ func TestDoctorListsUntrackedGrokAgents(t *testing.T) {
 	}
 	out := doctor(store)
 	for _, want := range []string{
-		`warn  Grok agent ` + testAgent + ` (finished) "gauntlet o/r@main (20261209-153948)": no session tracks it; sortie rm --force ` + testAgent,
+		`warn  Grok agent ` + testAgent + ` (finished) "gauntlet o/r@main (20261209-153948)": no session tracks it; sortie rm --force ` + testAgent + ` releases it and deletes its conversation`,
 		`warn  Grok agent bc-paused (paused) "p"`,
 	} {
 		if !strings.Contains(out, want) {

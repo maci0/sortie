@@ -67,7 +67,7 @@ func (a *App) grokAgentChecks(ctx context.Context) []check {
 		if ag.Paused {
 			state = "paused"
 		}
-		advice := fmt.Sprintf("sortie rm --force %s archives it", ag.ID)
+		advice := fmt.Sprintf("sortie rm --force %s releases it and deletes its conversation", ag.ID)
 		if ag.Status == backend.Unknown {
 			advice = "sortie rm refuses a state it does not recognize; check the agent in the Grok dashboard"
 		}
