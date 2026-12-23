@@ -28,3 +28,19 @@ func TestTokenGhOutputTrimmed(t *testing.T) {
 		t.Errorf("TokenCtx with BOM gh output = %q, %v; want gh-token", got, err)
 	}
 }
+
+// gh auth token without --hostname prints the default host's token: with GH_HOST set, or only an
+// Enterprise login, that is another server's credential, which TokenCtx's callers send to api.github.com.
+func TestTokenGhAsksForGitHubDotCom(t *testing.T) {
+	bin := t.TempDir()
+	script := "#!/bin/sh\ncase \"$*\" in *\"--hostname github.com\"*) echo public ;; *) echo enterprise ;; esac\n"
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GH_TOKEN", "")
+	t.Setenv("GITHUB_TOKEN", "")
+	if got, err := TokenCtx(t.Context()); err != nil || got != "public" {
+		t.Errorf("TokenCtx = %q, %v; want the github.com token", got, err)
+	}
+}

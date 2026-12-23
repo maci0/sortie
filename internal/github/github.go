@@ -58,7 +58,9 @@ const (
 )
 
 // TokenCtx reads GH_TOKEN or GITHUB_TOKEN, else asks the gh CLI (its token
-// lives in the system keyring, out of API reach). Bounded by ctx.
+// lives in the system keyring, out of API reach) for its github.com login:
+// gh's default host can be an Enterprise server, whose token must not reach
+// api.github.com. Bounded by ctx.
 func TokenCtx(ctx context.Context) (string, error) {
 	for _, k := range []string{"GH_TOKEN", "GITHUB_TOKEN"} {
 		if v := textbound.TrimEnvToken(os.Getenv(k)); v != "" {
@@ -69,7 +71,7 @@ func TokenCtx(ctx context.Context) (string, error) {
 	defer cancel()
 	var outBuf bytes.Buffer
 	tokenW := textbound.NewBoundedWriter(&outBuf, 64<<10)
-	tc := execctx.Command(ctx, "gh", "auth", "token")
+	tc := execctx.Command(ctx, "gh", "auth", "token", "--hostname", "github.com")
 	tc.Stdout = tokenW
 	err := tc.Run()
 	out := outBuf.Bytes()
