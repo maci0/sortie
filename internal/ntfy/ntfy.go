@@ -140,7 +140,10 @@ func Default() *Client {
 
 // defaultHTTPClient is shared by Default and pollClient's zero-value
 // fallback, so one Transport pools connections across the address wait.
-var defaultHTTPClient = &http.Client{Timeout: pollTimeout, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConns: 2, MaxIdleConnsPerHost: 1, IdleConnTimeout: 90 * time.Second}}
+// A timed-out poll keeps its HTTP/2 connection. After a network change that connection never answers, so
+// an unanswered ping closes it.
+var defaultHTTPClient = &http.Client{Timeout: pollTimeout, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConns: 2, MaxIdleConnsPerHost: 1, IdleConnTimeout: 90 * time.Second,
+	HTTP2: &http.HTTP2Config{SendPingTimeout: 10 * time.Second, PingTimeout: 10 * time.Second}}}
 
 // WithSleep sets the poll wait (nil keeps the real timer) and returns c.
 // Production passes cli.App.Sleep so a simulated run polls on virtual time.
