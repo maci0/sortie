@@ -233,9 +233,12 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 				continue
 			}
 			a.record(s, "exited", &code)
-			if retries < p.Retries && code != 0 && code != 130 && code != 143 && !passed() {
-				delay := min(time.Second<<retries, 30*time.Second)
-				if a.sleep(wait, delay) != nil || !matches() || passed() {
+			if retries < p.Retries && code != 0 && code != 130 && code != 143 {
+				pause(min(time.Second<<retries, 30*time.Second))
+				if passed() {
+					cancel() // the deadline ends the retries, and the session stays until a later Expires
+				}
+				if wait.Err() != nil || !matches() {
 					continue
 				}
 				// Held until the workload runs, so a removal cannot begin meanwhile.

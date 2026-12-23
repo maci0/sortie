@@ -264,6 +264,7 @@ func TestMonitorDeadlinePassesDuringSleep(t *testing.T) {
 		"ttl":              {monitorPlan{Remove: true}, false, 1},
 		"timeout then ttl": {monitorPlan{Remove: true, Expires: time.Now().Add(3 * time.Hour)}, false, 2},
 		"failed meanwhile": {monitorPlan{Remove: true, Retries: 1}, true, 1},
+		"failed, then ttl": {monitorPlan{Remove: true, Retries: 1, Expires: time.Now().Add(3 * time.Hour)}, true, 2},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := keptWorkload(t)

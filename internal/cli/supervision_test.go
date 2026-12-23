@@ -42,16 +42,18 @@ func TestPortReconnectBackoff(t *testing.T) {
 func TestSupervisorStartupConfigEscapesPaths(t *testing.T) {
 	const exe = `/path with spaces/sortie%"$\<&`
 	const state = `/state with spaces/"%$`
-	unit := startupConfig("linux", exe, state)
+	const search = `/opt/a b%"$\<&:/usr/bin`
+	unit := startupConfig("linux", exe, state, search)
 	for _, want := range []string{
 		`ExecStart=:/bin/sh -c "exec \"$1\" supervisor start" sortie-supervisor "/path with spaces/sortie%%\"$\\<&"`,
 		`Environment="XDG_STATE_HOME=/state with spaces/\"%%$"`,
+		`Environment="PATH=/opt/a b%%\"$\\<&:/usr/bin"`,
 	} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("unit missing %q: %s", want, unit)
 		}
 	}
-	d := xml.NewDecoder(strings.NewReader(startupConfig("darwin", exe, state)))
+	d := xml.NewDecoder(strings.NewReader(startupConfig("darwin", exe, state, search)))
 	var got []string
 	for {
 		token, err := d.Token()
@@ -69,7 +71,7 @@ func TestSupervisorStartupConfigEscapesPaths(t *testing.T) {
 			got = append(got, value)
 		}
 	}
-	if want := []string{startupLabel, exe, "supervisor", "start", state}; !slices.Equal(got, want) {
+	if want := []string{startupLabel, exe, "supervisor", "start", state, search}; !slices.Equal(got, want) {
 		t.Fatalf("startup plist arguments = %q, want %q", got, want)
 	}
 }
@@ -80,6 +82,20 @@ func TestRestartRetriesConfig(t *testing.T) {
 		got, err := restartRetries()
 		if got != want || (err != nil) != (want == 0) {
 			t.Errorf("retries for %q = %d, %v", value, got, err)
+		}
+	}
+}
+
+// PATH can change between two enables, and entries of older versions have none. Neither is another installation.
+func TestStartupPathIgnored(t *testing.T) {
+	const search = `/opt/a b%"$\<&:/usr/bin`
+	for goos, old := range map[string]string{
+		"linux":  "Environment=\"XDG_STATE_HOME=/state\"\n\n[Install]\n",
+		"darwin": "<key>XDG_STATE_HOME</key><string>/state</string></dict>\n<key>RunAtLoad</key>",
+	} {
+		config := startupConfig(goos, "/bin/sortie", "/state", search)
+		if got := startupPath.ReplaceAllString(config, ""); got == config || !strings.Contains(got, old) {
+			t.Errorf("%s without PATH: %s", goos, got)
 		}
 	}
 }
