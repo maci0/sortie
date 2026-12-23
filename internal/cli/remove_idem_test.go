@@ -109,7 +109,7 @@ func TestInterruptedForceDrainRecordsNothing(t *testing.T) {
 	const block = "touch \"$BLOCKED\"; exec sleep 60\n"
 	for name, stub := range map[string][2]string{
 		"stop":         {"tmux", block},
-		"log":          {"cat", block},
+		"log":          {"tail", block},
 		"machine work": {"git", block},
 		"local work":   {"git", "case \" $* \" in *' cat-file '*) " + strings.TrimSpace(block) + " ;; esac\nexec " + git + " \"$@\"\n"},
 	} {

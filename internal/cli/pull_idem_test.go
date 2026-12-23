@@ -119,8 +119,9 @@ func TestPullIgnoresTagsFromMachine(t *testing.T) {
 	if err := f.run("pull", f.s.ID); err != nil {
 		t.Fatalf("pull: %v\n%s", err, f.err)
 	}
-	if refs := git(t, f.local, "for-each-ref", "--format=%(refname)", "refs/remotes/sortie-"+f.s.ID); !strings.HasSuffix(refs, "/main") {
-		t.Errorf("pulled refs = %q, want the branch main", refs)
+	ns := "refs/remotes/sortie-" + f.s.ID
+	if refs := git(t, f.local, "for-each-ref", "--format=%(refname)", ns); refs != ns+"/main\n"+ns+"/ref/tags/v1.0.0" {
+		t.Errorf("pulled refs = %q, want the branch main and the tag beside it", refs)
 	}
 	if tags := git(t, f.local, "tag", "--list"); tags != "" {
 		t.Errorf("the machine's bundle created local tags: %q", tags)
