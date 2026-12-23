@@ -69,7 +69,7 @@ func (a *App) compose(ctx context.Context, args []string) error {
 		}
 	}
 	if own != nil { // it parses its own options, after the ones given before the action
-		if !ended && anyHelpArg(rest) {
+		if !ended && slices.ContainsFunc(optionsOf("compose", rest), isHelpToken) {
 			return own(a, ctx, []string{"--help"})
 		}
 		var before []string

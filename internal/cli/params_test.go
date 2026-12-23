@@ -622,3 +622,26 @@ func TestEnvironmentDocumented(t *testing.T) {
 		t.Errorf("found only %d environment reads", found)
 	}
 }
+
+// A help token in place of an option's value is that value, as in any command; elsewhere it is help.
+func TestComposeActionHelpTokenAsValue(t *testing.T) {
+	a, out, _ := fleetCLI(t, "services:\n  w: {backend: ssh, host: box}\n")
+	for line, want := range map[string]string{
+		"compose init --service -h":               "invalid --service",
+		"compose watch --interval --help w . /x":  "--interval expects a duration",
+		"compose rolling-update --template -h w":  "invalid --template",
+		"compose template save x --file=x -f -h":  "-h: no such file",
+		"compose --yes rolling-update -y -f -h w": "-h: no such file",
+	} {
+		out.Reset()
+		if err := a.dispatch(t.Context(), strings.Fields(line)); err == nil || !strings.Contains(err.Error(), want) || out.Len() != 0 {
+			t.Errorf("%s = %v, stdout %q; want an error with %q", line, err, out, want)
+		}
+	}
+	for _, line := range []string{"compose init --service x -h", "compose --yes init --help", "compose watch -h", "compose rolling-update w --bogus -h", "compose -f x template -h"} {
+		out.Reset()
+		if err := a.dispatch(t.Context(), strings.Fields(line)); err != nil || !strings.Contains(out.String(), "Usage: sortie compose ") {
+			t.Errorf("%s = %v, stdout %q; want help", line, err, out)
+		}
+	}
+}
