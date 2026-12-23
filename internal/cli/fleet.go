@@ -517,17 +517,15 @@ func (a *App) executeJob(ctx context.Context, j job, op string, args []string) e
 			}
 		}
 		if len(j.downloads) > 0 {
-			sum, err := collectionKey(ctx, j.downloads)
-			if err != nil {
+			if err := a.checkCollection(ctx, s, j.downloads); err != nil {
 				return err
-			}
-			receipt, err := readLocalFile(a.collectionFile(s))
-			if err != nil || string(receipt) != sum {
-				return errors.New("run compose wait to collect all declared downloads before removal")
 			}
 		}
 		return a.remove(ctx, []string{s.ID})
 	case "wait":
+		if len(j.downloads) > 0 && a.checkCollection(ctx, s, j.downloads) == nil {
+			j.downloads = nil // collected by an earlier wait, and a copy never replaces its destination
+		}
 		err := a.finishRun(ctx, s, runFlags{timeout: j.run.timeout, downloads: j.downloads})
 		if _, ok := errors.AsType[exitCode](err); ok && len(j.downloads) > 0 {
 			if saveErr := a.confirmCollection(ctx, s, j.downloads); saveErr != nil {
@@ -563,6 +561,19 @@ func (a *App) confirmIdle(ctx context.Context, s *session.Session) error {
 
 func (a *App) collectionFile(s *session.Session) string {
 	return filepath.Join(a.Store.Dir, s.ID+".collected")
+}
+
+// checkCollection reports an error unless the local results still match s's receipt.
+func (a *App) checkCollection(ctx context.Context, s *session.Session, downloads []transfer) error {
+	sum, err := collectionKey(ctx, downloads)
+	if err != nil {
+		return err
+	}
+	receipt, err := readLocalFile(a.collectionFile(s))
+	if err != nil || string(receipt) != sum {
+		return errors.New("run compose wait to collect all declared downloads before removal")
+	}
+	return nil
 }
 
 func (a *App) invalidateCollection(s *session.Session) error {

@@ -342,3 +342,29 @@ func TestRestartDuringCollectionLeavesNoReceipt(t *testing.T) {
 		})
 	}
 }
+
+// One service can fail or be interrupted after another was collected. A second wait succeeds for the
+// collected one, unless its local results have changed since.
+func TestWaitAcceptsCollectedResults(t *testing.T) {
+	a, s, _ := streamCmdFixture(t)
+	s.Profile = "bench"
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.streamCmd(t.Context(), s, "echo done > result && mkdir -p "+qSessionDir(s)+" && echo 0 > "+qSessionDir(s)+"/exit-code"); err != nil {
+		t.Fatal(err)
+	}
+	local := filepath.Join(t.TempDir(), "result")
+	j := job{id: s.ID, downloads: []transfer{{local: local, remote: "result"}}}
+	for i := range 2 {
+		if err := a.executeJob(t.Context(), j, "wait", nil); err != exitCode(0) {
+			t.Fatalf("wait %d: %v", i+1, err)
+		}
+	}
+	if err := os.WriteFile(local, []byte("edited"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.executeJob(t.Context(), j, "wait", nil); err == exitCode(0) {
+		t.Error("wait took a changed copy for the collected results")
+	}
+}
