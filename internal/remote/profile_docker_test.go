@@ -2,6 +2,8 @@ package remote
 
 import (
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -30,6 +32,36 @@ func TestDockerProfileReusesLocalDaemon(t *testing.T) {
 	r = runProfile(t, "profile_docker.sh", stub, t.TempDir(), nil, []string{"unexpected"})
 	if r.code != 2 || !strings.Contains(r.stderr, "usage:") {
 		t.Fatalf("unexpected argument: %+v", r)
+	}
+}
+
+// Debian keeps dockerd in /usr/sbin, which is not on a user's PATH over SSH. A running Docker was upgraded from
+// apt there, and the profile failed where apt did.
+func TestDockerProfileKeepsRunningDaemon(t *testing.T) {
+	stub := stubDir(t, map[string]string{
+		"sudo":    "[ \"$1\" = -n ] || exit 99\nshift\nexec \"$@\"",
+		"apt-get": "echo \"$*\" >> \"$HOME/apt-calls\"\nexit 100",
+		"docker":  "echo 'Docker ready'",
+	})
+	// A PATH with no directory that could hold the test machine's own dockerd.
+	for _, tool := range []string{"bash", "env", "sleep"} {
+		p, err := exec.LookPath(tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(p, filepath.Join(stub, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	home := t.TempDir()
+	cmd := exec.Command("bash", "profile_docker.sh")
+	cmd.Env = []string{"HOME=" + home, "PATH=" + stub}
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "Docker ready") {
+		t.Errorf("docker profile: %v, %s", err, out)
+	}
+	if b, err := os.ReadFile(filepath.Join(home, "apt-calls")); err == nil {
+		t.Errorf("apt-get ran with Docker running: %s", b)
 	}
 }
 
