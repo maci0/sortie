@@ -82,12 +82,12 @@ step() {
 }
 
 # Go: any go >= 1.21 fetches the go.mod toolchain itself (checksum database), so only a missing go
-# is installed, at go.mod's version. "go 1.22" names a language version, no release: the newest Go builds it,
-# and "go 1.20.5" too, which Go before 1.21 refuses to read.
+# is installed, at the version of go.work or else go.mod. "go 1.22" names a language version, no release: the
+# newest Go builds it, and "go 1.20.5" too, which Go before 1.21 refuses to read.
 install_go() {
   local v tmp sha
   command -v jq >/dev/null || { echo "installing Go needs jq" >&2; return 1; }
-  v=$(sed -n 's/^toolchain go\([0-9][0-9.]*\)$/\1/p; s/^go \([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' go.mod | head -n 1)
+  v=$(sed -n 's/^toolchain go\([0-9][0-9.]*\)$/\1/p; s/^go \([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' go.work go.mod 2>/dev/null | head -n 1)
   case $v in 1.[0-9].* | 1.1[0-9].* | 1.20.*) v='' ;; *) ;; esac
   [ -n "$v" ] || v=$(fetch "https://go.dev/dl/?mode=json" | jq -r '.[0].version | ltrimstr("go")') || return 1
   sha=$(fetch "https://go.dev/dl/?mode=json&include=all" | jq -r --arg f "go$v.linux-amd64.tar.gz" '.[].files[] | select(.filename == $f) | .sha256')
@@ -213,7 +213,7 @@ install_rustup() {
   return "$rc"
 }
 
-if [ -f go.mod ]; then
+if [ -f go.mod ] || [ -f go.work ]; then
   command -v go >/dev/null || step go install_go
   command -v go >/dev/null && step "go mod download" go mod download
 fi

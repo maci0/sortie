@@ -158,6 +158,49 @@ esac
 	}
 }
 
+// A workspace can have go.work at its root and every go.mod in a subdirectory. No Go was installed for it, and
+// nothing said so.
+func TestToolchainsGoWorkspace(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("toolchains.sh runs only on Linux x86_64")
+	}
+	t.Parallel()
+	const curl = `#!/bin/bash
+for url; do :; done
+case $url in
+  *mode=json*) echo '[{"version":"go1.27.5","stable":true,"files":[]}]' ;;
+  *) echo "$url" >> "$HOME/downloads"; exit 1 ;;
+esac
+`
+	for _, tc := range []struct{ work, mod, want string }{
+		{"go 1.26.1\n\nuse ./a\n", "", "go1.26.1"},
+		{"go 1.26\n\ntoolchain go1.26.3\n\nuse ./a\n", "", "go1.26.3"},
+		{"go 1.22\n\nuse ./a\n", "", "go1.27.5"},
+		// The workspace's version is at least that of each of its modules.
+		{"go 1.26.1\n\nuse .\n", "module x\n\ngo 1.25.0\n", "go1.26.1"},
+	} {
+		repo := map[string]string{"go.work": tc.work, "a/go.mod": "module x/a\n\ngo 1.22\n"}
+		if tc.mod != "" {
+			repo["go.mod"] = tc.mod
+		}
+		home, dir, path := toolchainsEnv(t, repo, map[string]string{"curl": curl})
+		out, _ := runToolchains(t, home, dir, path)
+		got, _ := os.ReadFile(filepath.Join(home, "downloads"))
+		if url := "https://dl.google.com/go/" + tc.want + ".linux-amd64.tar.gz\n"; string(got) != url {
+			t.Errorf("go.work %q, go.mod %q: fetched %q, want %s%s", tc.work, tc.mod, got, url, out)
+		}
+	}
+	// A present go warms the workspace's module cache.
+	home, dir, path := toolchainsEnv(t, map[string]string{"go.work": "go 1.26.1\n"},
+		map[string]string{"go": "#!/bin/sh\necho \"$@\" >> \"$HOME/go-calls\"\n"})
+	if out, err := runToolchains(t, home, dir, path); err != nil {
+		t.Errorf("toolchains.sh: %v\n%s", err, out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, "go-calls")); string(b) != "mod download\n" {
+		t.Errorf("go calls = %q, want one mod download", b)
+	}
+}
+
 // A fresh VM's apt has no package lists: shellcheck installs only after apt-get update. Builds
 // failed with "Unable to locate package shellcheck" before toolchains.sh refreshed them.
 func TestToolchainsUpdatesAptLists(t *testing.T) {
