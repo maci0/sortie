@@ -3,10 +3,12 @@ package vm
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -102,5 +104,33 @@ func TestTooManyAgentKeysFailsFast(t *testing.T) {
 	}
 	if n := srv.Conns(); n != 1 {
 		t.Errorf("%d attempts, want 1", n)
+	}
+}
+
+type refusingAgent struct {
+	agent.Agent
+	asked *atomic.Int32
+}
+
+func (a refusingAgent) Sign(ssh.PublicKey, []byte) (*ssh.Signature, error) {
+	a.asked.Add(1)
+	return nil, errors.New("declined")
+}
+
+// An agent that will not sign (a declined prompt, an untouched hardware key) is asked once.
+func TestAgentRefusalIsNotRetried(t *testing.T) {
+	_, s := setup(t)
+	keys := agent.NewKeyring()
+	if err := keys.Add(agent.AddedKey{PrivateKey: clientKey(t)}); err != nil {
+		t.Fatal(err)
+	}
+	var asked atomic.Int32
+	useAgent(t, func(c net.Conn) { _ = agent.ServeAgent(refusingAgent{keys, &asked}, c) })
+	setVar(t, &DialRetry, retry.Policy{Attempts: 3, Base: time.Millisecond})
+	if _, err := Dial(t.Context(), s); err == nil || !strings.Contains(err.Error(), "ssh-agent did not sign") {
+		t.Errorf("Dial = %v, want the agent named", err)
+	}
+	if n := asked.Load(); n != 1 {
+		t.Errorf("asked %d times, want 1", n)
 	}
 }

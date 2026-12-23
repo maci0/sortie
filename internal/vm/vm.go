@@ -614,6 +614,10 @@ func handshake(ctx context.Context, conn net.Conn, addr string, tc io.Closer, cf
 			// the server does not accept these keys; retrying will not change that
 			return nil, retry.Permanent(fmt.Errorf("SSH keys rejected (%s, ssh-agent): %w", textbound.DisplayPath(KeyPath()), err))
 		}
+		if strings.Contains(err.Error(), "agent: ") {
+			// asking again would only prompt again, and a failed read closed the agent connection
+			return nil, retry.Permanent(fmt.Errorf("ssh-agent did not sign: %w", err))
+		}
 		return nil, fmt.Errorf("SSH handshake: %w", err)
 	}
 	v := &VM{tc: tc, ssh: ssh.NewClient(cc, chans, reqs), done: make(chan struct{}), kaDone: make(chan struct{}), received: received}
