@@ -1543,6 +1543,9 @@ func ensureLogDir(logDir string) error {
 // session from the machine, releases it, deletes the deploy key and forgets the
 // session. State goes last, so a failed step can be retried.
 func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Client, force bool, keys *keySweep) error {
+	if err := ctx.Err(); err != nil { // Ctrl-C also ends the removals after the interrupted one
+		return err
+	}
 	op, s, err := a.beginCleanup(s, gh)
 	if err != nil || s == nil {
 		return err
@@ -1581,6 +1584,8 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 			v, err := vm.Probe(pctx, connOf(s))
 			cancel()
 			switch {
+			case err != nil && ctx.Err() != nil: // interrupted: the machine may be reachable
+				return ctx.Err()
 			case err != nil && !force:
 				return fmt.Errorf("machine unreachable, so its files cannot be inspected (use --force to remove the session anyway): %w", err)
 			case err != nil && force:
