@@ -125,6 +125,35 @@ esac
 	}
 }
 
+// go.mod may name only a language version (go 1.22), which any newer Go builds. The newest release is fetched
+// then: refusing it left the VM without Go and failed every Build of the repository.
+func TestToolchainsGoLanguageVersion(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("toolchains.sh runs only on Linux x86_64")
+	}
+	t.Parallel()
+	const curl = `#!/bin/bash
+for url; do :; done
+case $url in
+  *mode=json*) echo '[{"version":"go1.27.5","stable":true,"files":[]},{"version":"go1.26.12","stable":true,"files":[]}]' ;;
+  *) echo "$url" >> "$HOME/downloads"; exit 1 ;;
+esac
+`
+	for mod, want := range map[string]string{
+		"module x\n\ngo 1.22\n":                       "go1.27.5",
+		"module x\n":                                  "go1.27.5",
+		"module x\n\ngo 1.26.1\n":                     "go1.26.1",
+		"module x\n\ngo 1.22\n\ntoolchain go1.26.3\n": "go1.26.3",
+	} {
+		home, dir, path := toolchainsEnv(t, map[string]string{"go.mod": mod}, map[string]string{"curl": curl})
+		out, _ := runToolchains(t, home, dir, path)
+		got, _ := os.ReadFile(filepath.Join(home, "downloads"))
+		if url := "https://dl.google.com/go/" + want + ".linux-amd64.tar.gz\n"; string(got) != url {
+			t.Errorf("%q: fetched %q, want %s%s", mod, got, url, out)
+		}
+	}
+}
+
 // A fresh VM's apt has no package lists: shellcheck installs only after apt-get update. Builds
 // failed with "Unable to locate package shellcheck" before toolchains.sh refreshed them.
 func TestToolchainsUpdatesAptLists(t *testing.T) {
