@@ -2125,8 +2125,9 @@ func worktreeCmd(s *session.Session) string {
 	// failure, so a failed cp/add/write-tree leaks neither; the success path also
 	// removes them. The path reaches the trap via $WIP_IDX, never spliced into the
 	// trap string: q is quoted (and may be "$HOME"/'...'), so nesting it breaks the
-	// quoting, at worst executing path content when the trap fires.
-	return fmt.Sprintf(`WIP_IDX=%[2]s && cd %[1]s && trap 'rm -f "$WIP_IDX" "$WIP_IDX.lock"' EXIT && rm -f %[2]s %[2]s.lock && { cp "$(git rev-parse --git-dir)/index" %[2]s 2>/dev/null; true; } && `+
+	// quoting, at worst executing path content when the trap fires. Only bash runs an EXIT
+	// trap for both signals of a lost connection, SIGPIPE and SIGHUP, so the second trap makes them an exit.
+	return fmt.Sprintf(`WIP_IDX=%[2]s && cd %[1]s && trap 'rm -f "$WIP_IDX" "$WIP_IDX.lock"' EXIT && trap 'exit 1' HUP PIPE TERM && rm -f %[2]s %[2]s.lock && { cp "$(git rev-parse --git-dir)/index" %[2]s 2>/dev/null; true; } && `+
 		`GIT_INDEX_FILE=%[2]s git add -A && t=$(GIT_INDEX_FILE=%[2]s git write-tree) && rm -f %[2]s %[2]s.lock`, remote.Path(s.Workdir), q)
 }
 
