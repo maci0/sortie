@@ -4,6 +4,8 @@ package cli
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -16,7 +18,11 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/sshtest"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 func jobLogServer(t *testing.T, allocs string, log http.HandlerFunc) *httptest.Server {
@@ -182,5 +188,69 @@ func TestJobWaitRidesOutLeaderOutage(t *testing.T) {
 		if waited := now.Sub(time.Time{}); (err == nil) != tc.ok || waited != tc.waited {
 			t.Errorf("%s: %v after %s, want %s", tc.name, err, waited, tc.waited)
 		}
+	}
+}
+
+// The profile already runs while the launch waits for its node, so a lost connection must not end the launch.
+func TestNomadRegistrationAfterLostConnection(t *testing.T) {
+	_, other, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, exitCode, hostKey string
+		want                    []string // in the error, none for a registered worker
+	}{
+		{name: "worker registered"},
+		{name: "worker exited", exitCode: "7", want: []string{"exited before registration (status 7)", "RPC connection refused"}},
+		{name: "another host key", hostKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey()))), want: []string{"lost the connection", "host key"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, server, bin := t.TempDir(), t.TempDir(), t.TempDir()
+			t.Setenv("HOME", client)
+			t.Setenv("SORTIE_SSH_KEY", "")
+			t.Setenv("SSH_AUTH_SOCK", "")
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			vm.SetDialSleep(nil)
+			srv := sshtest.Start(t, client, server)
+			s := &session.Session{ID: "1207-150000", Backend: "ssh", Transport: session.TransportSSH, Addr: srv.Addr, User: "tester", Profile: "nomad"}
+			nomad, dir := filepath.Join(server, ".sortie", "nomad", nomadVersion), filepath.Join(server, ".sortie", s.ID)
+			if err := errors.Join(os.MkdirAll(nomad, 0700), os.MkdirAll(dir, 0700)); err != nil {
+				t.Fatal(err)
+			}
+			copyTestWrite(t, filepath.Join(bin, "timeout"), "#!/bin/sh\nshift\nexec \"$@\"\n", 0700) // macOS has none
+			copyTestWrite(t, filepath.Join(nomad, "nomad"), `#!/bin/sh
+echo '{"ID":"node","Status":"ready","Meta":{"sortie_session_id":"`+s.ID+`"}}'
+`, 0700)
+			copyTestWrite(t, filepath.Join(dir, "run.log"), "RPC connection refused\n", 0600)
+			if tc.exitCode != "" {
+				copyTestWrite(t, filepath.Join(dir, "exit-code"), tc.exitCode, 0600)
+			}
+			v, err := vm.Dial(t.Context(), connOf(s))
+			if err != nil {
+				t.Fatal(err)
+			}
+			v.Close()
+			s.HostKey = tc.hostKey
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			a := App{Out: io.Discard, Err: io.Discard, Sleep: func(ctx context.Context, _ time.Duration) error { return ctx.Err() }}
+			err = a.waitNomadWorker(ctx, v, s)
+			if (err == nil) != (len(tc.want) == 0) || errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("wait = %v", err)
+			}
+			for _, want := range tc.want {
+				if err != nil && !strings.Contains(err.Error(), want) {
+					t.Errorf("wait = %v, want %q", err, want)
+				}
+			}
+			if n := srv.Conns(); n != 2 {
+				t.Errorf("%d connections, want 2", n)
+			}
+		})
 	}
 }
