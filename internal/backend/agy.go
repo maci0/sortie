@@ -64,7 +64,8 @@ func (agy) Workdir() string { return remote.SessionDir + "/{repo}" }
 
 func (a agy) Provision(ctx context.Context, s *session.Session, env Env) error {
 	err := provisionCloud(ctx, a, s, env, agyWaitS, a.launch)
-	if err != nil && strings.Contains(err.Error(), "no tailcat address") {
+	// WaitWith's two timeouts: AddressTimeout and the launch's own limit, which is shorter for a shell.
+	if err != nil && (strings.Contains(err.Error(), "no tailcat address") || strings.Contains(err.Error(), "(address polls: ")) {
 		// seen 2026-12-07: "I can't start an SSH server or reverse tunnel (such as tailcat) to expose this VM"
 		return fmt.Errorf("%w; Antigravity's agent has declined to start the SSH server before, check its reply in agy /resume", err)
 	}
