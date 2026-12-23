@@ -7,7 +7,7 @@ sortie doctor --backend=agy --profile=shell
 sortie run --backend=agy shell
 ```
 
-Sign in to Antigravity and install `agy` and tmux locally. Sortie drives the remote-agent TUI in a detached session on your default local tmux server, also when you launch from a pane of another server, and asks the agent to start tailcat with your public key and publish its address through ntfy ([rendezvous](../rendezvous/README.md)). For any profile, `--rendezvous=gitref` checks the private GitHub origin before provisioning; VM push access remains unverified. Tailnet discovery needs a Grok runtime secret. SSH setup must finish before a profile runs.
+Sign in to Antigravity and install `agy` and tmux locally. Sortie drives the remote-agent TUI in a detached session on your default local tmux server, also when you launch from a pane of another server, and asks the agent to start tailcat with your public key and report its address to the launcher ([rendezvous](../rendezvous/README.md)). For any profile, `--rendezvous=gitref` checks the private GitHub origin before provisioning; VM push access remains unverified. Tailnet discovery needs a Grok runtime secret. SSH setup must finish before a profile runs.
 
 In the recorded trial, Antigravity provisioned the VM but the agent declined SSH setup. Read the reply with `/resume`. Release closes the local CLI. The remote agent ends its turn at the release marker or its orphan timeout. End a held conversation manually with `/resume` and F4. [Trial results and terminal access](../labs/antigravity-kubernetes.md)
 

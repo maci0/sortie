@@ -224,7 +224,7 @@ PROFILE              see sortie profiles for built-ins and required environment 
 -d, --detach         start the run, print its ID and do not attach
 --keep               keep a cloud VM alive after the profile exits
 --message=TEXT       extra instructions for a cloud agent (no secrets: it is part of the prompt)
---rendezvous=NAME    how a cloud VM reports its address: ntfy (default), gitref, tailnet or boot (both Grok only); see docs/rendezvous/README.md
+--rendezvous=NAME    how a cloud VM reports its address: tailcat (default), ntfy, gitref, tailnet or boot (both Grok only); see docs/rendezvous/README.md
 -h, --help           show help
 ```
 
@@ -308,7 +308,7 @@ Detached cloud workloads request release on exit unless launched with `--keep`; 
 
 ## Rendezvous
 
-Grok and Antigravity need a channel to return the VM’s tailcat address. [ntfy](docs/rendezvous/ntfy.md) is the default. [Git ref](docs/rendezvous/gitref.md) needs a private GitHub repository for any cloud profile. [Tailnet](docs/rendezvous/tailnet.md) needs Grok runtime configuration and MagicDNS. [Boot](docs/rendezvous/boot.md) starts SSH from the Grok environment instead of waiting for the agent. SSH and external providers supply the endpoint directly. [Compare trust and setup](docs/rendezvous/README.md).
+Grok and Antigravity need a channel to return the VM’s tailcat address. [Tailcat](docs/rendezvous/tailcat.md) is the default: the VM reports straight to the launcher over the relays SSH uses. [ntfy](docs/rendezvous/ntfy.md) limits each IP address and bans busy ones. [Git ref](docs/rendezvous/gitref.md) needs a private GitHub repository for any cloud profile. [Tailnet](docs/rendezvous/tailnet.md) needs Grok runtime configuration and MagicDNS. [Boot](docs/rendezvous/boot.md) starts SSH from the Grok environment instead of waiting for the agent. SSH and external providers supply the endpoint directly. [Compare trust and setup](docs/rendezvous/README.md).
 
 ## Status
 

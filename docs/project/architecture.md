@@ -16,7 +16,7 @@ Sortie ships one Go binary. Backends establish SSH access. Upload, setup, attach
 | `internal/github` | REST calls: latest release, verified downloads, deploy keys |
 | `internal/gitrepo` | local repo preconditions, GitHub remote parsing, `RepoOfDir` (a checkout's repo identity), and git invocation: the `GitCtx` runner, the `SafeConfigArgs` pins (`cli`'s direct `cat-file` call included) and the `GIT_CONFIG_*` strip |
 | `internal/httpguard` | the `CheckRedirect` that holds a client's hops to its initial host and refuses an https-to-http downgrade, shared by the GitHub API, grok RPC and ntfy poll clients |
-| `internal/ntfy` | waits for the VM's tailcat address on an ntfy topic (random, or derived with `--rendezvous=boot`); `WaitWith` is the shared poll loop |
+| `internal/ntfy` | waits for the VM's tailcat address on an ntfy topic; `AddressIn` parses a report and `WaitWith` is the wait loop, both shared by every rendezvous |
 | `internal/session` | one JSON file per session in `$XDG_STATE_HOME/sortie` (`~/.local/state/sortie` when unset); `KnownBackend`, the one check both stored-file validation and `backend.Register` use. Branch/topic shapes delegate to `gitrepo.ValidBranch`/`ntfy.ValidTopic`; the Resolve restore fallback identifies a moved checkout's repo through `gitrepo.RepoOfDir` |
 | `internal/execctx` | `exec.CommandContext` with process-group cancellation on unix, plain on Windows; for local `git`/`gh`, Antigravity's tmux calls and the external provider subprocess, which must not leave grandchildren holding the output pipes |
 | `internal/retry` | exponential backoff; permanent errors |
@@ -75,7 +75,7 @@ For the k0s deployment, see the [worker architecture and network paths](../labs/
 
 ## Discovery and session control
 
-[Backends](../backend/README.md) either provide a direct SSH endpoint or wait for a [rendezvous](../rendezvous/README.md). Cloud sessions record the selected channel; an empty value selects ntfy. Git ref discovery resolves the GitHub origin, loads a local GitHub token and verifies private visibility before provisioning any cloud profile. Tailnet discovery serves only the address over MagicDNS. SSH to cloud VMs still uses tailcat.
+[Backends](../backend/README.md) either provide a direct SSH endpoint or wait for a [rendezvous](../rendezvous/README.md). Cloud sessions record the selected channel: `tailcat` by default, and an empty value is ntfy. For `tailcat` and `boot` the launcher opens a tailcat listener before it sends the prompt and closes it when the wait ends (`internal/backend/rendezvous_tailcat.go`). Git ref discovery resolves the GitHub origin, loads a local GitHub token and verifies private visibility before provisioning any cloud profile. Tailnet discovery serves only the address over MagicDNS. SSH to cloud VMs still uses tailcat.
 
 Launch settings resolve per field from explicit flags or Compose service fields, environment, the active context, then YAML defaults. `context use` saves the selection in `config.yaml`. Existing sessions resolve the backend from session state. See [contexts](../setup/README.md).
 

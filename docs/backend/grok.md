@@ -1,6 +1,6 @@
 # Grok cloud VM
 
-![Sortie requests a VM. The cloud agent starts tailcat and publishes its address through rendezvous. Sortie polls for the address and connects over WireGuard.](../assets/diagrams/backend-grok.svg)
+![Sortie requests a VM. The cloud agent starts tailcat and publishes its address through rendezvous. Sortie waits for the address and connects over WireGuard.](../assets/diagrams/backend-grok.svg)
 
 ```sh
 grok login
@@ -10,7 +10,7 @@ sortie inspect desk
 sortie ssh desk
 ```
 
-Use a clean, pushed GitHub branch and an unencrypted SSH file key. Sortie uses your local Grok login to start a Cloud Agent for the repo and branch. The VM starts tailcat with the launcher's public key and posts its WireGuard address to a random ntfy topic, a hidden ref in your private GitHub repository (`--rendezvous=gitref`), or your tailnet (`--rendezvous=tailnet`, needs a `TS_AUTHKEY` runtime secret in the Grok dashboard). `--rendezvous=boot` starts SSH from the Grok environment before the agent acts; see [rendezvous](../rendezvous/README.md). Git ref preflight checks the repository’s visibility for every profile. Sortie reads the address and connects over SSH. Keep secrets out of `--message`, which Grok receives as prompt text.
+Use a clean, pushed GitHub branch and an unencrypted SSH file key. Sortie uses your local Grok login to start a Cloud Agent for the repo and branch. The VM starts tailcat with the launcher's public key and reports its WireGuard address to the launcher, or through a random ntfy topic (`--rendezvous=ntfy`), a hidden ref in your private GitHub repository (`--rendezvous=gitref`) or your tailnet (`--rendezvous=tailnet`, needs a `TS_AUTHKEY` runtime secret in the Grok dashboard). `--rendezvous=boot` starts SSH from the Grok environment before the agent acts; see [rendezvous](../rendezvous/README.md). Git ref preflight checks the repository’s visibility for every profile. Sortie reads the address and connects over SSH. Keep secrets out of `--message`, which Grok receives as prompt text.
 
 ## If SSH setup stops
 

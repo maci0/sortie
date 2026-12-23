@@ -6,7 +6,7 @@ Deferred SSH forwarding of the host’s GitHub token for jobs requiring API acce
 
 ## Launcher-generated tailcat key
 
-Deferred generating the VM's tailcat key on the launcher so its address is known before boot and needs no rendezvous. The proposed Grok boot terminal would store a private key with Cursor, outside the SSH-only secrets rule. [Lab report](../labs/address-discovery-and-profile-e2e.md#address-discovery-without-ntfy)
+Deferred generating the VM's tailcat key on the launcher so its address is known before boot and needs no rendezvous. The default [tailcat channel](../rendezvous/tailcat.md) instead keeps the launcher's key at home and sends the VM only an address. The proposed Grok boot terminal would store a private key with Cursor, outside the SSH-only secrets rule. [Lab report](../labs/address-discovery-and-profile-e2e.md#address-discovery-without-ntfy)
 
 ## Grok dashboard calls
 

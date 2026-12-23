@@ -11,7 +11,7 @@ Sortie assumes a trusted single-user host. The Go CLI (`cmd/sortie/main.go` → 
 - Scripts include built-ins (`k0s`, `nomad`, `paseo`, `ghrunner`, `bench`, `geekbench`, `blender`) and operator scripts (PROFILE paths containing `/`).
 
 See §2.3 for optional listeners. The CLI delegates authentication to SSH, TLS to
-GitHub, ntfy.sh, the cloud providers, or the external provider executable. Some operations rely on the secrecy of a random value.
+GitHub, the Tailscale relays, ntfy.sh, the cloud providers, or the external provider executable. Some operations rely on the secrecy of a random value.
 
 Findings identify threats and locations. Vulnerability fixes belong to sec-review, CVE
 inventory to deps-review.
@@ -24,7 +24,7 @@ T15 rank by their impact column.
 | # | Threat | Boundary | Impact / exploitability | Evidence |
 |---|---|---|---|---|
 | T1 | Client-side release integrity is same-origin only: a binary and its SHA-256 come from the same GitHub release, and `update` replaces the running executable, so a compromised release account or workflow ships a matching checksum. The workflow publishes SLSA provenance for every asset; no client code verifies it. On Windows, `update` (not `update --check`) refuses before any token lookup, API call, or download. | B2, B11 | Critical (code execution as the user on next run); needs GitHub or release compromise | `internal/github/github.go` `FetchLatest`, `FetchRelease`, `checksumFor`; `internal/cli/update.go` `update`, `replaceFileAt`; `.github/workflows/release.yml` `provenance` job |
-| T2 | A fake tailcat address posted through the rendezvous (ntfy topic, `refs/sortie/<topic>` with `--rendezvous=gitref`, or the tailnet host `<topic>` with `--rendezvous=tailnet`) is accepted when it is the only report in a poll (two different addresses in one poll are refused at once, `ErrConflict`; `--rendezvous=tailnet` reads only from Tailscale address ranges, `tailnetOnly`), and the tailcat path does not check the SSH host key (`ssh.InsecureIgnoreHostKey`). The topic is the only secret guarding the report. It is random, or with `--rendezvous=boot` derived from the seed in the Grok environment and the agent ID, so whoever holds both can compute it. It is visible to the cloud provider (prompt), ntfy.sh (or anyone with read access to the private gitref repository, or any member of the tailnet), and, on agy, other local processes (prompt on the `agy` argv). | B3, B4, B6 | High; needs topic disclosure. The client then dials the attacker's server and offers it the key-file signer and an interactive session | `internal/ntfy/ntfy.go` `NewTopicFrom`, `WaitAddress`, `poll`, `addrRe`; `internal/backend/rendezvous.go`; `internal/backend/grok_boot.go` `bootTopicFor`; `internal/vm/vm.go` `dialTailcat`, `authFor`; `internal/backend/cloud.go` `cloudPrompt`, `provisionCloud`; `internal/backend/agy.go` `launch` |
+| T2 | A fake tailcat address sent through the rendezvous (the launcher's tailcat listener by default and with `--rendezvous=boot`, an ntfy topic, `refs/sortie/<topic>` with `--rendezvous=gitref`, or the tailnet host `<topic>` with `--rendezvous=tailnet`) is accepted when it is the only report before a read (two different addresses are refused at once, `ErrConflict`; `--rendezvous=tailnet` reads only from Tailscale address ranges, `tailnetOnly`), and the tailcat path does not check the SSH host key (`ssh.InsecureIgnoreHostKey`). The listener's address, or the topic, is the only secret guarding the report. Both are random. With `--rendezvous=boot` the VM's gate, which receives the listener's address, has keys derived from the seed in the Grok environment and the agent ID, so whoever holds both can pose as it. The listener's address is visible to the cloud provider (prompt) and works only until the launch ends. A topic is visible to the cloud provider, ntfy.sh (or anyone with read access to the private gitref repository, or any member of the tailnet), and, on agy, other local processes (prompt on the `agy` argv). | B3, B4, B6 | High; needs topic disclosure. The client then dials the attacker's server and offers it the key-file signer and an interactive session | `internal/ntfy/ntfy.go` `NewTopicFrom`, `WaitAddress`, `poll`, `addrRe`; `internal/backend/rendezvous.go`; `internal/backend/rendezvous_tailcat.go` `receive`, `bootGateAddr`; `internal/backend/grok_boot.go` `bootTopicFor`; `internal/vm/vm.go` `dialTailcat`, `authFor`; `internal/backend/cloud.go` `cloudPrompt`, `provisionCloud`; `internal/backend/agy.go` `launch` |
 | T3 | Secrets on the machine are readable by every process running as the SSH user there: `microagent.toml` and `deploy_key` for gauntlet, the `env` file (and the token file the k0s profile writes from it) for script profiles. sortie adds no isolation between workload and secrets, except `ghrunner`, whose jobs run in a rootless Podman container as the unprivileged `sortie-runner` user and reach neither the login user's files nor host sudo; `--sandbox-write ~/.cache` is a gauntlet flag `run.sh` adds for review runs. On cloud VMs `run.sh` runs `toolchains.sh`, which runs a repository's `.sortie/install.sh` as the SSH user, and sources `~/.profile`, which the cloud agent and that script may write. | B7, B9 | High if repo content, the cloud agent, or a profile's workload is hostile | `internal/cli/run.go` `install`; `internal/cli/profile.go` `launchProfile`; `internal/remote/run.sh`; `internal/remote/toolchains.sh`; `internal/remote/launch.sh`; `internal/remote/profile_k0s.sh` |
 | T4 | Secrets persist on the machine until wipe. Cloud rollback releases the agent without wiping, so files stay until the provider recycles the VM. `rm --force` on an unreachable machine writes a fsynced `ID.dropped` `unreachable:` record, then forgets the session without wiping; the machine files remain. | B7 | High (long-lived config; a deploy key is dead only after GitHub deletion succeeds); needs machine or provider access | `internal/cli/run.go` `rollback`; `internal/cli/cmds.go` `removeOne`, `drain`, `wipeCmd`, `writeDroppedWorkAt` |
 | T5 | The per-session deploy key is write-capable (`read_only: false`) and stays valid on GitHub until `rm` or rollback deletes it. A lost create response is reconciled (`FindDeployKey` adopts a server-side key by title and key); `rm` and rollback also sweep by title (`DeleteDeployKeysByTitle`). A deleted session file still strands its key. | B8 | Medium-high: push rights to one repo | `internal/github/github.go` `AddDeployKey`, `FindDeployKey`, `DeleteDeployKey`, `DeleteDeployKeysByTitle`; `internal/cli/run.go` `start`, `rollback`; `internal/cli/cmds.go` `removeOne` |
@@ -91,7 +91,8 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
   `SafeConfigArgs` prefix), `gh auth token` (token fallback), `agy` and `tmux` (agy backend),
   `sortie-provider-<NAME>` (provider backend and `doctor --backend=provider`), which runs as the
   operator with the caller's environment (T15).
-- **Outbound network:** `api.github.com` and GitHub release download hosts; `ntfy.sh`;
+- **Outbound network:** `api.github.com` and GitHub release download hosts; `tailcat.dev`
+  (relay list) and Tailscale's DERP relays; `ntfy.sh` with `--rendezvous=ntfy`;
   `api2.cursor.sh` (Grok Connect RPC, `internal/backend/grok.go` `cursorRPC`); SSH to the
   operator's server, over tailcat to a cloud VM, or to whatever address an external provider
   reports (any host, host key pinned from that same report, T15).
@@ -104,6 +105,10 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
 
 ### 2.2 Inputs that arrive from outside a trust boundary
 
+- **Tailcat listener:** open during a cloud launch with the default channel or `--rendezvous=boot`,
+  reachable only with its random address. Port 1 reads at most 4096 bytes in 30 s per connection;
+  `tailcat=<address>` is matched by the ntfy parser and nothing else is answered
+  (`internal/backend/rendezvous_tailcat.go` `receive`). See T2.
 - **ntfy poll body:** unauthenticated; `tailcat=<address>` matched by `addrRe`, topic
   `PathEscape`d into one path segment, body capped at 8 MiB and 4096 messages, redirects held to
   the initial host and scheme (`internal/ntfy/ntfy.go` `poll`, `pollClient`). See T2.
@@ -173,17 +178,20 @@ The provider backend runs a local executable and adds no listener to the binary.
   `cursor::session` key from `~/.grok/auth.json`; the RPC client holds redirects to the initial
   host. The shared environment contains no new session topic. agy:
   the prompt is an argv element of `tmux new-session ... agy ... -i PROMPT`. The prompt carries the
-  SSH public key (type and blob only, `validPubkey`), the ntfy base URL and topic
-  (`validPromptBase`, `validPromptTopic`), a pinned tailcat version and SHA-256, wait intervals,
+  SSH public key (type and blob only, `validPubkey`), the listener's address (`tailcatAddrRe`) or the ntfy base
+  URL and topic (`validPromptBase`, `validPromptTopic`), a pinned tailcat version and SHA-256, wait intervals,
   and the operator's `--message` (`ValidateMessage`: valid UTF-8, at most 4000 bytes, no controls
   but newline and tab; prose, not spliced into a shell block). It is an instruction to an LLM, not
   an enforced contract (A3). `Resume` sends a fixed follow-up (`holdFollowup`) only to an agent
   whose status reads `Finished` and whose last message is readable and lacks the word `DECLINED`.
-- **B4 Cloud agent → CLI via ntfy.sh.** The address crosses a public service with no message
-  authentication. The 128-bit random topic (`NewTopicFrom`, `crypto/rand`; a short read is an
+- **B4 Cloud agent → CLI via the rendezvous.** By default the VM sends its address over WireGuard to a
+  tailcat listener in the CLI. The relays carry only ciphertext and cannot forge a report. The
+  listener's address, with its pre-shared key, is random per launch, appears only in the prompt and is
+  never stored; it is the only protection, and it dies with the launch (`TailcatRendezvous`). With
+  `--rendezvous=ntfy` the address crosses a public service with no message authentication. The 128-bit random topic (`NewTopicFrom`, `crypto/rand`; a short read is an
   error) is the only protection. The topic is persisted in the 0600 session file before the
   agent launches, reused on a mid-provision rerun, and cleared once the address is recorded
-  (`provisionCloud`). With `--rendezvous=gitref` the address instead crosses the operator's private GitHub repository as the commit message of `refs/sortie/<topic>`, pushed with the VM's own Git credentials and deleted by the CLI after reading; launch preflight verifies private visibility with the launcher’s GitHub token for every cloud profile. The launcher token stays local and the visibility check cannot establish VM push access. With `--rendezvous=tailnet` it is served by the VM over the operator's tailnet, which the VM joins with a Tailscale auth key from a Grok runtime secret (`TS_AUTHKEY`) that sortie never handles; the key stays on the VM until it expires. With `--rendezvous=boot` the topic is the first 16 bytes of `SHA-256(seed + agent ID)`, and the seed is 16 bytes from `crypto/rand`. The seed is stored in the repository's personal Grok environment, readable by Grok and by processes on its VMs. Another VM's topic also needs its random agent ID. A VM starts key-only SSH at boot only after reading the launcher's `sortie-wanted` message on its topic. SSH can therefore open before the agent accepts, and `Resume` never prompts an agent whose last message contains `DECLINED` or cannot be read. See T2.
+  (`provisionCloud`). With `--rendezvous=gitref` the address instead crosses the operator's private GitHub repository as the commit message of `refs/sortie/<topic>`, pushed with the VM's own Git credentials and deleted by the CLI after reading; launch preflight verifies private visibility with the launcher’s GitHub token for every cloud profile. The launcher token stays local and the visibility check cannot establish VM push access. With `--rendezvous=tailnet` it is served by the VM over the operator's tailnet, which the VM joins with a Tailscale auth key from a Grok runtime secret (`TS_AUTHKEY`) that sortie never handles; the key stays on the VM until it expires. With `--rendezvous=boot` the topic is the first 16 bytes of `SHA-256(seed + agent ID)`, and the seed is 16 bytes from `crypto/rand`. The seed is stored in the repository's personal Grok environment, readable by Grok and by processes on its VMs. Another VM's topic also needs its random agent ID. From the topic, both sides derive the private and pre-shared key of a gate on the VM (`bootGateAddr`). A VM starts key-only SSH at boot only after the CLI dialled that gate and sent its listener's address. SSH can therefore open before the agent accepts, and `Resume` never prompts an agent whose last message contains `DECLINED` or cannot be read. See T2.
 - **B5 CLI → operator's SSH server, or the machine an external provider made.** Host key verified
   against `~/.ssh/known_hosts`, handshake limited to the recorded key types; unknown, revoked, mismatched
   or no longer offered keys fail without retry (`knownHosts`, `handshake`). A session that records a `host_key` pins that key instead
@@ -249,7 +257,8 @@ are idempotency guards, not isolation.
 | Deploy private key | Generated per session (`newDeployKey`, `crypto/rand`) | Uploaded 0600 to `~/.sortie/<id>/deploy_key`; public key registered on GitHub, ID in the session file | File wiped with the session dir; GitHub key deleted by `rm` or rollback |
 | Env file values (join tokens, license keys) | `--env-file` | Uploaded 0600 to `~/.sortie/<id>/env`; exported to gauntlet's or the profile's environment; k0s copies its token to a 0600 token file in the session dir | Wiped with the session dir. sortie puts no value on argv, in the prompt, or in an error message (`parseEnvFile` names only line numbers); what a profile does with a value is the profile's choice (T14) |
 | ntfy topic | `NewTopicFrom` per cloud launch, or `bootTopicFor` from the seed and agent ID with `--rendezvous=boot` | Session file (0600) until the address is recorded; prompt; ntfy.sh. For `boot`, the seed stays in the Grok environment and its snapshots | Not reused after the address is recorded. A derived topic can be recomputed while the seed and agent ID are known |
-| tailcat address | ntfy message, gitref commit message or tailnet response | Session file `Addr` | Session file removed by `rm` |
+| Rendezvous listener key and address | Generated per cloud launch (`listenTailcat`) | Process memory; the address also in the prompt and, for `boot`, on the VM | Ends with the launch |
+| tailcat address | Report to the listener, ntfy message, gitref commit message or tailnet response | Session file `Addr` | Session file removed by `rm` |
 | Provider options (`--provider-opt`) | `run` argv | Process memory; handed to the provider on `provision` stdin | Not written to the session file, the prompt, or the machine; visible to same-user processes through the sortie argv (T15) |
 | Pinned session host key | The provider's NDJSON report | Session file `HostKey` | Session file removed by `rm`; not secret |
 
@@ -282,9 +291,9 @@ Packet-level and dependency-CVE classes are out of scope (deps-review).
 - **B2 GitHub (T1).** Tampering: the same-origin checksum gives consistency, not authenticity.
   Elevation: `update` turns a bad release into the local executable. Spoofing of
   `api.github.com` is left to TLS.
-- **B3/B4 cloud launch (T2, T6).** Spoofing: anyone holding the topic can post a lone
-  `tailcat=tc...` before the VM does. Disclosure: topic and address are visible to the provider, to
-  ntfy.sh, and on agy to local processes that can read the `agy` argv. The tailcat block's shared
+- **B3/B4 cloud launch (T2, T6).** Spoofing: anyone holding the listener's address or the topic can
+  send a lone `tailcat=tc...` before the VM does. Disclosure: both are visible to the provider, the
+  topic and address to ntfy.sh when it is used, and on agy to local processes that can read the `agy` argv. The tailcat block's shared
   `/tmp/sortie-tailcat-<topic>.lock` and `.current` names on the VM carry the topic. Tampering: a
   legacy boot terminal captured in a Grok snapshot can run at boot of later VMs for that
   repo with no agent turn involved. Repudiation and availability: `Resume` deliberately re-opens a
@@ -361,7 +370,7 @@ Packet-level and dependency-CVE classes are out of scope (deps-review).
 | Release workflow: `contents: read` at workflow level, `contents: write` only in the publish and provenance jobs, checkout without persisted credentials, `sha256sum -c checksums.txt` before publish, SLSA provenance for every asset, SBOM | CI credential exposure; half-published or mismatched assets (client-side T1 unchanged) | `.github/workflows/release.yml`; `scripts/make-sbom.py`; `Makefile` `release` |
 
 Single points of failure: TLS to GitHub carries release authenticity and checksum integrity (T1);
-the default rendezvous relies on the ntfy topic for cloud-server authenticity (T2); the SSH user's account on the machine
+the default rendezvous relies on the listener's secret address for cloud-server authenticity (T2); the SSH user's account on the machine
 carries every secret placed there (T3); `~/.ssh/known_hosts`, or a provider's reported host key,
 carries SSH-peer authenticity (B5, T15); an external provider's `PATH` lookup decides which
 machine a session is built on (T15).
@@ -370,7 +379,7 @@ machine a session is built on (T15).
 
 Other files depend on these statements; each is checked by the code or test named.
 
-- T2: the topic is the only secret guarding the address report, and a short entropy read is an
+- T2: with a topic-based channel, the topic is the only secret guarding the address report, and a short entropy read is an
   error, not a guessable topic. Cited by `internal/ntfy/topic_shortread_test.go`.
 - §6 session store row: the state dir is chmodded 0700 on every save, `SaveNew` included. Cited
   by `internal/session/savenew_chmod_test.go`.
@@ -445,7 +454,8 @@ Re-verify the affected rows when any of these change:
 - outbound endpoints, env vars, `run` flags, or the global `-o`/`--output` and the schema document
   (`internal/cli/cli.go` `parseRunFlags`, `usage`; `internal/cli/output.go`;
   `internal/cli/schema.go`);
-- the ntfy and tailcat address flow (`internal/ntfy`, `internal/backend/cloud.go`);
+- the address flow (`internal/backend/rendezvous*.go`, `internal/backend/grok_boot.go`, `internal/ntfy`,
+  `internal/backend/cloud.go`);
 - release and `update` mechanics (`internal/github`, `internal/cli/update.go`,
   `.github/workflows/release.yml`);
 - remote scripts and profiles (`internal/remote/*.sh`, `profile_*.py`, `remote.go`): every new

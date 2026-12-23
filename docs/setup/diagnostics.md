@@ -13,7 +13,7 @@ a provider executable and `--host=HOST` to probe a direct SSH server. The
 SSH probe uses your configured key and known hosts to check Linux
 x86_64, command availability and noninteractive sudo for worker profiles.
 Cloud checks use local files and configuration. Check account access,
-ntfy reachability and VM-side rendezvous separately. Worker environment
+relay or ntfy reachability and VM-side rendezvous separately. Worker environment
 checks use the current shell; an env file supplied at launch can satisfy
 missing-key warnings.
 

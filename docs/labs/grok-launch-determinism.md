@@ -43,3 +43,5 @@ Four VMs then tested a key change. The first installed the terminal and was read
 Seven VMs tested one terminal per key. Two replicas and a launch with another key and its own local state installed two terminals and were ready through their agents in 39 and 43 s. After the build, the same three launches ran at once and were ready in 19 to 20 s. An `ntfy` launch removed both terminals. Three more VMs repeated the install, boot and removal after the script was changed to poll ntfy once unless a request fails. The boot launch was ready in 25 s.
 
 Last, launches with another rendezvous stopped removing the terminals. With eight terminals installed (a 26 KB environment), a `boot` launch beside an `ntfy` launch and another after it were ready in 20 s each. `system prune-boot --yes` removed all eight.
+
+These runs used ntfy to announce a launch and return the address. `boot` now does both over [tailcat](address-discovery-and-profile-e2e.md#replacing-ntfy-as-the-default), with the same ready times.

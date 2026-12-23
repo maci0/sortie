@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="320" viewBox="0 0 960 320" role="img" aria-labelledby="title desc">
 <title id="title">Grok launch</title>
-<desc id="desc">Sortie requests a VM. The cloud agent starts tailcat and publishes its address through rendezvous. Sortie polls for the address and connects over WireGuard.</desc>
+<desc id="desc">Sortie requests a VM. The cloud agent starts tailcat and publishes its address through rendezvous. Sortie waits for the address and connects over WireGuard.</desc>
 <defs>
   <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#112744"/><stop offset="1" stop-color="#091325"/></linearGradient>
   <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#8fb8ee" opacity=".13"/></pattern>
@@ -23,7 +23,7 @@
 <path d="M12 3h8v7h-8zM3 22h9v7H3zm17 0h9v7h-9zM16 10v6m-9 6v-6h18v6" stroke="#ffc16a" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
 </g>
 <text x="205" y="246" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Rendezvous</text>
-<text x="205" y="269" font-size="15" font-weight="500" fill="#ffc16a" text-anchor="middle">ntfy, private Git ref or tailnet</text>
+<text x="205" y="269" font-size="15" font-weight="500" fill="#ffc16a" text-anchor="middle">tailcat, ntfy, Git ref or tailnet</text>
 <rect x="624.0" y="209.0" width="300" height="82" rx="13" fill="#102039" stroke="#52e3b1" stroke-opacity="0.68"/>
 <g transform="translate(639.5 236.5) scale(0.84375)">
 <path d="M4 5h24v9H4zM4 18h24v9H4zM8 9.5h1m4 0h1M8 22.5h1m4 0h1" stroke="#52e3b1" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
@@ -35,7 +35,7 @@
 <text x="480" y="55" font-size="17" font-weight="500" fill="#ffc16a" text-anchor="middle">Request VM</text>
 <path d="M186 208L186 113" stroke="#68bdff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
 <path transform="translate(186 113) rotate(-90)" d="M0 0l-10-5v10z" fill="#68bdff"/>
-<text x="169" y="165" font-size="16" font-weight="500" fill="#68bdff" text-anchor="end">Poll address</text>
+<text x="169" y="165" font-size="16" font-weight="500" fill="#68bdff" text-anchor="end">Read address</text>
 <path d="M774 112L774 207" stroke="#52e3b1" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
 <path transform="translate(774 207) rotate(90)" d="M0 0l-10-5v10z" fill="#52e3b1"/>
 <text x="791" y="165" font-size="16" font-weight="500" fill="#52e3b1" text-anchor="start">Start tailcat</text>

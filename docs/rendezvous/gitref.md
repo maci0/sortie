@@ -19,7 +19,7 @@ The repo must be private: the address carries tailcat's pre-shared key, and a pu
 **Cons**
 - Needs a private repo.
 - Writes a hidden ref to the repo for the seconds between post and delete. An interrupted launch can leave the ref until session cleanup or manual deletion.
-- The repo's own workload on the VM can read the push token and post a fake address, as it can read the ntfy topic.
+- The repo's own workload on the VM can read the push token and post a fake address, as it can read the prompt of the other channels.
 - Antigravity VMs have not been checked for push credentials; without them the bootstrap's post fails and the launch times out.
 
 ## Cleanup

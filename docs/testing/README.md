@@ -47,6 +47,16 @@ The cases check:
 
 The daemon runs real SSH exec and transfer commands as the local user. The harness excludes interactive PTYs and cloud provider behavior.
 
+## Address report over public relays
+
+```sh
+scripts/e2e/rendezvous.sh
+```
+
+Runs the bootstrap and the boot terminal's script on this Linux host as a VM would, reports the
+address to a launcher over tailcat's public relays, and logs in over SSH. It starts no cloud VM. It
+needs outbound access to `tailcat.dev` and the relays, and downloads the pinned tailcat release.
+
 ## Live matrix
 
 Use `scripts/e2e/live.py` on Linux with Python 3.10+ and a locally built
@@ -56,10 +66,10 @@ Sortie binary. Supply a JSON array with one workload per case. By default, the r
 [
   {"name":"ssh-smoke","backend":"ssh","host":"tester@disposable-host","profile":"./scripts/e2e/smoke.sh"},
   {"name":"provider-smoke","backend":"provider","provider":"lab","profile":"./scripts/e2e/smoke.sh"},
-  {"name":"grok-ntfy","backend":"grok","rendezvous":"ntfy","profile":"bench"},
+  {"name":"grok-tailcat","backend":"grok","profile":"bench"},
   {"name":"grok-gitref","backend":"grok","rendezvous":"gitref","profile":"./scripts/e2e/smoke.sh"},
   {"name":"grok-tailnet","backend":"grok","rendezvous":"tailnet","profile":"./scripts/e2e/smoke.sh"},
-  {"name":"agy-ntfy","backend":"agy","profile":"./scripts/e2e/smoke.sh"}
+  {"name":"agy-tailcat","backend":"agy","profile":"./scripts/e2e/smoke.sh"}
 ]
 ```
 
@@ -76,7 +86,7 @@ the intended repository or working directory. A custom profile must have a
 shebang and a local path such as `./scripts/e2e/smoke.sh`. Each named case selects its
 backend and profile. Use `host` for SSH and `provider` for a provider
 executable already on PATH. Pass non-secret provider settings in a
-`provider_options` array of `KEY=VALUE` entries. Cloud cases default to ntfy.
+`provider_options` array of `KEY=VALUE` entries. Cloud cases default to tailcat.
 Gitref requires a private GitHub origin and push access from the VM. Tailnet requires the
 backend's runtime secret and a launcher on the tailnet. Check the supported
 combinations and trust requirements in [Rendezvous](../rendezvous/README.md).

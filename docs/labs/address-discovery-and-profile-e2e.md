@@ -18,7 +18,36 @@ A cloud VM reports its tailcat address to a random ntfy.sh topic (`internal/ntfy
 
 **Launcher-generated key.** `tailcat genkey --key=FILE --fixed-region` on the launcher printed the address. `tailcat serve --key=FILE --ssh-authorized-keys=... ssh` on the VM listened on that exact address, and `tailcat ssh ubuntu@<address>` reached it. The relay region is picked near the launcher (Tokyo, region 304, in the test), not near the VM. Delivering the key needs the boot terminal in the Grok environment, which stores a private key with Cursor; the [secrets rule](../../AGENTS.md) allows secret upload only over SSH. Overlapping launches for one repo get no boot terminal, so they would still need a rendezvous.
 
-**Built** as `--rendezvous=gitref` (opt-in; ntfy stays the default). See [docs/rendezvous/gitref.md](../rendezvous/gitref.md).
+**Built** as `--rendezvous=gitref` (opt-in; ntfy stayed the default then). See [docs/rendezvous/gitref.md](../rendezvous/gitref.md).
+
+## Replacing ntfy as the default
+
+Researched and tested 2026-12-23, after launches from one busy host slowed down and then failed.
+
+**Cause.** [ntfy.sh allows](https://docs.ntfy.sh/publish/#limitations) each IP address 60 requests at once, refilled at one per 5 seconds, and 250 messages a day. Its server counts polls as requests. Sortie polled every 5 seconds per launch, so one launch used the whole refill and two at once exceeded it. ntfy.sh [bans repeat offenders](https://docs.ntfy.sh/config/#banning-bad-actors-fail2ban) with fail2ban. Its ban checker reported this host banned for repeated rate-limit violations, and ports 80 and 443 of ntfy.sh timed out from it while other sites answered. The host's event files show the median time from provisioning to a started session:
+
+| Day | Launches | Median |
+|---|---|---|
+| 2026-12-15 | 622 | 37 s |
+| 2026-12-22 | 32 | 536 s |
+| 2026-12-23 | 132 | 164 s |
+
+The events record no failure reasons, so how many failed launches the ban caused is unknown.
+
+**Alternatives.** Seventeen channels were compared from their documentation.
+
+| Channel | Finding |
+|---|---|
+| tailcat listener in the launcher | Uses only the relays SSH needs. No polling, no account. Lives as long as the launch |
+| Signed [pkarr](https://github.com/pubky/pkarr) records through a public relay | Runner-up. Keeps a limit per IP address, and the VM must sign |
+| [GitHub ref](../rendezvous/gitref.md) | Needs a private repository, and polls use the [API quota](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) |
+| Cloudflare Worker, self-hosted ntfy | Need setup by every user |
+| [iroh public relays](https://docs.iroh.computer/iroh-services/relays/public) | For development and hobby use only |
+| Public MQTT brokers, webhook.site, patchbay.pub, Piping Server, magic-wormhole's mailbox, Nostr relays | Terms, captchas, quotas, no answer, or run by volunteers for another purpose |
+
+**Built** as [`--rendezvous=tailcat`](../rendezvous/tailcat.md), the default. `boot` uses it too and no longer needs ntfy. Between two processes on one host over the public relays, the listener was up in 1.3 s and a report took about 0.5 s.
+
+Five Grok VMs tested it while ntfy.sh still blocked the host. Two launches on the default were ready in 39 and 37 s. The first `boot` launch installed its terminal and was ready through the agent in 44 s. After the build, two `boot` launches started at once, beside the second default one, were ready in 19 and 21 s, with SSH up 7 and 8 s after power-on. No Antigravity VM was tried.
 
 ## k0s worker
 

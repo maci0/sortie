@@ -1,32 +1,33 @@
 # Rendezvous providers
 
-Grok and Antigravity VMs start tailcat SSH servers with addresses unknown before launch. A rendezvous provider carries that address from the VM to the launcher under the session’s topic. [SSH](../backend/ssh.md) and [provider](../backend/provider.md) sessions receive a TCP endpoint directly. Omit `--rendezvous` for those backends.
+Grok and Antigravity VMs start tailcat SSH servers with addresses unknown before launch. A rendezvous provider carries that address from the VM to the launcher. [SSH](../backend/ssh.md) and [provider](../backend/provider.md) sessions receive a TCP endpoint directly. Omit `--rendezvous` for those backends.
 
-![The VM posts its tailcat address under the topic. Sortie waits for it, then connects to the VM over WireGuard.](../assets/diagrams/rendezvous-overview.svg)
+![The VM reports its tailcat address. Sortie waits for it, then connects to the VM over WireGuard.](../assets/diagrams/rendezvous-overview.svg)
 
-Pick one per launch with `sortie run --rendezvous=NAME`; the session records it, so a resumed launch waits on the same channel.
+Pick one per launch with `sortie run --rendezvous=NAME`. The session records it. A launch that ended before the address arrived can wait again on `ntfy`, `gitref` or `tailnet`. With `tailcat` and `boot`, remove the session and launch again.
 
 | Provider | Setup | Who can post an address | Model-free | Backends |
 |---|---|---|---|---|
-| [ntfy](ntfy.md) (default) | none | anyone who learns the topic, and the ntfy.sh operator | yes | Grok, Antigravity |
+| [tailcat](tailcat.md) (default) | none | anyone who sees the prompt during the launch | yes | Grok. Antigravity untested |
+| [ntfy](ntfy.md) | none | anyone who learns the topic, and the ntfy.sh operator | yes | Grok, Antigravity |
 | [gitref](gitref.md) | private GitHub origin, launcher token and VM push access | holders of a push token for the repo | yes | Grok channel verified in the lab. Antigravity push access unverified |
 | [tailnet](tailnet.md) | Tailscale auth key as a Grok runtime secret; launcher on the tailnet | nodes holding an auth key for your tailnet | yes | Grok (unverified end to end) |
-| [boot](boot.md) | none. Changes the repository's Grok environment | as with ntfy, and anyone holding the stored seed and the agent ID | yes, and starts SSH without the agent | Grok |
+| [boot](boot.md) | none. Changes the repository's Grok environment | as with tailcat, and anyone holding the stored seed and the agent ID | yes, and starts SSH without the agent | Grok |
 
 ## Choose a channel
 
 ```sh
-sortie help rendezvous ntfy
-sortie run --backend=grok --rendezvous=ntfy -d shell
+sortie help rendezvous tailcat
+sortie run --backend=grok -d shell
 ```
 
-Use ntfy when public relay trust is acceptable. Choose gitref when the GitHub origin is private and the VM can push to it. Git ref preflight applies to every cloud profile. Use ntfy for the documented Antigravity workflow.
+Keep the default unless you need another property. Choose boot when Grok's agent is slow to act. Choose gitref when the report must wait for a launcher that can stop, the GitHub origin is private and the VM can push to it. Git ref preflight applies to every cloud profile. Avoid ntfy for more than one launch at a time: [its limits](ntfy.md#limits) lead to bans.
 
 ## What the channel controls
 
 All post from the same bootstrap shell, run in the agent's first step (or at boot with `boot`), so no model writes the address. Whoever can post an address decides where sortie sends the deploy key and microagent config: the tailcat path checks no SSH host key, so the address alone authenticates the VM ([threat model](../project/THREAT_MODEL.md) T2, B4, B6).
 
-The interface is `backend.Rendezvous` (`internal/backend/rendezvous.go`): `postCmd` is the shell the bootstrap runs to post, `WaitAddress` the launcher's wait. [Lab report](../labs/address-discovery-and-profile-e2e.md#address-discovery-without-ntfy) covers the channels tried, including the Grok agent store (blocked) and a launcher-generated tailcat key ([deferred](../project/IDEAS.md#launcher-generated-tailcat-key)).
+The interface is `backend.Rendezvous` (`internal/backend/rendezvous.go`): `postCmd` is the shell the bootstrap runs to post, `WaitAddress` the launcher's wait. [Lab report](../labs/address-discovery-and-profile-e2e.md#address-discovery-without-ntfy) covers the channels tried, including the Grok agent store (blocked) a launcher-generated tailcat key ([deferred](../project/IDEAS.md#launcher-generated-tailcat-key)) and [other public services](../labs/address-discovery-and-profile-e2e.md#replacing-ntfy-as-the-default).
 
 ## If launch stalls
 

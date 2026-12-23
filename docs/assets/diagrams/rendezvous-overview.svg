@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="262" viewBox="0 0 960 262" role="img" aria-labelledby="title desc">
 <title id="title">Rendezvous</title>
-<desc id="desc">The VM posts its tailcat address under the topic. Sortie waits for it, then connects to the VM over WireGuard.</desc>
+<desc id="desc">The VM reports its tailcat address. Sortie waits for it, then connects to the VM over WireGuard.</desc>
 <defs>
   <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#112744"/><stop offset="1" stop-color="#091325"/></linearGradient>
   <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#8fb8ee" opacity=".13"/></pattern>
@@ -29,9 +29,9 @@
 <path transform="translate(349 78) rotate(0)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
 <path d="M611 78L672 78" stroke="#68bdff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
 <path transform="translate(672 78) rotate(0)" d="M0 0l-10-5v10z" fill="#68bdff"/>
-<text x="318" y="146" font-size="16" font-weight="500" fill="#ffc16a" text-anchor="middle">Post tailcat=&lt;address&gt;</text>
-<text x="318" y="168" font-size="16" font-weight="500" fill="#ffc16a" text-anchor="middle">under the topic</text>
-<text x="642" y="146" font-size="16" font-weight="500" fill="#68bdff" text-anchor="middle">Wait for the topic</text>
+<text x="318" y="146" font-size="16" font-weight="500" fill="#ffc16a" text-anchor="middle">Report</text>
+<text x="318" y="168" font-size="16" font-weight="500" fill="#ffc16a" text-anchor="middle">tailcat=&lt;address&gt;</text>
+<text x="642" y="146" font-size="16" font-weight="500" fill="#68bdff" text-anchor="middle">Wait for the address</text>
 <path d="M803 116v80q0 16-16 16H173q-16 0-16-16v-78" stroke="#52e3b1" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
 <path transform="translate(157 116) rotate(-90)" d="M0 0l-10-5v10z" fill="#52e3b1"/>
 <rect x="381.0" y="195" width="198" height="34" rx="17" fill="#0c2e35" stroke="#52e3b1" stroke-opacity="0.55"/>
