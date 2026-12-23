@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/maci0/sortie/internal/httpguard"
@@ -494,6 +495,10 @@ func (g grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err
 		return false, lerr
 	}
 	lock, lerr := acquireTrustLock(ctx, target)
+	if _, broken := errors.AsType[syscall.Errno](lerr); broken {
+		// The lock file cannot be created (full disk, permissions), so no later poll can resume either.
+		return false, fmt.Errorf("resume agent %s: %w", s.Agent, lerr)
+	}
 	if lerr != nil {
 		// Fail soft with (false, nil), claiming no resume: a lock held past
 		// lockTimeout must not error the caller's work; the next poll retries.
