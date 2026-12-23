@@ -155,7 +155,7 @@ func pruneBuildCaches(ctx context.Context, root *os.Root, now time.Time) (map[st
 
 func cacheDirectory(ctx context.Context, v *vm.VM, p string) (bool, error) {
 	q := remote.Path(p)
-	result, err := v.OutputCtx(ctx, syncParents(p)+"test ! -L "+q+" && { if test -d "+q+"; then echo present; else test ! -e "+q+"; fi; }")
+	result, err := v.OutputCtx(ctx, syncParents(p)+syncNoLink(p)+" && "+syncRequire(p, "not a directory", "! -e", "-d")+" && if test -d "+q+"; then echo present; fi")
 	return result == "present", err
 }
 

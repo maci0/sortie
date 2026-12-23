@@ -226,10 +226,25 @@ test -d "$stage" || mkdir -m 700 "$stage" || test -d "$stage" || exit
 test ! -L "$stage" || exit 1
 case $(stat -c '%u:%a' "$stage") in "$(id -u):700" | "$(id -u):2700") ;; # setgid is inherited
 *) printf 'the checkpoint %s is not private to you (mode 700)\n' "$stage" >&2; exit 1 ;; esac
-exec 9<"$stage" || exit
-flock -n 9 || { test $? != 1 || echo "another copy is still using the checkpoint" >&2; exit 1; }
-new
 part="$stage/data"
+receiver="$stage/receiver"
+busy() { echo "another copy is still using the checkpoint" >&2; exit 1; }
+exec 9<"$stage" || exit
+flock -n 9 || {
+test $? = 1 || exit 1
+# sshd can keep an upload for hours after its network dropped. End one that receives nothing for 15 seconds.
+held=$(cat "$receiver" 2>/dev/null)
+case $held in "$(uname -n) "*) ;; *) busy ;; esac # the lock can span hosts
+size=$(stat -c %s "$part") i=0
+until flock -n 9; do
+test $i -lt 20 && test "$(stat -c %s "$part")" = "$size" || busy
+if test $i = 15; then test "$(cat "$receiver" 2>/dev/null)" = "$held" && kill "${held##* }" || busy; fi
+i=$((i + 1))
+sleep 1
+done
+}
+rm -f "$receiver"
+new
 test ! -L "$part" || exit 1
 if test ! -e "$part"; then (set -C; : > "$part") || exit; fi
 test -f "$part" && test "$(stat -c '%u:%h' "$part")" = "$(id -u):1" || exit 1
@@ -266,7 +281,14 @@ fingerprint() { wc -c < "$part" && ` + copySHA + ` < "$part"; }
 	if offset == 0 && partial.size != 0 {
 		body += ": > \"$part\" || exit\n"
 	}
-	body += fmt.Sprintf(`head -c %d >> "$part" || exit
+	// A background command reads /dev/null unless it gets another descriptor.
+	body += fmt.Sprintf(`exec 3<&0
+head -c %d <&3 >> "$part" &
+echo "$(uname -n) $!" > "$receiver"
+wait $!
+received=$?
+rm -f "$receiver"
+test $received = 0 || exit 1
 test "$(wc -c < "$part" | tr -d '[:space:]')" = %d || exit 1
 digest=$(%s < "$part") || exit
 test "${digest%%%% *}" = %s || exit 1

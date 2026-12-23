@@ -98,12 +98,24 @@ func validSyncPath(p string) bool {
 	return p != "." && p != "/" && p != "~"
 }
 
+// syncRequire is a shell command that fails, saying that p is problem, unless one of tests holds for p.
+func syncRequire(p, problem string, tests ...string) string {
+	q := remote.Path(p)
+	var out strings.Builder
+	for _, test := range tests {
+		out.WriteString("test " + test + " " + q + " || ")
+	}
+	return "{ " + out.String() + "{ printf '%s is " + problem + "\\n' " + q + " >&2; false; }; }"
+}
+
+func syncNoLink(p string) string { return syncRequire(p, "a symbolic link", "! -L") }
+
 // Check the destination's ancestors before any command can follow a link.
 func syncParents(p string) string {
 	parent := path.Dir(p)
 	var checks []string
 	for parent != "." && parent != "/" && parent != "~" {
-		checks = append(checks, "test ! -L "+remote.Path(parent)+" && ")
+		checks = append(checks, syncNoLink(parent)+" && ")
 		parent = path.Dir(parent)
 	}
 	// Check root first to avoid traversing rejected links.
@@ -134,7 +146,7 @@ func syncTree(ctx context.Context, v *vm.VM, local, dst string) (int, error) {
 		}
 		switch {
 		case entry.IsDir():
-			err = runTransfer(ctx, v, syncParents(target)+"test ! -L "+remote.Path(target)+" && umask 077 && mkdir -p -- "+remote.Path(target), nil, nil)
+			err = runTransfer(ctx, v, syncParents(target)+syncNoLink(target)+" && umask 077 && mkdir -p -- "+remote.Path(target), nil, nil)
 		case entry.Type().IsRegular():
 			var changed bool
 			changed, err = syncUploadFile(ctx, v, file, target)
@@ -174,7 +186,7 @@ func syncUploadFile(ctx context.Context, v *vm.VM, local, dst string) (bool, err
 		mode, executable = 0700, "test -x "
 	}
 	q := remote.Path(dst)
-	guard := syncParents(dst) + "test ! -L " + q + " && { test ! -e " + q + " || test -f " + q + "; }"
+	guard := syncParents(dst) + syncNoLink(dst) + " && " + syncRequire(dst, "not a regular file", "! -e", "-f")
 	got, err := v.LongOutputCtx(ctx, guard+" && { if test -f "+q+" && "+executable+q+"; then "+syncDigest+q+"; fi; }")
 	if err != nil || first(strings.Fields(got)) == sum {
 		return false, err
