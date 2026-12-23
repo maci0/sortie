@@ -115,7 +115,7 @@ func (a *App) composeWatchTargets(cfg composeSpec, name string) ([]*session.Sess
 	current := st.current(all)
 	var targets []*session.Session
 	for _, j := range jobs {
-		if j.service != name || !cfg.active(st, j) || st.Retire[j.run.name] != "" {
+		if j.service != name || !cfg.active(st, j) {
 			continue
 		}
 		head, ambiguous := reconcileHead(j, current)
