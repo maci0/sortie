@@ -4,7 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"maps"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -224,6 +228,48 @@ func TestProfilesJSON(t *testing.T) {
 			if json.Unmarshal(row[key], &got) != nil || got == nil || !slices.Equal(got, want) {
 				t.Errorf("%s %s = %s", name, key, row[key])
 			}
+		}
+	}
+}
+
+// Ctrl-C reaches exit as whatever the interrupted step returned, "signal: killed" from a child
+// process: the status is still 130, the message stays, and a finished command keeps its status.
+func TestExitAfterInterrupt(t *testing.T) {
+	live := t.Context()
+	interrupted, cancel := context.WithCancel(live)
+	child := exec.CommandContext(interrupted, "sleep", "60")
+	if err := child.Start(); err != nil {
+		t.Skip(err)
+	}
+	cancel()
+	killed := fmt.Errorf("git fetch: %w", child.Wait())
+	if errors.Is(killed, context.Canceled) {
+		t.Fatalf("killed child = %v, want its exit state", killed)
+	}
+	expired, stop := context.WithTimeout(live, 0)
+	defer stop()
+	full := errors.New("disk full")
+	for _, tt := range []struct {
+		name string
+		ctx  context.Context
+		err  error
+		code int
+		want string
+	}{
+		{"killed child", interrupted, killed, 130, `"interrupted","message":"` + killed.Error() + `"`},
+		{"failure beside the interrupt", interrupted, errors.Join(killed, full), 130, killed.Error() + "; disk full"},
+		{"cancelled call", interrupted, context.Canceled, 130, `"interrupted","message":"interrupted"`},
+		{"finished remote command", interrupted, exitCode(3), 3, ""},
+		{"usage", interrupted, usageErrf("bad"), 2, `"usage"`},
+		{"not found", interrupted, session.NotFoundError{}, 1, `"not_found"`},
+		{"timeout", interrupted, withKind(kindTimeout, full), 124, `"timeout"`},
+		{"killed without an interrupt", live, killed, 1, `"internal"`},
+		{"killed at a deadline", expired, killed, 1, `"internal"`},
+	} {
+		var stderr bytes.Buffer
+		a := &App{Out: io.Discard, Err: &stderr, json: true}
+		if code := a.exit(tt.ctx, tt.err, nil); code != tt.code || !strings.Contains(stderr.String(), tt.want) || tt.want == "" && stderr.Len() > 0 {
+			t.Errorf("%s: exit %d, stderr %q; want %d, %q", tt.name, code, stderr.String(), tt.code, tt.want)
 		}
 	}
 }
