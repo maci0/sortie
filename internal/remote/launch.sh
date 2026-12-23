@@ -97,7 +97,12 @@ if ! {
 fi
 echo "profile exited with $code"
 if [ -n "$CLOUD" ] && [ -z "$KEEP" ]; then
-  if ! touch "$RELEASE" || ! { sync "$RELEASE" "$HOME" 2>/dev/null || sync; }; then
+  # stop and restart keep the machine. They hold this lock from their signal to the profile until they have
+  # killed this session, so only a profile that ended by itself gets past it.
+  if ! (
+    { exec 9>|"$D/.control.lock" && flock 9; } 2>/dev/null
+    touch "$RELEASE" && { sync "$RELEASE" "$HOME" 2>/dev/null || sync; }
+  ); then
     echo "sortie: failed to record the VM release request" >&2
     exit 1
   fi

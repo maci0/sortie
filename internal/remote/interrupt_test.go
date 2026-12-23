@@ -210,3 +210,68 @@ func waitForFile(t *testing.T, path string) {
 	}
 	t.Fatalf("%s never appeared", path)
 }
+
+// stop and restart end the profile first and the tmux session next, under the session's control lock, and
+// keep the machine. A script that sees the profile end in between must not ask for the VM's release: the
+// provider would recycle the VM with the files, and with the new run of a restart.
+func TestStopKeepsCloudVM(t *testing.T) {
+	machineOnly(t)
+	if _, err := exec.LookPath("flock"); err != nil {
+		t.Skip("no flock")
+	}
+	for name, stopped := range map[string]bool{"session killed": true, "lock freed": false} {
+		t.Run(name, func(t *testing.T) {
+			vars := Vars{ID: "id1", Dir: "~/.sortie/id1", Cloud: true, Release: "~/.sortie-release"}
+			home, d := sessionHome(t, vars, "", map[string][]byte{
+				".sortie/id1/launch.sh": Launch(),
+				".sortie/id1/profile":   []byte("#!/bin/sh\nexit 143\n"),
+				"stub/flock":            []byte("#!/bin/sh\n: > \"$HOME/waiting\"\nPATH=/usr/bin:/bin exec flock \"$@\"\n"),
+				"stub/shell":            []byte("#!/bin/sh\n: > \"$HOME/waiting\"\n"),
+			})
+			lock := exec.Command("flock", filepath.Join(d, ".control.lock"), "sh", "-c", "echo held; read _")
+			free, err := lock.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			held, err := lock.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := lock.Start(); err != nil {
+				t.Fatal(err)
+			}
+			unlock := func() { _ = free.Close(); _ = lock.Wait() }
+			defer unlock()
+			if _, err := held.Read(make([]byte, 1)); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("bash", filepath.Join(d, "launch.sh"), "run")
+			cmd.Env = []string{"HOME=" + home, "PATH=" + filepath.Join(home, "stub") + ":/usr/bin:/bin", "SHELL=" + filepath.Join(home, "stub", "shell")}
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- cmd.Wait() }()
+			t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+			waitForFile(t, filepath.Join(home, "waiting"))
+			release := filepath.Join(home, ".sortie-release")
+			if _, err := os.Stat(release); err == nil {
+				t.Fatal("VM released while a stop holds the control lock")
+			}
+			if stopped {
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGHUP) // as tmux kill-session
+			} else {
+				unlock()
+			}
+			select {
+			case <-done:
+			case <-time.After(waitLimit):
+				t.Fatal("launch.sh did not end")
+			}
+			if _, err := os.Stat(release); (err != nil) != stopped {
+				t.Errorf("release file: %v, want it only after a run that no stop ended", err)
+			}
+		})
+	}
+}
