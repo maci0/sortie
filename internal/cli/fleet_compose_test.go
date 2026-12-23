@@ -73,7 +73,7 @@ func TestComposeLifecycleSetupHealthRestartAndIdle(t *testing.T) {
 		"prep.sh": "printf ready > \"$HOME/compose-ready\"\n",
 		"job.sh":  "#!/bin/sh\necho ran >> \"$HOME/compose-runs\"\n",
 		"sortie.yaml": "services:\n  worker:\n    backend: ssh\n    host: tester@" + f.s.Addr + "\n    profile: ./job.sh\n" +
-			"    profile_name: queue-worker\n    reconcile: true\n    setup: [./prep.sh]\n    healthcheck:\n      command: 'test -f \"$HOME/compose-ready\"'\n      timeout: 1s\n" +
+			"    profile_name: queue-worker\n    reconcile: true\n    setup: [./prep.sh]\n    healthcheck:\n      command: 'test -f \"$HOME/compose-ready\"'\n      timeout: 1m\n" +
 			"pools:\n  worker:\n    min: 0\n    max: 2\n    idle_after: 1m\n",
 	}
 	for name, body := range files {

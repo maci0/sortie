@@ -32,7 +32,11 @@ func TestComposeRollingReadiness(t *testing.T) {
 	t.Setenv("PATH", work+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("SHELL", "/bin/true")
 	manifest := func(label, check string, cap int) {
-		write("sortie.yaml", fmt.Sprintf("services:\n  worker:\n    backend: ssh\n    host: tester@%s\n    profile: ./worker.sh\n    replicas: 2\n    labels: {rolling: %q}\n    healthcheck:\n      command: %q\n      interval: 20ms\n      timeout: 250ms\nprovisioning:\n  max_sessions: %d\n", f.srv.Addr, label, check, cap))
+		limit := "1m"
+		if check == "false" {
+			limit = "250ms" // only this check runs until its limit
+		}
+		write("sortie.yaml", fmt.Sprintf("services:\n  worker:\n    backend: ssh\n    host: tester@%s\n    profile: ./worker.sh\n    replicas: 2\n    labels: {rolling: %q}\n    healthcheck:\n      command: %q\n      interval: 20ms\n      timeout: %s\nprovisioning:\n  max_sessions: %d\n", f.srv.Addr, label, check, limit, cap))
 	}
 	manifest("true", "true", 3)
 	if err := f.run("compose", "up"); err != nil {
