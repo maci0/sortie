@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"regexp"
 	"sync"
@@ -80,6 +81,10 @@ func (l tailcatListener) shutdown(ctx context.Context) {
 }
 
 func quietLog(string, ...any) {} // the tunnel's debug log is noise here
+
+// Tailscale's packages also print to the standard logger, which sortie does not use, whatever Logf is. One
+// line holds the proxy's URL with its password.
+func init() { log.SetOutput(io.Discard) }
 
 func listenTailcat(ctx context.Context) (ln reportListener, err error) {
 	err = retry.Do(ctx, retry.Network, func() error {
