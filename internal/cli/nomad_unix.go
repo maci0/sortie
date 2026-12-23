@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -303,6 +304,8 @@ func superviseNomad(ctx context.Context, args []string) int {
 	store := session.Store{Dir: filepath.Dir(dir)}
 	cmd := exec.Command(nomadPath(dir), "agent", "-config=server.hcl", "-data-dir="+filepath.Join(dir, "data"), "-node="+args[0], "-log-level=warn")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	cmd.SysProcAttr = nomadProcAttr()
+	runtime.LockOSThread() // the kernel ties the parent-death signal to the thread that starts Nomad
 	if err = cmd.Start(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

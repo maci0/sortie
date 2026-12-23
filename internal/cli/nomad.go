@@ -222,7 +222,8 @@ func nomadBinary(ctx context.Context, dir string) (string, error) {
 	}
 	defer os.Remove(out.Name())
 	_, err = io.Copy(out, src)
-	if err = errors.Join(err, out.Close()); err != nil {
+	// A later start trusts any executable at bin, so a crash must not leave a short one there.
+	if err = errors.Join(err, out.Sync(), out.Close()); err != nil {
 		return "", err
 	}
 	if err = os.Chmod(out.Name(), 0700); err != nil {

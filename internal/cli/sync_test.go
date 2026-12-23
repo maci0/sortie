@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/vm"
 )
 
@@ -82,6 +85,37 @@ func TestSyncOnlyUploadsChangedFiles(t *testing.T) {
 	}
 }
 
+func TestSyncInterruptedAfterStagingLeavesNothing(t *testing.T) {
+	requireSyncTools(t)
+	_, s, _ := streamCmdFixture(t)
+	v, err := vm.Dial(t.Context(), connOf(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	dir, bin := t.TempDir(), t.TempDir()
+	local, signal := filepath.Join(t.TempDir(), "file"), filepath.Join(t.TempDir(), "staged")
+	copyTestWrite(t, local, "contents", 0600)
+	// The directory flush follows the rename that ends the upload.
+	copyTestWrite(t, filepath.Join(bin, "sync"), "#!/bin/sh\ntest -d \"$1\" || exit 0\ntouch "+remote.Quote(signal)+"\nexec sleep 60\n", 0700)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := syncTree(ctx, v, local, filepath.Join(dir, "file"))
+		done <- err
+	}()
+	waitCopySignal(t, signal, done)
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("interrupted sync: %v", err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("interrupted sync left %v, %v", entries, err)
+	}
+}
+
 func TestBuildCacheSaveBySessionAndRestoreAcrossMachines(t *testing.T) {
 	requireSyncTools(t)
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
@@ -126,6 +160,50 @@ func TestBuildCacheSaveBySessionAndRestoreAcrossMachines(t *testing.T) {
 		if err := target.RunCtx(t.Context(), `printf '%s' new > "$HOME/build cache/object"`, nil, nil, nil); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestRestoreFindsSnapshotReplacedMeanwhile(t *testing.T) {
+	requireSyncTools(t)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	app, s, _ := streamCmdFixture(t)
+	v, err := vm.Dial(t.Context(), connOf(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	run := func(cmd string) {
+		t.Helper()
+		if err := v.RunCtx(t.Context(), cmd, nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(`mkdir "$HOME/first" "$HOME/second" && printf new > "$HOME/second/object"`)
+	paths := []string{"~/first", "~/second"}
+	var snapshot string
+	if err := withBuildCache(true, func(root *os.Root) error {
+		for _, p := range paths {
+			if _, err := saveBuildCache(t.Context(), v, root, p); err != nil {
+				return err
+			}
+		}
+		latest, err := pruneBuildCaches(t.Context(), root, app.now())
+		snapshot = filepath.Join(root.Name(), latest[buildCacheKey("~/second")])
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run(`rm -r "$HOME/first" "$HOME/second"`)
+	// Another cache-save replaces the second snapshot while the first is restored.
+	bin, tar := t.TempDir(), copyTestTool(t, "tar")
+	old, replacement := remote.Quote(snapshot), remote.Quote(filepath.Join(filepath.Dir(snapshot), buildCacheKey("~/second")+"-new.tar"))
+	copyTestWrite(t, filepath.Join(bin, "tar"), "#!/bin/sh\ntest ! -e "+old+" || mv "+old+" "+replacement+"\nexec "+remote.Quote(tar)+" \"$@\"\n", 0700)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := app.restoreCaches(t.Context(), v, paths); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := v.OutputCtx(t.Context(), `cat "$HOME/second/object"`); err != nil || got != "new" {
+		t.Fatalf("second cache = %q, %v", got, err)
 	}
 }
 

@@ -43,6 +43,15 @@ func TestNomadSecuritySettingsStayEnabled(t *testing.T) {
 	}
 }
 
+// Nomad's agent configuration is HCL 1: "$${" and "%%{" are literal there, and "${" starts an
+// interpolation that hides the closing quote.
+func TestNomadTLSPathsSurviveHCL(t *testing.T) {
+	config := nomadSecurity{TLSDir: "/tls/a${b%{c"}.hcl()
+	if want := `ca_file = "/tls/a\u0024{b%{c/ca.pem"`; !strings.Contains(config, want) {
+		t.Fatalf("config %s lacks %s", config, want)
+	}
+}
+
 func TestNomadHTTPSVerifiesServerAndScopesACLToken(t *testing.T) {
 	dir := t.TempDir()
 	ca := nomadTestCertificate(t, dir, "ca", nil, nil, 1)

@@ -134,7 +134,7 @@ func syncTree(ctx context.Context, v *vm.VM, local, dst string) (int, error) {
 		}
 		switch {
 		case entry.IsDir():
-			err = v.RunCtx(ctx, syncParents(target)+"test ! -L "+remote.Path(target)+" && umask 077 && mkdir -p -- "+remote.Path(target), nil, nil, nil)
+			err = runTransfer(ctx, v, syncParents(target)+"test ! -L "+remote.Path(target)+" && umask 077 && mkdir -p -- "+remote.Path(target), nil)
 		case entry.Type().IsRegular():
 			var changed bool
 			changed, err = syncUploadFile(ctx, v, file, target)
@@ -184,14 +184,14 @@ func syncUploadFile(ctx context.Context, v *vm.VM, local, dst string) (bool, err
 	}
 	stage := path.Join(path.Dir(dst), ".sortie-sync-"+rand.Text())
 	staged := remote.Path(stage)
-	if err = v.UploadCtx(ctx, syncOperand(stage), mode, f); err != nil {
-		return false, err
-	}
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
 		defer cancel()
 		_ = v.CleanupCtx(cleanup, syncParents(stage)+"rm -f -- "+staged)
 	}()
+	if err = v.UploadCtx(ctx, syncOperand(stage), mode, f); err != nil {
+		return false, err
+	}
 	got, err = v.LongOutputCtx(ctx, syncDigest+staged)
 	if err != nil {
 		return false, err
@@ -199,7 +199,7 @@ func syncUploadFile(ctx context.Context, v *vm.VM, local, dst string) (bool, err
 	if first(strings.Fields(got)) != sum {
 		return false, fmt.Errorf("staged file checksum mismatch")
 	}
-	if err = v.RunCtx(ctx, guard+" && mv -fT -- "+staged+" "+q, nil, nil, nil); err != nil {
+	if err = runTransfer(ctx, v, guard+" && mv -fT -- "+staged+" "+q, nil); err != nil {
 		return false, err
 	}
 	return true, nil

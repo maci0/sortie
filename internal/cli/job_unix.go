@@ -225,12 +225,13 @@ func (a *App) waitJob(ctx context.Context, id string) error {
 	var initial *nomadJob
 	var failing time.Time
 	for {
+		var job nomadJob
+		var done bool
 		client, _, unlock, err := a.lockManagedNomad(ctx)
-		if err != nil {
-			return err
+		if err == nil {
+			job, done, err = checkNomadJob(ctx, client, id, initial)
+			unlock()
 		}
-		job, done, err := checkNomadJob(ctx, client, id, initial)
-		unlock()
 		if errors.As(err, new(nomadUnavailable)) {
 			if failing.IsZero() {
 				failing = a.now()

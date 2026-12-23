@@ -117,11 +117,10 @@ func (s nomadSecurity) hcl() string {
 	if s.TLSDir == "" {
 		return ""
 	}
-	// HCL processes template escapes inside quoted strings.
+	// Nomad reads HCL 1, which has no "$${" escape and copies "${" sections unread.
 	quote := func(name string) string {
-		p := filepath.Join(s.TLSDir, name)
-		quoted, _ := json.Marshal(strings.NewReplacer("${", "$${", "%{", "%%{").Replace(p))
-		return string(quoted)
+		quoted, _ := json.Marshal(filepath.Join(s.TLSDir, name))
+		return strings.ReplaceAll(string(quoted), "${", `\u0024{`)
 	}
 	config := fmt.Sprintf(`tls {
   http = true

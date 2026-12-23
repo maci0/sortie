@@ -115,6 +115,7 @@ func (a *App) archive(ctx context.Context, args []string) error {
 		return err
 	}
 	items := []archiveItem{}
+	var pruneErr error // follows the snapshots already removed
 	if root != nil {
 		defer root.Close()
 		if action == "save" {
@@ -129,19 +130,20 @@ func (a *App) archive(ctx context.Context, args []string) error {
 				cutoff = a.now().Add(-olderThan)
 			}
 			items, err = scanArchives(ctx, root, cutoff, confirmed)
-			if err != nil {
+			if err != nil && (!confirmed || len(items) == 0) {
 				return err
 			}
+			pruneErr = err
 		}
 	}
 
 	dryRun := action == "prune" && !confirmed
 	if a.json {
-		return a.emit(struct {
+		return errors.Join(pruneErr, a.emit(struct {
 			Action string        `json:"action"`
 			DryRun bool          `json:"dry_run"`
 			Items  []archiveItem `json:"items"`
-		}{action, dryRun, items})
+		}{action, dryRun, items}))
 	}
 	if len(items) == 0 {
 		if action == "ls" {
@@ -160,10 +162,10 @@ func (a *App) archive(ctx context.Context, args []string) error {
 	for _, item := range items {
 		if _, err := fmt.Fprintf(a.Out, "%s%s  %s  %s  %d bytes\n", prefix, item.ID, item.SavedAt.Format(time.RFC3339),
 			textbound.SingleLine(item.Path), item.Bytes); err != nil {
-			return err
+			return errors.Join(pruneErr, err)
 		}
 	}
-	return nil
+	return pruneErr
 }
 
 func openArchiveRoot(stateDir string, create bool) (*os.Root, error) {
@@ -250,6 +252,8 @@ func (a *App) saveArchive(ctx context.Context, root *os.Root, s *session.Session
 	return archiveItem{s.ID, filepath.Join(root.Name(), name), savedAt, info.Size()}, nil
 }
 
+// scanArchives lists the snapshots saved before cutoff, or all without one, and removes them if
+// confirmed. With an error it returns the snapshots handled until then.
 func scanArchives(ctx context.Context, root *os.Root, cutoff time.Time, confirmed bool) ([]archiveItem, error) {
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
@@ -258,7 +262,7 @@ func scanArchives(ctx context.Context, root *os.Root, cutoff time.Time, confirme
 	items := []archiveItem{}
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return items, err
 		}
 		name := entry.Name()
 		id := archivedSessionID(name)
@@ -268,7 +272,7 @@ func scanArchives(ctx context.Context, root *os.Root, cutoff time.Time, confirme
 		path := filepath.Join(root.Name(), name)
 		info, savedAt, err := readArchive(root, name)
 		if err != nil {
-			return nil, err
+			return items, err
 		}
 		if savedAt.IsZero() || (!cutoff.IsZero() && !savedAt.Before(cutoff)) {
 			continue
@@ -279,19 +283,19 @@ func scanArchives(ctx context.Context, root *os.Root, cutoff time.Time, confirme
 				continue
 			}
 			if err != nil {
-				return nil, err
+				return items, err
 			}
 			if err := root.Remove(name); errors.Is(err, os.ErrNotExist) {
 				continue
 			} else if err != nil {
-				return nil, err
+				return items, err
 			}
 		}
 		items = append(items, archiveItem{id, path, savedAt, info.Size()})
 	}
 	if confirmed && len(items) != 0 {
 		if err := textbound.SyncDir(root.Name()); err != nil {
-			return nil, err
+			return items, err
 		}
 	}
 	return items, nil

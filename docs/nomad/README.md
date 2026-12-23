@@ -12,7 +12,7 @@ sortie job stop render
 
 `job run` submits a local HCL jobspec and prints the job and evaluation IDs. Submitting the same job ID again updates that job. Use `job ls` to check scheduling status. `job wait` waits for a batch job's current version and exits successfully when its desired allocations complete. A stopped or failed job, or a job updated while waiting, returns an error.
 
-`job logs` reads stdout from the newest matching allocation for the current job version. Use `--stderr` for stderr, `--task NAME` for a task in a multi-task allocation, and `--alloc UUID` to select a specific allocation belonging to the job. `-f` follows that task until the stream ends or you interrupt it. Read logs while the client still retains the allocation. Logs are text; other commands support the global `-o json` option. `job stop` deregisters the job and keeps its history.
+`job logs` reads stdout from the newest matching allocation for the current job version. Use `--stderr` for stderr, `--task NAME` for a task in a multi-task allocation, and `--alloc UUID` to select a specific allocation belonging to the job. `-f` follows that task until you interrupt it. Nomad keeps the stream open after the task finishes. Read logs while the client still retains the allocation. Logs are text; other commands support the global `-o json` option. `job stop` deregisters the job and keeps its history.
 
 ```sh
 sortie node ls
