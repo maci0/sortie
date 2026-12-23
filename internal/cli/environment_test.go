@@ -140,6 +140,18 @@ func TestRunSetup(t *testing.T) {
 	if err := v.RunCtx(t.Context(), "cat order", nil, &out, nil); err != nil || out.String() != "one\ntwo\n" {
 		t.Fatalf("setup order %q: %v", out.String(), err)
 	}
+	// A command that reads standard input must not consume the rest of the script.
+	f.setup = [][]byte{[]byte("cat >/dev/null\necho three >>order\n")}
+	if err := a.setupEnvironment(t.Context(), v, f); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := v.RunCtx(t.Context(), "tail -n 1 order", nil, &out, nil); err != nil || out.String() != "three\n" {
+		t.Fatalf("setup skipped the lines after a command that reads stdin: %q, %v", out.String(), err)
+	}
+	if err := (&serviceCheck{Command: "cat >/dev/null\nfalse", Timeout: manifestDuration(time.Second), Interval: manifestDuration(time.Minute)}).wait(t.Context(), v, ""); err == nil {
+		t.Error("healthcheck passed without its last line")
+	}
 	f.setup = [][]byte{[]byte("echo no-such-package >&2; false; echo unreachable")}
 	if err := a.setupEnvironment(t.Context(), v, f); err == nil || !strings.Contains(err.Error(), "no-such-package") || strings.Contains(err.Error(), "unreachable") {
 		t.Fatalf("failed setup: %v", err)

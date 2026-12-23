@@ -149,6 +149,10 @@ func (a *App) waitCloudInit(ctx context.Context, v *vm.VM, statusFile string) er
 	return nil
 }
 
+// runScript runs the Bash script on standard input. It reads the whole script first: a command that
+// reads standard input, such as ssh, would otherwise take the remaining lines and skip them.
+const runScript = `bash -eu -c 'sortie_script=$(cat); exec </dev/null; eval "$sortie_script"'`
+
 func (a *App) setupEnvironment(ctx context.Context, v *vm.VM, f runFlags) error {
 	if len(f.caches) > 0 {
 		if err := a.restoreCaches(ctx, v, f.caches); err != nil {
@@ -156,7 +160,7 @@ func (a *App) setupEnvironment(ctx context.Context, v *vm.VM, f runFlags) error 
 		}
 	}
 	for i, data := range f.setup {
-		if err := runLaunchCommand(ctx, v, "bash -eu -s", bytes.NewReader(data)); err != nil {
+		if err := runLaunchCommand(ctx, v, runScript, bytes.NewReader(data)); err != nil {
 			return fmt.Errorf("setup script %d failed: %w", i+1, err)
 		}
 	}
@@ -176,7 +180,7 @@ func (h *serviceCheck) wait(ctx context.Context, v *vm.VM, workdir string) error
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := "bash -eu -s"
+	cmd := runScript
 	if workdir != "" {
 		cmd = "cd " + remote.Path(workdir) + " && " + cmd
 	}
