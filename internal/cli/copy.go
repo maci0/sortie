@@ -199,7 +199,7 @@ func pack(ctx context.Context, w io.Writer, src string, recursive bool) error {
 			return err
 		}
 		if e.IsDir() {
-			h := &tar.Header{Name: path.Join("data", filepath.ToSlash(rel)), Mode: 0700, Typeflag: tar.TypeDir, Size: 0}
+			h := &tar.Header{Name: path.Join("data", filepath.ToSlash(rel)), Mode: 0700, ModTime: info.ModTime(), Typeflag: tar.TypeDir, Size: 0}
 			return tw.WriteHeader(h)
 		}
 		f, err := textbound.OpenNoFollowRegular(p)
@@ -210,7 +210,7 @@ func pack(ctx context.Context, w io.Writer, src string, recursive bool) error {
 		if err != nil {
 			return errors.Join(err, f.Close())
 		}
-		h := &tar.Header{Name: path.Join("data", filepath.ToSlash(rel)), Mode: 0600, Typeflag: tar.TypeReg, Size: st.Size()}
+		h := &tar.Header{Name: path.Join("data", filepath.ToSlash(rel)), Mode: 0600, ModTime: st.ModTime(), Typeflag: tar.TypeReg, Size: st.Size()}
 		if st.Mode()&0100 != 0 {
 			h.Mode = 0700
 		}
