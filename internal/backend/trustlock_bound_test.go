@@ -1,13 +1,12 @@
 package backend
 
 import (
-	"context"
-	"fmt"
+	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/maci0/sortie/internal/session"
@@ -18,40 +17,39 @@ import (
 // or a second Resume breaks in and sends a duplicate follow-up.
 func TestResumeBoundsWorkUnderLock(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	oldStale := staleAfter
-	staleAfter = 400 * time.Millisecond
-	t.Cleanup(func() { staleAfter = oldStale })
-	var calls atomic.Int32
-	quit := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/GetBackgroundComposerInfo") && calls.Add(1) == 1 {
-			fmt.Fprint(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_FINISHED"}}}`)
-			return
-		}
-		select { // the provider hangs
-		case <-r.Context().Done():
-		case <-quit:
-		}
-	}))
-	defer srv.Close()
-	defer close(quit)
-	stubRPC(t, srv)
+	synctest.Test(t, func(t *testing.T) {
+		oldStale := staleAfter
+		staleAfter = 400 * time.Millisecond
+		t.Cleanup(func() { staleAfter = oldStale })
+		var calls atomic.Int32
+		oldToken, oldClient := rpcToken, rpcHTTPClient
+		defer func() { rpcToken, rpcHTTPClient = oldToken, oldClient }()
+		rpcToken = func() (string, error) { return "tok", nil }
+		rpcHTTPClient = &http.Client{Transport: bootTransport(func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, "/GetBackgroundComposerInfo") && calls.Add(1) == 1 {
+				body := `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_FINISHED"}}}`
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+			}
+			<-r.Context().Done() // the provider hangs
+			return nil, r.Context().Err()
+		})}
 
-	done := make(chan error, 1)
-	start := time.Now()
-	go func() {
-		_, err := (grok{}).Resume(context.Background(), &session.Session{ID: "20261210-120000", Agent: "bc-1"})
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		if err == nil {
-			t.Error("Resume succeeded against a hung provider; want the recheck's error")
+		done := make(chan error, 1)
+		start := time.Now()
+		go func() {
+			_, err := (grok{}).Resume(t.Context(), &session.Session{ID: "20261210-120000", Agent: "bc-1"})
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Error("Resume succeeded against a hung provider; want the recheck's error")
+			}
+			if d := time.Since(start); d >= staleAfter {
+				t.Errorf("Resume held the lock %s; want under staleAfter %s", d, staleAfter)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("Resume still holds the lock after 5s")
 		}
-		if d := time.Since(start); d >= staleAfter {
-			t.Errorf("Resume held the lock %s; want under staleAfter %s", d, staleAfter)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("Resume still holds the lock after 5s")
-	}
+	})
 }

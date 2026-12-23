@@ -101,3 +101,92 @@ func TestTrustLockWaitStopsOnCancel(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A provider that breaks the protocol may still name its machine. Without the handle rollback
+// releases nothing and the machine runs on.
+func TestProviderHandleSurvivesProtocolError(t *testing.T) {
+	for name, body := range map[string]string{
+		"stray line before":  "echo creating machine\n" + providerAnswer,
+		"mistyped field":     `echo '{"handle":"h1","addr":42}'` + "\n",
+		"bad address before": `echo '{"addr":"user@192.0.2.1"}'` + "\n" + providerAnswer,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &session.Session{ID: "1207-150000"}
+			persisted := ""
+			err := fakeProvider(t, body).Provision(t.Context(), s, Env{Persist: func(s *session.Session) error {
+				persisted = s.Agent
+				return nil
+			}})
+			if err == nil || s.Addr != "" {
+				t.Errorf("provision = %v, address %q; want the protocol error", err, s.Addr)
+			}
+			if s.Agent != "h1" || persisted != "h1" {
+				t.Errorf("agent %q, persisted %q; want h1", s.Agent, persisted)
+			}
+		})
+	}
+}
+
+// Cancelling kills the child, whose own error is only "signal: killed". The context's error must
+// come with it: it maps Ctrl-C to exit 130 and names a timeout.
+func TestCancelledCommandsReportTheContext(t *testing.T) {
+	for name, run := range map[string]func(context.Context, providerBackend) error{
+		"provision": func(ctx context.Context, b providerBackend) error {
+			return b.Provision(ctx, &session.Session{ID: "1207-150000"}, Env{})
+		},
+		"status": func(ctx context.Context, b providerBackend) error {
+			_, err := b.StatusErr(ctx, &session.Session{Agent: "h1"})
+			return err
+		},
+		"release": func(ctx context.Context, b providerBackend) error {
+			return b.Release(ctx, &session.Session{Agent: "h1"})
+		},
+		"tmux": func(ctx context.Context, _ providerBackend) error { return tmux(ctx, "has-session") },
+		"agy launch": func(ctx context.Context, _ providerBackend) error {
+			return agy{}.launch(ctx, &session.Session{ID: "1207-150000", Dir: t.TempDir()}, "prompt")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			started := filepath.Join(t.TempDir(), "started")
+			body := "touch " + started + "\nsleep 30\n"
+			b := fakeProvider(t, body)
+			dir := t.TempDir()
+			for _, bin := range []string{"tmux", "agy"} {
+				if err := os.WriteFile(filepath.Join(dir, bin), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("XDG_CACHE_HOME", t.TempDir())
+			writeHomeFile(t, ".gemini/antigravity-cli/settings.json", "{}")
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			go func() {
+				for ctx.Err() == nil {
+					if _, err := os.Stat(started); err == nil {
+						cancel()
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+			}()
+			if err := run(ctx, b); !errors.Is(err, context.Canceled) {
+				t.Errorf("err = %v; want context.Canceled", err)
+			}
+		})
+	}
+}
+
+// rm and the TTL monitor call Release without a deadline. A provider that never answers must not
+// hold them, and the session's operation lock, forever.
+func TestProviderReleaseIsBounded(t *testing.T) {
+	old := providerReleaseLimit
+	providerReleaseLimit = 200 * time.Millisecond
+	t.Cleanup(func() { providerReleaseLimit = old })
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	err := fakeProvider(t, "sleep 30\n").Release(ctx, &session.Session{Agent: "h1"})
+	if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		t.Errorf("release = %v, caller context %v; want its own deadline", err, ctx.Err())
+	}
+}

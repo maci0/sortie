@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 func TestParseHostUnicodeAndIDNA(t *testing.T) {
@@ -75,5 +77,16 @@ func TestTrustDedupNFCNFD(t *testing.T) {
 	after, _ := os.ReadFile(path)
 	if string(after) != before {
 		t.Errorf("agy re-trust with NFD variant changed settings: before=%q after=%q", before, after)
+	}
+}
+
+// A user or host that parseHost accepts must also load from a session file, which refuses every rune
+// HasControl or HasVariationSelector reports. Otherwise the launch fails after the machine started.
+func TestHostControlCoversSessionValidation(t *testing.T) {
+	t.Parallel()
+	for r := rune(1); r <= utf8.MaxRune; r++ {
+		if s := string(r); utf8.ValidRune(r) && !hasHostControl(r) && (textbound.HasControl(s) || textbound.HasVariationSelector(s)) {
+			t.Errorf("%U passes parseHost and fails session validation", r)
+		}
 	}
 }

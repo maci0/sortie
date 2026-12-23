@@ -7,6 +7,7 @@ package backend
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -16,6 +17,15 @@ import (
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
 )
+
+// withCtx adds the error of an ended ctx to err. A child killed on cancellation reports only
+// "signal: killed", which hides Ctrl-C from the exit code and a timeout from the message.
+func withCtx(ctx context.Context, err error) error {
+	if err == nil || ctx.Err() == nil || errors.Is(err, ctx.Err()) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ctx.Err(), err)
+}
 
 // Status is the machine state visible to a session.
 type Status string

@@ -2,6 +2,7 @@ package backend
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,10 @@ const (
 	maxProviderHandleBytes  = 256
 	providerWaitDelay       = 5 * time.Second
 )
+
+// providerReleaseLimit bounds one release call; a retry is safe, since release is idempotent. A var
+// so tests can shrink it.
+var providerReleaseLimit = 10 * time.Minute
 
 // ProviderBinary returns the executable name on PATH for external provider name.
 func ProviderBinary(name string) string { return providerBinPrefix + name }
@@ -166,14 +171,13 @@ func (b providerBackend) Provision(ctx context.Context, s *session.Session, env 
 		gotUser    string
 		gotHostKey string
 	)
-	stdout := &lineWriter{limit: maxProviderStdoutBytes, line: func(line string) error {
+	report := func(line string) error {
 		if line = strings.TrimSpace(line); line == "" {
 			return nil
 		}
 		var msg providerProvisionMsg
-		if err := json.Unmarshal([]byte(line), &msg); err != nil {
-			return fmt.Errorf("invalid JSON response: %w", err)
-		}
+		// A mistyped field fails the decode but leaves the others set, the handle included.
+		jsonErr := json.Unmarshal([]byte(line), &msg)
 		if msg.Handle != "" {
 			if !validProviderHandle(msg.Handle) {
 				return errors.New("invalid machine handle")
@@ -192,6 +196,9 @@ func (b providerBackend) Provision(ctx context.Context, s *session.Session, env 
 				}
 			}
 		}
+		if jsonErr != nil {
+			return fmt.Errorf("invalid JSON response: %w", jsonErr)
+		}
 		if msg.Addr != "" {
 			user, addr, herr := parseProviderAddr(msg.User, msg.Addr)
 			if herr != nil {
@@ -205,6 +212,15 @@ func (b providerBackend) Provision(ctx context.Context, s *session.Session, env 
 			gotHostKey = msg.HostKey
 		}
 		return nil
+	}
+	// The first protocol error fails the launch, but later lines are still read: rollback needs the
+	// handle to release the machine.
+	var reportErr error
+	stdout := &lineWriter{limit: maxProviderStdoutBytes, line: func(line string) error {
+		if err := report(line); reportErr == nil {
+			reportErr = err
+		}
+		return nil
 	}}
 	stderr := &providerStderr{name: b.name, log: env.Log}
 	errLines := &lineWriter{line: stderr.add}
@@ -213,9 +229,10 @@ func (b providerBackend) Provision(ctx context.Context, s *session.Session, env 
 	if err := cmd.Start(); err != nil {
 		return &ProvisionNotStarted{Err: fmt.Errorf("%s provision: start: %w", ProviderBinary(b.name), err)}
 	}
-	waitErr := providerWait(cmd.Wait())
+	waitErr := withCtx(ctx, providerWait(cmd.Wait()))
 	_ = errLines.flush()
-	parseErr := stdout.flush()
+	flushErr := stdout.flush()
+	parseErr := cmp.Or(reportErr, flushErr)
 	if parseErr != nil {
 		parseErr = fmt.Errorf("%s provision: %w", ProviderBinary(b.name), parseErr)
 	}
@@ -269,7 +286,7 @@ func (b providerBackend) StatusErr(ctx context.Context, s *session.Session) (Sta
 	var outBuf bytes.Buffer
 	outW := textbound.NewBoundedWriter(&outBuf, maxProviderLineBytes)
 	cmd.Stdout = outW
-	if msg, err := runProvider(cmd); err != nil {
+	if msg, err := runProvider(ctx, cmd); err != nil {
 		if msg != "" {
 			return Unknown, fmt.Errorf("%s status: %s (%w)", ProviderBinary(b.name), msg, err)
 		}
@@ -300,9 +317,11 @@ func (b providerBackend) Release(ctx context.Context, s *session.Session) error 
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, providerReleaseLimit)
+	defer cancel()
 	cmd := execctx.Command(ctx, binPath, "release", s.Agent)
 	cmd.WaitDelay = providerWaitDelay
-	if msg, err := runProvider(cmd); err != nil {
+	if msg, err := runProvider(ctx, cmd); err != nil {
 		if msg != "" {
 			return fmt.Errorf("%s release: %s (%w)", ProviderBinary(b.name), msg, err)
 		}
@@ -404,11 +423,11 @@ func (e *providerStderr) add(line string) error {
 }
 
 // runProvider runs cmd and returns the last line of its stderr with its error.
-func runProvider(cmd *exec.Cmd) (string, error) {
+func runProvider(ctx context.Context, cmd *exec.Cmd) (string, error) {
 	e := &providerStderr{}
 	w := &lineWriter{line: e.add}
 	cmd.Stderr = w
-	err := providerWait(cmd.Run())
+	err := withCtx(ctx, providerWait(cmd.Run()))
 	_ = w.flush()
 	return e.last, err
 }
