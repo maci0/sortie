@@ -2020,6 +2020,8 @@ func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[str
 	return have
 }
 
+	// A partial clone would fetch a missing object, through the upload-pack command its config names.
+	c.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1")
 // worktreeCmd enters the checkout and sets $t to the tree of everything in it, untracked files included
 // and ignored ones not, through a scratch index so the machine's own index and files stay untouched.
 func worktreeCmd(s *session.Session) string {
