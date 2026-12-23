@@ -378,6 +378,7 @@ func (a *App) prepareFleet(ctx context.Context, jobs []job, dry bool) ([]*launch
 
 func (a *App) runFleet(ctx context.Context, jobs []job, op string, argv []string, limit int, dry bool, launches []*launch) []outcome {
 	results := make([]outcome, len(jobs))
+	keys := &keySweep{}
 	var wg sync.WaitGroup
 	queue := make(chan int)
 	for range min(limit, len(jobs)) {
@@ -398,7 +399,7 @@ func (a *App) runFleet(ctx context.Context, jobs []job, op string, argv []string
 				}
 				var buf bytes.Buffer
 				writer := textbound.NewBoundedWriter(&buf, 256<<10)
-				sub := &App{Store: a.Store, Version: a.Version, Err: a.errWriter(), Out: writer, Now: a.Now, Sleep: a.Sleep, TopicReader: a.TopicReader}
+				sub := &App{Store: a.Store, Version: a.Version, Err: a.errWriter(), Out: writer, Now: a.Now, Sleep: a.Sleep, TopicReader: a.TopicReader, keys: keys}
 				err := ctx.Err()
 				if err == nil {
 					if op == "run" {
