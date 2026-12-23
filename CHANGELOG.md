@@ -44,6 +44,8 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - `rm` refuses when a submodule or nested repository on the machine has work that is not on its remote. It checked only the checkout around it and deleted the work.
 - `rm` refuses when the content of a Git LFS file is only on the machine. `pull` fetches just the pointer, and `rm` then deleted the file.
 - `prune --yes` forgets a session whose `rm` was refused, as its preview says. A session with a pending release no longer appears in the preview.
+- Launches, `rm` and other commands go on after the computer changes networks, such as to another Wi-Fi or a VPN. Requests to GitHub, Grok and ntfy waited on the lost connection. `--rendezvous=ntfy` and `gitref` launches timed out, and a failed Grok launch left its VM running.
+- The help, schema and README name the options besides `--keep` that keep a cloud VM after its workload exits, and say that `--ttl` also removes the session when the workload completes.
 - Launches work on SSH servers that set a low `MaxSessions`. The parallel uploads were refused with "open failed" and the launch was rolled back.
 - `pull` into a partial clone of a private repository uses your own credential helper and SSH command. It failed, or waited for a user name.
 - Launches work in a repository set up with `git lfs install --local`. They failed after a checkout.
