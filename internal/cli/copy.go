@@ -323,11 +323,13 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 	w := io.MultiWriter(f, sum)
 	if !down {
 		stage := parent + "/.sortie-" + rand.Text()
-		q := remote.Path(stage)
+		q, gone := remote.Path(stage), remote.Path(stage+"-gone")
 		defer func() {
 			cleanup, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
 			defer cancel()
-			_ = v.CleanupCtx(cleanup, "rm -rf "+q)
+			// sshd leaves a cancelled command running. Without its stage it cannot publish a tree that rm
+			// has begun to remove, but its tar can still add files and fail rm.
+			_ = v.CleanupCtx(cleanup, "mv "+q+" "+gone+"; for i in 1 2 3 4 5 6 7 8 9 10; do rm -rf "+q+" "+gone+" && break; sleep 1; done")
 		}()
 		if err = runTransfer(ctx, v, "umask 077; mkdir -p "+remote.Path(parent)+" && mkdir "+q, nil, nil); err != nil {
 			return fmt.Errorf("create transfer directory: %w", err)
