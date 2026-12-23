@@ -66,6 +66,27 @@ printf '%s\n' "$@"`,
 	}
 }
 
+// initdb writes PG_VERSION before anything else. A machine that dies during initdb must not leave a
+// data directory the next start takes for a finished cluster.
+func TestPostgresProfileRetriesKilledInit(t *testing.T) {
+	machineOnly(t)
+	home := t.TempDir()
+	stub := bashStubDir(t, map[string]string{
+		"initdb": `[[ ! -e $2 ]] || exit 3
+mkdir -p "$2"
+echo 16 > "$2/PG_VERSION"
+[[ -n ${CRASH:-} ]] && kill -KILL $PPID $$
+echo control > "$2/pg_control"`,
+		"postgres": `cat "$2/pg_control"`,
+	})
+	if r := runProfile(t, "profile_postgres.sh", stub, home, []string{"POSTGRES_PASSWORD=x", "CRASH=1"}, nil); r.code == 0 {
+		t.Fatalf("killed init succeeded: %+v", r)
+	}
+	if r := runProfile(t, "profile_postgres.sh", stub, home, []string{"POSTGRES_PASSWORD=x"}, nil); r.code != 0 || r.stdout != "control\n" {
+		t.Fatalf("restart after a killed init: %+v", r)
+	}
+}
+
 func TestRayProfile(t *testing.T) {
 	home := t.TempDir()
 	d := filepath.Join(home, ".sortie", "sess1")

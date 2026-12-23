@@ -14,7 +14,10 @@ umask 077
 data=$PWD/postgres-data
 if [[ ! -s $data/PG_VERSION ]]; then
   command -v initdb >/dev/null || { echo "postgres profile: missing on this machine: initdb" >&2; exit 1; }
-  initdb -D "$data" --auth-local=peer --auth-host=scram-sha-256 --pwfile=<(printf '%s\n' "$POSTGRES_PASSWORD")
+  # initdb writes PG_VERSION first, so a machine crash halfway would leave a cluster that never starts.
+  rm -rf "$data.init"
+  initdb -D "$data.init" --auth-local=peer --auth-host=scram-sha-256 --pwfile=<(printf '%s\n' "$POSTGRES_PASSWORD")
+  mv -T "$data.init" "$data"
 fi
 unset POSTGRES_PASSWORD
 postgres -D "$data" -h 127.0.0.1 -p "$port" -k '' &
