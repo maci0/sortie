@@ -96,6 +96,36 @@ func TestForegroundTimeoutHandsTTLToMonitor(t *testing.T) {
 	}
 }
 
+// unlockedSink records removal messages written without a's lock.
+type unlockedSink struct {
+	a        *App
+	messages []string
+}
+
+func (w *unlockedSink) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), "removed") && w.a.writeMu.TryLock() {
+		w.a.writeMu.Unlock()
+		w.messages = append(w.messages, string(p))
+	}
+	return len(p), nil
+}
+
+// Port forwards still report errors while the session is removed, so both must take the same lock.
+func TestRunRemovalSharesErrorLock(t *testing.T) {
+	f := keptWorkload(t)
+	if err := os.WriteFile(filepath.Join(f.remoteD, "exit-code"), []byte("0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sink := &unlockedSink{a: f.app}
+	f.app.Err = sink
+	if err := f.app.finishRun(t.Context(), f.s, runFlags{autoRemove: true}); err != exitCode(0) || f.app.Store.Exists(f.s.ID) {
+		t.Fatalf("finishRun = %v", err)
+	}
+	if len(sink.messages) != 0 {
+		t.Errorf("written without the lock: %q", sink.messages)
+	}
+}
+
 func TestMonitorRetriesUnreachableMachine(t *testing.T) {
 	a := &App{}
 	var slept time.Duration
