@@ -105,6 +105,38 @@ func TestRemoveAfterMergingPushedLFSContent(t *testing.T) {
 	}
 }
 
+// A commit that moves, copies or restores files the server has adds no content, so nothing is left once the
+// commit is pulled.
+func TestRemoveAfterMovingPushedLFSContent(t *testing.T) {
+	for name, change := range map[string]func(t *testing.T, repo string){
+		"renamed": func(t *testing.T, repo string) {
+			git(t, repo, "mv", "model.bin", "weights.bin")
+			git(t, repo, "commit", "-q", "-m", "rename the model")
+		},
+		"renamed, uncommitted": func(t *testing.T, repo string) { git(t, repo, "mv", "model.bin", "weights.bin") },
+		"reverted":             func(t *testing.T, repo string) { git(t, repo, "revert", "--no-edit", "HEAD") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			repo := filepath.Join(f.remoteD, "repo")
+			for _, content := range []string{"first", "second"} {
+				putLFS(t, repo, "model.bin", content)
+				git(t, repo, "add", "-A")
+				git(t, repo, "commit", "-q", "-m", content)
+			}
+			git(t, repo, "push", "-q", "origin", "HEAD:main")
+			git(t, repo, "fetch", "-q", "origin")
+			change(t, repo)
+			if err := f.run("pull", f.s.ID); err != nil {
+				t.Fatalf("pull: %v\n%s", err, f.err)
+			}
+			if err := f.run("rm", f.s.ID); err != nil {
+				t.Fatalf("rm = %v", err)
+			}
+		})
+	}
+}
+
 func TestLFSCmdInLoginShells(t *testing.T) {
 	home := t.TempDir()
 	repo := filepath.Join(home, "repo")
@@ -113,6 +145,7 @@ func TestLFSCmdInLoginShells(t *testing.T) {
 	}
 	git(t, home, "init", "-q", repo)
 	git(t, repo, "commit", "-q", "--allow-empty", "-m", "base")
+	base := git(t, repo, "rev-parse", "HEAD")
 	cmd := worktreeCmd(&session.Session{ID: "0101-000000", Workdir: "~/repo"}) + " && " + lfsCmd + ` && lfs git diff-tree -r HEAD "$t" && echo end`
 	for _, shell := range []string{"bash", "zsh", "dash"} {
 		t.Run(shell, func(t *testing.T) {
@@ -125,8 +158,10 @@ func TestLFSCmdInLoginShells(t *testing.T) {
 				out, err := c.Output()
 				return string(out), err
 			}
-			if err := os.RemoveAll(filepath.Join(repo, ".git", "lfs")); err != nil {
-				t.Fatal(err)
+			for _, path := range []string{filepath.Join(".git", "lfs"), "new.bin"} { // left by the shell before
+				if err := os.RemoveAll(filepath.Join(repo, path)); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if out, err := run(cmd); err != nil || out != "end\n" {
 				t.Errorf("without Git LFS = %q, %v", out, err)
@@ -139,6 +174,17 @@ func TestLFSCmdInLoginShells(t *testing.T) {
 			if out, err := run(strings.Replace(cmd, "-r HEAD", "-r missing", 1)); err == nil || strings.Contains(out, "end") {
 				t.Errorf("a failed diff = %q, %v, want an error", out, err)
 			}
+			git(t, repo, "add", "-A")
+			git(t, repo, "commit", "-q", "-m", "add the model")
+			git(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+			git(t, repo, "mv", "it's a model.bin", "weights.bin")
+			putLFS(t, repo, "new.bin", "more weights")
+			want = fmt.Sprintf("Git LFS file %x\nend\n", sha256.Sum256([]byte("more weights")))
+			if out, err := run(cmd); err != nil || out != want {
+				t.Errorf("lfs beside a renamed file = %q, %v, want %q", out, err, want)
+			}
+			git(t, repo, "update-ref", "-d", "refs/remotes/origin/main")
+			git(t, repo, "reset", "-q", "--hard", base)
 		})
 	}
 }

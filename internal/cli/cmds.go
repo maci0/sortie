@@ -643,12 +643,18 @@ var nestedCmd = `nested() { l=$(git -C "$1" -c core.quotePath=false ls-tree -r "
 const nestedPrefix = "submodule "
 
 // lfsCmd defines lfs, which lists the Git LFS files on the machine whose pointers the raw diff printed by
-// command "$@" adds, for rm's check: pull brings only the pointers. It needs worktreeCmd before it in the
-// same shell.
-const lfsCmd = `store=$(git rev-parse --git-common-dir)/lfs/objects; lfs() { [ -d "$store" ] || return 0; l=$("$@") || return 1; ` +
-	`printf '%s\n' "$l" | sed -n 's/^:.* \([0-9a-f]\{40,64\}\) [A-Z]*[0-9]*[[:space:]].*/\1/p' | sort -u | git cat-file --batch | ` +
+// command "$@" adds, for rm's check: pull brings only the pointers. A pointer that a remote branch has, now
+// or in its history, needs no file from the machine: a commit that moves or reverts a file adds it again. If
+// that history cannot be read, the file counts. It needs worktreeCmd before it in the same shell.
+const lfsCmd = `store=$(git rev-parse --git-common-dir)/lfs/objects && stored() { git cat-file --batch | ` +
 	`LC_ALL=C sed -n 's,^oid sha256:\(..\)\(..\)\([0-9a-f]\{60\}\)$,\1/\2/\1\2\3,p' | sort -u | ` +
-	`while IFS= read -r o; do [ ! -e "$store/$o" ] || printf '` + lfsPrefix + `%s\n' "${o##*/}"; done; }`
+	`while IFS= read -r o; do [ ! -e "$store/$o" ] || printf '` + lfsPrefix + `%s\n' "${o##*/}"; done; } && ` +
+	`lfs() { [ -d "$store" ] || return 0; l=$("$@") || return 1; ` +
+	`l=$(printf '%s\n' "$l" | sed -n 's/^:.* \([0-9a-f]\{40,64\}\) [A-Z]*[0-9]*[[:space:]].*/\1/p' | sort -u); ` +
+	`[ -n "$(printf '%s\n' "$l" | stored)" ] || return 0; ` +
+	`l=$({ printf '%s\n\n' "$l"; git rev-list --objects --missing=allow-any --remotes; } | ` +
+	`awk '$0 == "" {pushed = 1; next} pushed {delete added[$1]; next} {added[$1]} END {for (id in added) print id}') || return 1; ` +
+	`printf '%s\n' "$l" | stored; }`
 
 // lfsPrefix starts each line lfsCmd prints. Like nestedPrefix, it is no object ID.
 const lfsPrefix = "Git LFS file "
