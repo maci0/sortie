@@ -14,7 +14,7 @@ func TestLoadRejectsCraftedFields(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
 	cases := map[string]string{
 		"0101-000000": `{"id":"0101-000000","backend":"ssh","transport":"ssh","addr":"-oProxyCommand=touch pwned","user":"-evil","agent":"a;b","branch":"-x","base":"zzz","repo":"../evil","dir":"relative/path","workdir":"relative/../evil"}`,
-		"0102-000000": `{"id":"0102-000000","backend":"ssh","transport":"tailcat","addr":"evil;rm"}`,
+		"0102-000000": `{"id":"0102-000000","backend":"grok","transport":"tailcat","addr":"evil;rm"}`,
 		"0103-000000": `{"id":"0103-000000","backend":"ssh","transport":"ssh","addr":"host:notaport"}`,
 		"0104-000000": `{"id":"0104-000000","backend":"ssh","transport":"ssh","addr":"host:22","user":"-bad"}`,
 		"0105-000000": `{"id":"0105-000000","backend":"ssh","branch":"-x"}`,
@@ -39,6 +39,16 @@ func TestLoadRejectsCraftedFields(t *testing.T) {
 		"0123-000000": `{"id":"0123-000000","backend":"ssh","sortie_version":"` + strings.Repeat("1", 65) + `"}`,
 		"0114-000000": `{"id":"0114-000000","backend":"ssh","gauntlet_version":"v1.0.0\u001b[31m"}`,
 		"0115-000000": `{"id":"0115-000000","backend":"ssh","sortie_version":"v1 0"}`,
+		"0201-000000": `{"id":"0201-000000","backend":"ssh","name":"-x"}`,
+		"0202-000000": `{"id":"0202-000000","backend":"grok","name":"bc-1"}`, // reads as a Grok agent ID
+		"0203-000000": `{"id":"0203-000000","backend":"ssh","labels":["team=\u001b[31mx"]}`,
+		"0204-000000": `{"id":"0204-000000","backend":"ssh","profile":"nope"}`,
+		"0205-000000": `{"id":"0205-000000","backend":"ssh","profile":"custom","profile_name":"a b"}`,
+		"0206-000000": `{"id":"0206-000000","backend":"ssh","profile":"bench","profile_name":"worker"}`,
+		"0207-000000": `{"id":"0207-000000","backend":"ssh","profile":"bench","deploy_key_id":7}`,
+		"0208-000000": `{"id":"0208-000000","backend":"ssh","profile":"bench","repo":"o/r","workdir":"~/.sortie/0208-000000/r"}`,
+		"0209-000000": `{"id":"0209-000000","backend":"ssh","image":"--privileged"}`,
+		"0210-000000": `{"id":"0210-000000","backend":"grok","rendezvous":"evil"}`,
 		"0124-000000": `{"id":"0124-000000","backend":"grok","tmux_dir":"/tmp"}`,
 		"0125-000000": `{"id":"0125-000000","backend":"agy","tmux_dir":"run/user/1000"}`,
 		"0126-000000": `{"id":"0126-000000","backend":"agy","tmux_dir":"/tmp\u001b[31m"}`,

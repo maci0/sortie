@@ -98,13 +98,16 @@ func TestResolveNFDDir(t *testing.T) {
 
 func TestSaveRejectsNonUTF8Dir(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
-	bad := string([]byte{0xff, 0xfe}) + "/repo"
-	s := &Session{ID: NewID(time.Now()), Backend: "ssh", Dir: bad}
-	if err := st.Save(s); err == nil {
-		t.Fatal("Save accepted a non-UTF-8 dir that JSON would corrupt to U+FFFD")
-	}
-	if st.Exists(s.ID) {
-		t.Error("Save wrote a corrupt session file")
+	for field, s := range map[string]*Session{
+		"dir":  {ID: NewID(time.Now()), Backend: "ssh", Dir: "/repo/\xff\xfe"},
+		"args": {ID: NewID(time.Now()), Backend: "ssh", Args: []string{"--prompt", "caf\xe9"}},
+	} {
+		if err := st.Save(s); err == nil || !strings.Contains(err.Error(), field+" is not valid UTF-8") {
+			t.Errorf("Save of a non-UTF-8 %s = %v, want a refusal: JSON would corrupt it to U+FFFD", field, err)
+		}
+		if st.Exists(s.ID) {
+			t.Errorf("Save wrote a session file with a corrupt %s", field)
+		}
 	}
 	ok := &Session{ID: NewID(time.Now()), Backend: "ssh", Dir: "/r café", Branch: "café"}
 	if err := st.Save(ok); err != nil {
