@@ -58,7 +58,9 @@ func probeHealth(ctx context.Context, s *session.Session) (healthResult, error) 
 	}
 
 	result.Check = "workload"
-	cmd := "sh -c " + remote.Quote(healthCommand) + " sh " + qSessionDir(s) + " " + tmuxTarget(s) + " " +
+	// Without the colon tmux finds no pane for an exact session name, and still exits 0.
+	pane := remote.Quote("=sortie-" + s.ID + ":")
+	cmd := "sh -c " + remote.Quote(healthCommand) + " sh " + qSessionDir(s) + " " + pane + " " +
 		remote.Quote(cmp.Or(s.Profile, remote.ProfileGauntlet)) + " " + remote.Quote(s.Image) + " " + remote.Quote("sortie-"+s.ID)
 	raw, err := v.OutputCtx(pctx, cmd)
 	if err == nil {
