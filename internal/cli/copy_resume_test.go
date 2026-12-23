@@ -3,6 +3,9 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -212,7 +215,7 @@ func TestCopyResumeUpload(t *testing.T) {
 	if err := os.Mkdir(stage, 0700); err != nil {
 		t.Fatal(err)
 	}
-	busy := exec.Command("flock", stage, "sh", "-c", "echo locked; read -r line")
+	busy := exec.Command("flock", stage, "sh", "-c", "echo locked; read -r line; exit 0")
 	in, err := busy.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -224,13 +227,26 @@ func TestCopyResumeUpload(t *testing.T) {
 	if err := busy.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer busy.Wait()
 	defer in.Close()
 	if _, err := ready.Read(make([]byte, 1)); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.dispatch(t.Context(), args); err == nil || !strings.Contains(err.Error(), "another copy") {
-		t.Fatalf("resume during another copy: %v", err)
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyTestWrite(t, part, "0", 0600)
+	copyTestWrite(t, filepath.Join(bin, "sleep"), "#!/bin/sh\nprintf 1 >> "+remote.Quote(part)+"\n", 0700)
+	for name, holder := range map[string]string{"hashing": "", "receiving": host, "on another host": host + "-2"} {
+		if holder != "" {
+			copyTestWrite(t, filepath.Join(stage, "receiver"), fmt.Sprintln(holder, busy.Process.Pid), 0600)
+		}
+		if err := a.dispatch(t.Context(), args); err == nil || !strings.Contains(err.Error(), "another copy") {
+			t.Fatalf("resume during another copy (%s): %v", name, err)
+		}
+	}
+	if err := errors.Join(in.Close(), busy.Wait()); err != nil {
+		t.Fatalf("the other copy was ended: %v", err)
 	}
 }
 
@@ -355,5 +371,75 @@ func TestCopyResumeUploadUnderDefaultACL(t *testing.T) {
 	}
 	if info, err := os.Stat(dst); err != nil || info.Mode().Perm() != 0600 {
 		t.Fatalf("upload = %v, %v, want mode 0600", info, err)
+	}
+}
+
+// Until its TCP gives up, a machine takes an upload whose network dropped for a running one.
+func TestCopyResumeUploadAfterNetworkDrop(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires Linux remote tools")
+	}
+	copyTestTool(t, "flock")
+	a, s, _ := streamCmdFixture(t)
+	dir, bin := t.TempDir(), t.TempDir()
+	src, dst := filepath.Join(dir, "source"), filepath.Join(dir, "upload")
+	signal, silent, naps := filepath.Join(dir, "streaming"), filepath.Join(dir, "silent"), filepath.Join(dir, "naps")
+	copyTestWrite(t, src, "0123456789abcdef", 0600)
+	if out, err := exec.Command("mkfifo", silent).CombinedOutput(); err != nil {
+		t.Fatalf("mkfifo: %v: %s", err, out)
+	}
+	head := remote.Quote(copyTestTool(t, "head"))
+	copyTestWrite(t, filepath.Join(bin, "head"), "#!/bin/sh\n"+
+		"test \"$2\" = 16 || exec "+head+" \"$@\"\n"+
+		head+" -c 8; touch "+remote.Quote(signal)+"; exec "+head+" -c 8 < "+remote.Quote(silent)+"\n", 0700)
+	// Skip the wait for progress, but leave the ended upload time to exit.
+	copyTestWrite(t, filepath.Join(bin, "sleep"), "#!/bin/sh\necho >> "+remote.Quote(naps)+
+		"\ntest $(wc -l < "+remote.Quote(naps)+") -le 15 || exec "+remote.Quote(copyTestTool(t, "sleep"))+" \"$@\"\n", 0700)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	server, err := net.Dial("tcp", s.Addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	clients := make(chan net.Conn, 1)
+	go func() {
+		client, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		clients <- client
+		go io.Copy(client, server)
+		io.Copy(server, client)
+	}()
+	knownHosts := filepath.Join(os.Getenv("HOME"), ".ssh", "known_hosts")
+	hosts, err := os.ReadFile(knownHosts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyTestWrite(t, knownHosts, string(hosts)+strings.Replace(string(hosts), s.Addr[strings.LastIndex(s.Addr, ":"):], ln.Addr().String()[strings.LastIndex(ln.Addr().String(), ":"):], 1), 0600)
+	relayed := *s
+	relayed.ID, relayed.Addr = "1207-150001", ln.Addr().String()
+	if err := errors.Join(a.Store.SaveNew(s), a.Store.SaveNew(&relayed)); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- a.dispatch(t.Context(), []string{"cp", "--resume", src, relayed.ID + ":" + dst}) }()
+	waitCopySignal(t, signal, done)
+	(<-clients).Close() // the machine's side stays open
+	if err := <-done; err == nil {
+		t.Fatal("upload finished over a dropped connection")
+	}
+	if err := a.dispatch(t.Context(), []string{"cp", "--resume", src, s.ID + ":" + dst}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "0123456789abcdef" {
+		t.Fatalf("upload = %q, %v", got, err)
 	}
 }
