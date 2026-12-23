@@ -418,6 +418,45 @@ func TestTTLHelpNamesCompletion(t *testing.T) {
 	}
 }
 
+// These options keep a cloud VM like --keep does. Text that names only --keep leaves VMs running unnoticed.
+func TestKeepHelpNamesEveryOptionThatKeeps(t *testing.T) {
+	out, _, err := tryCLI(t, "run --help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	readme, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, lifetime, ok := strings.Cut(string(readme), "etached cloud workload")
+	lifetime, _, _ = strings.Cut(lifetime, "\n")
+	if !ok {
+		t.Fatal("README.md does not say when a detached cloud workload releases its VM")
+	}
+	run := schemaCommands[schemaIndex("run")]
+	i := slices.IndexFunc(run.Args, func(arg schemaArg) bool { return arg.Name == "--keep" })
+	for _, args := range []string{"--timeout=1h", "--publish=8080:80", "--download=out:out", "-d --restart=on-failure", "-d --supervise"} {
+		f, err := parseRunFlags(strings.Fields(args + " bench"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		words := strings.Fields(args)
+		option := words[len(words)-1]
+		if !strings.HasPrefix(option, "--restart") {
+			option, _, _ = strings.Cut(option, "=")
+		}
+		keeps := f.keep || f.managed() // runOne keeps the machine of a managed run
+		for name, text := range map[string]string{"run --help": helpEntry(out, "--keep "), "schema": run.Args[i].Description, "README.md options": helpEntry(string(readme), "--keep ")} {
+			if strings.Contains(text, option) != keeps {
+				t.Errorf("%s keeps the VM: %v, but the %s say %q", option, keeps, name, text)
+			}
+		}
+		if len(f.downloads) == 0 && strings.Contains(lifetime, option) != keeps { // --download needs a foreground run
+			t.Errorf("%s keeps the VM: %v, but README.md says %q", option, keeps, lifetime)
+		}
+	}
+}
+
 func TestCompletionAfterGroupedShorts(t *testing.T) {
 	a := &App{Store: session.Store{Dir: t.TempDir()}}
 	for _, words := range []string{"run -dp 80:80", "run -dl a=b", "run -dp80:80", "run -dit", "run -p 80:80 -p 81:81"} {
