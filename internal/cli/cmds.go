@@ -1660,6 +1660,33 @@ func (k *keySweep) titleIDs(ctx context.Context, gh *github.Client, repo, title 
 	return byTitle[title], nil
 }
 
+// skipKeySweep reports whether s can be forgotten although listing its repository's deploy keys failed
+// with err. GitHub hides the keys from a token without admin rights, which could not have created one
+// either, and from everyone once the repository is deleted. It names the key that may remain. A
+// recorded key was created, so only a repository that is gone too lets it go.
+func (a *App) skipKeySweep(ctx context.Context, gh *github.Client, s *session.Session, err error) bool {
+	if !githubHidden(err) {
+		return false
+	}
+	if s.DeployKeyID != 0 {
+		if _, rerr := gh.RepoPrivate(ctx, s.Repo); !githubHidden(rerr) {
+			return false
+		}
+	}
+	a.writeErrLocked(fmt.Sprintf("==> %s: cannot list the deploy keys of %s (%s); if one is named \"sortie %s\", delete it under Settings > Deploy keys\n",
+		s.ID, s.Repo, textbound.SingleLine(err.Error()), s.ID))
+	return true
+}
+
+// githubHidden reports a 404 or 403 API reply ("GitHub GET PATH: 404 Not Found") that is not a rate limit.
+func githubHidden(err error) bool {
+	if err == nil {
+		return false
+	}
+	_, status, _ := strings.Cut(err.Error(), ": ")
+	return strings.HasPrefix(status, "404 ") || strings.HasPrefix(status, "403 ") && !strings.Contains(strings.ToLower(status), "rate limit")
+}
+
 func (a *App) forgetSession(ctx context.Context, s *session.Session, gh *github.Client, keys *keySweep) error {
 	if err := a.closeBudget(ctx, s); err != nil {
 		return err
@@ -1672,7 +1699,7 @@ func (a *App) forgetSession(ctx context.Context, s *session.Session, gh *github.
 	if s.Gauntlet() && gh != nil {
 		title := "sortie " + s.ID
 		ids, err := keys.titleIDs(ctx, gh, s.Repo, norm.NFC.String(title))
-		if err != nil {
+		if err != nil && !a.skipKeySweep(ctx, gh, s, err) {
 			return fmt.Errorf("deploy key sweep: %w", err)
 		}
 		for _, id := range ids {
@@ -1993,6 +2020,8 @@ func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[str
 	// Hardened -c prefix as in gitrepo.GitCtx: cat-file reads repo config, and a
 	// crafted .git/config must not execute.
 	c := execctx.Command(ctx, "git", append(gitrepo.SafeConfigArgs(), "-C", repoDir, "cat-file", "--batch-check=%(objectname)")...)
+	// A partial clone would fetch a missing object, through the upload-pack command its config names.
+	c.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1")
 	c.Stdin = strings.NewReader(strings.Join(shas, "\n") + "\n")
 	var out bytes.Buffer
 	// One reply line per query bounds the output; overflow fails closed below
@@ -2020,8 +2049,6 @@ func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[str
 	return have
 }
 
-	// A partial clone would fetch a missing object, through the upload-pack command its config names.
-	c.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1")
 // worktreeCmd enters the checkout and sets $t to the tree of everything in it, untracked files included
 // and ignored ones not, through a scratch index so the machine's own index and files stay untouched.
 func worktreeCmd(s *session.Session) string {

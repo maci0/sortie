@@ -11,9 +11,10 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
-	"strings"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -236,7 +237,6 @@ func (a *App) prepare(ctx context.Context, f runFlags) (prepared *launch, err er
 	return l, nil
 }
 
-// checkLocal applies the launch checks that need neither the network nor a write. run --dry-run
 // sessionFiles are the names a Gauntlet run uses in the session directory, where most backends also put
 // the checkout. setup.sh refuses the same names.
 var sessionFiles = []string{
@@ -244,6 +244,7 @@ var sessionFiles = []string{
 	"microagent.toml", "run.log", "running", "exit-code",
 }
 
+// checkLocal applies the launch checks that need neither the network nor a write. run --dry-run
 // applies them too.
 func (l *launch) checkLocal(ctx context.Context) (err error) {
 	f := l.flags
@@ -258,10 +259,10 @@ func (l *launch) checkLocal(ctx context.Context) (err error) {
 		if l.info, err = gitrepo.CheckCtx(ctx); err != nil {
 			return err
 		}
-	} else if gitRef {
 		if name := path.Base(l.info.Repo); f.profile == "" && strings.Contains(l.backend.Workdir(), "{repo}") && slices.Contains(sessionFiles, name) {
 			return fmt.Errorf("cannot check out a repository named %s on %s: sortie uses that name in the session directory", name, f.backend)
 		}
+	} else if gitRef {
 		if l.info.Repo, err = gitRefRepo(ctx); err != nil {
 			return err
 		}
@@ -721,7 +722,7 @@ func (a *App) rollback(op *operationJournal, s *session.Session, l *launch) erro
 	// Same sweep as rm: catches a key whose ID never reached the session file
 	// (kill between POST and Save). Idempotent.
 	if s.Gauntlet() {
-		if _, err := l.gh.DeleteDeployKeysByTitle(ctx, s.Repo, "sortie "+s.ID); err != nil {
+		if _, err := l.gh.DeleteDeployKeysByTitle(ctx, s.Repo, "sortie "+s.ID); err != nil && !a.skipKeySweep(ctx, l.gh, s, err) {
 			errs = append(errs, fmt.Errorf("sweep deploy keys in %s: %w", s.Repo, err))
 		}
 	}
