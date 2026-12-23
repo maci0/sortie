@@ -294,9 +294,14 @@ func trustAgyWorkspace(ctx context.Context, dir string) error {
 	if err != nil {
 		return fmt.Errorf("agy settings %s: marshal: %w", disp, textbound.RedactFSErr(err))
 	}
+	// Write through a symlink (settings kept in a dotfiles directory): the rename below would
+	// replace the link.
+	if path, err = filepath.EvalSymlinks(path); err != nil {
+		return fmt.Errorf("agy settings %s: %w", disp, textbound.RedactFSErr(err))
+	}
 	// Unique temp: a fixed suffix collides on double-launch. Under the trust
 	// lock no live peer owns a temp, so sweep ones a killed launch stranded.
-	textbound.PruneStaleTemps(filepath.Dir(path), ".settings-*", textbound.StaleTempMaxAge)
+	textbound.PruneStaleTemps(filepath.Dir(path), ".settings-*.tmp", textbound.StaleTempMaxAge)
 	f, err := os.CreateTemp(filepath.Dir(path), ".settings-*.tmp")
 	if err != nil {
 		return fmt.Errorf("agy settings %s: temp: %w", disp, textbound.RedactFSErr(err))
