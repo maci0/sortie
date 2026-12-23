@@ -32,6 +32,8 @@ func FuzzDriverOverrides(f *testing.F) {
 		{"filter.lfs.process", "evil-cmd"},
 		{"lfs.extension.evil.clean", "evil-cmd"},
 		{"lfs.CustomTransfer.evil.path", "evil-cmd"},
+		{"remote.evil.vcs", "x/evil"},
+		{"remote.evil.vcs", "hg"},
 		{"filter.evil.required", "true"},
 		{"filter.evil.clean", ""},
 		{"core.fsmonitor", "evil-cmd"},
@@ -86,7 +88,7 @@ func FuzzDriverOverrides(f *testing.F) {
 			if fields[i] != "local" {
 				continue
 			}
-			k, _, ok := strings.Cut(fields[i+1], "\n")
+			k, v, ok := strings.Cut(fields[i+1], "\n")
 			if !ok {
 				k = fields[i+1]
 			}
@@ -113,6 +115,8 @@ func FuzzDriverOverrides(f *testing.F) {
 				neutral = "cat"
 			case isFamily("LFS") && suffix == "path":
 				neutral = "false"
+			case isFamily("REMOTE") && suffix == "vcs" && strings.ContainsAny(v, `/\`):
+				neutral = ""
 			default:
 				continue
 			}

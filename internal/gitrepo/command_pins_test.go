@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -116,6 +117,15 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 			return err
 		}, true},
 		{"lazy fetch on status", plantLazyFetch, status, true},
+		{"remote helper path", func(t *testing.T, dir, bundle, script string) {
+			plantHelper(t, dir, bundle, "x/evil")
+			if err := os.Mkdir(filepath.Join(dir, "git-remote-x"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(script, filepath.Join(dir, "git-remote-x", "evil")); err != nil {
+				t.Fatal(err)
+			}
+		}, status, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, script, sentinel := commandRepo(t)
@@ -163,6 +173,43 @@ func plantLazyFetch(t *testing.T, dir, _, script string) {
 	gitIn(t, dir, "config", "remote.origin.uploadpack", script)
 	if err := os.Remove(filepath.Join(dir, ".git", "objects", head[:2], head[2:])); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// plantHelper is plantLazyFetch with a remote that names a helper instead of an upload-pack command.
+func plantHelper(t *testing.T, dir, bundle, vcs string) {
+	plantLazyFetch(t, dir, bundle, "unused")
+	gitIn(t, dir, "config", "--unset", "remote.origin.uploadpack")
+	gitIn(t, dir, "config", "remote.origin.vcs", vcs)
+}
+
+// A partial clone whose remote uses an installed helper must still fetch its missing objects.
+func TestPartialCloneKeepsInstalledHelper(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the helper is a shell script")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	dir, _, _ := commandRepo(t)
+	plantHelper(t, dir, "", "ok")
+	bin := t.TempDir()
+	helper := `#!/bin/sh
+while read -r line; do
+  case $line in
+    capabilities) printf 'connect\n\n' ;;
+    "connect git-upload-pack") echo; exec git upload-pack "$2" ;;
+    *) exit 1 ;;
+  esac
+done
+`
+	if err := os.WriteFile(filepath.Join(bin, "git-remote-ok"), []byte(helper), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if _, err := GitCtx(t.Context(), "-C", dir, "status", "--porcelain=v2"); err != nil {
+		t.Errorf("status in a partial clone with an installed remote helper: %v", err)
 	}
 }
 

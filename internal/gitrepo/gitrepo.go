@@ -79,7 +79,8 @@ const noLazyFetch = "GIT_NO_LAZY_FETCH=1"
 // (post-index-change) and on any ref update.
 // A partial clone fetches missing objects on any read and runs
 // remote.<name>.uploadpack for a local URL; the repo's value wins over -c, so
-// a repo that names one gets no such fetch.
+// a repo that names one gets no such fetch. The same fetch runs the helper
+// remote.<name>.vcs names.
 // Names come from the repo's config --list under the static prefix
 // (which executes nothing). Git takes any name without a newline or NUL, so
 // none is skipped. A name containing "=" (filter.a=b.clean,
@@ -128,8 +129,8 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		if scope != "local" && scope != "worktree" {
 			continue
 		}
-		// The key ends at the first newline; the value is never parsed.
-		key, _, ok := strings.Cut(keyField, "\n")
+		// The key ends at the first newline.
+		key, value, ok := strings.Cut(keyField, "\n")
 		if !ok {
 			// Valueless key: still a configured driver, so neutralize it.
 			key = keyField
@@ -182,8 +183,15 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 				add(family, name, "enabled", "false")
 			}
 		case isFamily("REMOTE"):
-			if suffix == "uploadpack" {
+			switch suffix {
+			case "uploadpack":
 				lazyFetch = false
+			case "vcs":
+				// git runs git-remote-<value>: a path is a file of the checkout, a bare
+				// name an installed helper.
+				if strings.ContainsAny(value, `/\`) {
+					add(family, name, suffix, "")
+				}
 			}
 		}
 	}
