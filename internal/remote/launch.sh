@@ -40,6 +40,9 @@ if ! cd "$D"; then
   rm -f "$D/running"
   exit 1
 fi
+# Ctrl-C in the attached pane reaches every process there. This shell outlives the profile to record its
+# status and release the VM, and tee -i keeps the profile's last output. Commands get the default action.
+trap : INT
 # The env file is docker --env-file format: KEY=VALUE lines, no quoting, # comments. The launcher
 # validated every key; values are taken verbatim and never put on argv, where secrets would show.
 # Exported in the subshell only, after the command is fixed in the positional parameters (which no
@@ -53,7 +56,7 @@ if [ -n "$IMAGE" ]; then
   docker+=(run)
   if [ -n "${PULL:-}" ]; then docker+=(--pull "$PULL"); fi
   "${docker[@]}" --rm --name "sortie-$ID" --privileged --network host \
-    -v "$D:$D" -w "${WORKDIR:-$D}" "${env_args[@]}" "$IMAGE" "$D/profile" "${ARGS[@]}" 2>&1 | tee -a "$D/run.log"
+    -v "$D:$D" -w "${WORKDIR:-$D}" "${env_args[@]}" "$IMAGE" "$D/profile" "${ARGS[@]}" 2>&1 | tee -ia "$D/run.log"
 else
   (
     cd "${WORKDIR:-$D}" || exit 1
@@ -66,7 +69,7 @@ else
       done < "$D/env"
     fi
     exec "$@"
-  ) 2>&1 | tee -a "$D/run.log"
+  ) 2>&1 | tee -ia "$D/run.log"
 fi
 statuses=("${PIPESTATUS[@]}")
 code=${statuses[0]}

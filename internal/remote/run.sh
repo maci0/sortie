@@ -25,6 +25,9 @@ if ! cd "$WORKDIR"; then
   echo "sortie: cannot enter $WORKDIR" >&2
   exit 1
 fi
+# Ctrl-C in the attached pane reaches every process there. This shell outlives gauntlet to record its
+# status and release the VM. Commands get the default action.
+trap : INT
 # gauntlet sets GIT_SSH_COMMAND=ssh unless already set, which would override the checkout's
 # core.sshCommand (setup.sh's deploy-key command for alias sortie-github) and fail every push.
 if ssh_cmd=$(git config core.sshCommand); then
