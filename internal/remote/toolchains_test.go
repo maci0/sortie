@@ -288,6 +288,8 @@ esac
 		{"lts/*", "v22.11.0", "v24.12.0"},
 		{"lts/jod", "", "v22.21.0"},
 		{"node", "v22.11.0", "v26.2.0"},
+		{"lts/*", "v24.12.0", ""},
+		{"node", "v26.2.0", ""},
 		{"99", "v22.11.0", "none"},
 		{"../22", "v22.11.0", "none"},
 		// nvm skips comments, blank lines, blank space and settings.

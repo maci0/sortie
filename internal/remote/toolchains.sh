@@ -120,6 +120,7 @@ install_node() {
         ($v == "lts/*" and .lts) or ($v | ascii_downcase) == ("lts/\(.lts)" | ascii_downcase)
       ))[0].version // "" | ltrimstr("v")') || return 1
     [ -n "$v" ] || { echo "$1: want a Node version (22 or 22.11.0) or lts/NAME, got: $want" >&2; return 1; }
+    [ "$current" != "v$v" ] || return 0
   fi
   f=node-v$v-linux-x64.tar.xz
   tmp=$(mktemp -d) || return 1
