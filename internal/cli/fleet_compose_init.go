@@ -57,8 +57,15 @@ func (a *App) composeInit(ctx context.Context, args []string) error {
 		return err
 	}
 	if !*noninteractive && !a.json && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd())) {
-		if err := promptComposeInit(os.Stdin, a.Err, name, profile, backend, host); err != nil {
-			return err
+		answered := make(chan error, 1)
+		go func() { answered <- promptComposeInit(os.Stdin, a.Err, name, profile, backend, host) }()
+		select {
+		case err := <-answered:
+			if err != nil {
+				return err
+			}
+		case <-ctx.Done(): // Ctrl-C does not end the read
+			return ctx.Err()
 		}
 		*name = strings.TrimSpace(*name)
 		*profile = strings.TrimSpace(*profile)
