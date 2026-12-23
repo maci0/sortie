@@ -1,19 +1,17 @@
 #!/bin/sh
-# sortie-git-safe: run your own interactive git with sortie's hardened -c
-# prefix, so a crafted .git/config in an untrusted checkout cannot execute
-# code while you inspect it (core.fsmonitor off, pager cat, hooks /dev/null,
-# sshCommand batch-mode ssh, credential helper cleared, protocol.allow=user
-# without ext:: or autocorrection to it, no fetch.bundleURI, diff.external cleared, attributes
-# file /dev/null, git's own signature programs), plus a pin for each key the repo config sets for
-# filter/textconv/merge drivers, Git LFS extensions, transfers and storage, config hooks, aliases, proxy, askpass,
-# saved cookies, editors, rebase instruction formats, diff and merge tools, remote helpers given as a
-# path, signing keys, trailers, archive formats, submodule update commands, help viewers, browsers,
-# web servers, git svn and mail commands.
-# It refuses a repo that sets remote.<name>.uploadpack or receivepack,
-# gc.recentObjectsHook, sendemail.smtpServerOption, include or includeIf, which cannot be pinned, and one
-# that names a proxy or http.curloptResolve address, which would receive the user's login for a server,
-# or with core.worktree a directory other than its own, whose files a checkout would replace.
-# git before 2.31 ignores the pins, so there it refuses every repo that needs one.
+# sortie-git-safe: run your own interactive git with sortie's hardened -c prefix, so a crafted .git/config
+# in an untrusted checkout cannot execute code, replace or delete your other files, or redirect a login.
+# The prefix: core.fsmonitor off, pager cat, hooks /dev/null, sshCommand batch-mode ssh, credential helper
+# cleared, protocol.allow=user without ext:: or autocorrection to it, fetch.bundleURI and diff.external
+# cleared, attributes file /dev/null, git's own signature programs.
+# It adds a pin for each key the repo config sets for filter/textconv/merge drivers, Git LFS extensions,
+# transfers and storage, config hooks, aliases, core.gitProxy, askpass, saved cookies, editors, rebase
+# instruction formats, diff and merge tools, remote helpers and patch suffixes given as a path, signing
+# keys, trailers, archive formats, submodule update commands, help viewers, browsers, web servers, git svn
+# and mail commands. git before 2.31 ignores these pins, so there it refuses a repo that needs one.
+# It also refuses a repo that sets remote.<name>.uploadpack or receivepack, gc.recentObjectsHook,
+# sendemail.smtpServerOption, include or includeIf, which cannot be pinned; a proxy or http.curloptResolve,
+# an address that would receive the user's login for a server; or core.worktree to a directory outside it.
 # internal/gitrepo applies the static prefix and driver pins to the tool's own
 # git calls. Submodule configs are not read: status, diff, log and show compare
 # only a submodule's commit, and fetch and pull skip submodules. Overriding that
@@ -152,8 +150,9 @@ while IFS= read -r line; do
     gpg.ssh.defaultkeycommand | trailer.*.cmd | trailer.*.command) v="true" ;;
     man.*.cmd | man.*.path) v="man" ;;
     browser.*.path) v="" ;;
-    sendemail.smtpserver | sendemail.*.smtpserver | remote.*.vcs | diff.tool | diff.guitool | merge.tool | merge.guitool)
-      # A path is a program to run, anything else a host or the name of an installed helper or tool.
+    sendemail.smtpserver | sendemail.*.smtpserver | remote.*.vcs | diff.tool | diff.guitool | merge.tool | merge.guitool | format.suffix)
+      # A path is a program to run or, as a suffix, a file that format-patch overwrites. Anything else is a
+      # host, the name of an installed helper or tool, or a plain suffix.
       v=$(repo_config "$k" "$@")
       case $v in */* | *\\*) v="" ;; *) continue ;; esac
       ;;

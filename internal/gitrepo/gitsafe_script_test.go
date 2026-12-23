@@ -373,6 +373,8 @@ func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
 		{"foo.lfs.CustomTransfer.evil.path.bar", "/bin/evil", "false"}, // Git LFS before 3.8.1 takes this one too
 		{"lfs.CustomTransfer.evil.args", "; /bin/evil", ""},
 		{"fetch.bundleURI", "http://127.0.0.1:1/b", ""},
+		{"format.suffix", ".txt", ".txt"},
+		{"format.suffix", "/../../.zshenv", ""}, // format-patch overwrites the file
 		{"http.proxy", "", ""},
 		{"lfs.storage", "/home/user", ""}, // Git LFS deletes old files in its tmp
 	} {
