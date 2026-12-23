@@ -241,7 +241,7 @@ func packTree(ctx context.Context, w io.Writer, src string, recursive, dated boo
 		if err = tw.WriteHeader(h); err != nil {
 			return errors.Join(err, f.Close())
 		}
-		_, err = io.Copy(tw, ctxReader{ctx, io.LimitReader(f, st.Size())})
+		_, err = io.Copy(tw, io.LimitReader(ctxReader{ctx, f}, st.Size()))
 		return errors.Join(err, f.Close())
 	})
 	return errors.Join(err, tw.Close())
