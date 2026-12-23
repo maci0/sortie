@@ -240,6 +240,17 @@ esac
 		{"node", "v22.11.0", "v26.2.0"},
 		{"99", "v22.11.0", "none"},
 		{"../22", "v22.11.0", "none"},
+		// nvm skips comments, blank lines, blank space and settings.
+		{"# latest lts version\r\n\r\nlts/*\r", "v22.11.0", "v24.12.0"},
+		{"22.11.0 # as in CI", "v22.11.0", ""},
+		{"  v22\t", "v22.11.0", ""},
+		{"NVM_NODEJS_ORG_MIRROR=https://example.com\n22.1.0", "v22.11.0", "v22.1.0"},
+		// setup-node and fnm take these too.
+		{"22.x", "v22.11.0", ""},
+		{"v24.x.x", "v22.11.0", "v24.12.0"},
+		{"latest", "v22.11.0", "v26.2.0"},
+		{"lts-latest", "v22.11.0", "v24.12.0"},
+		{"lts-jod", "", "v22.21.0"},
 	} {
 		stubs := map[string]string{"curl": curl}
 		if tc.node != "" {
