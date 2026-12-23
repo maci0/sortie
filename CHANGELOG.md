@@ -10,7 +10,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - Security: local `git` calls no longer send a `~/.netrc` login to a proxy a crafted repository names or through a bundle URI, or run its upload-pack command on git before 2.39.4.
 - Security: local `git` calls ignore the Git LFS storage directory a repository names. Git LFS deleted old files in its `tmp`.
 - Security: local `git` calls no longer run a Git LFS extension hidden in another config key, which Git LFS before 3.8.1 reads.
-- Security: on Windows, local `git` calls no longer run a repository's Git LFS extension when its config sets `core.unsetenvvars`, which hid sortie's settings from Git LFS.
+- Security: on Windows, local `git` calls and `scripts/sortie-git-safe.sh` no longer run a repository's Git LFS extension when its config sets `core.unsetenvvars`, which hid sortie's settings from Git LFS.
 - Security: a repository that names a command in a config section with `=` is refused on git before 2.31, which ignores the variables that turn it off.
 - Security: keep the password of a proxy set in `HTTPS_PROXY` out of the output of cloud launches and connections.
 - Security: `scripts/sortie-git-safe.sh` also pins diff and merge tools given as a path, merge tool layouts, rebase instruction formats, `git instaweb` and `git svn` settings. It refuses a repository that sets `sendemail.smtpServerOption` or `include.path`.
@@ -18,6 +18,9 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - Security: `scripts/sortie-git-safe.sh` refuses a repository whose `core.worktree` is outside it, where git replaced files, and ignores a `format.suffix` that is a path.
 - Security: `scripts/sortie-git-safe.sh` no longer runs a command from a repository's Git LFS transfer arguments, ignores `lfs.storage`, where Git LFS deleted old files, and turns off Git LFS settings hidden in other keys, which Git LFS before 3.8.1 reads.
 - Security: with git before 2.31, `scripts/sortie-git-safe.sh` refuses every repository whose config it has to override.
+- Security: `scripts/sortie-git-safe.sh` refuses a repository that names a mail server or how git reaches it, which received your login from `git send-email` and `git imap-send`. Set your own in `~/.gitconfig`.
+- Security: `scripts/sortie-git-safe.sh` keeps `credential.sanitizePrompt` on when a repository turns it off.
+- Security: the `ghrunner` profile keeps the runner token off the command line, which every user of the machine could read.
 - `stop` and `restart` keep the VM of a cloud session started without `--keep`. A profile that ended quickly could request the VM's release first, and its files were lost.
 - `health` reports a running profile as ready or starting. It reported every one as stopped.
 - A connection lost while a launch waits for a service healthcheck is dialed again. The launch timed out and was rolled back.
@@ -61,6 +64,14 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - `pull` into a partial clone of a private repository uses your own credential helper and SSH command. It failed, or waited for a user name.
 - Launches work in a repository set up with `git lfs install --local`. They failed after a checkout.
 - The check for uncommitted changes reads your own git attributes file. It refused clean trees.
+- `scripts/sortie-git-safe.sh` works after `git lfs install --local` and reads your own git attributes file.
+- A launch, its rollback, `rm` and Compose finish when the reader of their output is gone, such as `tee` after Ctrl-C or `head -1`. A machine kept running, or the Compose project stayed locked.
+- Ctrl-C at a `compose init` prompt ends the command. It waited until the last question was answered.
+- `rm` refuses, and `pull` saves, work that only a tag or another ref outside branches names, such as a landing Gauntlet parked for `--jobs-target`. `rm` deleted it.
+- `rm` and `recover` save the last 256 MiB of a longer run log and say so. They refused it, and `rm` without `--force` never finished.
+- `pull` no longer creates the machine's tags in your repository, where a tag named like a branch won over it.
+- A failed session whose `--timeout` passes while the computer sleeps is kept until its `--ttl`.
+- The supervisor startup entry records `PATH`, so that a monitor restored after a reboot finds `gh` and provider executables. Run `sortie supervisor enable` again.
 
 ## 0.33.0
 
