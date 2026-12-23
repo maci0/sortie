@@ -37,14 +37,18 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - Cloud VMs install Go for a repository that has `go.work` but no `go.mod` at its root.
 - The `docker` profile leaves a running Docker alone. On Debian it could upgrade it from apt.
 - Gauntlet launches treat `minimum_zig_version` as a minimum. A project that names a Zig development build failed setup.
-- A directory upload or build cache restore cancelled while the machine unpacks it no longer leaves a partial tree at the destination.
+- A directory upload or build cache restore cancelled while the machine unpacks it no longer leaves a partial tree at the destination, or part of a large one beside it.
+- Ctrl-C stops `cp`, `sync`, `archive save`, cache transfers and repeated `--download` collections in the middle of a large local file.
+- `cp --resume` keeps a complete download when Ctrl-C comes while it is verified.
+- `job logs -f` returns an error when Nomad ends the stream. It exited 0 with part of the log.
+- `port` and `--publish` carry up to 512 connections at once, not 32, and warn when they refuse one.
 - An upload cut off by cancellation or a lost connection leaves no partial file on the machine. `sync` left one until the machine closed the connection, and a machine whose login shell is zsh, dash or ash kept it.
 - Without `flock` on the machine, a connection lost during `stop` or `restart` no longer blocks later ones when the login shell is zsh or dash.
 - On Windows, Ctrl-Z in `attach`, `ssh` and `exec -t` reaches the machine. It ended the keyboard input until the terminal was closed.
 - `attach`, `ssh` and `exec -t` show colors and full-screen programs in the classic Windows console. It printed the escape sequences as text.
 - `top` works on macOS and BusyBox machines. BusyBox shows CPU time and memory size instead of percentages.
 - One session record that cannot be read, such as one a newer Sortie version wrote, no longer stops `info`, `stats --all`, session name completion, `run --dry-run` or `run --replicas`.
-- The `prune` preview lists eligible sessions even when another session's agent cannot be read.
+- `prune` handles the other sessions beside a record it cannot read, names that record and exits 1. Its preview lists eligible sessions even when another session's agent cannot be read.
 - `run --dry-run`, `run --replicas` and Compose accept an upload inside a directory that an earlier upload of the same worker creates.
 - A `--ttl` or `--timeout` that passes while the computer sleeps applies when it wakes, in detached and foreground runs, `batch wait`, `compose wait` and `wait --timeout`. Before, it ran longer by the time asleep.
 - `rm` refuses when a submodule or nested repository on the machine has work that is not on its remote. It checked only the checkout around it and deleted the work.
