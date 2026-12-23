@@ -100,7 +100,8 @@ while IFS= read -r line; do
     filter.*.clean | filter.*.smudge | diff.*.textconv | interactive.difffilter) v="cat" ;;
     # The user's own Git LFS filter runs these, status included.
     lfs.extension.*.clean | lfs.extension.*.smudge) v="cat" ;;
-    lfs.customtransfer.*.path) v="false" ;;
+    # Git LFS ignores the case of "customtransfer" and reads no other lfs key ending in path.
+    lfs.*.path) v="false" ;;
     filter.*.process | diff.*.command | merge.*.driver) v="" ;;
     alias.* | core.askpass | difftool.*.path | mergetool.*.path) v="" ;;
     difftool.*.cmd | mergetool.*.cmd) v="false" ;;

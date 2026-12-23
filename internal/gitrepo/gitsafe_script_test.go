@@ -368,6 +368,7 @@ func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
 		{"svn.configDir", "/evil", ""},
 		{"lfs.extension.e vil.smudge", "/bin/evil", "cat"},
 		{"lfs.customtransfer.evil.path", "/bin/evil", "false"},
+		{"lfs.CustomTransfer.evil.path", "/bin/evil", "false"},
 	} {
 		gitIn(t, dir, "config", tc.key, tc.value)
 		out, err := exec.Command("sh", script, "-C", dir, "config", "--get", tc.key).CombinedOutput()
