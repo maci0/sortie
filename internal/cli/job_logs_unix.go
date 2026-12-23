@@ -29,6 +29,10 @@ func (a *App) jobLogs(ctx context.Context, args []string) error {
 	}
 	defer body.Close()
 	_, err = io.Copy(a.Out, body)
+	if err == nil && opts.follow && ctx.Err() == nil {
+		// Nomad follows a finished task, too, and reports no error when it loses the worker.
+		return errors.New("Nomad ended the log stream: its server stopped or lost the worker; run the command again to read the log from the start")
+	}
 	return err
 }
 
