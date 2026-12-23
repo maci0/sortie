@@ -264,8 +264,7 @@ func (c *Client) WaitWith(ctx context.Context, poll func(context.Context) (strin
 			// HTTP-date a year out), and sleeping it whole could hide an
 			// address that arrived meanwhile until the deadline, misreported
 			// as a timeout.
-			var se *pollStatusError
-			if errors.As(err, &se) {
+			if se, ok := errors.AsType[*pollStatusError](err); ok {
 				wait = max(wait, min(se.RetryAfter, maxRetryAfter))
 				if se.Code == http.StatusTooManyRequests {
 					// Each refused poll counts toward a ban of the IP address, which blocks every launch.

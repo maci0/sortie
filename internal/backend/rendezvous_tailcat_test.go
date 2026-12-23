@@ -17,6 +17,8 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
+const bootTestKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
 var (
 	testListener = "tcLISTENER_-" + strings.Repeat("A", 40)
 	testVMAddr   = "tcVM_-" + strings.Repeat("B", 40)
