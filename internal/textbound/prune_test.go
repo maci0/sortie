@@ -36,7 +36,7 @@ func TestPruneStaleTempsRemovesOldMatchingOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	link := filepath.Join(dir, "sortie-link.bundle")
-	if err := os.Symlink(old, link); err != nil {
+	if err := os.Symlink(other, link); err != nil {
 		t.Fatal(err)
 	}
 	PruneStaleTemps(dir, "sortie-*.bundle", time.Hour)
