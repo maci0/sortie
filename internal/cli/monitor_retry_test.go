@@ -36,29 +36,33 @@ func keptWorkload(t *testing.T) *fixture {
 
 func TestMonitorHoldsTimedOutSessionUntilTTL(t *testing.T) {
 	f := keptWorkload(t)
-	expires := time.Now().Add(3 * time.Second)
-	plan := monitorPlan{Created: f.s.Created, Deadline: time.Now(), Remove: true, Expires: expires}
 	path := filepath.Join(f.app.Store.Dir, "supervisor", f.s.ID)
-	if err := writeMonitorJSON(path, plan); err != nil {
-		t.Fatal(err)
+	matches := func() bool { _, err := os.Stat(path); return err == nil }
+	monitor := func(ctx context.Context, ttl time.Duration) (int, time.Time) {
+		t.Helper()
+		expires := time.Now().Add(ttl)
+		plan := monitorPlan{Created: f.s.Created, Deadline: time.Now(), Remove: true, Expires: expires}
+		if err := writeMonitorJSON(path, plan); err != nil {
+			t.Fatal(err)
+		}
+		return runMonitor(ctx, f.app, f.s.ID, path, plan, matches), expires
 	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 	held := false
 	f.app.Sleep = func(ctx context.Context, _ time.Duration) error {
-		if _, err := os.Stat(filepath.Join(f.srv.Home, "stopped")); err == nil && f.app.Store.Exists(f.s.ID) {
-			held = true
-		}
-		<-ctx.Done()
+		_, err := os.Stat(filepath.Join(f.srv.Home, "stopped"))
+		held = err == nil && f.app.Store.Exists(f.s.ID)
+		cancel()
 		return ctx.Err()
 	}
-	matches := func() bool { _, err := os.Stat(path); return err == nil }
-	if status := runMonitor(t.Context(), f.app, f.s.ID, path, plan, matches); status != 0 || matches() {
-		t.Fatalf("monitor = %d, pending = %v", status, matches())
+	if status, _ := monitor(ctx, time.Hour); status == 0 || !matches() || !held {
+		t.Fatalf("monitor = %d, pending = %v, stopped and held = %v", status, matches(), held)
 	}
-	if !held {
-		t.Error("timed-out session was not stopped and held")
-	}
-	if time.Now().Before(expires) || f.app.Store.Exists(f.s.ID) {
-		t.Error("session not removed at its TTL")
+	// The TTL can pass at any point here, even before the first stop.
+	f.app.Sleep = func(ctx context.Context, _ time.Duration) error { <-ctx.Done(); return ctx.Err() }
+	if status, expires := monitor(t.Context(), 100*time.Millisecond); status != 0 || matches() || time.Now().Before(expires) || f.app.Store.Exists(f.s.ID) {
+		t.Fatalf("monitor = %d, pending = %v, session not removed at its TTL", status, matches())
 	}
 }
 

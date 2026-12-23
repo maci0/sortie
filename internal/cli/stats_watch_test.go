@@ -108,7 +108,7 @@ func TestStatsWatchCancelDuringProbe(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	done := make(chan struct{})
 	defer close(done)
@@ -116,15 +116,12 @@ func TestStatsWatchCancelDuringProbe(t *testing.T) {
 		conn, err := listener.Accept()
 		if err == nil {
 			defer conn.Close()
-			_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			_ = conn.SetReadDeadline(time.Now().Add(time.Minute))
 			if _, err = conn.Read(make([]byte, 1)); err != nil {
 				return
 			}
 			cancel()
-			select {
-			case <-done:
-			case <-time.After(10 * time.Second):
-			}
+			<-done
 		}
 	}()
 	var out bytes.Buffer
@@ -133,9 +130,9 @@ func TestStatsWatchCancelDuringProbe(t *testing.T) {
 		return []*session.Session{{ID: "1207-150000", Addr: listener.Addr().String(), Transport: session.TransportSSH, User: "tester",
 			HostKey: hostKey}}, nil
 	}
-	start := time.Now()
+	start := time.Now() // an ignored cancellation lasts until the 45 s dial limit
 	err = a.watchStats(ctx, targets, func() (int, int, error) { return 80, 3, nil })
-	if time.Since(start) >= 5*time.Second || !errors.Is(err, context.Canceled) || !strings.HasSuffix(out.String(), statsLeaveScreen) ||
+	if time.Since(start) >= 30*time.Second || !errors.Is(err, context.Canceled) || !strings.HasSuffix(out.String(), statsLeaveScreen) ||
 		strings.Contains(out.String(), "unavailable") {
 		t.Fatalf("watch cancellation: %q, %v", &out, err)
 	}

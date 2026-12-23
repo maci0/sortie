@@ -86,9 +86,9 @@ func TestConcurrentStartsDuringProbe(t *testing.T) {
 	if err := syscall.Flock(int(probe.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
 		t.Fatal(err)
 	}
-	// The stub monitor keeps the inherited lock until the test ends it, for at most 10 s.
+	// The stub monitor keeps the inherited lock until the test ends it, for about a minute at most.
 	stub := filepath.Join(dir, "monitor")
-	script := "#!/bin/sh\ni=0\nwhile [ $i -lt 1000 ] && [ ! -e \"$SORTIE_TEST_MONITOR_END\" ]; do sleep 0.01; i=$((i+1)); done\n"
+	script := "#!/bin/sh\ni=0\nwhile [ $i -lt 6000 ] && [ ! -e \"$SORTIE_TEST_MONITOR_END\" ]; do sleep 0.01; i=$((i+1)); done\n"
 	if err := os.WriteFile(stub, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
