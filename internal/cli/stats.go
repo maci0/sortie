@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
 	"github.com/maci0/sortie/internal/vm"
 )
 
@@ -88,7 +89,10 @@ func (a *App) stats(ctx context.Context, args []string) error {
 	for {
 		sessions, err := a.Store.List()
 		if err != nil {
-			return err
+			if len(sessions) == 0 {
+				return err
+			}
+			a.writeErrLocked(unreadable(err) + "\n")
 		}
 		if len(sessions) == 0 {
 			a.note("no sessions")
@@ -119,6 +123,11 @@ func (a *App) stats(ctx context.Context, args []string) error {
 			return err
 		}
 	}
+}
+
+// unreadable words the error of a session list that lacks the records it names, as ls does.
+func unreadable(err error) string {
+	return "warning: " + textbound.SingleLine(textbound.RedactHome(err.Error()))
 }
 
 func statsRound(ctx context.Context, sessions []*session.Session, report func(id, raw string, sampleErr error) error) (err error) {

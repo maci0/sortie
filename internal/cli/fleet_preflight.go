@@ -21,7 +21,12 @@ func (a *App) preflightFleet(ctx context.Context, jobs []job, dry bool) error {
 	if !dry {
 		all, err := a.Store.List()
 		if err != nil {
-			return err
+			// A record List cannot read may hold a wanted name. Unnamed launches only need a usable store.
+			_, dirErr := os.ReadDir(a.Store.Dir)
+			if dirErr != nil || slices.ContainsFunc(jobs, func(j job) bool { return j.run.name != "" }) {
+				return err
+			}
+			a.writeErrLocked(unreadable(err) + "\n")
 		}
 		for _, s := range all {
 			names[s.Name] = true

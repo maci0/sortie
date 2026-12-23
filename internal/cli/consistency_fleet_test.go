@@ -306,3 +306,41 @@ func TestFleetHelpAndSchema(t *testing.T) {
 		}
 	}
 }
+
+// SaveNew accepts a launch beside a record it cannot read, so an unnamed preview or fleet goes on, too. A wanted
+// name may be the one in that record.
+func TestRunBesideUnreadableRecord(t *testing.T) {
+	const newer = "1207-155554"
+	a, _, out := streamCmdFixture(t)
+	t.Chdir(t.TempDir())
+	stderr := &bytes.Buffer{}
+	a.Err = stderr
+	writeNewerRecord(t, a.Store, newer)
+	const ssh = "run --backend ssh --host 127.0.0.1:1 "
+	for _, tc := range []struct{ args, out string }{
+		{"--dry-run bench", "would run ssh bench\n"},
+		{"--dry-run -d --replicas 2 bench", "replica-1\twould run ssh bench\nreplica-2\twould run ssh bench\n"},
+	} {
+		out.Reset()
+		stderr.Reset()
+		if err := a.dispatch(t.Context(), strings.Fields(ssh+tc.args)); err != nil || out.String() != tc.out {
+			t.Errorf("%s: %q, %v", tc.args, out, err)
+		}
+		if got := stderr.String(); !strings.HasPrefix(got, "warning: session "+newer) || strings.Count(got, "\n") != 1 {
+			t.Errorf("%s warned %q, want one line that names %s", tc.args, got, newer)
+		}
+	}
+	jobs := []job{{run: runFlags{backend: "ssh", host: "127.0.0.1:1", profile: "bench"}}, {run: runFlags{backend: "ssh", host: "127.0.0.1:1", profile: "bench"}}}
+	if _, err := a.prepareFleet(t.Context(), jobs, false); err != nil {
+		t.Errorf("unnamed replicas: %v", err)
+	}
+	for _, args := range []string{"--dry-run --name worker bench", "--dry-run -d --name worker --replicas 2 bench"} {
+		if err := a.dispatch(t.Context(), strings.Fields(ssh+args)); err == nil || !strings.Contains(err.Error(), newer) {
+			t.Errorf("%s: %v", args, err)
+		}
+	}
+	a.Store.Dir = filepath.Join(a.Store.Dir, newer+".json") // no directory
+	if err := a.dispatch(t.Context(), strings.Fields(ssh+"--dry-run bench")); err == nil || !strings.Contains(err.Error(), "session store") {
+		t.Errorf("preview without a usable store: %v", err)
+	}
+}
