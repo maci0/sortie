@@ -1100,10 +1100,10 @@ func uploadTempPath(path string) (string, error) {
 }
 
 // sha256Cmd hashes a remote file with GNU sha256sum (Linux) or, where absent, BSD
-// shasum -a 256 (stock macOS, which has no sha256sum).
+// shasum -a 256 (stock macOS, which has no sha256sum). It reads stdin: given a name holding a
+// backslash, both put one before the digest.
 func sha256Cmd(path string) string {
-	q := remote.Path(path)
-	return "if command -v sha256sum >/dev/null; then sha256sum " + q + "; else shasum -a 256 " + q + "; fi"
+	return "if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi < " + remote.Path(path)
 }
 
 // UploadVerifiedCtx uploads a local file and checks its SHA-256 on the machine, bounded by ctx.
