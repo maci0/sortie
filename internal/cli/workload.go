@@ -1,16 +1,22 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
+	"maps"
+	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
 
+	"github.com/maci0/sortie/internal/github"
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
@@ -244,7 +250,7 @@ func (a *App) finishRun(ctx context.Context, s *session.Session, f runFlags) err
 		defer v.Close()
 		_ = v.RunCtx(ctx, "touch "+qSessionDir(s)+"/.collecting", nil, nil, nil) // confirmSameRun fails without it
 		for _, t := range f.downloads {
-			if err = copyPath(ctx, v, t, true, true); err != nil {
+			if err = collect(ctx, v, t, f.downloads); err != nil {
 				return fmt.Errorf("download failed, kept session %s: %w", s.ID, err)
 			}
 		}
@@ -261,6 +267,66 @@ func (a *App) finishRun(ctx context.Context, s *session.Session, f runFlags) err
 		}
 	}
 	return code
+}
+
+// collect downloads t, one of all. A collection that failed or was interrupted leaves its finished copies
+// behind, so an existing destination passes if its files equal those on the machine. It is never replaced.
+func collect(ctx context.Context, v *vm.VM, t transfer, all []transfer) error {
+	local := filepath.Clean(t.local)
+	if _, err := os.Lstat(local); err != nil { // copyPath reports any error but a missing file
+		return copyPath(ctx, v, t, true, true)
+	}
+	tmp, err := os.MkdirTemp(filepath.Dir(local), ".sortie-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	fresh := filepath.Join(tmp, "data")
+	if err := copyPath(ctx, v, transfer{local: fresh, remote: t.remote}, true, true); err != nil {
+		return err
+	}
+	want, err := fileSums(ctx, fresh, nil)
+	if err != nil {
+		return err
+	}
+	have, err := fileSums(ctx, local, all)
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(have, want) {
+		return fmt.Errorf("%s already exists and differs from the results on the machine; the destination must be new", textbound.DisplayPath(local))
+	}
+	return nil
+}
+
+// fileSums hashes every file under root by its relative path, except other downloads placed inside root.
+func fileSums(ctx context.Context, root string, all []transfer) (map[string]string, error) {
+	sums := map[string]string{}
+	err := filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
+		if err = cmp.Or(err, ctx.Err()); err != nil {
+			return err
+		}
+		if p != root && slices.ContainsFunc(all, func(t transfer) bool { return filepath.Clean(t.local) == p }) {
+			if e.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if e.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		if e.Type().IsRegular() { // the machine sends no other type, so one never matches
+			sums[rel], err = github.FileSHA256(p)
+			return err
+		}
+		sums[rel] = ""
+		return nil
+	})
+	return sums, err
 }
 
 func (a *App) workFiles(ctx context.Context, op string, args []string) error {

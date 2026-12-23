@@ -37,7 +37,7 @@ sortie compose --dry-run down
 sortie compose --yes down
 ```
 
-For declared downloads, `down` requires a successful collection record and verifies the output tree, including nested file contents. If a session may have restarted during collection, `compose wait` fails and records nothing. Move the local copies aside and run it again.
+For declared downloads, `down` requires a successful collection record and verifies the output tree, including nested file contents. If a session may have restarted during collection, `compose wait` fails and records nothing. After any failed collection, run it again: it keeps local copies whose files match the machine, downloads the missing ones and never replaces a different file. Move that one aside first.
 
 ### Use a custom Sortiefile
 

@@ -524,7 +524,7 @@ func (a *App) executeJob(ctx context.Context, j job, op string, args []string) e
 		return a.remove(ctx, []string{s.ID})
 	case "wait":
 		if len(j.downloads) > 0 && a.checkCollection(ctx, s, j.downloads) == nil {
-			j.downloads = nil // collected by an earlier wait, and a copy never replaces its destination
+			j.downloads = nil // collected by an earlier wait
 		}
 		err := a.finishRun(ctx, s, runFlags{timeout: j.run.timeout, downloads: j.downloads})
 		if _, ok := errors.AsType[exitCode](err); ok && len(j.downloads) > 0 {
@@ -608,7 +608,7 @@ func confirmSameRun(ctx context.Context, s *session.Session) error {
 		err = v.RunCtx(ctx, "cd "+qSessionDir(s)+" && [ -f exit-code ] && [ -f .collecting ] && ! [ exit-code -nt .collecting ]", nil, nil, nil)
 	}
 	if err != nil {
-		return fmt.Errorf("session %s may have restarted while its results were copied; move the local copies aside and run compose wait again: %w", s.ID, err)
+		return fmt.Errorf("session %s may have restarted while its results were copied; run compose wait again: %w", s.ID, err)
 	}
 	return nil
 }
