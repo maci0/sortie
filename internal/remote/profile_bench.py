@@ -39,6 +39,7 @@ import os
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -578,9 +579,13 @@ def run_geekbench(email: str, key: str) -> dict[str, Any]:
     try:
         with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
             assert proc.stdout is not None
-            for line in proc.stdout:
-                sys.stderr.write(line)
-                lines.append(line)
+            try:
+                for line in proc.stdout:
+                    sys.stderr.write(line)
+                    lines.append(line)
+            except BaseException:  # a signal: leaving the with block waits for Geekbench
+                proc.terminate()
+                raise
     finally:
         if restore is not None and not set_map_count(restore):
             say(f"bench profile: could not restore vm.max_map_count to {restore}; it stays {GEEKBENCH_MIN_MAP_COUNT}")
@@ -655,6 +660,15 @@ def run_step(errors: dict[str, str], name: str, step: Callable[[], Any],
         say(f"{name.upper()}_ERROR {errors[name]}")
 
 
+def stop(signum: int, _frame: object) -> None:
+    """End the run through its cleanup: the 256 MiB sample in /var/tmp, a partial Geekbench install and
+    a raised vm.max_map_count would outlive a plain kill. rm sends TERM, then tmux's HUP: the second
+    must not cut short the cleanup the first began."""
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.SIG_IGN)
+    sys.exit(128 + signum)
+
+
 def main() -> int:
     geekbench_only = sys.argv[1:2] == ["--geekbench-only"]
     scale_name = os.environ.get("BENCH_SCALE") or "full"
@@ -670,6 +684,8 @@ def main() -> int:
     u = os.uname()
     if (u.sysname, u.machine) != ("Linux", "x86_64"):
         fail(f"this machine is {u.sysname} {u.machine}; only Linux x86_64 is supported", 1)
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, stop)
     extra = sys.argv[2:] if geekbench_only else sys.argv[1:]
     if extra:
         say(f"bench profile: ignoring arguments: {' '.join(extra)}")
