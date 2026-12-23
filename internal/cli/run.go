@@ -422,7 +422,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		}
 		s = &session.Session{
 			NomadIP: l.nomadIP, Name: l.flags.name, Labels: l.flags.labels, ID: id, Backend: l.flags.backend, Provider: l.flags.provider, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
-			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Profile: l.flags.profile, Image: l.flags.image, Created: now, Rendezvous: l.flags.rendezvous,
+			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Profile: l.flags.profile, ScriptName: l.flags.profileName, Image: l.flags.image, Created: now, Rendezvous: l.flags.rendezvous,
 			SortieVersion: a.Version, GauntletVersion: l.gauntletTag, MicroagentVersion: l.mTag,
 			CachePaths: l.flags.caches,
 		}
@@ -478,7 +478,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	}
 	var keyPEM []byte
 	if !s.Gauntlet() {
-		a.step("starting a machine on %s for profile %s (session %s)", s.Backend, s.Profile, s.ID)
+		a.step("starting a machine on %s for profile %s (session %s)", s.Backend, s.ProfileName(), s.ID)
 	} else {
 		var keyPub string
 		keyPEM, keyPub, err = newDeployKey(s.ID)

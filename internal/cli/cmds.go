@@ -978,7 +978,7 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 			case "backend":
 				return s.Backend != v
 			case "profile":
-				return s.ProfileName() != v
+				return s.ProfileName() != v && s.Profile != v // custom matches every script
 			case "name":
 				return s.Name != v
 			default:

@@ -2,6 +2,12 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Added
+
+- `profile_name` in a Compose service names a script profile. `ls`, `inspect`, `history` and other output show it instead of `custom`, and `ls -f profile=NAME` selects by it. Older Sortie versions refuse the record of a session that has one.
+
 ## 0.32.0
 
 ### Breaking

@@ -339,7 +339,7 @@ func (a *App) launchProfile(ctx context.Context, v *vm.VM, s *session.Session, l
 	if err := uploadAll(ctx, v, uploads); err != nil {
 		return err
 	}
-	a.step("starting profile %s", s.Profile)
+	a.step("starting profile %s", s.ProfileName())
 	if err := runLaunchCommand(ctx, v, "bash "+remote.Path(d+"/launch.sh"), nil); err != nil {
 		return fmt.Errorf("profile launch on the machine failed: %w", err)
 	}

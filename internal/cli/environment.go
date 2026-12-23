@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/maci0/sortie/internal/remote"
+	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
 	"github.com/maci0/sortie/internal/vm"
 	"golang.org/x/crypto/ssh"
@@ -28,6 +29,7 @@ type ServiceExtras struct {
 	Healthcheck     *serviceCheck
 	Lock            map[string]string
 	ProfileLock     string `yaml:"profile_lock"`
+	ProfileName     string `yaml:"profile_name"`
 }
 
 type serviceCheck struct {
@@ -48,6 +50,17 @@ func (x ServiceExtras) prepareEnvironment(f *runFlags) error {
 		}
 	}
 	f.versions = x.Versions
+	if x.ProfileName != "" {
+		switch {
+		case f.profile != remote.ProfileCustom:
+			return usageErrf("profile_name requires a script path in profile")
+		case !session.ValidName(x.ProfileName):
+			return usageErrf("invalid profile_name (%s)", nameRules)
+		case remote.KnownProfile(x.ProfileName):
+			return usageErrf("profile_name %s is a built-in profile; use another name", x.ProfileName)
+		}
+		f.profileName = x.ProfileName
+	}
 	if x.ProfileLock != "" {
 		if f.profile == "" || f.profile == remote.ProfileShell {
 			return usageErrf("profile_lock requires a script profile")

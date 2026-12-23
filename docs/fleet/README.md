@@ -60,7 +60,7 @@ Each key under `services` names a service. The optional top-level [`pools` and `
 | Service settings | YAML keys |
 | --- | --- |
 | [Machine and connection](../backend/README.md) | `backend`, `host`, `provider`, `connect_attempts` |
-| [Workload](../profiles/README.md) | `profile`, `args`, `image`, `env_file`, `workdir` |
+| [Workload](../profiles/README.md) | `profile`, [`profile_name`](../profiles/custom.md#name-a-script), `args`, `image`, `env_file`, `workdir` |
 | Identity and scale | `labels`, `replicas` |
 | [Transfers](#transfers-and-cleanup) | `upload` and `download` take lists of path mappings as in `run`. With multiple replicas, downloads go into separate subdirectories. |
 | [Environment and readiness](environments.md) | `setup`, `cache`, `versions`, `lock`, `healthcheck` |

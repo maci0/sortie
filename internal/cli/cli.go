@@ -1103,6 +1103,7 @@ type runFlags struct {
 	profile                    string // session.Profile: "" is gauntlet
 	profileLock                string
 	profileFile                string   // local script for the custom profile
+	profileName                string   // session.ScriptName, from a manifest
 	envFile                    string   // local KEY=VALUE file uploaded for gauntlet or a script profile
 	env                        []string // -e names, each set, non-empty and single-line in sortie's environment
 	image                      string   // container image a script profile runs in

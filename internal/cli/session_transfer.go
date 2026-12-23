@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -117,7 +118,7 @@ func (a *App) sessionTransfer(ctx context.Context, args []string) error {
 
 func exportSession(s *session.Session) sessionExport {
 	record := sessionExport{
-		Version: sessionExportVersion, ID: s.ID, Name: s.Name, Backend: s.Backend, Profile: s.ProfileName(),
+		Version: sessionExportVersion, ID: s.ID, Name: s.Name, Backend: s.Backend, Profile: cmp.Or(s.Profile, remote.ProfileGauntlet),
 		Created: s.Created, Repo: s.Repo, Branch: s.Branch, Base: s.Base, Workdir: s.Workdir, Image: s.Image,
 	}
 	if s.Backend == "ssh" && s.Transport == session.TransportSSH && s.Addr != "" {

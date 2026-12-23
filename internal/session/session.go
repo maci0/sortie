@@ -3,6 +3,7 @@ package session
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -48,8 +49,9 @@ type Session struct {
 	Workdir     string    `json:"workdir"` // repo checkout on the VM
 	Args        []string  `json:"args"`    // gauntlet flags as given
 	NomadIP     string    `json:"nomad_ip,omitempty"`
-	Profile     string    `json:"profile,omitempty"` // launch profile (remote.Profiles); empty is gauntlet
-	Image       string    `json:"image,omitempty"`   // container image the profile runs in; empty: on the machine
+	Profile     string    `json:"profile,omitempty"`      // launch profile (remote.Profiles); empty is gauntlet
+	ScriptName  string    `json:"profile_name,omitempty"` // manifest's name for a custom script; ProfileName reports it
+	Image       string    `json:"image,omitempty"`        // container image the profile runs in; empty: on the machine
 	CachePaths  []string  `json:"cache_paths,omitempty"`
 	Keep        bool      `json:"keep,omitempty"`
 	DeployKeyID int64     `json:"deploy_key_id,omitempty"`
@@ -164,6 +166,9 @@ func (s *Session) validate() error {
 	}
 	if s.Profile != "" && (s.Profile == remote.ProfileGauntlet || !remote.KnownProfile(s.Profile)) {
 		return errors.New("unknown profile")
+	}
+	if s.ScriptName != "" && (s.Profile != remote.ProfileCustom || !ValidName(s.ScriptName)) {
+		return errors.New("bad profile name")
 	}
 	if !s.Gauntlet() && (s.Workdir != "" || s.DeployKeyID != 0) {
 		return fmt.Errorf("%s session has checkout or deploy key metadata", s.Profile)
@@ -990,12 +995,13 @@ func validVersion(v string) bool {
 // Gauntlet reports whether the session runs gauntlet on a checkout of its repo: the default profile.
 func (s *Session) Gauntlet() bool { return s.Profile == "" }
 
-// ProfileName returns the launch profile, including the explicit gauntlet default.
+// ProfileName returns the launch profile for display: a custom script's name from its manifest, and
+// gauntlet for the default.
 func (s *Session) ProfileName() string {
 	if s.Gauntlet() {
 		return remote.ProfileGauntlet
 	}
-	return s.Profile
+	return cmp.Or(s.ScriptName, s.Profile)
 }
 
 // Runs reports whether the profile uses remote tmux (all except shell).

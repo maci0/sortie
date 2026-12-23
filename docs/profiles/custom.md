@@ -18,6 +18,19 @@ Sortie uploads the script over SSH and runs it from the session directory in tmu
 
 Pass environment variables with `--env-file=PATH` using literal `NAME=VALUE` lines, or with `-e NAME` to copy `NAME` from your environment. Each input file must be regular, at most 1 MiB, with no final symlink. Use `--image=REF` to run the script in a Docker container with the session directory mounted, privileged mode and host networking.
 
+## Name a script
+
+`sortie ls` shows a script's profile as `custom`. Set `profile_name` in the Compose service to show another name:
+
+```yaml
+services:
+  worker:
+    profile: ./scripts/brute.sh
+    profile_name: brute
+```
+
+The name follows the rules of session names and cannot be that of a built-in profile. It is recorded at launch, so running sessions keep theirs. `sortie ls -f profile=brute` selects by it, and `profile=custom` still matches every script. `sortie session export` records `custom`.
+
 ## Collect files
 
 A relative `artifacts/` directory works with the default session working directory. Choose a new local output directory.

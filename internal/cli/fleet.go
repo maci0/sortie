@@ -378,7 +378,7 @@ func (a *App) runFleet(ctx context.Context, jobs []job, op string, argv []string
 					r.bare = j.single && j.run.name == ""
 					r.Output = op
 					if op == "run" {
-						r.Output = fmt.Sprintf("run %s %s", j.run.backend, cmp.Or(j.run.profile, "gauntlet"))
+						r.Output = fmt.Sprintf("run %s %s", j.run.backend, cmp.Or(j.run.profileName, j.run.profile, "gauntlet"))
 					}
 					continue
 				}
@@ -436,7 +436,7 @@ func (a *App) runFleet(ctx context.Context, jobs []job, op string, argv []string
 
 func fleetTarget(j job, i int) string {
 	if j.single {
-		return cmp.Or(j.run.name, j.run.profile, "gauntlet")
+		return cmp.Or(j.run.name, j.run.profileName, j.run.profile, "gauntlet")
 	}
 	return cmp.Or(j.run.name, j.id, fmt.Sprintf("replica-%d", i+1))
 }

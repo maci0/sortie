@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strconv"
@@ -58,7 +59,7 @@ func probeHealth(ctx context.Context, s *session.Session) (healthResult, error) 
 
 	result.Check = "workload"
 	cmd := "sh -c " + remote.Quote(healthCommand) + " sh " + qSessionDir(s) + " " + tmuxTarget(s) + " " +
-		remote.Quote(result.Profile) + " " + remote.Quote(s.Image) + " " + remote.Quote("sortie-"+s.ID)
+		remote.Quote(cmp.Or(s.Profile, remote.ProfileGauntlet)) + " " + remote.Quote(s.Image) + " " + remote.Quote("sortie-"+s.ID)
 	raw, err := v.OutputCtx(pctx, cmd)
 	if err == nil {
 		result.setState(raw)
