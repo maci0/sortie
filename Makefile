@@ -143,6 +143,9 @@ NULL_BIN := NUL
 else
 NULL_BIN := /dev/null
 endif
+# The developer's own git config stays out of the tests: with commit.gpgSign or an init.templateDir hook
+# their commits fail. git before 2.32 ignores the variable.
+TEST_ENV := TMPDIR=$(TEST_TMP) GIT_CONFIG_GLOBAL=/dev/null
 PKG ?=
 # Empty by default: `make test-one` without PKG fails with guidance instead of
 # running the whole suite (that is `make test`).
@@ -186,7 +189,7 @@ test:
 	@command -v python3 >/dev/null || { echo "make test: python3 not found on PATH; the timing/skip summary runs python3 (see CONTRIBUTING.md Prerequisites), install it and re-run" >&2; exit 1; }
 	mkdir -p $(SCRATCH) $(TEST_TMP)
 	@start=$$(python3 -c 'import time; print(int(time.monotonic()))'); \
-	TMPDIR=$(TEST_TMP) SORTIE_GENERATE_REFERENCE=0 go test -v -count=1 ./... > $(SCRATCH)/test-output.txt 2>&1; ec=$$?; \
+	$(TEST_ENV) SORTIE_GENERATE_REFERENCE=0 go test -v -count=1 ./... > $(SCRATCH)/test-output.txt 2>&1; ec=$$?; \
 	cat $(SCRATCH)/test-output.txt; \
 	echo "--- gate timing ---"; \
 	if [ $$ec -ne 0 ]; then echo "test: $$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - start ))s (FAILED) (go test -v -count=1 ./...)"; else echo "test: $$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - start ))s (go test -v -count=1 ./...)"; fi; \
@@ -202,7 +205,7 @@ test-one:
 	@test -n "$(PKG)" || { echo "make test-one: PKG is required (e.g. make test-one PKG=./internal/ntfy RUN=TestWaitAddress); without it go test would run the whole suite — use 'make test' for that" >&2; exit 1; }
 	@test -n "$(RUN)" || { echo "make test-one: RUN is empty; running all tests in $(PKG) (set RUN=TestName to run one test)"; }
 	mkdir -p $(TEST_TMP)
-	@out=$$(TMPDIR=$(TEST_TMP) go test $(PKG) -run '$(RUN)' -v -count=1 2>&1); ec=$$?; \
+	@out=$$($(TEST_ENV) go test $(PKG) -run '$(RUN)' -v -count=1 2>&1); ec=$$?; \
 	printf '%s\n' "$$out"; \
 	if [ $$ec -eq 0 ] && [ -n "$(RUN)" ] && ! printf '%s\n' "$$out" | grep -qE -- '^(=== RUN|--- (PASS|FAIL|SKIP):) '; then \
 		echo "make test-one: no test matched RUN='$(RUN)' in $(PKG) (go test passed with nothing run); check the test name" >&2; ec=1; \
@@ -220,7 +223,7 @@ race:
 	@command -v gcc >/dev/null 2>&1 || command -v cc >/dev/null 2>&1 || command -v clang >/dev/null 2>&1 || { echo "make race: no C compiler on PATH (gcc/cc/clang); install one (apt install build-essential, or xcode-select --install) and re-run" >&2; exit 1; }
 	mkdir -p $(SCRATCH) $(TEST_TMP)
 	@start=$$(python3 -c 'import time; print(int(time.monotonic()))'); \
-	TMPDIR=$(TEST_TMP) CGO_ENABLED=1 go test -v -race -count=1 ./... > $(SCRATCH)/race-output.txt 2>&1; ec=$$?; \
+	$(TEST_ENV) CGO_ENABLED=1 go test -v -race -count=1 ./... > $(SCRATCH)/race-output.txt 2>&1; ec=$$?; \
 	cat $(SCRATCH)/race-output.txt; \
 	echo "--- gate timing ---"; \
 	if [ $$ec -ne 0 ]; then echo "race: $$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - start ))s (FAILED) (go test -v -race -count=1 ./...)"; else echo "race: $$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - start ))s (go test -v -race -count=1 ./...)"; fi; \

@@ -34,7 +34,7 @@ go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # bare form: no hermet
 TMPDIR=/tmp/sortie-test-tmp go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # …with TMPDIR outside the tree, like make
 ```
 
-The bare `go test` form works on Linux/macOS (default `TMPDIR` is already outside the tree) but is **not** equivalent to `make test-one`: it builds without the tailcat `ts_omit_*` tags, `-mod=readonly` and the pinned proxy/sumdb, and reuses cached results (no `-count=1`), so a bare pass can fail in CI and vice versa. Use `make test-one` when a result must match CI. It, `make test` and `make race` pass `-count=1`, so a cached pass cannot hide a failure or race between runs.
+The bare `go test` form works on Linux/macOS (default `TMPDIR` is already outside the tree) but is **not** equivalent to `make test-one`: it builds without the tailcat `ts_omit_*` tags, `-mod=readonly` and the pinned proxy/sumdb, reads your own `~/.gitconfig` (`commit.gpgSign` or a hook from `init.templateDir` fails tests), and reuses cached results (no `-count=1`), so a bare pass can fail in CI and vice versa. Use `make test-one` when a result must match CI. It, `make test` and `make race` pass `-count=1`, so a cached pass cannot hide a failure or race between runs.
 
 `PKG` is required: without it `make test-one` fails with guidance instead of running the whole suite (use `make test`). `RUN` is a Go test regexp; omit it for the whole package. A `RUN` matching no test fails the target instead of passing with nothing run; check the name.
 
