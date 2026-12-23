@@ -311,6 +311,24 @@ func TestCheckUpstreamOnOtherRemote(t *testing.T) {
 	}
 }
 
+// A branch started from origin/main tracks it, so its commits stay ahead of the upstream after a
+// push to a branch of its own name. The machine clones that branch: only it decides.
+func TestCheckBranchTrackingMain(t *testing.T) {
+	local := newRepo(t, "", "clean")
+	gitRun(t, local, "checkout", "-q", "-b", "feature", "--track", "origin/main")
+	gitRun(t, local, "commit", "-q", "--allow-empty", "-m", "work")
+	gitRun(t, local, "push", "-q", "origin", "feature")
+	gitRun(t, local, "remote", "set-url", "origin", "git@github.com:maci0/zos.git")
+	inRepo(t, local)
+	if info, err := CheckCtx(t.Context()); err != nil || info.Branch != "feature" {
+		t.Errorf("pushed branch: %+v, %v", info, err)
+	}
+	gitRun(t, local, "commit", "-q", "--allow-empty", "-m", "local only")
+	if _, err := CheckCtx(t.Context()); err == nil || !strings.Contains(err.Error(), "origin lacks") {
+		t.Errorf("commit missing on origin: %v", err)
+	}
+}
+
 // CheckCtx reads branch state from one porcelain v2 status; a user's
 // status.aheadBehind=false must not hide an unpushed branch.
 func TestCheckAheadBehindConfig(t *testing.T) {

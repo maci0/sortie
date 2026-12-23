@@ -522,7 +522,9 @@ func CheckCtx(ctx context.Context) (Info, error) {
 	if !st.upstreamRef {
 		return r, fmt.Errorf("branch %s has no upstream; push it first", r.Branch)
 	}
-	if st.ahead > 0 {
+	// The machine clones origin's branch of this name, so another upstream proves nothing either way.
+	ownUpstream := st.upstream == "origin/"+r.Branch
+	if ownUpstream && st.ahead > 0 {
 		return r, fmt.Errorf("branch %s has unpushed commits; the VM clones the remote, push first", r.Branch)
 	}
 	origin, err := GitCtx(ctx, "-C", top, "remote", "get-url", "origin")
@@ -534,8 +536,7 @@ func CheckCtx(ctx context.Context) (Info, error) {
 		return r, errors.New("origin is not a GitHub repo")
 	}
 	r.Repo = repo
-	// The machine clones origin, so an upstream on another remote or branch proves nothing.
-	if st.upstream != "origin/"+r.Branch {
+	if !ownUpstream {
 		n, err := GitCtx(ctx, "-C", top, "rev-list", "--count", "refs/remotes/origin/"+r.Branch+"..HEAD")
 		if err != nil {
 			return r, fmt.Errorf("branch %s is not known on origin; push it there first: %w", r.Branch, err)
