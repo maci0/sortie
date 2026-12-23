@@ -148,7 +148,7 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		// family/suffix are lowercased only to dedup.
 		addKey(strings.ToLower(family)+"."+name+"."+suffix, val)
 	}
-	// pinLFS pins the keys that the user's own Git LFS filter acts on: it runs
+	// pinLFS pins the keys that the user's installed Git LFS acts on: it runs
 	// lfs.extension.<name>.clean and smudge, passes
 	// lfs.customtransfer.<name>.path and the unquoted args to a shell
 	// (ignoring the case of "customtransfer"), and deletes the old files in
@@ -240,7 +240,11 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 			case "clean", "smudge":
 				add(family, name, suffix, "cat")
 			case "process":
-				add(family, name, suffix, "")
+				// What git lfs install --local writes. git prefers it to clean and smudge, and
+				// pinned it fails status: the filter is required.
+				if value != "git-lfs filter-process" && value != "git-lfs filter-process --skip" {
+					add(family, name, suffix, "")
+				}
 			}
 		case isFamily("DIFF"):
 			switch suffix {

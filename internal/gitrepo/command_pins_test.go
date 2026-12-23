@@ -573,6 +573,55 @@ func TestRepoProxyGetsNoLogin(t *testing.T) {
 	}
 }
 
+// git lfs install --local writes the filter to the repo's own config. A file with another mtime than the
+// index has, as after a checkout, makes status run it.
+func TestStatusRunsLocalGitLFS(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the filter is a shell script")
+	}
+	dir, script, sentinel := commandRepo(t)
+	bin := t.TempDir()
+	// It answers the handshake of a filter process that can do nothing, so git leaves the content alone.
+	fake := `#!/bin/sh
+touch "$0.ran"
+printf '0016git-filter-server\n000eversion=2\n0000'
+printf '0000'
+cat >/dev/null
+`
+	if err := os.WriteFile(filepath.Join(bin, "git-lfs"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := os.WriteFile(filepath.Join(dir, ".git", "info", "attributes"), []byte("f filter=lfs\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "config", "filter.lfs.clean", "git-lfs clean -- %f")
+	for i, tc := range []struct {
+		process string
+		runs    bool
+	}{{"git-lfs filter-process", true}, {"git-lfs filter-process --skip", true}, {script + "; git-lfs filter-process", false}} {
+		gitIn(t, dir, "config", "filter.lfs.process", tc.process)
+		mtime := time.Unix(1_000_000_000+int64(i), 0) // status recorded the last one
+		if err := os.Chtimes(filepath.Join(dir, "f"), mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+		ran := filepath.Join(bin, "git-lfs.ran")
+		if err := os.RemoveAll(ran); err != nil {
+			t.Fatal(err)
+		}
+		st, err := readStatus(t.Context(), dir)
+		if err != nil || st.dirty {
+			t.Errorf("%s: readStatus = %+v, %v; want a clean tree", tc.process, st, err)
+		}
+		if _, err := os.Stat(ran); (err == nil) != tc.runs {
+			t.Errorf("%s: git-lfs ran = %v, want %v", tc.process, err == nil, tc.runs)
+		}
+		if _, err := os.Stat(sentinel); err == nil {
+			t.Errorf("%s: ran a command named by the repo's config", tc.process)
+		}
+	}
+}
+
 // Sortie's status fetches nothing, so it must not need the content of a file it only reports.
 func TestStatusInPartialCloneNeedsNoContent(t *testing.T) {
 	dir, _, _ := commandRepo(t)

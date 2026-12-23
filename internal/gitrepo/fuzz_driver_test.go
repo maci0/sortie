@@ -33,6 +33,8 @@ func FuzzDriverOverrides(f *testing.F) {
 		{"filter.a=b.clean", "evil-cmd"},
 		{"diff.a.b.c.textconv", "evil-cmd"},
 		{"filter.lfs.process", "evil-cmd"},
+		{"filter.lfs.process", "git-lfs filter-process"},
+		{"filter.lfs.process", "git-lfs filter-process; evil-cmd"},
 		{"lfs.extension.evil.clean", "evil-cmd"},
 		{"lfs.CustomTransfer.evil.path", "evil-cmd"},
 		{"lfs.CustomTransfer.evil.args", "; evil-cmd"},
@@ -162,6 +164,9 @@ func FuzzDriverOverrides(f *testing.F) {
 			case isFamily("FILTER") && (suffix == "clean" || suffix == "smudge"):
 				neutral = "cat"
 			case isFamily("FILTER") && suffix == "process":
+				if v == "git-lfs filter-process" || v == "git-lfs filter-process --skip" {
+					continue
+				}
 				neutral = ""
 			case isFamily("DIFF") && suffix == "textconv":
 				neutral = "cat"
