@@ -37,8 +37,9 @@ func TestResolveExplicitIDSkipsRepoLookup(t *testing.T) {
 }
 
 // Without an id, the repo-top lookup runs under the caller's ctx: cancellation
-// cuts off a hanging stub, falling back to the sole session.
+// cuts off a hanging stub, falling back, outside a repo, to the sole session.
 func TestResolveIDLessHonorsCtx(t *testing.T) {
+	t.Chdir(t.TempDir())
 	st := session.Store{Dir: t.TempDir()}
 	s := &session.Session{ID: "1207-150000", Backend: "ssh", Created: time.Now()}
 	if err := st.Save(s); err != nil {
