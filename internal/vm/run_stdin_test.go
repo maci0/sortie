@@ -3,6 +3,7 @@ package vm
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,5 +27,24 @@ func TestRunCtxUnreadInput(t *testing.T) {
 	err := v.RunCtx(ctx, "echo x", endless{}, writerFunc(func([]byte) (int, error) { return 0, full }), nil)
 	if !errors.Is(err, full) {
 		t.Errorf("failed write with unread input = %v", err)
+	}
+}
+
+// LongOutputCtx keeps the command, which embeds paths, out of its errors.
+func TestRefusedCommandIsNotEchoed(t *testing.T) {
+	conn := serveOnce(t, func(chans <-chan ssh.NewChannel) {
+		for nc := range chans {
+			if _, reqs, err := nc.Accept(); err == nil {
+				ssh.DiscardRequests(reqs)
+			}
+		}
+	})
+	v, err := handshake(t.Context(), conn, "peer", nil, &ssh.ClientConfig{HostKeyCallback: ssh.InsecureIgnoreHostKey()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	if _, err := v.LongOutputCtx(t.Context(), "cat /home/someone/secret"); err == nil || strings.Contains(err.Error(), "someone") {
+		t.Errorf("refused command = %v, want an error without the command", err)
 	}
 }

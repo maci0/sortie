@@ -853,10 +853,24 @@ func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, st
 	return err
 }
 
+var errRefused = errors.New("the machine refused to run the command")
+
+// refused reports whether the machine declined a session, terminal or command. Any other failure of
+// those requests is the connection's. x/crypto/ssh has no type for the last two.
+func refused(err error) bool {
+	if _, ok := errors.AsType[*ssh.OpenChannelError](err); ok {
+		return true
+	}
+	return strings.HasPrefix(err.Error(), "ssh: ") && strings.HasSuffix(err.Error(), " failed")
+}
+
 // runSession runs cmd on s. A command that exits 0 without reading all its input succeeded, as with
 // ssh, although the copy into its closed channel ended in io.EOF.
 func runSession(s *ssh.Session, cmd string) error {
 	if err := s.Start(cmd); err != nil {
+		if refused(err) {
+			return errRefused // err holds cmd, which embeds paths
+		}
 		return err
 	}
 	if err := s.Wait(); err != io.EOF {
@@ -1123,6 +1137,9 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 		if cerr := ctx.Err(); cerr != nil {
 			return errors.Join(err, cerr)
 		}
+		if refused(err) {
+			return err
+		}
 		return fmt.Errorf("%w: %w", ErrLost, err)
 	}
 	defer s.Close()
@@ -1141,10 +1158,10 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 		if cerr := ctx.Err(); cerr != nil {
 			return errors.Join(err, cerr)
 		}
-		if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
-			return fmt.Errorf("%w: %w", ErrLost, err)
+		if refused(err) {
+			return err
 		}
-		return err
+		return fmt.Errorf("%w: %w", ErrLost, err)
 	}
 	old, err := term.MakeRaw(fd)
 	if err != nil {
@@ -1187,6 +1204,8 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 		return nil
 	case errors.As(err, &exit):
 		return exit // remote command ended nonzero; preserve its status for the caller
+	case errors.Is(err, errRefused):
+		return err
 	default:
 		return fmt.Errorf("%w: %w", ErrLost, err)
 	}

@@ -2,6 +2,7 @@ package vm
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -105,5 +106,32 @@ func TestInteractiveExitWithPendingInput(t *testing.T) {
 	})
 	if err := v.Interactive(t.Context(), "shell"); err != nil {
 		t.Fatalf("exit 0 = %v", err)
+	}
+}
+
+// A machine that refuses a request answered it. Only a lost connection may reconnect.
+func TestInteractiveRefusalIsNotLost(t *testing.T) {
+	for _, step := range []string{"session", "pty-req", "exec"} {
+		t.Run(step, func(t *testing.T) {
+			quiet, _ := io.Pipe()
+			onTerminal(t, quiet)
+			v := sessionVM(t, func(nc ssh.NewChannel) {
+				if step == "session" {
+					_ = nc.Reject(ssh.Prohibited, "no sessions")
+					return
+				}
+				_, reqs, err := nc.Accept()
+				if err != nil {
+					return
+				}
+				for req := range reqs {
+					_ = req.Reply(req.Type != step, nil)
+				}
+			})
+			err := v.Interactive(t.Context(), "shell")
+			if err == nil || errors.Is(err, ErrLost) {
+				t.Fatalf("refused %s = %v, want an error other than ErrLost", step, err)
+			}
+		})
 	}
 }
