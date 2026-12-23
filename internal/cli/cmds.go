@@ -499,6 +499,16 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 		if err != nil {
 			closeProbe()
 		}
+		recorded := false
+		if err != nil || st == "gone" {
+			code, known, removed := a.removedExit(s)
+			if removed && !known {
+				return fmt.Errorf("session %s was removed before wait read its exit status", s.ID)
+			}
+			if recorded = known; known {
+				st, err = fmt.Sprintf("exited %d", code), nil
+			}
+		}
 		switch {
 		case err != nil:
 			if !triedResume {
@@ -524,7 +534,9 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 				// could truncate it to success (256 -> 0).
 				return fmt.Errorf("profile exit status out of range: %d", code)
 			}
-			a.record(s, "exited", &code)
+			if !recorded {
+				a.record(s, "exited", &code)
+			}
 			if emit && a.json {
 				if err := a.emit(struct {
 					ID       string `json:"id"`
@@ -552,6 +564,22 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 			return err
 		}
 	}
+}
+
+// removedExit looks for the end of a run whose machine no longer shows it: a monitor with a TTL removes the
+// session as soon as it recorded the exit status, which can fall between two polls. removed reports that s
+// is no longer stored. code is known if s is removed, or being removed, and the local history has it.
+func (a *App) removedExit(s *session.Session) (code int, known, removed bool) {
+	_, err := a.Store.Load(s.ID)
+	removed = errors.As(err, new(session.NotFoundError))
+	if !removed {
+		r, err := readOperation(filepath.Join(a.journalDir(), s.ID+".json"), s.ID)
+		if err != nil || r.Phase != opCleaning && r.Phase != opDrained && r.Phase != opReleased {
+			return 0, false, false
+		}
+	}
+	code, known = a.lastExit(s.ID)
+	return code, known, removed
 }
 
 // dropPulledRefs deletes s's refs/remotes/sortie-ID/* when the machine has nothing past the base:

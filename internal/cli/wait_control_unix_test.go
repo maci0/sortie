@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -101,4 +102,48 @@ func TestRunStateWithoutFlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("after a killed operation", "gone")
+}
+
+// The monitor of a --ttl run records the exit status and removes the session within seconds of its end,
+// which is usually between two polls of wait.
+func TestWaitReadsExitOfRemovedSession(t *testing.T) {
+	const removed = "was removed before wait read its exit status"
+	for _, tc := range []struct {
+		name   string
+		events []string // recorded between the two polls
+		addr   string   // of the machine after them, "" if it still answers
+		want   string
+	}{
+		{"machine answers", []string{"exited"}, "", ""},
+		{"machine gone", []string{"exited"}, "127.0.0.1:1", ""},
+		{"stopped after its end", []string{"exited", "stop"}, "", ""},
+		{"exit of an earlier run", []string{"exited", "restart"}, "", removed},
+		{"never seen to end", nil, "127.0.0.1:1", removed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := keptWorkload(t)
+			waited := *f.s
+			if tc.addr != "" {
+				waited.Addr = tc.addr
+			}
+			polls := 0
+			f.app.Sleep = func(context.Context, time.Duration) error {
+				if polls++; polls > 1 {
+					return context.Canceled
+				}
+				for _, action := range tc.events {
+					var code *int
+					if action == "exited" {
+						code = new(int)
+					}
+					f.app.record(f.s, action, code)
+				}
+				return f.app.remove(t.Context(), []string{f.s.ID})
+			}
+			err := f.app.waitSession(t.Context(), &waited, time.Minute, false)
+			if tc.want == "" && err != exitCode(0) || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) || polls != 1 {
+				t.Errorf("wait = %v after %d polls", err, polls)
+			}
+		})
+	}
 }
