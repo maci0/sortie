@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/maci0/sortie/internal/session"
 )
 
 // A previous rm wiped the machine and saved the log, then died before
@@ -50,14 +52,21 @@ func TestRemoveRerunAfterWipe(t *testing.T) {
 // Ctrl-C says nothing about the machine: rm --force must not take it for an unreachable one and forget
 // the session, whose log, work and secrets are still there.
 func TestInterruptedForceRemoveKeepsSession(t *testing.T) {
-	for _, name := range []string{"before the probe", "during the probe"} {
+	for _, name := range []string{"before the probe", "during the probe", "shell session, never probed"} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			if name == "before the probe" {
+			switch name {
+			case "before the probe":
 				cancel()
-			} else {
+			case "shell session, never probed":
+				cancel()
+				f.s = &session.Session{ID: f.s.ID, Backend: "ssh", Transport: f.s.Transport, Addr: f.s.Addr, User: f.s.User, Profile: "shell"}
+				if err := f.app.Store.Save(f.s); err != nil {
+					t.Fatal(err)
+				}
+			default:
 				l, err := net.Listen("tcp", "127.0.0.1:0")
 				if err != nil {
 					t.Fatal(err)
