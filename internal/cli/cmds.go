@@ -616,6 +616,23 @@ func linkedCmd(body string) string {
 		`h=$(git -C "$w" rev-parse -q --verify HEAD); ` + body + `; fi; done`
 }
 
+// nestedCmd defines nested, which lists the work in every submodule and other repository inside checkout
+// $1, whose content is tree $2, for rm's check: pull brings only their commit IDs. A submodule still at
+// the commit that commit $3 of the checkout records has none, whether or not a remote branch has it. $4
+// precedes the paths shown. It needs worktreeCmd before it in the same shell.
+var nestedCmd = `nested() { l=$(git -C "$1" -c core.quotePath=false ls-tree -r "$2") || return 1; ` +
+	`printf '%s\n' "$l" | sed -n 's/^160000 commit [0-9a-f]*[[:space:]]//p' | while IFS= read -r p; do if [ -e "$1/$p/.git" ]; then ( ` +
+	`b=$(git -C "$1" rev-parse -q --verify "${3}:${p}" 2>/dev/null); cd "$1/$p" || exit 1; git cat-file -e "$b^{commit}" 2>/dev/null || b=; ` +
+	`rm -f "$WIP_IDX"; cp "$(git rev-parse --git-dir)/index" "$WIP_IDX" 2>/dev/null; ` +
+	`GIT_INDEX_FILE="$WIP_IDX" git add -A && t=$(GIT_INDEX_FILE="$WIP_IDX" git write-tree) || exit 1; ` +
+	`o=$([ "$t" = "$(git rev-parse -q --verify 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; ` + stashesCmd + `; printf '%s\n' "$stashes" | ` +
+	fmt.Sprintf(`git log -n %d --format='%%H %%s' --stdin HEAD --branches --not --remotes ${b:+"$b"}) || exit 1; `, maxDrainCheckLines+1) +
+	`[ -z "$o" ] || printf '` + nestedPrefix + `%s: %s\n' "$4$p" "$o"; nested "$PWD" "$t" "$b" "$4$p/" ) || exit 1; fi; done; }`
+
+// nestedPrefix starts the first line nestedCmd prints for a repository. It is no object ID, so
+// notLocalCtx keeps the line.
+const nestedPrefix = "submodule "
+
 // pull copies the commits made on the machine since the run started (plus a
 // detached HEAD, stashes, uncommitted work and linked worktrees, snapshotted under refs/sortie/) into the local repo as
 // refs/remotes/sortie-ID/*, via a git bundle streamed over SSH, with no GitHub push.
@@ -1857,8 +1874,9 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 	// git log --stdin stops at a blank line, which $stashes is when empty, so it comes last.
 	// -n maxDrainCheckLines+1 bounds the transfer; the extra line proves the
 	// listing exceeded the cap.
-	out, checkErr := v.LongOutputCtx(ctx, worktreeCmd(s)+` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; } && `+
-		linkedCmd(`[ "$t" = "$(git -C "$w" rev-parse -q --verify 'HEAD^{tree}')" ] || echo "$t uncommitted changes"`)+` && `+
+	base := remote.Quote(s.Base)
+	out, checkErr := v.LongOutputCtx(ctx, worktreeCmd(s)+` && `+nestedCmd+` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; } && nested . "$t" `+base+` "" && `+
+		linkedCmd(`[ "$t" = "$(git -C "$w" rev-parse -q --verify 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; nested "$w" "$t" `+base+` "" || exit 1`)+` && `+
 		stashesCmd+` && { git worktree list --porcelain | sed -n '/^HEAD 0*$/d; s/^HEAD //p'; printf '%s\n' "$stashes"; } | `+
 		fmt.Sprintf("git log -n %d --format='%%H %%s' --stdin HEAD --branches --not --remotes", maxDrainCheckLines+1))
 	// Over the cap is a failed check (.dropped records "unchecked:").
@@ -1886,7 +1904,12 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 			// Count only: subjects are free-form personal text, kept out
 			// of shareable stderr (--force records them in the 0600 .dropped file).
 			n := strings.Count(strings.TrimSpace(unsaved), "\n") + 1
-			return fmt.Errorf("the machine has %d line(s) of work that is neither on GitHub nor pulled (sortie pull fetches the commits; --force drops it)", n)
+			hint := "sortie pull fetches the commits"
+			if _, nested, ok := strings.Cut("\n"+unsaved, "\n"+nestedPrefix); ok {
+				path, _, _ := strings.Cut(nested, ": ")
+				hint += ", but not those in submodule " + textbound.Snippet(path) + ": push or copy them from the machine"
+			}
+			return fmt.Errorf("the machine has %d line(s) of work that is neither on GitHub nor pulled (%s; --force drops it)", n, hint)
 		}
 		// --force drops the work, never silently: fsynced evidence (SHAs + subjects)
 		// outlives the session file in the state dir. A failed evidence write fails
