@@ -45,6 +45,11 @@ func TestRemoveRefusesSubmoduleWork(t *testing.T) {
 		"committed and pulled": func(t *testing.T, _, lib string) {
 			git(t, lib, "commit", "-q", "--allow-empty", "-m", "fix lib")
 		},
+		"committed and only tagged": func(t *testing.T, _, lib string) {
+			git(t, lib, "commit", "-q", "--allow-empty", "-m", "fix lib")
+			git(t, lib, "tag", "backup")
+			git(t, lib, "reset", "-q", "--hard", "HEAD^")
+		},
 		"committed in a shallow clone": func(t *testing.T, repo, lib string) {
 			src := git(t, lib, "remote", "get-url", "origin")
 			git(t, src, "tag", "v1")

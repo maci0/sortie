@@ -51,6 +51,56 @@ func TestDetachedAndStashedWorkIsSalvaged(t *testing.T) {
 	}
 }
 
+// Gauntlet's --jobs-target parks what it landed on a ref of its own while the checkout is on that branch, and
+// a tag can be all that names a commit. Plain rm refuses both, and pull saves them.
+func TestWorkOutsideBranchesIsSalvaged(t *testing.T) {
+	for name, ref := range map[string]string{
+		"parked landing": "refs/gauntlet/jobs-target/main",
+		"tag":            "refs/tags/backup/one",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			repo := filepath.Join(f.remoteD, "repo")
+			git(t, repo, "update-ref", ref, "HEAD")
+			git(t, repo, "reset", "-q", "--hard", f.s.Base)
+			if err := f.run("rm", f.s.ID); err == nil || !strings.Contains(err.Error(), "neither on GitHub nor pulled") {
+				t.Fatalf("rm = %v, want a refusal", err)
+			}
+			// A branch may have the name pull uses.
+			git(t, repo, "branch", "ref", ref)
+			if err := f.run("pull", f.s.ID); err != nil {
+				t.Fatalf("pull: %v\n%s", err, f.err)
+			}
+			ns := "refs/remotes/sortie-" + f.s.ID + "/"
+			if got := git(t, f.local, "log", "-1", "--format=%s", ns+"sortie-ref/"+strings.TrimPrefix(ref, "refs/")); got != "made on the machine" {
+				t.Errorf("pulled commit = %q", got)
+			}
+			if err := f.run("rm", f.s.ID); err != nil {
+				t.Fatalf("rm after pull: %v", err)
+			}
+		})
+	}
+}
+
+// A clone brings the server's tags, also those on no branch, which nobody has to save.
+func TestRemoveIgnoresTagsOfTheServer(t *testing.T) {
+	f := newFixture(t)
+	repo := filepath.Join(f.remoteD, "repo")
+	git(t, repo, "reset", "-q", "--hard", f.s.Base)
+	t.Setenv("GIT_COMMITTER_DATE", f.s.Created.AddDate(0, -1, 0).Format(time.RFC3339))
+	git(t, repo, "commit", "-q", "--allow-empty", "-m", "release")
+	git(t, repo, "tag", "-a", "-m", "release", "v1")
+	git(t, repo, "tag", "v1-light")
+	git(t, repo, "tag", "tree", "HEAD^{tree}")
+	git(t, repo, "reset", "-q", "--hard", f.s.Base)
+	if err := f.run("pull", f.s.ID); err != nil || !strings.Contains(f.err.String(), "no new commits") {
+		t.Fatalf("pull = %v\n%s", err, f.err)
+	}
+	if err := f.run("rm", f.s.ID); err != nil {
+		t.Fatalf("rm = %v", err)
+	}
+}
+
 func TestPullKeepsSnapshotsClearOfBranches(t *testing.T) {
 	for _, branch := range []string{"wip", "wip/parser"} {
 		t.Run(branch, func(t *testing.T) {
