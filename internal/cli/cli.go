@@ -161,6 +161,8 @@ ENVIRONMENT
                        i.e. ~/.cache/sortie on Linux, ~/Library/Caches/sortie on macOS;
                        on Windows, $LocalAppData/sortie when XDG_CACHE_HOME is blank;
                        a relative XDG_CACHE_HOME is an error, a relative LocalAppData is ignored)
+  TMUX_TMPDIR          directory of the local tmux server for agy launches (default /tmp when unset or
+                       missing); the session records it
   TERM                 terminal type sent to the machine (default xterm-256color when unset
                        or containing whitespace/controls)
 
