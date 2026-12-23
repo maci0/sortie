@@ -1854,7 +1854,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		}
 	}
 	if !s.Gauntlet() { // a script profile has no checkout to check
-		return v.RunCtx(ctx, removeSessionCmd(s, cloud), nil, nil, nil)
+		return wipeSessionDir(ctx, v, s, cloud)
 	}
 	// git log --stdin stops at a blank line, which $stashes is when empty, so it comes last.
 	// -n maxDrainCheckLines+1 bounds the transfer; the extra line proves the
@@ -1898,7 +1898,15 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		}
 		fmt.Fprintf(a.Err, "==> %s: dropping work that is neither on GitHub nor pulled (--force); SHAs recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
 	}
-	return v.RunCtx(ctx, removeSessionCmd(s, cloud), nil, nil, nil)
+	return wipeSessionDir(ctx, v, s, cloud)
+}
+
+// wipeSessionDir names the directory in its error: on a server that is kept, the user may have to delete it.
+func wipeSessionDir(ctx context.Context, v *vm.VM, s *session.Session, cloud bool) error {
+	if err := runLaunchCommand(ctx, v, removeSessionCmd(s, cloud), nil); err != nil {
+		return fmt.Errorf("remove %s on the machine: %w", sessionDirPath(s), err)
+	}
+	return nil
 }
 
 // isObjectID reports whether sha is a full git object id: 40 hex digits in a

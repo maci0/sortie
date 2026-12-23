@@ -198,6 +198,19 @@ func TestRemoveReleasesProviderMachineAfterFailedWipe(t *testing.T) {
 	}
 }
 
+// A server that is kept needs its files removed by hand, so the error names the directory and why sudo failed.
+func TestRemoveNamesDirectoryItCannotWipe(t *testing.T) {
+	f := newFixture(t)
+	failingWipe(t)
+	err := f.run("rm", "--force", f.s.ID)
+	if err == nil || !strings.Contains(err.Error(), "~/.sortie/"+f.s.ID) || !strings.Contains(err.Error(), "sudo: a password is required") {
+		t.Errorf("rm = %v, want the directory and the sudo reason", err)
+	}
+	if !f.app.Store.Exists(f.s.ID) {
+		t.Error("session forgotten with its files still on the server")
+	}
+}
+
 // wait rides out a short outage however fast it polls, and a run with a deadline any outage.
 func TestWaitOutage(t *testing.T) {
 	f := newFixture(t)
