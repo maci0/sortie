@@ -54,6 +54,9 @@ type composeSpec struct {
 
 func readCompose(file string) (composeSpec, error) {
 	var cfg composeSpec
+	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
+		return cfg, fmt.Errorf("%s: no such file; create it with sortie compose init, or name one with --file", textbound.DisplayPath(file))
+	}
 	b, err := readLocalFile(file)
 	if err != nil {
 		return cfg, err

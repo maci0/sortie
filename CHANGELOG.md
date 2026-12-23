@@ -2,6 +2,29 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Breaking
+
+- `ls` shows the launch profile after the ID, days for ages over 24 hours and `-` for sessions without a repository.
+- `run -d` prints the session ID on stdout, and `rm` prints each removed ID.
+- Print several failures as one line each. `prune` reports how many sessions it kept, and text previews no longer show an exit code.
+
+### Added
+
+- `run --setup=FILE` runs local Bash scripts on the machine before the profile, as Compose `setup` does.
+- Wait for cloud-init on `provider` machines before uploads, setup and launch. The provider guide has a cloud-init recipe.
+- `rm`, `start`, `stop`, `restart` and `resume` accept several IDs or names. One that fails does not stop the rest.
+- Docker spellings: `rm -f`, `logs -n`, `inspect -f`, `stats -a`, `exec -it`, `run -it`, `sortie -v` and combined flags such as `ps -aq`. `rm`, `logs`, `wait`, `stats` and `inspect` accept options after the ID.
+- `ps --format TEMPLATE` prints each session through a Go template.
+- Suggest a near match for a mistyped profile and the Sortie command for words such as `kill` and `delete`. Errors about Compose and batch actions list the valid ones, and a missing `sortie.yaml` names `sortie compose init`.
+
+### Fixed
+
+- Fail at once when DNS does not know the `ssh` backend's host, unless `--connect-attempts` is set. Such a launch retried for half a minute.
+- Leave no session behind when a launch never reached the machine.
+- Refuse `rm ""`, which removed the default session when a script's variable was empty.
+
 ## 0.29.0
 
 ### Breaking

@@ -174,6 +174,8 @@ JSON fields · `time`, `id`, `action`, `backend`, `profile`, `exit_code`
 
 Run one command on the machine and exit with its status.
 
+- `-i, --interactive` (boolean) accepted for docker exec compatibility; stdin is always forwarded
+- `-t, --tty` (boolean) fail without a terminal
 - `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
 - `COMMAND` (string[]) command to run (required)
 
@@ -221,7 +223,7 @@ JSON fields · `version`, `sessions`, `backends`, `profiles`
 Show machine and workload state and resource inventory.
 
 - `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
-- `--format` (string) render a Go text template instead of default output
+- `-f, --format` (string) render a Go text template instead of default output
 
 JSON fields · `name`, `labels`, `id`, `backend`, `repo`, `branch`, `profile`, `machine`, `machine_error`, `run`, `resumed`, `inventory`
 
@@ -269,7 +271,7 @@ Show or follow the run log.
 - `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
 - `--saved` (boolean) read saved local log by numeric ID
 - `-f, --follow` (boolean) follow new lines, use --follow=false for a snapshot
-- `--tail` (string) all or a nonnegative line count
+- `-n, --tail` (string) all or a nonnegative line count
 
 ## sortie ls
 
@@ -279,6 +281,7 @@ List sessions with machine state and installed versions.
 - `--watch` (boolean) refresh every 5 seconds
 - `--sort` (string) sort order · `created`, `name`, `backend`, `profile`
 - `-q, --quiet` (boolean) IDs only, text mode
+- `--format` (string) print each session through a Go template, text mode
 - `-f, --filter` (string[]) match backend, profile, name, label or status
 
 JSON fields · `items`
@@ -369,7 +372,7 @@ JSON fields · `id`, `name`
 
 Stop then rerun a script on its existing machine.
 
-- `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
+- `ID` (string[]) session IDs or names; without one, the newest session for this repo, or the only session
 
 JSON fields · `id`, `action`
 
@@ -377,7 +380,7 @@ JSON fields · `id`, `action`
 
 Ask a supported cloud agent to resume its turn.
 
-- `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
+- `ID` (string[]) session IDs or names; without one, the newest session for this repo, or the only session
 
 JSON fields · `id`, `action`
 
@@ -385,10 +388,10 @@ JSON fields · `id`, `action`
 
 Stop the run, release the machine, permanently delete its Grok conversation, and remove the session and deploy key.
 
-- `ID` (string) session ID or name, or a Grok agent ID (bc-...) no session tracks, which needs --force; defaults to the newest session for this repo, or the only session
+- `ID` (string[]) session IDs or names, or Grok agent IDs (bc-...) no session tracks, which need --force; without one, the newest session for this repo, or the only session
 - `--dry-run` (boolean) preview targets
 - `--all` (boolean) remove every session
-- `--force` (boolean) remove despite unpushed work, a cloud shell session, or no connection
+- `-f, --force` (boolean) remove despite unpushed work, a cloud shell session, or no connection
 
 JSON fields · `removed`
 
@@ -404,6 +407,7 @@ Start a machine, run a launch profile on it, and attach; with --detach, print th
 - `--supervise` (boolean) monitor a detached workload on Unix
 - `--ttl` (duration) lifetime from launch, request safe removal on expiry
 - `--upload` (string[]) local:remote input paths
+- `--setup` (string[]) local Bash scripts run in order on the machine before the profile
 - `--download` (string[]) remote:local output paths
 - `--rm` (boolean) remove after foreground completion and successful transfers
 - `--timeout` (duration) stop the workload after this runtime
@@ -472,7 +476,7 @@ Open a shell on the machine, or run one command and exit with its status.
 
 Rerun a stopped or completed script on its existing machine.
 
-- `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
+- `ID` (string[]) session IDs or names; without one, the newest session for this repo, or the only session
 
 JSON fields · `id`, `action`
 
@@ -481,7 +485,7 @@ JSON fields · `id`, `action`
 Sample Linux CPU, memory, disk and network counters over SSH. JSON streams one sample per line.
 
 - `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
-- `--all` (boolean) sample all saved sessions
+- `-a, --all` (boolean) sample all saved sessions
 - `--no-stream` (boolean) sample once per session and exit
 - `--watch` (boolean) refresh a terminal dashboard; stream normally with redirected output or JSON
 
@@ -499,7 +503,7 @@ JSON fields · `name`, `labels`, `id`, `backend`, `repo`, `branch`, `profile`, `
 
 Stop a workload, preserving its machine and files.
 
-- `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
+- `ID` (string[]) session IDs or names; without one, the newest session for this repo, or the only session
 
 JSON fields · `id`, `action`
 

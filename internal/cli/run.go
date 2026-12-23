@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,6 +60,7 @@ type launch struct {
 	gauntletTag, mTag string
 	profileScript     []byte // script profiles: the script launch.sh runs
 	envFile           []byte // the validated --env-file, nil when none
+	unreached         bool   // no SSH connection succeeded, so the machine holds nothing to wipe
 }
 
 func (a *App) run(ctx context.Context, args []string) error {
@@ -133,13 +136,14 @@ func (a *App) runOne(ctx context.Context, f runFlags) error {
 		return err
 	}
 	a.record(s, "started", nil)
+	ref := cmp.Or(s.Name, s.ID)
 	switch {
 	case !s.Runs():
-		a.step("machine ready in session %s (connect: sortie ssh %s)", s.ID, s.ID)
-	case !s.Gauntlet():
-		a.step("profile %s running in session %s (log: sortie logs, detach: Ctrl-b d, stop: sortie rm)", s.Profile, s.ID)
+		a.step("machine ready in session %s (connect: sortie ssh %s, remove: sortie rm %[2]s)", s.ID, ref)
+	case f.detach:
+		a.step("%s running in session %s (log: sortie logs %s, attach: sortie attach %[3]s, remove: sortie rm %[3]s)", s.ProfileName(), s.ID, ref)
 	default:
-		a.step("gauntlet running in session %s (detach: Ctrl-b d, reattach: sortie attach, stop: sortie rm)", s.ID)
+		a.step("%s running in session %s (detach: Ctrl-b d, reattach: sortie attach %s, remove: sortie rm %[3]s)", s.ProfileName(), s.ID, ref)
 	}
 	if f.detach && (managed || f.supervise) {
 		if err := a.schedule(launchCtx, s, f); err != nil {
@@ -160,7 +164,8 @@ func (a *App) runOne(ctx context.Context, f runFlags) error {
 				Profile string `json:"profile"`
 			}{s.ID, s.Backend, s.ProfileName()})
 		}
-		return nil
+		_, err := fmt.Fprintln(a.Out, s.ID) // for ID=$(sortie run -d ...), like docker run -d
+		return err
 	}
 	return a.attach(ctx, s)
 }
@@ -454,7 +459,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	}
 	var keyPEM []byte
 	if !s.Gauntlet() {
-		a.step("starting a %s machine for profile %s (session %s)", s.Backend, s.Profile, s.ID)
+		a.step("starting a machine on %s for profile %s (session %s)", s.Backend, s.Profile, s.ID)
 	} else {
 		var keyPub string
 		keyPEM, keyPub, err = newDeployKey(s.ID)
@@ -482,7 +487,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 			}
 		}
 
-		a.step("starting a %s machine for %s@%s (session %s)", s.Backend, s.Repo, s.Branch, s.ID)
+		a.step("starting a machine on %s for %s@%s (session %s)", s.Backend, s.Repo, s.Branch, s.ID)
 	}
 	if err := ctx.Err(); err != nil {
 		return s, err
@@ -514,13 +519,26 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		a.step("connecting and installing gauntlet %s, microagent %s", l.gauntletTag, l.mTag)
 	}
 	phase = "SSH connection"
+	l.unreached = true
+	if s.Backend == "ssh" && l.flags.connectAttempts == 0 {
+		if err := checkHostname(ctx, s.Addr); err != nil {
+			return s, err
+		}
+	}
 	v, err := vm.DialAttempts(ctx, connOf(s), l.flags.connectAttempts)
 	if err != nil {
 		return s, err
 	}
+	l.unreached = false
 	defer v.Close()
 	stopClose := context.AfterFunc(ctx, v.Close)
 	defer stopClose()
+	if s.Backend == "provider" {
+		phase = "cloud-init"
+		if err := a.waitCloudInit(ctx, v, cloudInitStatus); err != nil {
+			return s, err
+		}
+	}
 	phase = "machine setup"
 	if l.backend.Cloud() { // tells the agent someone connected, so it holds the VM past orphanAfter
 		// Synced: a VM crash before the flush would roll the marker back, the
@@ -615,13 +633,27 @@ func (a *App) install(ctx context.Context, v *vm.VM, s *session.Session, l *laun
 	)
 }
 
+// checkHostname fails at once for a name DNS does not know, usually a typo. Dialing it would retry
+// for half a minute.
+func checkHostname(ctx context.Context, addr string) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil // dialing reports a malformed address
+	}
+	_, err = net.DefaultResolver.LookupHost(ctx, host)
+	if dns, ok := errors.AsType[*net.DNSError](err); ok && dns.IsNotFound {
+		return fmt.Errorf("no such host %s: check --host (sortie does not read ~/.ssh/config)", host)
+	}
+	return nil
+}
+
 // rollback undoes a failed launch on a fresh context, so it also runs after Ctrl-C.
 func (a *App) rollback(s *session.Session, l *launch) error {
 	a.step("launch failed; cleaning up session %s", s.ID)
 	ctx, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
 	defer cancel()
 	var errs []error
-	if s.Addr != "" && !l.backend.Cloud() && s.Runs() {
+	if s.Addr != "" && !l.backend.Cloud() && s.Runs() && !l.unreached {
 		// One attempt under its own limit: a silent machine must not use up the time to release it.
 		wipe, stop := context.WithTimeout(ctx, rollbackTimeout/2)
 		v, err := vm.Probe(wipe, connOf(s))

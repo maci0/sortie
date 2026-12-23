@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -234,7 +235,7 @@ func (a *App) finishRun(ctx context.Context, s *session.Session, f runFlags) err
 		}
 	}
 	if f.autoRemove {
-		b := &App{Out: a.Out, Err: a.Err, Store: a.Store, Now: a.Now}
+		b := &App{Out: io.Discard, Err: a.Err, Store: a.Store, Now: a.Now} // rm prints the ID, run's output does not include it
 		if err = b.remove(ctx, []string{s.ID}); err != nil {
 			return err
 		}

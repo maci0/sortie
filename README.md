@@ -59,7 +59,7 @@ sortie run --backend=ssh --host=user@worker -d --name first shell
 sortie health first
 sortie ssh first -- hostname
 sortie rm --dry-run first
-sortie rm first
+sortie rm first                      # takes several IDs or names
 ```
 
 Removal leaves the SSH server running. For other workloads, run `sortie profiles` and `sortie help profile NAME`. Collect outputs before removal.
@@ -114,7 +114,8 @@ sortie reconcile [OPTIONS]           preview or replace opted-in workers
 sortie supervisor ACTION             inspect, restart or enable monitors
 sortie profiles                      list built-in profiles and environment keys
 sortie attach [ID]                   reattach to the run (detach: Ctrl-b d)
-sortie exec [ID] [--] COMMAND...     run one command on the machine, exit with its status
+sortie exec [-it] [ID] [--] COMMAND...
+                                     run one command on the machine, exit with its status
 sortie logs [OPTIONS] [ID]           show or follow the run log
 sortie wait [OPTIONS] [ID]           block until the profile exits; exit with its status
 sortie ls|list|ps [OPTIONS]          list sessions, machine state and installed versions
@@ -128,10 +129,10 @@ sortie budget [OPTIONS]              report machine hours or set launch limits
 sortie diagnose ID                   write a private support bundle
 sortie top [ID]                      list processes by CPU use
 sortie rename ID NAME                change a local session name
-sortie start|stop|restart [ID]       control a workload on its existing machine
-sortie resume [ID]                   ask a cloud agent to resume its turn
+sortie start|stop|restart [ID...]    control workloads on their existing machines
+sortie resume [ID...]                ask cloud agents to resume their turns
 sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
-sortie rm [--force] [--dry-run] [ID | AGENT | --all]
+sortie rm [-f] [--dry-run] [ID... | AGENT... | --all]
                                      stop the run, release the machine, delete its deploy key
 sortie prune [--dry-run]             forget archived or cancelled Grok sessions, delete their deploy keys
 sortie recover --scan | ID           find untracked Grok agents or save a run log
@@ -170,6 +171,8 @@ PROFILE              see sortie profiles for built-ins and required environment 
 -l, --label=K=V      repeatable metadata for selection (never put secrets in labels)
 --upload=LOCAL:REMOTE
                      copy an input file or directory before launch
+--setup=FILE         run a local Bash script on the machine after uploads and before PROFILE
+                     (repeatable, in order; failure ends the launch)
 --download=REMOTE:LOCAL
                      wait for completion and copy results, keeping the machine by default
 -w, --workdir=PATH   absolute working directory for a script or container
@@ -194,7 +197,7 @@ PROFILE              see sortie profiles for built-ins and required environment 
 -e, --env=NAME       add NAME with its value from sortie's environment to the env file
                      (repeatable; wins over an --env-file line); NAME=VALUE is refused
 --image=REF          run the script profile in this container image (privileged, host network)
--d, --detach         start the run but do not attach
+-d, --detach         start the run, print its ID and do not attach
 --keep               keep a cloud VM alive after the profile exits
 --message=TEXT       extra instructions for a cloud agent (no secrets: it is part of the prompt)
 --rendezvous=NAME    how a cloud VM reports its address: ntfy (default), gitref or tailnet (Grok only); see docs/rendezvous/README.md
@@ -209,7 +212,7 @@ Run `sortie profiles` to see required and paired environment keys before launch.
 
 An ID defaults to the newest session for the current repo, or the only session outside a repo. Sessions live in `$XDG_STATE_HOME/sortie` (default `~/.local/state/sortie`), and `rm` keeps each run log as `logs/ID.log` there. Exit codes: 0 success, 1 error, 2 usage error, 3 update available (`update --check`), 130 interrupted; `wait`, `exec` and `ssh` pass the remote exit code through.
 
-See `sortie inspect --format '{{.Machine}}' ID` for one field, `sortie events --follow=false` for a finite event stream and `sortie system orphans` for untracked local artifacts. See [local state](docs/sessions/local-state.md) before importing or recovering sessions.
+See `sortie inspect --format '{{.Machine}}' ID` for one field, `sortie ps --format '{{.ID}} {{.Profile}}'` for one line per session, `sortie events --follow=false` for a finite event stream and `sortie system orphans` for untracked local artifacts. See [local state](docs/sessions/local-state.md) before importing or recovering sessions.
 
 ### Selection and recovery
 

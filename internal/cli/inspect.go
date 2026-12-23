@@ -29,7 +29,9 @@ func (a *App) inspect(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("inspect", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(fs.Output(), cmdUsage["inspect"]) }
 	format := fs.String("format", "", "render a Go text template")
-	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
+	fs.StringVar(format, "f", "", "short for --format")
+	ids, help, err := a.parseMixed(fs, args)
+	if help || err != nil {
 		return err
 	}
 	var tmpl *template.Template
@@ -43,7 +45,7 @@ func (a *App) inspect(ctx context.Context, args []string) error {
 			return usageErrf("inspect --format: %v", err)
 		}
 	}
-	return a.withTarget(ctx, fs.Args(), func(s *session.Session) error {
+	return a.withTarget(ctx, ids, func(s *session.Session) error {
 		if tmpl == nil {
 			return a.status(ctx, s, false)
 		}

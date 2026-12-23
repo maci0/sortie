@@ -37,6 +37,7 @@ type outcome struct {
 	ID     string `json:"id"`
 	Code   int    `json:"exit_code"`
 	Output string `json:"output"`
+	dry    bool
 }
 
 var resultsField = schemaField{Name: "results", Type: "array", Items: &schemaItems{Type: "object", Fields: []schemaField{str("target"), str("id"), integer("exit_code"), str("output")}}}
@@ -90,7 +91,7 @@ func (a *App) batch(ctx context.Context, args []string) error {
 		return err
 	}
 	if *limit < 1 || *limit > 32 || fs.NArg() == 0 {
-		return usageErrf("expected an action and 1-32 workers")
+		return usageErrf("batch needs --label KEY=VALUE, an action (exec, stats, wait, logs, stop, start, restart or rm) and --parallel 1-32")
 	}
 	op := fs.Arg(0)
 	rest := fs.Args()[1:]
@@ -269,6 +270,7 @@ func (a *App) runFleet(ctx context.Context, jobs []job, op string, argv []string
 				r.ID = j.id
 				r.Target = fleetTarget(j, i)
 				if dry {
+					r.dry = true
 					r.Output = op
 					if op == "run" {
 						r.Output = fmt.Sprintf("run %s %s", j.run.backend, cmp.Or(j.run.profile, "gauntlet"))
@@ -337,7 +339,9 @@ func (a *App) fleetResults(ctx context.Context, results []outcome) error {
 		if r.Code != 0 {
 			failed++
 		}
-		if !a.json {
+		if r.dry && !a.json {
+			fmt.Fprintf(a.Out, "%s\twould %s\n", cmp.Or(r.Target, r.ID), r.Output)
+		} else if !a.json {
 			fmt.Fprintf(a.Out, "%s\t%s\texit=%d\t%s\n", r.Target, r.ID, r.Code, textbound.SingleLine(r.Output))
 		}
 	}

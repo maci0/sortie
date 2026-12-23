@@ -19,20 +19,30 @@ func unknownCommandErr(name string) error { return usageError{unknownCommandMsg(
 // typos away. The token itself is never echoed (it is user text: controls, escapes, personal
 // data); only the command name is.
 func unknownCommandMsg(name string) string {
-	if s := closestCommand(name); s != "" {
+	if s := commandSynonyms[name]; s != "" {
+		return fmt.Sprintf("unknown command; use sortie %s (see sortie --help)", s)
+	}
+	if s := closest(name, commandNames); s != "" {
 		return fmt.Sprintf("unknown command; did you mean %q? (see sortie --help)", s)
 	}
 	return "unknown command (see sortie --help)"
 }
 
-// closestCommand returns the command name one or two edits from name, nearest first and then in
-// commandNames order, or "" when none is that close.
-func closestCommand(name string) string {
+// commandSynonyms maps words other tools use to the sortie command for them.
+var commandSynonyms = map[string]string{
+	"kill": "stop", "remove": "rm", "delete": "rm", "destroy": "rm", "terminate": "rm",
+	"create": "run", "launch": "run", "shell": "run shell", "connect": "ssh", "down": "compose down",
+	"images": "profiles", "container": "ls", "sessions": "ls",
+}
+
+// closest returns the choice one or two edits from name, nearest first and then in order, or "" when
+// none is that close.
+func closest(name string, choices []string) string {
 	if utf8.RuneCountInString(name) < 2 { // one character is no name: every suggestion would be a guess
 		return ""
 	}
 	best, bestDist := "", 3 // beyond two edits is not a typo worth guessing at
-	for _, cmd := range commandNames {
+	for _, cmd := range choices {
 		if len(name) == len(cmd) {
 			for i := 0; i+1 < len(cmd); i++ {
 				if name[i] == cmd[i] {

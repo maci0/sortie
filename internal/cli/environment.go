@@ -12,6 +12,7 @@ import (
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/textbound"
 	"github.com/maci0/sortie/internal/vm"
+	"golang.org/x/crypto/ssh"
 )
 
 type ServiceExtras struct {
@@ -70,15 +71,8 @@ func (x ServiceExtras) prepareEnvironment(f *runFlags) error {
 	}
 	f.caches = x.Cache
 	f.check = x.Healthcheck
-	for _, file := range x.Setup {
-		b, err := readLocalFile(file)
-		if err != nil {
-			return fmt.Errorf("setup: %w", err)
-		}
-		if len(b) == 0 || bytes.IndexByte(b, 0) >= 0 {
-			return usageErrf("expected a nonempty Bash setup script")
-		}
-		f.setup = append(f.setup, b)
+	if err := f.loadSetup(x.Setup); err != nil {
+		return err
 	}
 	for name, digest := range x.Lock {
 		if name == "" || textbound.HasControl(name) {
@@ -91,6 +85,41 @@ func (x ServiceExtras) prepareEnvironment(f *runFlags) error {
 		if fmt.Sprintf("%x", sha256.Sum256(data)) != digest {
 			return usageErrf("dependency checksum mismatch for %s", textbound.DisplayPath(name))
 		}
+	}
+	return nil
+}
+
+// loadSetup reads local setup scripts before provisioning, so a bad path starts no machine.
+func (f *runFlags) loadSetup(files []string) error {
+	for _, file := range files {
+		b, err := readLocalFile(file)
+		if err != nil {
+			return fmt.Errorf("setup: %w", err)
+		}
+		if len(b) == 0 || bytes.IndexByte(b, 0) >= 0 {
+			return usageErrf("setup: %s is not a nonempty Bash script", textbound.DisplayPath(file))
+		}
+		f.setup = append(f.setup, b)
+	}
+	return nil
+}
+
+// cloudInitStatus exists once cloud-init has started on this boot, which happens before sshd
+// starts. Without it, status --wait would block on a machine where cloud-init never runs.
+const cloudInitStatus = "/run/cloud-init/status.json"
+
+// waitCloudInit waits for cloud-init, whose package installs and commands can outlast the start of
+// sshd. A cloud-init error does not stop the launch: the machine may still be usable.
+func (a *App) waitCloudInit(ctx context.Context, v *vm.VM, statusFile string) error {
+	notice := time.AfterFunc(2*time.Second, func() { a.step("waiting for cloud-init to finish") })
+	defer notice.Stop()
+	err := runLaunchCommand(ctx, v, "if [ -e "+remote.Quote(statusFile)+" ] && command -v cloud-init >/dev/null 2>&1; then cloud-init status --wait; fi", nil)
+	exit, ok := errors.AsType[*ssh.ExitError](err)
+	if !ok || ctx.Err() != nil {
+		return err
+	}
+	if exit.ExitStatus() != 2 { // 2: finished with recoverable errors
+		a.step("cloud-init reported an error, continuing (run cloud-init status --long on the machine)")
 	}
 	return nil
 }

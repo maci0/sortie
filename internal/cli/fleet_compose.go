@@ -13,6 +13,8 @@ import (
 
 var templateArg = schemaArg{Name: "--template", Type: "string", Description: "use a saved manifest instead of --file"}
 
+const composeActions = "init, config, up, ps, logs, wait, events, scale, restart, rolling-update, watch, template, down"
+
 func (a *App) compose(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("compose", flag.ContinueOnError)
 	file := fs.String("file", "sortie.yaml", "manifest")
@@ -25,7 +27,7 @@ func (a *App) compose(ctx context.Context, args []string) error {
 		return err
 	}
 	if fs.NArg() == 0 || *parallel < 1 || *parallel > 32 {
-		return usageErrf("expected a Compose action and 1-32 workers")
+		return usageErrf("compose needs an action (%s) and --parallel 1-32", composeActions)
 	}
 	op, rest := fs.Arg(0), fs.Args()[1:]
 	if *follow && op != "events" {
@@ -87,7 +89,7 @@ func (a *App) compose(ctx context.Context, args []string) error {
 			return usageErrf("unexpected Compose arguments")
 		}
 	default:
-		return usageErrf("unknown Compose action")
+		return usageErrf("unknown Compose action; use one of %s", composeActions)
 	}
 	if slices.Contains([]string{"down", "scale", "restart"}, op) && !*yes && !*dry {
 		return usageErrf("preview with --dry-run, then use --yes to apply")

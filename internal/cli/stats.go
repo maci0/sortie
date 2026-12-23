@@ -19,7 +19,7 @@ func init() {
 		"Sample Linux CPU, memory, disk and network counters over SSH. JSON streams one sample per line.",
 		"stats --watch --all", "read_only", []schemaArg{
 			idArg,
-			{Name: "--all", Type: "boolean", Description: "sample all saved sessions"},
+			{Name: "--all", Short: "-a", Type: "boolean", Description: "sample all saved sessions"},
 			{Name: "--no-stream", Type: "boolean", Description: "sample once per session and exit"},
 			{Name: "--watch", Type: "boolean", Description: statsWatchHelp},
 		}, str("id"), integer("cpu_percent"), integer("memory_used_kib"), integer("memory_total_kib"),
@@ -41,29 +41,31 @@ func (a *App) stats(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("stats", flag.ContinueOnError)
 	once := fs.Bool("no-stream", false, "one sample per session and exit")
 	all := fs.Bool("all", false, "sample all saved sessions")
+	fs.BoolVar(all, "a", false, "short for --all")
 	watch := fs.Bool("watch", false, statsWatchHelp)
 	a.setUsage(fs, "sortie "+statsUsage, "Press Ctrl-C to stop streaming.")
-	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
+	ids, help, err := a.parseMixed(fs, args)
+	if help || err != nil {
 		return err
 	}
 	if *watch && *once {
 		return usageErrf("stats --watch cannot be combined with --no-stream")
 	}
-	if *all && fs.NArg() != 0 {
+	if *all && len(ids) != 0 {
 		return usageErrf("stats --all cannot take an ID")
 	}
 	if *watch && a.statsTerminal() {
 		if *all {
 			return a.watchStats(ctx, a.Store.List, statsTerminalSize)
 		}
-		return a.withTarget(ctx, fs.Args(), func(s *session.Session) error {
+		return a.withTarget(ctx, ids, func(s *session.Session) error {
 			return a.watchStats(ctx, func() ([]*session.Session, error) {
 				return []*session.Session{s}, nil
 			}, statsTerminalSize)
 		})
 	}
 	if !*all {
-		return a.withTarget(ctx, fs.Args(), func(s *session.Session) error {
+		return a.withTarget(ctx, ids, func(s *session.Session) error {
 			v, err := vm.Dial(ctx, connOf(s))
 			if err != nil {
 				return err

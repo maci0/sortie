@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"text/tabwriter"
+	"text/template"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -143,10 +144,12 @@ func (a *App) logs(ctx context.Context, args []string) error {
 	follow := fs.Bool("follow", true, "follow new lines (default true, --follow=false for a snapshot)")
 	fs.BoolVar(follow, "f", true, "short for --follow")
 	tail := fs.String("tail", "all", "show the last `N` lines")
-	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
+	fs.StringVar(tail, "n", "all", "short for --tail")
+	ids, help, err := a.parseMixed(fs, args)
+	if help || err != nil {
 		return err
 	}
-	if fs.NArg() > 1 {
+	if len(ids) > 1 {
 		return usageErrf("logs: expected at most one session ID")
 	}
 	lines := "+1"
@@ -158,7 +161,7 @@ func (a *App) logs(ctx context.Context, args []string) error {
 		lines = strconv.FormatUint(n, 10)
 	}
 	if *saved {
-		if !session.ValidID(fs.Arg(0)) {
+		if !session.ValidID(first(ids)) {
 			return usageErrf("logs --saved requires a numeric session ID")
 		}
 		errFollow := false
@@ -170,9 +173,9 @@ func (a *App) logs(ctx context.Context, args []string) error {
 		if errFollow {
 			return usageErrf("--saved cannot follow a file")
 		}
-		return a.savedLog(fs.Arg(0), lines)
+		return a.savedLog(first(ids), lines)
 	}
-	return a.withSession(ctx, fs.Args(), func(s *session.Session) error {
+	return a.withSession(ctx, ids, func(s *session.Session) error {
 		if !s.Runs() {
 			return errors.New("this session runs no profile, so it has no log")
 		}
@@ -187,6 +190,19 @@ func (a *App) logs(ctx context.Context, args []string) error {
 // ssh opens a shell in the checkout, or runs COMMAND there. The first argument is a session ID when one
 // with that name exists.
 func (a *App) ssh(ctx context.Context, args []string, requireCommand bool) error {
+	name := "ssh"
+	if requireCommand {
+		name = "exec"
+		// docker exec's -i and -t: a terminal already gets a TTY and stdin is always forwarded.
+		for len(args) > 0 && slices.Contains([]string{"-i", "-t", "-it", "-ti", "--interactive", "--tty"}, args[0]) {
+			if strings.Contains(args[0], "tty") || !strings.HasPrefix(args[0], "--") && strings.Contains(args[0], "t") {
+				if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+					return withKind(kindTTYRequired, errors.New("exec -t needs a terminal"))
+				}
+			}
+			args = args[1:]
+		}
+	}
 	// After a leading "--" (dispatch passes it unstripped) the next word is the
 	// remote COMMAND, even if it looks like a flag or a session ID.
 	forced := hasDoubleDash(args)
@@ -203,7 +219,7 @@ func (a *App) ssh(ctx context.Context, args []string, requireCommand bool) error
 		case session.ValidName(token):
 			s, err = a.Store.Named(token)
 		case isFlagArg(token):
-			return usageErrf("ssh: unknown flag (see sortie ssh --help)")
+			return usageErrf("%s: unknown flag (see sortie %s --help)", name, name)
 		}
 		if err != nil {
 			return err
@@ -389,11 +405,8 @@ func (a *App) wait(ctx context.Context, args []string) error {
 	a.setUsage(fs, "sortie wait [OPTIONS] [ID]", "Block until the profile exits; exit with its status.\n\nExample: sortie wait --interval 5s 1207-150000")
 	every := fs.Duration("interval", waitInterval, "poll period")
 	timeout := fs.Duration("timeout", 0, "give up waiting after this duration (leaves the workload running)")
-	help, err := a.parseFlagsErr(fs, args)
-	if help {
-		return nil
-	}
-	if err != nil {
+	ids, help, err := a.parseMixed(fs, args)
+	if help || err != nil {
 		return err
 	}
 	if *timeout < 0 {
@@ -407,11 +420,11 @@ func (a *App) wait(ctx context.Context, args []string) error {
 	if *every <= 0 {
 		return usageErrf("--interval must be positive")
 	}
-	if fs.NArg() > 1 {
+	if len(ids) > 1 {
 		return usageErrf("wait: expected at most one session ID")
 	}
 
-	s, err := a.resolve(ctx, fs.Arg(0))
+	s, err := a.resolve(ctx, first(ids))
 	if err != nil {
 		return err
 	}
@@ -827,6 +840,7 @@ func (a *App) list(ctx context.Context, args ...string) error {
 	fs.Usage = func() { fmt.Fprint(fs.Output(), cmdUsage["ps"]) }
 	quiet := fs.Bool("quiet", false, "IDs only")
 	fs.BoolVar(quiet, "q", false, "short for --quiet")
+	format := fs.String("format", "", "Go template")
 	watch := fs.Bool("watch", false, "repeat")
 	sort := fs.String("sort", "created", "order")
 	allFlag := fs.Bool("all", true, "all sessions")
@@ -860,6 +874,19 @@ func (a *App) list(ctx context.Context, args ...string) error {
 	if *quiet && a.json {
 		return usageErrf("--quiet and -o json cannot be combined")
 	}
+	var tmpl *template.Template
+	if *format != "" {
+		if *quiet || a.json {
+			return usageErrf("--format cannot be combined with --quiet or -o json")
+		}
+		if *format == "json" || *format == "table" || strings.HasPrefix(*format, "table ") {
+			return usageErrf("--format takes a Go template; for JSON use sortie -o json ps")
+		}
+		var err error
+		if tmpl, err = template.New("ps").Parse(*format); err != nil {
+			return usageErrf("ps --format: %v", err)
+		}
+	}
 
 	if !*allFlag {
 		filters = append(filters, "status=running")
@@ -868,7 +895,7 @@ func (a *App) list(ctx context.Context, args ...string) error {
 		return usageErrf("unknown sort key")
 	}
 	for {
-		if err := a.listOnce(ctx, filters, *quiet, *sort); err != nil || !*watch {
+		if err := a.listOnce(ctx, filters, *quiet, *sort, tmpl); err != nil || !*watch {
 			return err
 		}
 		if err := a.sleep(ctx, 5*time.Second); err != nil {
@@ -876,7 +903,7 @@ func (a *App) list(ctx context.Context, args ...string) error {
 		}
 	}
 }
-func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort string) error {
+func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort string, tmpl *template.Template) error {
 	all, err := a.Store.List()
 	if err != nil {
 		// List skips corrupt files (named here); the rest still list.
@@ -930,7 +957,7 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 				Items []lsItem `json:"items"`
 			}{[]lsItem{}})
 		}
-		if quiet {
+		if quiet || tmpl != nil {
 			return nil
 		}
 		fmt.Fprintln(a.Out, "no sessions")
@@ -1070,7 +1097,11 @@ feed:
 		}
 		return nil
 	}
-	if a.json {
+	if a.json || tmpl != nil {
+		optional := optional
+		if tmpl != nil {
+			optional = func(s string) *string { return &s } // a template prints nil as <nil>
+		}
 		items := make([]lsItem, len(all))
 		for i, s := range all {
 			items[i] = lsItem{Name: optional(s.Name), Labels: append([]string{}, s.Labels...), ID: s.ID, Backend: s.Backend, Machine: string(states[i]), Repo: optional(s.Repo),
@@ -1079,12 +1110,22 @@ feed:
 				GauntletVersion: optional(s.GauntletVersion), MicroagentVersion: optional(s.MicroagentVersion),
 				Dir: s.Dir, Host: sshHost(s)}
 		}
+		if tmpl != nil {
+			for i := range items {
+				items[i].Host = optional(*cmp.Or(items[i].Host, new(string)))
+				if err := tmpl.Execute(a.Out, items[i]); err != nil {
+					return usageErrf("ps --format: %v", err)
+				}
+				fmt.Fprintln(a.Out)
+			}
+			return nil
+		}
 		return a.emit(struct {
 			Items []lsItem `json:"items"`
 		}{items})
 	}
 	w := tabwriter.NewWriter(a.Out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tBACKEND\tMACHINE\tREPO\tAGE\tKEY\tNAME\tSORTIE\tGAUNTLET\tMICROAGENT")
+	fmt.Fprintln(w, "ID\tPROFILE\tBACKEND\tMACHINE\tREPO\tAGE\tKEY\tNAME\tSORTIE\tGAUNTLET\tMICROAGENT")
 	// One clock read, so ages in the table are comparable.
 	now := a.now()
 	for i, s := range all {
@@ -1092,11 +1133,15 @@ feed:
 		if s.DeployKeyID != 0 {
 			key = "yes"
 		}
+		repo := "-"
+		if s.Repo != "" {
+			repo = s.Repo + "@" + s.Branch
+		}
 		// No ARGS column: s.Args are free-form and may carry paths, prompts or
 		// personal data; ID/REPO/AGE tell sessions apart. The args stay in the
 		// operator's 0600/0700 session file.
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s@%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.Backend, states[i], s.Repo, s.Branch,
-			sessionAgeAt(now, s.Created), key, cmp.Or(s.Name, "-"), cmp.Or(s.SortieVersion, "n/a"), cmp.Or(s.GauntletVersion, "n/a"), cmp.Or(s.MicroagentVersion, "n/a"))
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.ProfileName(), s.Backend, states[i], repo,
+			ageText(sessionAgeAt(now, s.Created)), key, cmp.Or(s.Name, "-"), cmp.Or(s.SortieVersion, "n/a"), cmp.Or(s.GauntletVersion, "n/a"), cmp.Or(s.MicroagentVersion, "n/a"))
 	}
 	return w.Flush()
 }
@@ -1153,6 +1198,15 @@ func releaseTag(out string, lineIndex int, name string) (string, bool) {
 	return "v" + strings.TrimPrefix(f[1], "v"), true
 }
 
+// ageText shows ages of a day or more as days and hours: 227h55m0s is 9d11h.
+func ageText(age time.Duration) string {
+	if age < 24*time.Hour {
+		return age.String()
+	}
+	hours := int(age / time.Hour)
+	return fmt.Sprintf("%dd%dh", hours/24, hours%24)
+}
+
 // sessionAgeAt is the wall-clock age of a persisted instant, for display only. Created has no
 // monotonic reading (JSON), so a backward clock step between runs is clamped at zero. Timeouts and
 // retries use monotonic timers, never this value.
@@ -1191,72 +1245,85 @@ func (g *ghLazy) forSession(ctx context.Context, s *session.Session) *github.Cli
 
 func (a *App) remove(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
-	a.setUsage(fs, "sortie rm [--force] [ID | AGENT | --all]", "Remove a session and permanently delete its Grok conversation.\nAGENT is an untracked Grok agent ID (bc-...) listed by doctor --backend=grok. Use rm --force AGENT.\n\nExample: sortie rm 1207-150000")
+	a.setUsage(fs, "sortie rm [-f] [ID... | AGENT... | --all]", "Remove sessions and permanently delete their Grok conversations. Print each removed ID.\nOne that fails or does not exist does not stop the rest.\nAGENT is an untracked Grok agent ID (bc-...) listed by doctor --backend=grok. Use rm --force AGENT.\n\nExample: sortie rm 1207-150000 worker")
 	dry := fs.Bool("dry-run", false, "list targets without changing them")
 	all := fs.Bool("all", false, "remove every session")
 	force := fs.Bool("force", false, "allow removal of a cloud shell session or a machine with unpushed work or no connection")
-	help, err := a.parseFlagsErr(fs, args)
-	if help {
-		return nil
-	}
-	if err != nil {
+	fs.BoolVar(force, "f", false, "short for --force")
+	args, help, err := a.parseMixed(fs, args)
+	if help || err != nil {
 		return err
 	}
-	if fs.NArg() > 1 {
-		return usageErrf("rm: expected at most one session ID")
-	}
 	// Any ID conflicts with --all, valid or not: check before ID validity.
-	if *all && fs.NArg() > 0 {
-		return usageErrf("rm takes an ID or --all, not both")
+	if *all && len(args) > 0 {
+		return usageErrf("rm takes IDs or --all, not both")
 	}
-	if id := fs.Arg(0); backend.ValidGrokAgentID(id) {
-		if *dry {
-			return a.removalPlan([]string{id})
+	var ids, agents []string
+	for _, id := range args {
+		if !backend.ValidGrokAgentID(id) {
+			ids = append(ids, id)
+		} else if !slices.Contains(agents, id) {
+			agents = append(agents, id)
 		}
-		return a.removeGrokAgent(ctx, id, *force)
 	}
 
 	var targets []*session.Session
+	var errs []error
 	switch {
 	case *all:
-		var err error
 		// A corrupt file (skipped by List) fails --all closed: leaving it
 		// behind would misreport the sweep and strand its machine/key. Fix
 		// or delete it first (docs/recovery.md).
 		if targets, err = a.Store.List(); err != nil {
 			return err
 		}
-	default:
-		s, err := a.resolve(ctx, fs.Arg(0))
+	case len(args) == 0:
+		s, err := a.resolve(ctx, "")
 		if err != nil {
 			return err
 		}
 		targets = []*session.Session{s}
+	default:
+		if targets, errs, err = a.resolveAll(ctx, ids); err != nil {
+			return err
+		}
 	}
 	if *dry {
-		ids := []string{}
+		plan := []string{}
 		for _, s := range targets {
-			ids = append(ids, s.ID)
+			plan = append(plan, s.ID)
 		}
-		return a.removalPlan(ids)
+		return errors.Join(append(errs, a.removalPlan(append(plan, agents...)))...)
 	}
 	gh := ghLazy{app: a}
 	keys := &keySweep{}
-	var errs []error
 	removed := []string{}
+	done := func(id string) {
+		removed = append(removed, id)
+		if !a.json {
+			fmt.Fprintln(a.Out, id)
+		}
+	}
 	for _, s := range targets {
 		client := gh.forSession(ctx, s)
 		if s.DeployKeyID != 0 && client == nil {
-			errs = append(errs, fmt.Errorf("session %s: deploy key %d cannot be deleted without a GitHub token: %w (nothing was removed)", s.ID, s.DeployKeyID, gh.cause))
+			errs = append(errs, fmt.Errorf("session %s: deploy key %d cannot be deleted without a GitHub token: %w (it was not removed)", s.ID, s.DeployKeyID, gh.cause))
 			continue
 		}
 		if err := a.removeOne(ctx, s, client, *force, keys); err != nil {
 			errs = append(errs, fmt.Errorf("session %s: %w", s.ID, err))
 		} else {
-			removed = append(removed, s.ID)
+			done(s.ID)
 		}
 	}
-	if a.json {
+	for _, id := range agents {
+		if err := a.removeGrokAgent(ctx, id, *force); err != nil {
+			errs = append(errs, err)
+		} else {
+			done(id)
+		}
+	}
+	if a.json && (len(removed) > 0 || len(agents) == 0) {
 		// What was removed, also when some sessions failed: Main adds the error envelope.
 		if err := a.emit(struct {
 			Removed []string `json:"removed"`
@@ -1358,6 +1425,9 @@ func (a *App) prune(ctx context.Context, dry bool) error {
 		}{removed}))
 	} else if len(removed) == 0 && len(errs) == 0 {
 		fmt.Fprintln(a.Out, "no archived or cancelled Grok sessions to prune")
+		if len(sessions) > 0 {
+			fmt.Fprintf(a.Out, "%d other session(s) kept; list them with sortie ls, remove one with sortie rm ID\n", len(sessions))
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -1376,15 +1446,7 @@ func (a *App) removeGrokAgent(ctx context.Context, id string, force bool) error 
 	if !force {
 		return fmt.Errorf("no session tracks agent %s; rm --force %s deletes it without checkout checks", id, id)
 	}
-	if err := backend.DeleteGrokAgent(ctx, id); err != nil {
-		return err
-	}
-	if a.json {
-		return a.emit(struct {
-			Removed []string `json:"removed"`
-		}{[]string{id}})
-	}
-	return nil
+	return backend.DeleteGrokAgent(ctx, id)
 }
 
 // ensureLogDir creates logDir (0700, plus missing store ancestors), tightens a

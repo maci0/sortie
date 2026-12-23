@@ -139,7 +139,7 @@ func TestStatusWaitSSHList(t *testing.T) {
 	if err := f.run("ssh", f.s.ID, "git", "log", "-1", "--format=%s"); err != nil || f.out.String() != "made on the machine\n" {
 		t.Errorf("ssh: %v, %q", err, f.out)
 	}
-	if err := f.run("ls"); err != nil || !strings.Contains(f.out.String(), f.s.ID+"  ssh      running") {
+	if err := f.run("ls"); err != nil || !strings.Contains(f.out.String(), f.s.ID+"  gauntlet  ssh      running") {
 		t.Errorf("ls: %v\n%s", err, f.out)
 	}
 }

@@ -64,7 +64,7 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
   for `sortie-provider-<NAME>` on `PATH`.
 - **`run` flags:** `--backend`, `--host` (ssh only), `--provider` and `--provider-opt` (provider
   only), `--message` (cloud only), `--detach`/`-d`, `--keep`, `--rendezvous`, `--name`, `--label`/`-l`,
-  `--replicas`, `--parallel`, `--upload`, `--download`, `--workdir`/`-w`, `--pull`, `--publish`/`-p`,
+  `--replicas`, `--parallel`, `--upload`, `--setup` (local Bash scripts sent on SSH stdin), `--download`, `--workdir`/`-w`, `--pull`, `--publish`/`-p`,
   `--timeout`, `--ttl`, `--supervise`, `--rm`, `--dry-run`,
   `--env-file`, `-e`/`--env` (gauntlet and script profiles only), `--image`, `-h`/`--help`. PROFILE
   (a `remote.Profiles` name other than `custom`, or a path containing `/` for a custom script) comes

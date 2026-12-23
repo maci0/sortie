@@ -85,6 +85,9 @@ func integer(name string) schemaField { return schemaField{Name: name, Type: "in
 // idArg is the optional session ID most commands take.
 var idArg = schemaArg{Name: "ID", Type: "string", Description: "session ID or name; defaults to the newest session for this repo, or the only session"}
 
+// idsArg is idArg for commands that accept several.
+var idsArg = schemaArg{Name: "ID", Type: "string[]", Description: "session IDs or names; without one, the newest session for this repo, or the only session"}
+
 // baseErrors are the kinds Main reports for every command: a bad flag or argument, a failed stdout
 // write, an interrupt, and any other failure.
 var baseErrors = []string{kindUsage, kindIO, kindInterrupted, kindInternal}
@@ -101,7 +104,7 @@ var schemaCommands = []schemaCommand{
 		Name: "run", Description: "Start a machine, run a launch profile on it, and attach; with --detach, print the session and return.",
 		Effects: "non_idempotent", OutputKind: "data", Cardinality: "single",
 		Args: []schemaArg{
-			{Name: "--workdir", Short: "-w", Type: "path", Description: "absolute script directory"}, {Name: "--pull", Type: "string", Enum: []string{"always", "missing", "never"}, Description: "image pull policy"}, {Name: "--publish", Short: "-p", Type: "string", Description: "LOCAL:REMOTE loopback TCP ports"}, {Name: "--connect-attempts", Type: "integer", Default: 5, Description: "initial SSH attempts, 1-20"}, {Name: "--restart", Type: "string", Enum: []string{"no", "on-failure"}, Default: "no", Description: "restart a failed detached script"}, {Name: "--supervise", Type: "boolean", Description: "monitor a detached workload on Unix"}, {Name: "--ttl", Type: "duration", Description: "lifetime from launch, request safe removal on expiry"}, {Name: "--upload", Type: "string[]", Description: "local:remote input paths"}, {Name: "--download", Type: "string[]", Description: "remote:local output paths"}, {Name: "--rm", Type: "boolean", Description: "remove after foreground completion and successful transfers"}, {Name: "--timeout", Type: "duration", Description: "stop the workload after this runtime"}, {Name: "--replicas", Type: "integer", Description: "number of detached runs, up to 256"}, parallelArg, dryArg,
+			{Name: "--workdir", Short: "-w", Type: "path", Description: "absolute script directory"}, {Name: "--pull", Type: "string", Enum: []string{"always", "missing", "never"}, Description: "image pull policy"}, {Name: "--publish", Short: "-p", Type: "string", Description: "LOCAL:REMOTE loopback TCP ports"}, {Name: "--connect-attempts", Type: "integer", Default: 5, Description: "initial SSH attempts, 1-20"}, {Name: "--restart", Type: "string", Enum: []string{"no", "on-failure"}, Default: "no", Description: "restart a failed detached script"}, {Name: "--supervise", Type: "boolean", Description: "monitor a detached workload on Unix"}, {Name: "--ttl", Type: "duration", Description: "lifetime from launch, request safe removal on expiry"}, {Name: "--upload", Type: "string[]", Description: "local:remote input paths"}, {Name: "--setup", Type: "string[]", Description: "local Bash scripts run in order on the machine before the profile"}, {Name: "--download", Type: "string[]", Description: "remote:local output paths"}, {Name: "--rm", Type: "boolean", Description: "remove after foreground completion and successful transfers"}, {Name: "--timeout", Type: "duration", Description: "stop the workload after this runtime"}, {Name: "--replicas", Type: "integer", Description: "number of detached runs, up to 256"}, parallelArg, dryArg,
 			{Name: "--name", Type: "string", Description: "unique session name"}, {Name: "--label", Short: "-l", Type: "string[]", Description: "KEY=VALUE metadata, repeatable"},
 			{Name: "--backend", Type: "string", Enum: []string{"agy", "grok", "provider", "ssh"}, Description: "backend (default: $SORTIE_BACKEND, else grok)"},
 			{Name: "--host", Type: "string", Description: "[USER@]HOST[:PORT] for the ssh backend"},
@@ -135,7 +138,7 @@ var schemaCommands = []schemaCommand{
 	{
 		Name: "logs", Description: "Show or follow the run log.",
 		Effects: "read_only", OutputKind: "opaque", MediaType: "text/plain",
-		Args: []schemaArg{idArg, {Name: "--saved", Type: "boolean", Description: "read saved local log by numeric ID"}, {Name: "--follow", Short: "-f", Type: "boolean", Default: "true", Description: "follow new lines, use --follow=false for a snapshot"}, {Name: "--tail", Type: "string", Default: "all", Description: "all or a nonnegative line count"}}, Errors: sessionErrors,
+		Args: []schemaArg{idArg, {Name: "--saved", Type: "boolean", Description: "read saved local log by numeric ID"}, {Name: "--follow", Short: "-f", Type: "boolean", Default: "true", Description: "follow new lines, use --follow=false for a snapshot"}, {Name: "--tail", Short: "-n", Type: "string", Default: "all", Description: "all or a nonnegative line count"}}, Errors: sessionErrors,
 	},
 	{
 		Name: "ssh", Description: "Open a shell on the machine, or run one command and exit with its status.",
@@ -147,8 +150,8 @@ var schemaCommands = []schemaCommand{
 	{
 		Name: "exec", Description: "Run one command on the machine and exit with its status.",
 		Effects: "non_idempotent", OutputKind: "opaque", MediaType: "application/octet-stream",
-		Args:       []schemaArg{idArg, {Name: "COMMAND", Type: "string[]", Description: "command to run (required)"}},
-		Errors:     errorsOf(kindUsage, kindNotFound),
+		Args:       []schemaArg{{Name: "--interactive", Short: "-i", Type: "boolean", Description: "accepted for docker exec compatibility; stdin is always forwarded"}, {Name: "--tty", Short: "-t", Type: "boolean", Description: "fail without a terminal"}, idArg, {Name: "COMMAND", Type: "string[]", Description: "command to run (required)"}},
+		Errors:     errorsOf(kindTTYRequired, kindNotFound),
 		Extensions: map[string]any{"x-idempotency": "runs an arbitrary command", "x-remote-exit-status": true},
 	},
 	{
@@ -178,7 +181,7 @@ var schemaCommands = []schemaCommand{
 	},
 	{
 		Name:        "ls",
-		Args:        []schemaArg{{Name: "--all", Short: "-a", Type: "boolean", Description: "include all sessions (default)"}, {Name: "--watch", Type: "boolean", Description: "refresh every 5 seconds"}, {Name: "--sort", Type: "string", Enum: []string{"created", "name", "backend", "profile"}, Description: "sort order"}, {Name: "--quiet", Short: "-q", Type: "boolean", Description: "IDs only, text mode"}, {Name: "--filter", Short: "-f", Type: "string[]", Description: "match backend, profile, name, label or status"}},
+		Args:        []schemaArg{{Name: "--all", Short: "-a", Type: "boolean", Description: "include all sessions (default)"}, {Name: "--watch", Type: "boolean", Description: "refresh every 5 seconds"}, {Name: "--sort", Type: "string", Enum: []string{"created", "name", "backend", "profile"}, Description: "sort order"}, {Name: "--quiet", Short: "-q", Type: "boolean", Description: "IDs only, text mode"}, {Name: "--format", Type: "string", Description: "print each session through a Go template, text mode"}, {Name: "--filter", Short: "-f", Type: "string[]", Description: "match backend, profile, name, label or status"}},
 		Description: "List sessions with machine state and installed versions.",
 		Extensions:  map[string]any{"x-aliases": []string{"list", "ps"}, "x-watch-format": "ndjson"},
 		Effects:     "idempotent", OutputKind: "data", Cardinality: "bounded",
@@ -192,9 +195,9 @@ var schemaCommands = []schemaCommand{
 	{
 		Name: "rm", Description: "Stop the run, release the machine, permanently delete its Grok conversation, and remove the session and deploy key.",
 		Effects: "non_idempotent", OutputKind: "data", Cardinality: "single",
-		Args: []schemaArg{{Name: "ID", Type: "string", Description: "session ID or name, or a Grok agent ID (bc-...) no session tracks, which needs --force; defaults to the newest session for this repo, or the only session"},
+		Args: []schemaArg{{Name: "ID", Type: "string[]", Description: "session IDs or names, or Grok agent IDs (bc-...) no session tracks, which need --force; without one, the newest session for this repo, or the only session"},
 			{Name: "--dry-run", Type: "boolean", Description: "preview targets"}, {Name: "--all", Type: "boolean", Description: "remove every session"},
-			{Name: "--force", Type: "boolean", Description: "remove despite unpushed work, a cloud shell session, or no connection"}},
+			{Name: "--force", Short: "-f", Type: "boolean", Description: "remove despite unpushed work, a cloud shell session, or no connection"}},
 		OutputFields: []schemaField{{Name: "removed", Type: "array", Items: &schemaItems{Type: "string"}}},
 		Errors:       sessionErrors,
 		Extensions:   map[string]any{"x-dry-run-output": []schemaField{stringsField("targets")}, "x-idempotency": "a removed session ID no longer resolves, so a repeat reports not_found"},

@@ -2,9 +2,11 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/session"
@@ -17,7 +19,7 @@ func init() {
 			addCommand((*App).inspect, "inspect [--format TEMPLATE] [ID]",
 				"Show machine and workload state and resource inventory.",
 				"inspect --format '{{.ID}} {{.Machine}}' worker", "read_only",
-				[]schemaArg{idArg, {Name: "--format", Type: "string", Description: "render a Go text template instead of default output"}}, fields...)
+				[]schemaArg{idArg, {Name: "--format", Short: "-f", Type: "string", Description: "render a Go text template instead of default output"}}, fields...)
 			break
 		}
 	}
@@ -37,7 +39,11 @@ func addCommand(fn handler, usage, summary, example, effects string, args []sche
 	help.WriteString("Usage: sortie " + usage + "\n\n" + summary + "\n")
 	for _, arg := range args {
 		if strings.HasPrefix(arg.Name, "-") {
-			fmt.Fprintf(&help, "\n  %-20s %s", arg.Name, arg.Description)
+			name := arg.Name
+			if arg.Short != "" {
+				name = arg.Short + ", " + name
+			}
+			fmt.Fprintf(&help, "\n  %-20s %s", name, arg.Description)
 		}
 	}
 	cmdUsage[name] = help.String() + "\n  -h, --help           show this help\n\nExample: sortie " + example + "\n"
@@ -62,6 +68,7 @@ func init() {
 	const read = "read_only"
 	const write = "non_idempotent"
 	id := []schemaArg{idArg}
+	ids := []schemaArg{idsArg}
 	for _, action := range []struct{ name, description string }{
 		{"start", "Rerun a stopped or completed script on its existing machine."},
 		{"stop", "Stop a workload, preserving its machine and files."},
@@ -70,6 +77,9 @@ func init() {
 	} {
 		op := action.name
 		addCommand(func(a *App, ctx context.Context, args []string) error {
+			if len(args) > 1 {
+				return a.controlAll(ctx, args, op)
+			}
 			return a.withTarget(ctx, args, func(s *session.Session) error {
 				if err := a.control(ctx, s, op); err != nil {
 					return err
@@ -80,7 +90,8 @@ func init() {
 				fmt.Fprintln(a.Out, s.ID)
 				return nil
 			})
-		}, op+" [ID]", action.description, op+" worker", write, id, str("id"), str("action"))
+		}, op+" [ID...]", action.description, op+" worker", write, ids, str("id"), str("action"))
+		schemaCommands[len(schemaCommands)-1].Extensions["x-multiple-output"] = []schemaField{{Name: "results", Type: "array", Items: &schemaItems{Type: "object", Fields: []schemaField{str("id"), str("action")}}}}
 	}
 	addCommand((*App).keepalive, "keepalive [--interval DUR] ID...", "Poll cloud agents and resume ended turns until interrupted.", "keepalive worker", "idempotent", []schemaArg{{Name: "--interval", Type: "duration", Description: "poll interval (default 10m)"}, {Name: "ID", Type: "string[]", Description: "session IDs or names"}})
 	addCommand((*App).info, "info", "Show the local version, backends, profiles and session count.", "-o json info", read, nil, str("version"), integer("sessions"), stringsField("backends"), stringsField("profiles"))
@@ -105,6 +116,67 @@ func (a *App) withTarget(ctx context.Context, args []string, fn func(*session.Se
 		return usageErrf("expected at most one ID or name")
 	}
 	return a.withSession(ctx, args, fn)
+}
+
+// resolveAll resolves explicit IDs or names once each. A malformed one is a usage error before any
+// work. One that names no session goes to missing, and the rest still resolve, like docker rm.
+func (a *App) resolveAll(ctx context.Context, ids []string) (targets []*session.Session, missing []error, err error) {
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if id == "" {
+			return nil, nil, usageErrf("empty session ID or name")
+		}
+		s, err := a.resolve(ctx, id)
+		if errors.As(err, new(usageError)) {
+			return nil, nil, err
+		}
+		if err != nil {
+			if len(ids) > 1 {
+				err = fmt.Errorf("%s: %w", id, err) // id passed ValidID or ValidName
+			}
+			missing = append(missing, err)
+			continue
+		}
+		if !seen[s.ID] {
+			seen[s.ID] = true
+			targets = append(targets, s)
+		}
+	}
+	return targets, missing, nil
+}
+
+// controlAll runs op on several sessions at once and prints the ones that succeeded, in argument order.
+func (a *App) controlAll(ctx context.Context, ids []string, op string) error {
+	targets, failed, err := a.resolveAll(ctx, ids)
+	if err != nil {
+		return err
+	}
+	errs := make([]error, len(targets))
+	slots := make(chan struct{}, listProbes)
+	var wg sync.WaitGroup
+	for i, s := range targets {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			errs[i] = a.control(ctx, s, op)
+		})
+	}
+	wg.Wait()
+	results := []map[string]string{}
+	for i, s := range targets {
+		if errs[i] != nil {
+			failed = append(failed, fmt.Errorf("session %s: %w", s.ID, errs[i]))
+			continue
+		}
+		results = append(results, map[string]string{"id": s.ID, "action": op})
+		if !a.json {
+			fmt.Fprintln(a.Out, s.ID)
+		}
+	}
+	if a.json {
+		failed = append(failed, a.emit(map[string]any{"results": results}))
+	}
+	return errors.Join(failed...)
 }
 
 func (a *App) info(_ context.Context, args []string) error {

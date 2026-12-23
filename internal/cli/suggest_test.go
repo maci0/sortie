@@ -66,8 +66,8 @@ func TestClosestCommand(t *testing.T) {
 		{"--bogus", ""},
 	}
 	for _, tc := range cases {
-		if got := closestCommand(tc.in); got != tc.want {
-			t.Errorf("closestCommand(%q) = %q, want %q", tc.in, got, tc.want)
+		if got := closest(tc.in, commandNames); got != tc.want {
+			t.Errorf("closest(%q, commandNames) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }

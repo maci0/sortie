@@ -65,7 +65,7 @@ The `provider` backend (`internal/backend/provider.go`) delegates machine lifecy
 - `sortie-provider-<NAME> status <handle>`: prints `{"status":"running|stopped|refused|finished|failed|unknown","detail":"..."}`; `detail` reaches `sortie status` output only when the status is `unknown`.
 - `sortie-provider-<NAME> release <handle>`: deletes the machine idempotently (exit 0 when already gone).
 
-Sessions provisioned by `provider` use `TransportSSH` (plain TCP SSH, no tailcat or ntfy). When `host_key` is returned, `internal/vm` pins that key for the session instead of reading `~/.ssh/known_hosts`.
+Sessions provisioned by `provider` use `TransportSSH` (plain TCP SSH, no tailcat or ntfy). When `host_key` is returned, `internal/vm` pins that key for the session instead of reading `~/.ssh/known_hosts`. Before uploads and setup, `waitCloudInit` (`internal/cli/environment.go`) runs `cloud-init status --wait` if `/run/cloud-init/status.json` shows that cloud-init started. See the [cloud-init recipe](../backend/provider.md#cloud-init).
 
 ## Launch
 

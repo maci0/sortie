@@ -181,7 +181,7 @@ func (a *App) completionCandidates(prefix string, words []string) ([]string, err
 
 func completionPosition(command string, positional []string, args []schemaArg) (string, []string) {
 	switch command {
-	case "keepalive":
+	case "keepalive", "rm", "start", "stop", "restart", "resume": // any number of IDs
 		return "sessions", nil
 	case "context":
 		if len(positional) == 1 && (positional[0] == "use" || positional[0] == "show") {
