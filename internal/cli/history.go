@@ -228,8 +228,12 @@ func (a *App) recoverRun(ctx context.Context, args []string) error {
 		if err = ensureLogDir(dir); err != nil {
 			return err
 		}
-		if err = a.saveRunLog(ctx, v, dir, filepath.Join(dir, s.ID+".log"), s); err != nil {
+		path := filepath.Join(dir, s.ID+".log")
+		if err = a.saveRunLog(ctx, v, dir, path, s); err != nil {
 			return err
+		}
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("the machine has no run log for session %s", s.ID)
 		}
 		saved = s.ID
 		if !a.json {
