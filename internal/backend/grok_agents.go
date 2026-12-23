@@ -99,6 +99,9 @@ func GrokSortieAgents(ctx context.Context) ([]GrokAgent, error) {
 		wg.Go(func() {
 			for i := range jobs {
 				conv, err := grokConversation(ctx, candidates[i].ID)
+				if grokAgentMissing(err) { // deleted since the list was read
+					continue
+				}
 				if err != nil {
 					errs[i] = err
 					continue
