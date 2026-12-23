@@ -5,9 +5,10 @@ Sortie stores session metadata locally. Managed Nomad also persists scheduler st
 ## First steps
 
 1. Run `sortie ps` and `sortie inspect ID` before relaunching. Use `sortie history --since 24h` for recorded events.
-2. Save reachable workload logs with `sortie recover ID`. Read it with `sortie logs --saved ID` using the name or ID, or only the numeric ID after removal. For an interrupted Grok launch, `sortie recover --scan` lists untracked agents without changing them.
-3. Use `sortie pull ID` for Gauntlet or `sortie artifacts pull ID ./recovered` for a script that wrote `artifacts/`. Use a new destination. Check collected files before `sortie rm --dry-run ID`.
-4. If a [managed Nomad server](profiles/nomad.md) stopped, restore the same state directory and private address, then run `sortie nomad start`. Check existing jobs before submitting again. A [Paseo](profiles/paseo.md) restart resolves the latest release and reuses its session home. Preserve required history before removing the session.
+2. Save reachable workload logs with `sortie recover ID`. Read it with `sortie logs --saved ID` using the name or ID, or only the numeric ID after removal.
+3. A cloud launch that stopped before the VM's address arrived cannot be resumed. If its session is still listed, run `sortie rm --force ID`, then launch again. If `rm` refuses, see [interrupted provisioning](sessions/journal.md#interrupted-provisioning). `sortie recover --scan` skips agents that have a session. It lists, without changing them, Grok agents that Sortie had named and whose session record is gone.
+4. Use `sortie pull ID` for Gauntlet or `sortie artifacts pull ID ./recovered` for a script that wrote `artifacts/`. Use a new destination. Check collected files before `sortie rm --dry-run ID`.
+5. If a [managed Nomad server](profiles/nomad.md) stopped, restore the same state directory and private address, then run `sortie nomad start`. Check existing jobs before submitting again. A [Paseo](profiles/paseo.md) restart resolves the latest release and reuses its session home. Preserve required history before removing the session.
 
 ## State and durability
 
@@ -108,7 +109,8 @@ Disasters:
   renamed/removed), so a *newer* binary loads files an older release
   wrote. Not the reverse: `Load` disallows unknown fields, so an older
   binary rejects as corrupt a file a newer release wrote with a new
-  key. Downgrading after a bad release therefore fails closed on any
+  key, or with a new value such as the default cloud rendezvous
+  `tailcat`. Downgrading after a bad release therefore fails closed on any
   session that release touched, until those files are deleted by hand
   (above) or the fixed release replaces them. Finish or `rm` every
   live session you still need on the current version *before* the
