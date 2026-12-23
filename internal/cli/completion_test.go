@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -55,5 +57,33 @@ func TestDynamicCompletionCandidates(t *testing.T) {
 				t.Fatalf("candidates = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// A record another Sortie version wrote, with a field this one refuses, hides no other session.
+func TestUnreadableRecordKeepsTheRest(t *testing.T) {
+	store := session.Store{Dir: t.TempDir()}
+	record := func(id, data string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(store.Dir, id+".json"), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const newer = "1207-155554"
+	record(newer, `{"id":"`+newer+`","backend":"ssh","field_of_a_newer_version":"x"}`)
+	commands := [][]string{{"completion", "sessions"}, {"completion", "candidates", "--", ":", "logs"}, {"completion", "candidates", "--", ":", "cp"}, {"info"}, {"-o", "json", "info"}}
+	for _, args := range commands {
+		if out, stderr, code := runJSON(t, store, args...); code != 1 || out != "" || !strings.Contains(stderr, newer) {
+			t.Errorf("%q without a readable record: exit %d, stdout %q, stderr %q", args, code, out, stderr)
+		}
+	}
+	if err := store.Save(&session.Session{ID: "1207-155553", Name: "worker", Backend: "ssh", Created: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"1207-155553\nworker\n", "1207-155553\nworker\n", "1207-155553:\nworker:\n", "\nSessions: 1\n", `"sessions":1,`} {
+		out, stderr, code := runJSON(t, store, commands[i]...)
+		if code != 0 || !strings.Contains(out, want) || !strings.HasPrefix(stderr, "warning: session "+newer) || strings.Count(stderr, "\n") != 1 {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q, want %q and one warning", commands[i], code, out, stderr, want)
+		}
 	}
 }

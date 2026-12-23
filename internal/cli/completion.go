@@ -73,7 +73,7 @@ func (a *App) completionSource(source string) ([]string, error) {
 				return nil, err
 			}
 		}
-		all, err := a.Store.List()
+		all, err := a.readableSessions()
 		if err != nil {
 			return nil, err
 		}
