@@ -99,7 +99,8 @@ const fetchLocal = "GIT_ALLOW_PROTOCOL=file"
 // attribute filter=a=b) cannot ride -c, which git splits at the first "="
 // ("-c filter.a=b.clean=cat" sets filter.a), so it goes to envPins:
 // GIT_CONFIG_KEY_n=/GIT_CONFIG_VALUE_n= plus GIT_CONFIG_COUNT, whose values
-// are not split (as scripts/sortie-git-safe.sh). A failed listing is an
+// are not split (as scripts/sortie-git-safe.sh). git before 2.31 ignores
+// them, so it is refused for such a repo. A failed listing is an
 // error: git without the pins would run the repo's drivers (a config padded
 // past the listing's output cap still parses for git).
 func driverOverrides(ctx context.Context, args []string) (overrides []string, envPins []string, err error) {
@@ -248,6 +249,14 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		}
 	}
 	if len(envPins) > 0 {
+		out, err := runGit(ctx, []string{"version"})
+		if err != nil {
+			return nil, nil, fmt.Errorf("git version: %w", err)
+		}
+		var major, minor int
+		if _, err := fmt.Sscanf(out, "git version %d.%d", &major, &minor); err != nil || major < 2 || major == 2 && minor < 31 {
+			return nil, nil, errors.New(`the repo's config names a command in a section with "=", which only git 2.31 or later can turn off: remove it from .git/config or update git`)
+		}
 		envPins = append(envPins, fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(envPins)/2))
 	}
 	if rerouted {
