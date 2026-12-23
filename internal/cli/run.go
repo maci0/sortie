@@ -160,7 +160,7 @@ func (a *App) runOne(ctx context.Context, f runFlags) error {
 	} else if managed {
 		if f.ttl > 0 {
 			deadline, _ := launchCtx.Deadline()
-			f.ttl = max(time.Nanosecond, time.Until(deadline))
+			f.ttl = max(time.Nanosecond, time.Until(deadline.Round(0))) // the wall clock counts sleep
 		}
 		return a.finishRun(ctx, s, f)
 	}
