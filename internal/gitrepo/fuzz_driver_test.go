@@ -33,6 +33,7 @@ func FuzzDriverOverrides(f *testing.F) {
 		{"filter.lfs.process", "evil-cmd"},
 		{"lfs.extension.evil.clean", "evil-cmd"},
 		{"lfs.CustomTransfer.evil.path", "evil-cmd"},
+		{"lfs.storage", "/evil"},
 		{"remote.evil.vcs", "x/evil"},
 		{"remote.evil.vcs", "hg"},
 		{"remote.evil.uploadpack", "evil-cmd"},
@@ -108,6 +109,10 @@ func FuzzDriverOverrides(f *testing.F) {
 				want[strings.TrimSuffix(k, last)+"savecookies=false"] = "false"
 				continue
 			}
+			if k == "lfs.storage" {
+				want["lfs.storage="] = ""
+				continue
+			}
 			if len(parts) < 3 {
 				continue
 			}
@@ -149,12 +154,12 @@ func FuzzDriverOverrides(f *testing.F) {
 				t.Fatalf("driverOverrides(%q=%q) emitted unsafe override %q", key, val, kv)
 			}
 			got[kv] = kv
-			// Every emitted override must parse as family.name.suffix=value, alias.name= or http.name=value.
+			// Every emitted override must parse as family.name.suffix=value, alias.name=, http.name=value or lfs.storage=.
 			k, _, ok := strings.Cut(kv, "=")
 			if !ok {
 				t.Fatalf("driverOverrides(%q=%q) emitted %q without =", key, val, kv)
 			}
-			if strings.Count(k, ".") < 2 && !strings.HasPrefix(k, "alias.") && !strings.HasPrefix(k, "http.") {
+			if strings.Count(k, ".") < 2 && !strings.HasPrefix(k, "alias.") && !strings.HasPrefix(k, "http.") && k != "lfs.storage" {
 				t.Fatalf("driverOverrides(%q=%q) emitted malformed key %q", key, val, kv)
 			}
 		}

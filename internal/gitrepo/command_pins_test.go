@@ -157,6 +157,8 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 			}
 		}, fetch, false},
 		{"lfs extension on status", plantLFS("clean", "extension.evil.clean"), status, false},
+		// Git LFS deletes old files in the storage directory's tmp when the filter ends.
+		{"lfs storage on status", plantLFS("clean", "storage"), status, false},
 		{"lfs extension on checkout", plantLFS("smudge", "extension.evil.smudge"), checkout, false},
 		{"lfs transfer on checkout", plantLFS("smudge", "CustomTransfer.evil.path"), checkout, false},
 		{"lazy fetch on rev-list", plantLazyFetch, func(_ *testing.T, dir, _ string) error {
@@ -286,7 +288,7 @@ func TestRepoConfigSavesNoCookies(t *testing.T) {
 }
 
 // plantLFS names the script in the repo's lfs.<key>. The user's own Git LFS filter, which must stay
-// active, runs what that key holds.
+// active, acts on what that key holds: here it runs it.
 func plantLFS(filter, key string) func(t *testing.T, dir, bundle, script string) {
 	return func(t *testing.T, dir, _, script string) {
 		global := filepath.Join(t.TempDir(), "gitconfig")

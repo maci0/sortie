@@ -170,6 +170,11 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 			}
 			continue
 		}
+		if asciiFoldEq(key, "LFS.STORAGE") {
+			// The user's own Git LFS filter deletes the old files in this directory's tmp.
+			addKey(key, "")
+			continue
+		}
 		if len(parts) < 3 {
 			continue
 		}
