@@ -40,7 +40,8 @@ type check struct {
 	warn bool
 }
 
-// grokAgentChecks lists untracked Grok agents launched by Sortie for removal with rm --force AGENT.
+// grokAgentChecks lists untracked Grok agents launched by Sortie for removal with rm --force AGENT,
+// which refuses an Unknown one.
 func (a *App) grokAgentChecks(ctx context.Context) []check {
 	const name = "Grok agents sortie launched"
 	agents, err := grokSortieAgents(ctx)
@@ -66,9 +67,13 @@ func (a *App) grokAgentChecks(ctx context.Context) []check {
 		if ag.Paused {
 			state = "paused"
 		}
+		advice := fmt.Sprintf("sortie rm --force %s archives it", ag.ID)
+		if ag.Status == backend.Unknown {
+			advice = "sortie rm refuses a state it does not recognize; check the agent in the Grok dashboard"
+		}
 		untracked = append(untracked, check{
 			name: fmt.Sprintf("Grok agent %s (%s) %q", ag.ID, state, ag.Name),
-			err:  fmt.Errorf("no session tracks it; sortie rm --force %s archives it", ag.ID), warn: true})
+			err:  errors.New("no session tracks it; " + advice), warn: true})
 	}
 	if len(untracked) == 0 {
 		return []check{{name: name + ": every live one has a session"}}
