@@ -604,6 +604,7 @@ cat >/dev/null
 		t.Fatal(err)
 	}
 	gitIn(t, dir, "config", "filter.lfs.clean", "git-lfs clean -- %f")
+	gitIn(t, dir, "config", "filter.lfs.required", "false") // git lfs install sets it for the user, and this filter does nothing
 	for i, tc := range []struct {
 		process string
 		runs    bool
