@@ -11,11 +11,13 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -66,6 +68,7 @@ type launch struct {
 }
 
 func (a *App) run(ctx context.Context, args []string) error {
+	defer outliveReader()()
 	f, err := parseRunFlags(args)
 	if err != nil {
 		return err
@@ -676,6 +679,14 @@ func checkHostname(ctx context.Context, addr string) error {
 		return fmt.Errorf("no such host %s: check --host (sortie does not read ~/.ssh/config)", host)
 	}
 	return nil
+}
+
+// outliveReader keeps sortie running, until the returned call, when the reader of its output is gone. A
+// message would otherwise end it by SIGPIPE with a machine to release: Ctrl-C also ends tee in "2>&1 | tee".
+func outliveReader() func() {
+	broken := make(chan os.Signal, 1)
+	signal.Notify(broken, syscall.SIGPIPE)
+	return func() { signal.Stop(broken) }
 }
 
 // rollback undoes a failed launch on a fresh context, so it also runs after Ctrl-C.
