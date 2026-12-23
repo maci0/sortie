@@ -1,0 +1,64 @@
+package cli
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/maci0/sortie/internal/session"
+)
+
+// slotFixture writes a manifest and saves one session for each named slot of its project.
+func slotFixture(t *testing.T, body string, slots ...string) (*App, *bytes.Buffer, string) {
+	t.Helper()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "sortie.yaml")
+	if err := os.WriteFile(file, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := readCompose(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := &bytes.Buffer{}
+	a := &App{Store: session.Store{Dir: filepath.Join(dir, "state")}, Out: out, Err: &bytes.Buffer{}}
+	for i, slot := range slots {
+		s := &session.Session{ID: fmt.Sprintf("20261223-10000%d", i), Name: slot, Labels: []string{cfg.project, "compose-slot=" + slot},
+			Backend: "ssh", Transport: session.TransportSSH, Addr: "127.0.0.1:1", Profile: "bench"}
+		if err := a.Store.SaveNew(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return a, out, file
+}
+
+func TestScaleRemovesSlotsAboveLoweredMaximum(t *testing.T) {
+	body := "services:\n  worker:\n    backend: ssh\n    host: localhost\n    profile: bench\n    replicas: 2\npools:\n  worker:\n    max: %d\n"
+	a, out, file := slotFixture(t, fmt.Sprintf(body, 4), "worker-1", "worker-2", "worker-3", "worker-4")
+	cfg, err := readCompose(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := newFleetState()
+	st.Desired["worker"], st.High["worker"] = 4, 4
+	if err := a.saveFleetState(cfg, st); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, fmt.Appendf(nil, body, 2), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.dispatch(t.Context(), []string{"compose", "--file", file, "--dry-run", "scale", "worker=2"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, slot := range []string{"worker-3", "worker-4"} {
+		if !strings.Contains(out.String(), slot+"\twould rm") {
+			t.Errorf("%s keeps running above the desired count:\n%s", slot, out)
+		}
+	}
+	if strings.Contains(out.String(), "worker-1") || strings.Contains(out.String(), "worker-2") {
+		t.Errorf("scale touches desired replicas:\n%s", out)
+	}
+}

@@ -270,8 +270,7 @@ func (a *App) composeScale(ctx context.Context, cfg composeSpec, st fleetState, 
 	if err != nil {
 		return err
 	}
-	previous := cfg.count(st, name)
-	st.High[name] = max(st.High[name], previous, n)
+	st.High[name] = max(st.High[name], cfg.count(st, name), n)
 	st.Desired[name] = n
 	delete(st.Idle, name)
 	delete(st.AutoZero, name)
@@ -287,7 +286,7 @@ func (a *App) composeScale(ctx context.Context, cfg composeSpec, st fleetState, 
 		if cfg.active(st, j) {
 			active = append(active, j)
 			delete(st.Retire, j.run.name)
-		} else if j.index <= previous || st.Retire[j.run.name] != "" {
+		} else { // also slots above a pool maximum lowered since the last scale
 			surplus = append(surplus, j)
 		}
 	}
