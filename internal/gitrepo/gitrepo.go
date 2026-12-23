@@ -52,6 +52,11 @@ func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 // hooksPath/attributesFile use os.DevNull (NUL on Windows): a literal
 // /dev/null is relative on Windows, where a crafted repo could plant a
 // dev/null hooks dir.
+// core.unsetenvvars (Windows only) names env vars git unsets before every
+// child: a repo that lists GIT_CONFIG_PARAMETERS (which carries these -c pins
+// to children) or GIT_CONFIG_COUNT/KEY_*/VALUE_* strips them from the Git LFS
+// filter process, which re-reads the config and runs the repo's
+// lfs.extension.<name>.clean. Pinned empty so the repo cannot set it.
 var safeGitConfig = append(append([]string{}, repoPins...), userPins...)
 
 // userPins also turn off the user's own setting. gitCmd leaves them out once
@@ -65,6 +70,7 @@ var repoPins = []string{
 	"-c", "core.fsmonitor=false",
 	"-c", "core.pager=cat",
 	"-c", "core.hooksPath=" + os.DevNull,
+	"-c", "core.unsetenvvars=",
 	"-c", "core.sshCommand=ssh -oBatchMode=yes",
 	"-c", "core.askPass=",
 	"-c", "protocol.allow=user",

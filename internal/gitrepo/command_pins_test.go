@@ -763,3 +763,18 @@ func TestFetchIgnoresSubmoduleConfig(t *testing.T) {
 		t.Error("fetch ran the submodule's upload-pack command")
 	}
 }
+
+// On Windows a crafted repo's core.unsetenvvars names env vars git unsets before every child.
+// GIT_CONFIG_PARAMETERS carries these -c driver pins, and GIT_CONFIG_COUNT/KEY_*/VALUE_* the
+// env-tier pins, to git's subprocesses; listing them there strips the pins from the Git LFS
+// filter process, which re-reads the repo config and runs its lfs.extension.<name>.clean.
+// (Reproduced with Windows git and the real git-lfs; other platforms ignore the key.) Every
+// non-driver-free git call pins it empty, so a repo cannot set it.
+func TestUnsetEnvVarsPinned(t *testing.T) {
+	for i := 0; i+1 < len(repoPins); i += 2 {
+		if repoPins[i] == "-c" && repoPins[i+1] == "core.unsetenvvars=" {
+			return
+		}
+	}
+	t.Fatal("repoPins does not pin core.unsetenvvars empty: a crafted repo could strip the driver pins from the Git LFS subprocess on Windows")
+}
