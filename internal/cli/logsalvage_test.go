@@ -167,3 +167,14 @@ func TestRemoveUnreachableCloudRefuses(t *testing.T) {
 		})
 	}
 }
+
+// recover must not name a saved log when the machine had none to save.
+func TestRecoverWithoutMachineLog(t *testing.T) {
+	f := newFixture(t)
+	if err := os.Remove(filepath.Join(f.remoteD, "run.log")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.run("recover", f.s.ID); err == nil || !strings.Contains(err.Error(), "no run log") || f.out.Len() != 0 {
+		t.Errorf("recover = %v, output %q, want an error", err, f.out)
+	}
+}

@@ -216,3 +216,26 @@ func TestLaunchDeadlineRollsBackStalledAddress(t *testing.T) {
 		}
 	})
 }
+
+// A checkout named like a file sortie uploads beside it is refused before a machine is provisioned.
+func TestRepositoryNamedLikeSessionFile(t *testing.T) {
+	noGhStub(t)
+	work := t.TempDir()
+	t.Chdir(work)
+	git(t, work, "init", "-q", "-b", "main")
+	git(t, work, "commit", "-q", "--allow-empty", "-m", "base")
+	git(t, work, "remote", "add", "origin", "https://github.com/o/repo.git")
+	git(t, work, "update-ref", "refs/remotes/origin/main", "HEAD")
+	git(t, work, "branch", "-q", "--set-upstream-to=origin/main")
+	const refusal = "session directory"
+	for name, want := range map[string]bool{"env": true, "run.sh": true, "exit-code": true, "environment": false} {
+		git(t, work, "remote", "set-url", "origin", "https://github.com/o/"+name+".git")
+		for _, b := range []string{"ssh", "agy", "provider", "grok"} {
+			f := runFlags{backend: b, host: "127.0.0.1:1", provider: "lab"}
+			err := (&launch{flags: f}).checkLocal(t.Context())
+			if got := err != nil && strings.Contains(err.Error(), refusal); got != (want && b != "grok") {
+				t.Errorf("%s on %s: %v", name, b, err)
+			}
+		}
+	}
+}

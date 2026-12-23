@@ -237,7 +237,7 @@ func (a *App) ssh(ctx context.Context, args []string, requireCommand bool) error
 		}
 		args = stripDoubleDash(args[1:])
 	}
-	if requireCommand && len(args) == 0 {
+	if requireCommand && strings.TrimSpace(strings.Join(args, " ")) == "" {
 		return usageErrf("exec: COMMAND required (see sortie exec --help)")
 	}
 	if tty && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
@@ -1209,7 +1209,12 @@ func (a *App) refreshVersionsOn(ctx context.Context, v *vm.VM, s *session.Sessio
 		return
 	}
 	// Re-read: s was loaded before the probe, and saving that copy would undo a concurrent rm or
-	// session update. A session gone since is left gone.
+	// session update. A session gone since is left gone, and one a launch or rm holds is left to it.
+	op, _, err := a.lockOperation(s.ID)
+	if err != nil {
+		return
+	}
+	defer op.unlock()
 	fresh, err := a.Store.Load(s.ID)
 	if err != nil {
 		return
@@ -1570,7 +1575,8 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 				return werr
 			}
 		}
-		if s.Runs() && s.Addr != "" {
+		// An agy shell has no run to save, but its agent keeps the VM until drain leaves the release file.
+		if s.Addr != "" && (s.Runs() || s.Backend == "agy") {
 			pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 			v, err := vm.Probe(pctx, connOf(s))
 			cancel()
@@ -1621,7 +1627,7 @@ func (a *App) recordUnverifiedDrop(s *session.Session, reason, notice string) er
 	if err := ensureLogDir(logDir); err != nil {
 		return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, err)
 	}
-	if err := writeDroppedWorkAt(logDir, s.ID, reason, a.now()); err != nil {
+	if err := addDroppedWork(logDir, s.ID, reason, a.now()); err != nil {
 		return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, err)
 	}
 	fmt.Fprintf(a.Err, "==> %s: %s (--force); recorded in %s\n", s.ID, notice, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
@@ -1654,6 +1660,33 @@ func (k *keySweep) titleIDs(ctx context.Context, gh *github.Client, repo, title 
 	return byTitle[title], nil
 }
 
+// skipKeySweep reports whether s can be forgotten although listing its repository's deploy keys failed
+// with err. GitHub hides the keys from a token without admin rights, which could not have created one
+// either, and from everyone once the repository is deleted. It names the key that may remain. A
+// recorded key was created, so only a repository that is gone too lets it go.
+func (a *App) skipKeySweep(ctx context.Context, gh *github.Client, s *session.Session, err error) bool {
+	if !githubHidden(err) {
+		return false
+	}
+	if s.DeployKeyID != 0 {
+		if _, rerr := gh.RepoPrivate(ctx, s.Repo); !githubHidden(rerr) {
+			return false
+		}
+	}
+	a.writeErrLocked(fmt.Sprintf("==> %s: cannot list the deploy keys of %s (%s); if one is named \"sortie %s\", delete it under Settings > Deploy keys\n",
+		s.ID, s.Repo, textbound.SingleLine(err.Error()), s.ID))
+	return true
+}
+
+// githubHidden reports a 404 or 403 API reply ("GitHub GET PATH: 404 Not Found") that is not a rate limit.
+func githubHidden(err error) bool {
+	if err == nil {
+		return false
+	}
+	_, status, _ := strings.Cut(err.Error(), ": ")
+	return strings.HasPrefix(status, "404 ") || strings.HasPrefix(status, "403 ") && !strings.Contains(strings.ToLower(status), "rate limit")
+}
+
 func (a *App) forgetSession(ctx context.Context, s *session.Session, gh *github.Client, keys *keySweep) error {
 	if err := a.closeBudget(ctx, s); err != nil {
 		return err
@@ -1666,7 +1699,7 @@ func (a *App) forgetSession(ctx context.Context, s *session.Session, gh *github.
 	if s.Gauntlet() && gh != nil {
 		title := "sortie " + s.ID
 		ids, err := keys.titleIDs(ctx, gh, s.Repo, norm.NFC.String(title))
-		if err != nil {
+		if err != nil && !a.skipKeySweep(ctx, gh, s, err) {
 			return fmt.Errorf("deploy key sweep: %w", err)
 		}
 		for _, id := range ids {
@@ -1721,12 +1754,16 @@ func sessionGone(ctx context.Context, v *vm.VM, s *session.Session) (bool, error
 //
 // Reruns converge: when the session dir is already gone, drain succeeds without
 // re-saving the log (which would truncate the only copy) or checking a gone checkout.
+// A cloud machine is told to release each time.
 func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, force bool) error {
 	gone, err := sessionGone(ctx, v, s)
 	if err != nil {
 		return err
 	}
 	if gone {
+		if cloud { // the release file may not have been written with the wipe
+			return v.RunCtx(ctx, cloudMarkerCmd(backend.ReleaseFile), nil, nil, nil)
+		}
 		return nil
 	}
 	logDir := filepath.Join(a.Store.Dir, "logs")
@@ -1775,7 +1812,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 			return fmt.Errorf("check the machine for work that is neither on GitHub nor pulled: %w (nothing was removed; --force drops it)", checkErr)
 		}
 		// No check result to list, but record that an unverified wipe happened.
-		if err := writeDroppedWorkAt(logDir, s.ID, "unchecked: "+checkErr.Error(), a.now()); err != nil {
+		if err := addDroppedWork(logDir, s.ID, "unchecked: "+checkErr.Error(), a.now()); err != nil {
 			return fmt.Errorf("record unchecked dropped work for session %s: %w (nothing was removed)", s.ID, err)
 		}
 		fmt.Fprintf(a.Err, "==> %s: cannot check for unsaved work (%s); removing anyway (--force); recorded in %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(checkErr.Error())), textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
@@ -1789,7 +1826,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		// --force drops the work, never silently: fsynced evidence (SHAs + subjects)
 		// outlives the session file in the state dir. A failed evidence write fails
 		// closed even under --force.
-		if err := writeDroppedWorkAt(logDir, s.ID, unsaved, a.now()); err != nil {
+		if err := addDroppedWork(logDir, s.ID, unsaved, a.now()); err != nil {
 			return fmt.Errorf("record dropped work for session %s: %w (nothing was removed)", s.ID, err)
 		}
 		fmt.Fprintf(a.Err, "==> %s: dropping work that is neither on GitHub nor pulled (--force); SHAs recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
@@ -1874,6 +1911,24 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 	}
 	fmt.Fprintf(a.Err, "==> log saved to %s\n", textbound.DisplayPath(logPath))
 	return nil
+}
+
+// addDroppedWork adds a record to the evidence of an earlier rm --force that failed after writing it:
+// what that attempt destroyed can no longer be listed. The caller holds the operation lock.
+func addDroppedWork(logDir, id, record string, now time.Time) error {
+	old, err := textbound.ReadCappedFile(filepath.Join(logDir, id+".dropped"), maxLogBytes)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return textbound.RedactFSErr(err)
+	}
+	prior := strings.TrimSuffix(string(old), "\n")
+	switch {
+	case prior == "":
+	case strings.Contains("\n"+prior+"\n", "\n"+record+"\n"):
+		record = prior
+	default:
+		record = prior + "\n" + record
+	}
+	return writeDroppedWorkAt(logDir, id, record, now)
 }
 
 // writeDroppedWorkAt fsyncs the list of machine-only commits a --force rm is about
@@ -1965,6 +2020,8 @@ func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[str
 	// Hardened -c prefix as in gitrepo.GitCtx: cat-file reads repo config, and a
 	// crafted .git/config must not execute.
 	c := execctx.Command(ctx, "git", append(gitrepo.SafeConfigArgs(), "-C", repoDir, "cat-file", "--batch-check=%(objectname)")...)
+	// A partial clone would fetch a missing object, through the upload-pack command its config names.
+	c.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1")
 	c.Stdin = strings.NewReader(strings.Join(shas, "\n") + "\n")
 	var out bytes.Buffer
 	// One reply line per query bounds the output; overflow fails closed below

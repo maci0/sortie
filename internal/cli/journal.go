@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -50,8 +51,10 @@ type operationJournal struct {
 }
 
 func init() {
-	addCommand((*App).journal, "journal [ID]", "Show pending local operations and their recovery steps.",
-		"journal", "read_only", []schemaArg{{Name: "ID", Type: "string", Description: "optional session ID or name; after removal, only the numeric ID"}},
+	addCommand((*App).journal, "journal [ID] | journal --no-resource ID", "Show pending local operations and their recovery steps.",
+		"journal", "idempotent", []schemaArg{
+			{Name: "--no-resource", Type: "boolean", Description: "state that you checked the backend and an interrupted launch left no machine there, so rm can clean up the rest"},
+			{Name: "ID", Type: "string", Description: "optional session ID or name; after removal, only the numeric ID; required with --no-resource"}},
 		schemaField{Name: "items", Type: "array", Items: &schemaItems{Type: "object", Fields: []schemaField{
 			str("id"), str("phase"), str("next"),
 		}}})
@@ -171,7 +174,10 @@ func (a *App) claimProvision(s *session.Session) (*operationJournal, error) {
 	}
 	if err = a.Store.SaveNew(s); err == nil {
 		op.sweep = s.Gauntlet()
-		err = op.mark(s, opClaimed)
+		if err = op.mark(s, opClaimed); err != nil {
+			// The launch stops here, and a session left behind would keep its name taken.
+			err = errors.Join(err, op.clear(), a.Store.Remove(s.ID))
+		}
 	}
 	if err != nil {
 		op.unlock()
@@ -180,29 +186,30 @@ func (a *App) claimProvision(s *session.Session) (*operationJournal, error) {
 	return op, nil
 }
 
+// unknownProvision reports a request that may have created a machine no record names. A cloud launch
+// saves its topic first, so without one Grok received no request. An agy handle is its session ID.
 func unknownProvision(s *session.Session, phase operationPhase) bool {
-	return phase == opRequested && (s.Backend == "grok" || s.Backend == "provider" || s.Backend == "agy") && s.Agent == ""
+	return phase == opRequested && s.Agent == "" && (s.Backend == "provider" || s.Backend == "grok" && s.Topic != "")
 }
 
 func unknownProvisionError(id string) error {
-	return fmt.Errorf("session %s may have provisioned a resource before recording its handle; inspect the backend and see sortie journal %s", id, id)
+	return fmt.Errorf("session %s may have provisioned a resource before recording its handle; inspect the backend, remove what the launch left there, then run sortie journal --no-resource %s", id, id)
 }
 
 func (a *App) finishProvision(op *operationJournal, s *session.Session, l *launch, result *error) {
 	if *result != nil {
 		a.record(s, "launch_failed", nil)
-		if unknownProvision(s, op.phase) {
-			if _, ok := errors.AsType[*backend.ProvisionNotStarted](*result); !ok {
-				*result = errors.Join(launchError(*result, s, l), unknownProvisionError(s.ID))
-				return
-			}
+		if _, ok := errors.AsType[*backend.ProvisionNotStarted](*result); ok && op.phase == opRequested && s.Agent == "" {
 			// Only local state and deploy keys can remain if rollback is interrupted.
 			if err := op.mark(s, opClaimed); err != nil {
 				*result = errors.Join(launchError(*result, s, l), err)
 				return
 			}
+		} else if unknownProvision(s, op.phase) {
+			*result = errors.Join(launchError(*result, s, l), unknownProvisionError(s.ID))
+			return
 		}
-		rollbackErr := a.rollback(s, l)
+		rollbackErr := a.rollback(op, s, l)
 		*result = errors.Join(launchError(*result, s, l), rollbackErr)
 		if rollbackErr != nil {
 			return
@@ -228,6 +235,10 @@ func (a *App) openCleanup(s *session.Session) (*operationJournal, *session.Sessi
 	}
 	if err == nil && unknownProvision(current, op.phase) {
 		err = unknownProvisionError(s.ID)
+	}
+	if err == nil && op.phase == opRequested && current.Backend == "agy" && current.Agent == "" && current.Topic != "" {
+		current.Agent = "sortie-" + current.ID // the handle the launch was about to record
+		err = a.Store.Save(current)
 	}
 	if err != nil {
 		op.unlock()
@@ -255,8 +266,8 @@ func (a *App) beginCleanup(s *session.Session, gh *github.Client) (*operationJou
 	}
 	phase := op.phase
 	switch {
-	case op.phase == opClaimed || op.phase == opRequested && current.Backend == "ssh" && current.Addr == "":
-		// No guest work can have started. Local records and deploy keys still need cleanup.
+	case op.phase == opClaimed || op.phase == opRequested && current.Agent == "" && current.Addr == "":
+		// No machine was requested, so no guest work can have started. Local records and deploy keys still need cleanup.
 		phase = opReleased
 	case op.phase == "":
 		phase = opCleaning
@@ -318,6 +329,27 @@ func (a *App) finishCleanup(ctx context.Context, op *operationJournal, s *sessio
 	return op.clear()
 }
 
+// stateNoResource records the operator's word that an unidentified provisioning request left nothing
+// at the backend.
+func (a *App) stateNoResource(id string) error {
+	s, err := a.Store.Load(id)
+	if err != nil {
+		return err
+	}
+	op, r, err := a.lockOperation(id)
+	if err != nil {
+		return err
+	}
+	defer op.unlock()
+	if s, err = a.Store.Load(id); err != nil {
+		return err
+	}
+	if !journalMatches(r, s) || r.Phase != opClaimed && !unknownProvision(s, r.Phase) {
+		return fmt.Errorf("session %s has no unidentified provisioning request", id)
+	}
+	return op.mark(s, opClaimed)
+}
+
 type journalItem struct {
 	ID    string         `json:"id"`
 	Phase operationPhase `json:"phase"`
@@ -325,14 +357,28 @@ type journalItem struct {
 }
 
 func (a *App) journal(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("journal", flag.ContinueOnError)
+	noResource := fs.Bool("no-resource", false, "no machine exists")
+	args, help, err := a.parseMixed(fs, args)
+	if help || err != nil {
+		return err
+	}
 	if len(args) > 1 {
 		return usageErrf("journal takes at most one ID or name")
+	}
+	if *noResource && len(args) == 0 {
+		return usageErrf("journal --no-resource requires an ID or name")
 	}
 	var ids []string
 	if len(args) == 1 {
 		id, err := a.localID(ctx, args[0])
 		if err != nil {
 			return err
+		}
+		if *noResource {
+			if err := a.stateNoResource(id); err != nil {
+				return err
+			}
 		}
 		ids = []string{id}
 	} else {
@@ -347,13 +393,15 @@ func (a *App) journal(ctx context.Context, args []string) error {
 		}
 	}
 	items := []journalItem{}
+	var bad []error // reported after the operations that can be read
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		r, err := readOperation(filepath.Join(a.journalDir(), id+".json"), id)
 		if err != nil {
-			return err
+			bad = append(bad, err)
+			continue
 		}
 		if r.Phase == "" {
 			continue
@@ -364,11 +412,12 @@ func (a *App) journal(ctx context.Context, args []string) error {
 		case errors.As(err, new(session.NotFoundError)):
 			next = "inspect local history with sortie history " + id
 		case err != nil:
-			return err
+			bad = append(bad, err)
+			continue
 		case !journalMatches(r, s):
 			next = "inspect mismatched local state before taking action"
 		case unknownProvision(s, r.Phase):
-			next = "inspect backend for an untracked resource"
+			next = "inspect backend for an untracked resource, then run sortie journal --no-resource " + id
 		case r.Phase == opDrained && r.Force:
 			next = "complete pending release with sortie rm --force " + id
 		case r.Phase == opReleased:
@@ -376,8 +425,11 @@ func (a *App) journal(ctx context.Context, args []string) error {
 		}
 		items = append(items, journalItem{id, r.Phase, next})
 	}
+	if len(items) == 0 && len(bad) > 0 {
+		return errors.Join(bad...)
+	}
 	if a.json {
-		return a.emit(map[string]any{"items": items})
+		return errors.Join(append(bad, a.emit(map[string]any{"items": items}))...)
 	}
 	if len(items) == 0 {
 		a.note("no pending operations")
@@ -387,5 +439,5 @@ func (a *App) journal(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	return nil
+	return errors.Join(bad...)
 }

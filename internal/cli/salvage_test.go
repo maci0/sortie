@@ -223,7 +223,7 @@ func TestRollbackReleasesSilentMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	spy := &releaseSpy{}
-	if err := f.app.rollback(f.s, &launch{backend: spy}); err == nil {
+	if err := f.app.rollback(&operationJournal{phase: opSetup}, f.s, &launch{backend: spy}); err == nil {
 		t.Error("the failed wipe was not reported")
 	}
 	if !spy.called || spy.err != nil {
@@ -319,5 +319,70 @@ func TestWorkCheckLinesSkipsEveryMarker(t *testing.T) {
 	out := sha + " uncommitted changes\n" + sha + " uncommitted changes\n" + sha + " first\n" + sha + " uncommitted changes"
 	if n := workCheckLines(out); n != 2 {
 		t.Errorf("commits = %d, want 2", n)
+	}
+}
+
+type cloudReleaseSpy struct{ releaseSpy }
+
+func (*cloudReleaseSpy) Cloud() bool { return true }
+
+// Closing the agy CLI does not end the remote turn, so every way of giving up a reached agy machine
+// must leave the release file its agent waits for.
+func TestAgyMachineIsToldToRelease(t *testing.T) {
+	f := newFixture(t)
+	marker := filepath.Join(filepath.Dir(filepath.Dir(f.remoteD)), ".sortie-release")
+	f.s.Backend, f.s.Agent, f.s.Profile = "agy", "sortie-"+f.s.ID, "bench"
+	released := func(step string) {
+		t.Helper()
+		if err := os.Remove(marker); err != nil {
+			t.Errorf("%s left the VM waiting: %v", step, err)
+		}
+	}
+	v, err := vm.Dial(t.Context(), connOf(f.s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	gone := *f.s
+	gone.ID = "1207-120001"
+	if err := f.app.drain(t.Context(), v, &gone, true, false); err != nil {
+		t.Fatal(err)
+	}
+	released("a retried drain")
+	for _, profile := range []string{"bench", "shell"} {
+		f.s.Profile = profile
+		if err := f.app.rollback(&operationJournal{phase: opSetup}, f.s, &launch{backend: &cloudReleaseSpy{}}); err != nil {
+			t.Fatal(err)
+		}
+		released(profile + " rollback")
+	}
+	if err := f.app.rollback(&operationJournal{phase: opSetup}, f.s, &launch{backend: &cloudReleaseSpy{}, unreached: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("rollback dialed a machine it never reached")
+	}
+}
+
+// rm --force must try to reach an agy shell machine too, or its VM keeps a quota slot.
+func TestForceRemoveAgyShellReachesMachine(t *testing.T) {
+	f := newFixture(t)
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	if err := f.app.Store.Save(&session.Session{
+		ID: f.s.ID, Backend: "agy", Agent: "sortie-" + f.s.ID, Profile: "shell",
+		Transport: session.TransportTailcat, Addr: "tc12345678901234567890", Created: f.s.Created,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.run("rm", "--force", f.s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.droppedEvidence(t); !strings.HasPrefix(got, "unreachable: ") {
+		t.Errorf("evidence = %q, want the failed connection", got)
 	}
 }

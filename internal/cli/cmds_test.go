@@ -62,6 +62,7 @@ func noGhStub(t *testing.T) string {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	vm.SetDialSleep(nil) // dispatch leaves an earlier test's App.Sleep here, and a stub ends keepalives at once
 	client := noGhStub(t)
 	server, work := t.TempDir(), t.TempDir()
 	// Fixture sessions carry no DeployKeyID, so rm needs no token client.
@@ -166,7 +167,7 @@ func TestExec(t *testing.T) {
 	if err := f.run("exec", f.s.ID, "echo hi"); err != nil || !strings.Contains(f.out.String(), "hi") {
 		t.Errorf("exec echo = %v, %q", err, f.out)
 	}
-	for _, args := range [][]string{{"exec"}, {"exec", f.s.ID}, {"exec", f.s.ID, "--"}} {
+	for _, args := range [][]string{{"exec"}, {"exec", f.s.ID}, {"exec", f.s.ID, "--"}, {"exec", f.s.ID, ""}, {"exec", f.s.ID, "--", " ", ""}} {
 		if err := f.run(args...); err == nil || !strings.Contains(err.Error(), "COMMAND required") {
 			t.Errorf("%q = %v, want COMMAND required", args, err)
 		}

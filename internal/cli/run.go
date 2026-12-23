@@ -11,7 +11,9 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -235,6 +237,13 @@ func (a *App) prepare(ctx context.Context, f runFlags) (prepared *launch, err er
 	return l, nil
 }
 
+// sessionFiles are the names a Gauntlet run uses in the session directory, where most backends also put
+// the checkout. setup.sh refuses the same names.
+var sessionFiles = []string{
+	"bin", "vars", "env", "setup.sh", "run.sh", "toolchains.sh", "known_hosts", "deploy_key",
+	"microagent.toml", "run.log", "running", "exit-code",
+}
+
 // checkLocal applies the launch checks that need neither the network nor a write. run --dry-run
 // applies them too.
 func (l *launch) checkLocal(ctx context.Context) (err error) {
@@ -249,6 +258,9 @@ func (l *launch) checkLocal(ctx context.Context) (err error) {
 	if f.profile == "" || f.backend == "grok" {
 		if l.info, err = gitrepo.CheckCtx(ctx); err != nil {
 			return err
+		}
+		if name := path.Base(l.info.Repo); f.profile == "" && strings.Contains(l.backend.Workdir(), "{repo}") && slices.Contains(sessionFiles, name) {
+			return fmt.Errorf("cannot check out a repository named %s on %s: sortie uses that name in the session directory", name, f.backend)
 		}
 	} else if gitRef {
 		if l.info.Repo, err = gitRefRepo(ctx); err != nil {
@@ -667,26 +679,37 @@ func checkHostname(ctx context.Context, addr string) error {
 }
 
 // rollback undoes a failed launch on a fresh context, so it also runs after Ctrl-C.
-func (a *App) rollback(s *session.Session, l *launch) error {
+func (a *App) rollback(op *operationJournal, s *session.Session, l *launch) error {
 	a.step("launch failed; cleaning up session %s", s.ID)
 	ctx, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
 	defer cancel()
 	var errs []error
-	if s.Addr != "" && !l.backend.Cloud() && s.Runs() && !l.unreached {
+	// Closing the agy CLI leaves its VM running until the release file appears. The VM takes its files
+	// and processes with it, so a failed stop must not keep it.
+	cmd := removeSessionCmd(s, true)
+	if s.Backend != "agy" {
+		cmd = wipeCmd(s, false)
+	}
+	if s.Addr != "" && !l.unreached && (s.Backend == "agy" || !l.backend.Cloud() && s.Runs()) {
 		// One attempt under its own limit: a silent machine must not use up the time to release it.
 		wipe, stop := context.WithTimeout(ctx, rollbackTimeout/2)
 		v, err := vm.Probe(wipe, connOf(s))
 		if err != nil {
 			errs = append(errs, fmt.Errorf("wipe session %s on the machine: dial: %w", s.ID, err))
 		} else {
-			if err := runLaunchCommand(wipe, v, wipeCmd(s, false), nil); err != nil {
+			if err := runLaunchCommand(wipe, v, cmd, nil); err != nil {
 				errs = append(errs, fmt.Errorf("wipe session %s on the machine: %w", s.ID, err))
 			}
 			v.Close()
 		}
 		stop()
 	}
-	if err := l.backend.Release(ctx, s); err != nil {
+	var release error
+	if op.phase != opClaimed { // before the request no machine exists, and Release can fail without its backend's tools
+		release = l.backend.Release(ctx, s)
+	}
+	released := release == nil && len(errs) == 0
+	if err := release; err != nil {
 		errs = append(errs, fmt.Errorf("release %s resource %s: %w", s.Backend, s.Agent, err))
 	} else if err := a.closeBudget(ctx, s); err != nil {
 		errs = append(errs, err)
@@ -699,7 +722,7 @@ func (a *App) rollback(s *session.Session, l *launch) error {
 	// Same sweep as rm: catches a key whose ID never reached the session file
 	// (kill between POST and Save). Idempotent.
 	if s.Gauntlet() {
-		if _, err := l.gh.DeleteDeployKeysByTitle(ctx, s.Repo, "sortie "+s.ID); err != nil {
+		if _, err := l.gh.DeleteDeployKeysByTitle(ctx, s.Repo, "sortie "+s.ID); err != nil && !a.skipKeySweep(ctx, l.gh, s, err) {
 			errs = append(errs, fmt.Errorf("sweep deploy keys in %s: %w", s.Repo, err))
 		}
 	}
@@ -716,6 +739,11 @@ func (a *App) rollback(s *session.Session, l *launch) error {
 		}
 	} else if err := a.Store.Save(s); err != nil {
 		errs = append(errs, fmt.Errorf("save cleanup state: %w", err))
+	} else if released {
+		// Otherwise the rm advised below would refuse, unable to inspect a machine that is gone.
+		if err := op.mark(s, opReleased); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	for i, err := range errs {
 		errs[i] = launchError(err, s, l)

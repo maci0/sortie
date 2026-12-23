@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/maci0/sortie/internal/session"
 )
 
 // --force may drop machine-only commits, but durable evidence of what was
@@ -36,5 +39,32 @@ func TestRemoveForceRecordsDroppedWork(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(f2.app.Store.Dir, "logs", f2.s.ID+".dropped")); err == nil {
 		t.Error("rm without dropped work wrote a .dropped file")
+	}
+}
+
+// A wipe that failed halfway leaves a machine the retry cannot check, so the first list of SHAs is
+// the only record of the work it destroyed.
+func TestRetriedForceRemoveKeepsDroppedSHAs(t *testing.T) {
+	f := newFixture(t)
+	sha := git(t, filepath.Join(f.remoteD, "repo"), "rev-parse", "HEAD")
+	bin := t.TempDir()
+	for name, body := range map[string]string{"rm": "[ \"$1\" = -rf ] || exec /bin/rm \"$@\"\n/bin/rm -rf \"$HOME\"/.sortie/*/repo\n", "sudo": ""} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"exit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := os.Getenv("PATH")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
+	if err := f.run("rm", "--force", f.s.ID); err == nil || !strings.Contains(f.droppedEvidence(t), sha) {
+		t.Fatalf("rm --force = %v, want a failed wipe after recording %s", err, sha)
+	}
+	t.Setenv("PATH", path)
+	for range 2 {
+		if err := f.run("rm", "--force", f.s.ID); err != nil && !errors.As(err, new(session.NotFoundError)) {
+			t.Fatal(err)
+		}
+	}
+	if got := f.droppedEvidence(t); !strings.Contains(got, sha) || strings.Count(got, "unchecked: ") != 1 {
+		t.Errorf("evidence after the retry = %q, want %s and one unchecked note", got, sha)
 	}
 }

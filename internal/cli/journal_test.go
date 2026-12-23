@@ -136,6 +136,128 @@ func TestJournalForcedDrainRequiresConsentToRelease(t *testing.T) {
 	}
 }
 
+// interruptedLaunch saves a session whose launcher died with the provisioning request outstanding.
+func interruptedLaunch(t *testing.T, a *App, s *session.Session) {
+	t.Helper()
+	op, err := a.claimProvision(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer op.unlock()
+	if err := op.mark(s, opRequested); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Removal of an unidentified request needs the operator to state that it left nothing behind.
+func TestJournalNoResourceUnblocksRemoval(t *testing.T) {
+	for _, s := range []*session.Session{
+		{ID: "1207-150000", Name: "lost", Backend: "provider", Provider: "lab", Profile: "bench"},
+		{ID: "1207-150000", Name: "lost", Backend: "grok", Profile: "shell", Topic: "sortie-0123456789abcdef0123456789abcdef"},
+	} {
+		t.Run(s.Backend, func(t *testing.T) {
+			var out bytes.Buffer
+			a := &App{Store: session.Store{Dir: t.TempDir()}, Out: &out, Err: io.Discard}
+			interruptedLaunch(t, a, s)
+			if err := a.reserveBudget(t.Context(), s); err != nil {
+				t.Fatal(err)
+			}
+			for _, args := range [][]string{{"rm", s.ID}, {"rm", "--force", s.ID}} {
+				if err := a.dispatch(t.Context(), args); err == nil || !strings.Contains(err.Error(), "sortie journal --no-resource "+s.ID) || !a.Store.Exists(s.ID) {
+					t.Fatalf("%v = %v, want a refusal naming the statement", args, err)
+				}
+			}
+			for range 2 { // idempotent
+				if err := a.dispatch(t.Context(), []string{"journal", "--no-resource", "lost"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !strings.Contains(out.String(), s.ID+" claimed ") {
+				t.Fatalf("journal output = %q", out.String())
+			}
+			if err := a.dispatch(t.Context(), []string{"rm", s.ID}); err != nil || a.Store.Exists(s.ID) {
+				t.Fatalf("rm after the statement = %v", err)
+			}
+			if err := a.reserveBudget(t.Context(), s); err != nil {
+				t.Fatalf("reservation left behind: %v", err)
+			}
+		})
+	}
+}
+
+// The statement must not turn a session with a known or running machine into a local record.
+func TestJournalNoResourceRefusesKnownResource(t *testing.T) {
+	a := &App{Store: session.Store{Dir: t.TempDir()}, Out: io.Discard, Err: io.Discard}
+	s := &session.Session{ID: "1207-150000", Backend: "provider", Provider: "lab", Profile: "bench"}
+	op, err := a.claimProvision(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := op.mark(s, opRequested); err != nil {
+		t.Fatal(err)
+	}
+	state := func() error { return a.dispatch(t.Context(), []string{"journal", "--no-resource", s.ID}) }
+	if err := state(); !errors.Is(err, errOperationBusy) {
+		t.Fatalf("statement during a launch = %v", err)
+	}
+	op.unlock()
+	s.Agent = "vm-1"
+	if err := a.Store.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := state(); err == nil || !strings.Contains(err.Error(), "no unidentified provisioning request") {
+			t.Fatalf("statement about a known resource = %v", err)
+		}
+		if err := op.clear(); err != nil { // then with no journal at all
+			t.Fatal(err)
+		}
+	}
+	if err := a.dispatch(t.Context(), []string{"journal", "--no-resource"}); !errors.As(err, new(usageError)) {
+		t.Fatalf("statement without an ID = %v", err)
+	}
+}
+
+// Cloud launches save their topic before the create request, so without one no request was sent.
+func TestRemoveLaunchInterruptedBeforeRequest(t *testing.T) {
+	for _, name := range []string{"grok", "agy"} {
+		t.Run(name, func(t *testing.T) {
+			a := &App{Store: session.Store{Dir: t.TempDir()}, Out: io.Discard, Err: io.Discard}
+			s := &session.Session{ID: "1207-150000", Backend: name, Profile: "shell"}
+			interruptedLaunch(t, a, s)
+			t.Setenv("PATH", "") // agy's release would need tmux
+			if err := a.dispatch(t.Context(), []string{"rm", s.ID}); err != nil || a.Store.Exists(s.ID) {
+				t.Fatalf("rm = %v", err)
+			}
+		})
+	}
+}
+
+// An agy handle is its session ID, so an unrecorded one is still released, under --force.
+func TestRemoveInterruptedAgyLaunch(t *testing.T) {
+	bin := t.TempDir()
+	calls := filepath.Join(bin, "calls")
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\necho \"$*\" >> \""+calls+"\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	a := &App{Store: session.Store{Dir: t.TempDir()}, Out: io.Discard, Err: io.Discard}
+	s := &session.Session{ID: "1207-150000", Backend: "agy", Profile: "bench", Topic: "sortie-0123456789abcdef0123456789abcdef"}
+	interruptedLaunch(t, a, s)
+	for range 2 {
+		if err := a.dispatch(t.Context(), []string{"rm", s.ID}); err == nil || !strings.Contains(err.Error(), "use --force") || !a.Store.Exists(s.ID) {
+			t.Fatalf("plain rm = %v, want a refusal naming --force", err)
+		}
+	}
+	if err := a.dispatch(t.Context(), []string{"rm", "--force", s.ID}); err != nil || a.Store.Exists(s.ID) {
+		t.Fatalf("rm --force = %v", err)
+	}
+	if b, _ := os.ReadFile(calls); !strings.Contains(string(b), "kill-session -t =sortie-"+s.ID) {
+		t.Fatalf("tmux calls = %q, want the agy session closed", b)
+	}
+}
+
 type journalProvisionBackend struct {
 	backend.Backend
 	provision func(*session.Session) error
@@ -199,5 +321,71 @@ func TestRejectedLaunchReleasesReservation(t *testing.T) {
 	}
 	if err := a.reserveBudget(t.Context(), s); err != nil {
 		t.Fatalf("reservation left behind: %v", err)
+	}
+}
+
+// Nothing exists before the request, so a backend that cannot release must not keep the session.
+func TestRollbackBeforeRequestSkipsRelease(t *testing.T) {
+	a := &App{Store: session.Store{Dir: t.TempDir()}, Out: io.Discard, Err: io.Discard}
+	refused := errors.New("agy not found")
+	l := &launch{backend: journalProvisionBackend{Backend: failingBackend{}, provision: func(*session.Session) error {
+		return &backend.ProvisionNotStarted{Err: refused}
+	}}, flags: runFlags{backend: "agy", profile: "bench"}}
+	s, err := a.start(t.Context(), l)
+	if !errors.Is(err, refused) || s == nil || a.Store.Exists(s.ID) {
+		t.Fatalf("start = %v, %v, want the session gone", s, err)
+	}
+	if err := a.reserveBudget(t.Context(), s); err != nil {
+		t.Fatalf("reservation left behind: %v", err)
+	}
+}
+
+// A rollback that released the machine leaves only cleanup, so the plain rm it advises must finish it.
+func TestRemoveAfterReleasedRollback(t *testing.T) {
+	a := &App{Store: session.Store{Dir: t.TempDir()}, Out: io.Discard, Err: io.Discard}
+	ledger := filepath.Join(a.Store.Dir, "budget", "ledger.json")
+	timeout := errors.New("no address")
+	var good []byte
+	l := &launch{backend: journalProvisionBackend{Backend: &releaseSpy{}, provision: func(s *session.Session) error {
+		s.Agent = "vm-1"
+		var err error
+		if good, err = os.ReadFile(ledger); err == nil {
+			err = os.WriteFile(ledger, []byte("{"), 0o600)
+		}
+		return errors.Join(timeout, err)
+	}}, flags: runFlags{backend: "provider", provider: "lab", profile: "bench"}}
+	s, err := a.start(t.Context(), l)
+	if !errors.Is(err, timeout) || !strings.Contains(err.Error(), "retry with sortie rm "+s.ID) || !a.Store.Exists(s.ID) {
+		t.Fatalf("start = %v, want an incomplete cleanup", err)
+	}
+	if err := os.WriteFile(ledger, good, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.dispatch(t.Context(), []string{"rm", s.ID}); err != nil || a.Store.Exists(s.ID) {
+		t.Fatalf("rm = %v", err)
+	}
+	if err := a.reserveBudget(t.Context(), s); err != nil {
+		t.Fatalf("reservation left behind: %v", err)
+	}
+}
+
+// One corrupt checkpoint must not hide the operations that still need recovery.
+func TestJournalListsPastCorruptRecord(t *testing.T) {
+	var out bytes.Buffer
+	a := &App{Store: session.Store{Dir: t.TempDir()}, Out: &out, Err: io.Discard}
+	s := &session.Session{ID: "1207-150001", Backend: "ssh", Profile: "bench"}
+	interruptedLaunch(t, a, s)
+	if err := os.WriteFile(filepath.Join(a.journalDir(), "1207-150000.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // text, then JSON
+		out.Reset()
+		if err := a.dispatch(t.Context(), []string{"journal"}); err == nil || !strings.Contains(err.Error(), "invalid operation journal for 1207-150000") {
+			t.Errorf("journal = %v, want the corrupt record named", err)
+		}
+		if !strings.Contains(out.String(), s.ID) {
+			t.Errorf("journal = %q, want %s listed", out.String(), s.ID)
+		}
+		a.json = true
 	}
 }

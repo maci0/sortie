@@ -39,7 +39,7 @@ func TestRollbackWarningIsSingleLine(t *testing.T) {
 	app := &App{Out: &out, Err: &errb, Store: session.Store{Dir: t.TempDir()}}
 	s := &session.Session{ID: "1207-120000", Backend: "ssh", Repo: "o/repo"}
 	l := &launch{backend: failingBackend{}, gh: github.New("")}
-	app.rollback(s, l)
+	app.rollback(&operationJournal{phase: opSetup}, s, l)
 	got := errb.String()
 	if strings.Contains(got, "\x1b") {
 		t.Errorf("rollback warning kept terminal escapes: %q", got)
