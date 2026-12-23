@@ -278,7 +278,8 @@ func (a *App) finishRun(ctx context.Context, s *session.Session, f runFlags) err
 			return err
 		}
 		defer v.Close()
-		_ = v.RunCtx(ctx, "touch "+qSessionDir(s)+"/.collecting", nil, nil, nil) // confirmSameRun fails without it
+		// Every run renames a new exit-code into place, so the link names this run's. confirmSameRun fails without it.
+		_ = v.RunCtx(ctx, "cd "+qSessionDir(s)+" && ln -f exit-code .collecting", nil, nil, nil)
 		for _, t := range f.downloads {
 			if err = collect(ctx, v, t, f.downloads); err != nil {
 				return fmt.Errorf("download failed, kept session %s: %w", s.ID, err)

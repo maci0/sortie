@@ -314,7 +314,8 @@ func TestRestartDuringCollectionLeavesNoReceipt(t *testing.T) {
 	}{
 		{"none", "true", true},
 		{"running", "rm exit-code", false},
-		{"finished again", "sleep 0.1 && echo 0 > next && mv next exit-code", false},
+		// Older Bash versions, such as that of macOS, compare times in whole seconds.
+		{"finished again in the same second", "echo 0 > next && mv next exit-code && touch -r .collecting exit-code", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, s, _ := streamCmdFixture(t)

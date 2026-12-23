@@ -605,7 +605,7 @@ func confirmSameRun(ctx context.Context, s *session.Session) error {
 	v, err := vm.Dial(ctx, connOf(s))
 	if err == nil {
 		defer v.Close()
-		err = v.RunCtx(ctx, "cd "+qSessionDir(s)+" && [ -f exit-code ] && [ -f .collecting ] && ! [ exit-code -nt .collecting ]", nil, nil, nil)
+		err = v.RunCtx(ctx, "cd "+qSessionDir(s)+" && [ exit-code -ef .collecting ]", nil, nil, nil)
 	}
 	if err != nil {
 		return fmt.Errorf("session %s may have restarted while its results were copied; run compose wait again: %w", s.ID, err)
