@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -82,6 +83,39 @@ func TestSyncOnlyUploadsChangedFiles(t *testing.T) {
 	}
 	if _, err := syncTree(t.Context(), v, file, "~/linked/new"); err == nil {
 		t.Fatal("sync followed a remote parent symlink")
+	}
+}
+
+// macOS has such parents: /tmp and /var are links.
+func TestSyncAndCacheSaveSayWhyTheyRefuseAPath(t *testing.T) {
+	requireSyncTools(t)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	app, s, _ := streamCmdFixture(t)
+	if err := app.Store.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	dir, local := t.TempDir(), t.TempDir()
+	link, file, sub := filepath.Join(dir, "link"), filepath.Join(dir, "file"), filepath.Join(dir, "sub")
+	copyTestWrite(t, file, "", 0600)
+	copyTestWrite(t, filepath.Join(local, "source"), "contents", 0600)
+	if err := errors.Join(os.Mkdir(sub, 0700), os.Symlink(sub, link)); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(local, "source")
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"sync", s.ID, local, link + "/new"}, link + " is a symbolic link"},
+		{[]string{"sync", s.ID, local, link}, link + " is a symbolic link"},
+		{[]string{"sync", s.ID, source, link + "/new"}, link + " is a symbolic link"},
+		{[]string{"sync", s.ID, source, sub}, sub + " is not a regular file"},
+		{[]string{"cache-save", s.ID, link + "/new"}, link + " is a symbolic link"},
+		{[]string{"cache-save", s.ID, file}, file + " is not a directory"},
+	} {
+		if err := app.dispatch(t.Context(), test.args); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: %v, want %q", test.args[0], err, test.want)
+		}
 	}
 }
 
