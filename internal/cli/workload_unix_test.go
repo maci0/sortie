@@ -112,3 +112,22 @@ func TestControlWithoutFlockNamesStaleLock(t *testing.T) {
 		t.Errorf("lock directory left: %v", err)
 	}
 }
+
+// A login shell can set noclobber, which refuses > on the files an earlier operation left.
+func TestControlRepeatsUnderNoclobber(t *testing.T) {
+	f := controlFixture(t, ":")
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "bash"), []byte("#!/bin/sh\nexec "+bash+" -o noclobber \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for i := range 2 {
+		if err := f.app.control(t.Context(), f.s, "stop"); err != nil {
+			t.Errorf("stop %d: %v", i+1, err)
+		}
+	}
+}

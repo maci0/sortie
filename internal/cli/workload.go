@@ -79,7 +79,7 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 	d := qSessionDir(s)
 	// The kernel drops the flock when its holder dies. Without flock, a reboot or SIGKILL leaves the directory.
 	const busy = "another stop, start or restart of this session is running"
-	cmd := "cd " + d + " && command -v tmux >/dev/null && (if command -v flock >/dev/null; then exec 9>.control.lock || exit 1; " +
+	cmd := "cd " + d + " && command -v tmux >/dev/null && (if command -v flock >/dev/null; then exec 9>|.control.lock || exit 1; " +
 		"flock -n 9 || { echo " + remote.Quote(busy) + " >&2; exit 1; }; " +
 		"else mkdir .control || { echo " + remote.Quote(busy+"; if none is, remove "+sessionDirPath(s)+"/.control on the machine") + " >&2; exit 1; }; " +
 		"trap 'rmdir .control' EXIT; fi; "
@@ -102,7 +102,7 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 		cmd += "test -x ./launch.sh && rm -f running exit-code profile.pid .stopped && bash ./launch.sh 9>&-" // or the tmux server would keep the lock
 	} else {
 		// A workload that already failed keeps its exit code, so the marker tells a waiting monitor of the stop.
-		cmd += ": > .stopped && if [ ! -f exit-code ]; then echo 143 > .exit-code.stop && mv .exit-code.stop exit-code; fi"
+		cmd += ": >| .stopped && if [ ! -f exit-code ]; then echo 143 > .exit-code.stop && mv .exit-code.stop exit-code; fi"
 	}
 	cmd += ")"
 	if _, err = v.LongOutputCtx(ctx, cmd); err != nil {
