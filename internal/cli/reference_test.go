@@ -31,6 +31,9 @@ func TestCommandReference(t *testing.T) {
 				kind += ", required"
 			}
 			fmt.Fprintf(&b, "- `%s` (%s) %s", name, kind, arg.Description)
+			if arg.Default != nil {
+				fmt.Fprintf(&b, " · default `%v`", arg.Default)
+			}
 			if len(arg.Enum) > 0 {
 				fmt.Fprintf(&b, " · `%s`", strings.Join(arg.Enum, "`, `"))
 			}

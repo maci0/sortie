@@ -101,7 +101,7 @@ func (a *App) stats(ctx context.Context, args []string) error {
 				sampleErr, writeErr = a.writeSample(id, raw)
 			}
 			if sampleErr != nil {
-				fmt.Fprintf(a.Err, "warning: %s: stats unavailable\n", id)
+				a.writeErrLocked(fmt.Sprintf("warning: %s: stats unavailable\n", id))
 				failed = true
 			}
 			return writeErr

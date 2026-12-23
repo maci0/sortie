@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -25,6 +26,10 @@ const maxProfileFileBytes = 1 << 20
 // envKeyPattern is a shell variable name: launch.sh exports each key, and docker --env-file reads it.
 var envKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
+// envKeyShown is the spelling of a NAME that an error repeats. Another word may be a value typed
+// after -e.
+var envKeyShown = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
+
 // checkEnvKey refuses a -e NAME whose value cannot become one env file line: a NAME=VALUE (secrets
 // never go on sortie's argv), a non-variable name, an unset or empty variable, or a value with a line
 // break. No value appears in an error.
@@ -35,8 +40,12 @@ func checkEnvKey(key string) error {
 		return usageErrf("-e takes a variable name, not NAME=VALUE, so no value is on sortie's argv: use -e NAME or --env-file")
 	case !envKeyPattern.MatchString(key):
 		return usageErrf("-e: not a variable name")
+	case v == "" && !envKeyShown.MatchString(key):
+		return usageErrf("-e names a variable that is unset or empty in sortie's environment")
 	case v == "":
 		return usageErrf("-e %s: %s is unset or empty in sortie's environment", key, key)
+	case strings.ContainsAny(v, "\n\r") && !envKeyShown.MatchString(key):
+		return usageErrf("-e names a variable whose value has a line break, which the env file cannot carry")
 	case strings.ContainsAny(v, "\n\r"):
 		return usageErrf("-e %s: the value has a line break, which the env file cannot carry", key)
 	}
@@ -63,15 +72,92 @@ var profileEnvs = map[string]profileEnv{
 	"code-server":           {required: []string{"PASSWORD"}},
 }
 
-var profileHelp = map[string]struct{ args, description string }{
-	"redis":       {"", "Run an installed redis-server on loopback. Set REDIS_PORT to override 6379."},
-	"postgres":    {"", "Run PostgreSQL on loopback. Put postgres and initdb on PATH. Set POSTGRES_PORT to override 5432."},
-	"jupyter":     {"", "Run an installed jupyter-lab on loopback. Set JUPYTER_PORT to override 8888."},
-	"ollama":      {"", "Run an installed Ollama server on loopback. Set OLLAMA_PORT to override 11434."},
-	"vllm":        {"", "Serve a model with an installed vLLM on loopback. Set VLLM_PORT to override 8000."},
-	"ray":         {"SCRIPT.py [ARGS...]", "Run a Python script with local Ray. Requires Linux user namespaces, unshare, ip and Python with Ray installed."},
-	"code-server": {"", "Run an installed code-server on loopback. Set CODE_SERVER_PORT to override 8080."},
-	"playwright":  {"", "Run an installed Playwright browser server on loopback. Set PLAYWRIGHT_PORT to override 3000."},
+// profileArg is a profile's argument rule, mirrored from its script, which checks only after
+// provisioning. An empty usage means no arguments.
+type profileArg struct {
+	usage string
+	ok    func(args []string) bool
+}
+
+var noArgs = profileArg{ok: func(args []string) bool { return len(args) == 0 }}
+
+// profileArgs lists the profiles that do not take every argument list. bench and geekbench ignore
+// arguments, except the --geekbench-only that turns bench into geekbench.
+var profileArgs = map[string]profileArg{
+	remote.ProfileShell:     noArgs,
+	remote.ProfileGeekbench: noArgs,
+	remote.ProfileBench: {usage: "[--geekbench-only]", ok: func(args []string) bool {
+		return len(args) == 0 || len(args) == 1 && args[0] == "--geekbench-only"
+	}},
+	"code-server":  noArgs,
+	"devcontainer": noArgs,
+	"docker":       noArgs,
+	"jupyter":      noArgs,
+	"ollama":       noArgs,
+	"paseo":        noArgs,
+	"playwright":   noArgs,
+	"postgres":     noArgs,
+	"redis":        noArgs,
+	"vllm":         noArgs,
+	"blender":      {"SCENE.blend OUTPUT_DIR FIRST_FRAME LAST_FRAME", func(args []string) bool { return len(args) == 4 }},
+	"buildkit":     {"BUILDCTL_BUILD_FLAGS...", func(args []string) bool { return len(args) > 0 }},
+	"ray":          {"SCRIPT.py [ARGS...]", func(args []string) bool { return len(args) > 0 && strings.HasSuffix(args[0], ".py") }},
+}
+
+// checkProfileArgs applies profileArgs before a machine starts. No argument appears in an error.
+// typed says they come from a command line, where a misplaced option of run is likely.
+func checkProfileArgs(profile string, args []string, typed bool) error {
+	rule, ok := profileArgs[profile]
+	if !ok || rule.ok(args) {
+		return nil
+	}
+	want := "takes no arguments"
+	if rule.usage != "" {
+		want = "needs " + rule.usage
+	}
+	if typed && slices.ContainsFunc(args, isRunOption) {
+		want += "; options go before PROFILE"
+	}
+	return usageErrf("the %s profile %s (see sortie help profile %[1]s)", profile, want)
+}
+
+// isRunOption reports whether arg is spelled like one of run's options.
+func isRunOption(arg string) bool {
+	if isHelpToken(arg) {
+		return true
+	}
+	if long, ok := strings.CutPrefix(arg, "--"); ok {
+		name, _, _ := strings.Cut(long, "=")
+		return slices.Contains(runFlagNames(), name)
+	}
+	if !isFlagArg(arg) {
+		return false
+	}
+	_, long := longRunOption(arg)
+	_, short := new(runFlags).expandShort(arg[1:])
+	return long || short
+}
+
+var profileHelp = map[string]string{
+	"gauntlet":     "Clone this repository with a deploy key and run gauntlet on the current branch.",
+	"shell":        "Open an interactive shell on the machine without launching a profile script.",
+	"k0s":          "Join a k0s cluster as a worker node.",
+	"nomad":        "Run a Nomad client worker joined to Sortie's managed server or NOMAD_SERVERS.",
+	"bench":        "Run CPU, memory, disk and Geekbench benchmarks.",
+	"geekbench":    "Run the Geekbench CPU benchmark only.",
+	"blender":      "Render a Blender scene frame range.",
+	"ghrunner":     "Register and run an ephemeral GitHub Actions self-hosted runner.",
+	"paseo":        "Install and run a Paseo agent daemon.",
+	"buildkit":     "Build container images with BuildKit (buildctl).",
+	"devcontainer": "Open a devcontainer workspace on the machine.",
+	"redis":        "Run an installed redis-server on loopback. Set REDIS_PORT to override 6379.",
+	"postgres":     "Run PostgreSQL on loopback. Put postgres and initdb on PATH. Set POSTGRES_PORT to override 5432.",
+	"jupyter":      "Run an installed jupyter-lab on loopback. Set JUPYTER_PORT to override 8888.",
+	"ollama":       "Run an installed Ollama server on loopback. Set OLLAMA_PORT to override 11434.",
+	"vllm":         "Serve a model with an installed vLLM on loopback. Set VLLM_PORT to override 8000.",
+	"ray":          "Run a Python script with local Ray. Requires Linux user namespaces, unshare, ip and Python with Ray installed.",
+	"code-server":  "Run an installed code-server on loopback. Set CODE_SERVER_PORT to override 8080.",
+	"playwright":   "Run an installed Playwright browser server on loopback. Set PLAYWRIGHT_PORT to override 3000.",
 }
 
 // parseEnvFile accepts the format launch.sh and docker run --env-file both read the same
@@ -174,7 +260,7 @@ func (l *launch) readEnvFile() error {
 		// the check and the upload (as in backend.validPubkey and github.checksumFor).
 		b = bytes.TrimPrefix(b, []byte{0xef, 0xbb, 0xbf})
 		if vals, err = parseEnvFile(b); err != nil {
-			return fmt.Errorf("--env-file %s: %w", textbound.DisplayPath(f.envFile), err)
+			return fmt.Errorf("--env-file: %w", err)
 		}
 		if len(b) > 0 && b[len(b)-1] != '\n' {
 			b = append(b, '\n')
@@ -208,6 +294,9 @@ func (l *launch) readEnvFile() error {
 // readLocalFile reads a regular file without following a final symlink (the env file carries
 // secrets), up to maxProfileFileBytes.
 func readLocalFile(p string) ([]byte, error) {
+	if p == "" {
+		return nil, usageErrf("empty file path")
+	}
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return nil, err

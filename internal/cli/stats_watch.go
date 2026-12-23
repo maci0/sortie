@@ -33,14 +33,14 @@ func (a *App) watchStats(ctx context.Context, targets func() ([]*session.Session
 	if err = ctx.Err(); err != nil {
 		return err
 	}
+	if _, err = io.WriteString(a.Out, statsEnterScreen); err != nil {
+		return err
+	}
 	defer func() {
 		if _, closeErr := io.WriteString(a.Out, statsLeaveScreen); closeErr != nil {
 			err = errors.Join(err, closeErr)
 		}
 	}()
-	if _, err = io.WriteString(a.Out, statsEnterScreen); err != nil {
-		return err
-	}
 
 	render := func(rows []string) error {
 		width, height, err := size()

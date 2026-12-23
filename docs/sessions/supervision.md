@@ -14,7 +14,7 @@ sortie health trial
 
 - `sortie run -d --ttl 2h ./job.sh` requests safe removal on completion or expiry.
 - `--timeout 2h` requests a workload stop on expiry and retains the session for recovery. With a later `--ttl`, the session is kept until then and removed. The monitor retries a failed stop or removal for about two hours.
-- `--publish=LOCAL:REMOTE` (for example, `--publish 8080:80`) forwards a local loopback port while the monitor runs and retries after SSH disconnects.
+- `--publish=LOCAL:REMOTE` (for example, `--publish 8080:80`) forwards a local loopback port while the monitor runs and retries after SSH disconnects. Repeat it for more ports.
 
 Downloads and `--rm` require a foreground run. Deadlines are absolute. Keep the launcher awake and connected because stopped monitors cannot enforce deadlines.
 

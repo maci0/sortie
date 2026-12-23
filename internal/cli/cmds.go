@@ -161,13 +161,6 @@ func (a *App) logs(ctx context.Context, args []string) error {
 		lines = strconv.FormatUint(n, 10)
 	}
 	if *saved {
-		if len(ids) == 0 {
-			return usageErrf("logs --saved requires an ID or name")
-		}
-		id, err := a.localID(ctx, ids[0])
-		if err != nil {
-			return err
-		}
 		errFollow := false
 		fs.Visit(func(f *flag.Flag) {
 			if (f.Name == "f" || f.Name == "follow") && *follow {
@@ -176,6 +169,13 @@ func (a *App) logs(ctx context.Context, args []string) error {
 		})
 		if errFollow {
 			return usageErrf("--saved cannot follow a file")
+		}
+		if len(ids) == 0 {
+			return usageErrf("logs --saved requires an ID or name")
+		}
+		id, err := a.localID(ctx, ids[0])
+		if err != nil {
+			return err
 		}
 		if err := a.savedLog(id, lines); !errors.Is(err, os.ErrNotExist) {
 			return err
@@ -213,9 +213,6 @@ func (a *App) ssh(ctx context.Context, args []string, requireCommand bool) error
 	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
 		return err
 	}
-	if tty && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
-		return withKind(kindTTYRequired, errors.New("exec -t needs a terminal"))
-	}
 	n := len(args) - fs.NArg()
 	useDefault := n > 0 && args[n-1] == "--"
 	args = fs.Args()
@@ -242,6 +239,9 @@ func (a *App) ssh(ctx context.Context, args []string, requireCommand bool) error
 	}
 	if requireCommand && len(args) == 0 {
 		return usageErrf("exec: COMMAND required (see sortie exec --help)")
+	}
+	if tty && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
+		return withKind(kindTTYRequired, errors.New("exec -t needs a terminal"))
 	}
 	if s == nil {
 		s, err = a.resolve(ctx, "")
@@ -417,14 +417,14 @@ func (a *App) printStatus(s *session.Session, result statusOutput) error {
 func (a *App) wait(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("wait", flag.ContinueOnError)
 	a.setUsage(fs, "sortie wait [OPTIONS] [ID]", "Block until the profile exits; exit with its status.\n\nExample: sortie wait --interval 5s 1207-150000")
-	every := fs.Duration("interval", waitInterval, "poll period")
-	timeout := fs.Duration("timeout", 0, "give up waiting after this duration with exit status 124 (leaves the workload running)")
+	every := durationFlag(fs, "interval", waitInterval, "poll period")
+	timeout := durationFlag(fs, "timeout", 0, "give up waiting after this duration with exit status 124 (leaves the workload running)")
 	ids, help, err := a.parseMixed(fs, args)
 	if help || err != nil {
 		return err
 	}
 	if *timeout < 0 {
-		return usageErrf("negative timeout")
+		return usageErrf("--timeout expects a nonnegative duration")
 	}
 	parent := ctx
 	if *timeout > 0 {
@@ -432,8 +432,8 @@ func (a *App) wait(ctx context.Context, args []string) error {
 		ctx, cancel = context.WithTimeout(ctx, *timeout)
 		defer cancel()
 	}
-	if *every <= 0 {
-		return usageErrf("--interval must be positive")
+	if err := checkInterval(*every); err != nil {
+		return err
 	}
 	if len(ids) > 1 {
 		return usageErrf("wait: expected at most one session ID")
@@ -884,20 +884,21 @@ func (a *App) list(ctx context.Context, name string, args ...string) error {
 		case "backend", "name", "profile", "label":
 		case "status":
 			if !backend.Status(val).Valid() {
-				return errors.New("invalid status")
+				return errors.New("unknown status; use " + orList(backend.StatusNames()))
 			}
 		default:
-			return errors.New("unknown filter")
+			return errors.New("unknown filter; use " + orList(listFilterKeys))
 		}
 		filters = append(filters, v)
 		return nil
 	}
 	fs.Func("filter", "filter", add)
 	fs.Func("f", "filter", add)
-	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
+	extra, help, err := a.parseMixed(fs, args)
+	if help || err != nil {
 		return err
 	}
-	if fs.NArg() != 0 {
+	if len(extra) != 0 {
 		return usageErrf("%s takes no arguments; select one with --filter name=NAME", name)
 	}
 	if *quiet && a.json {
@@ -909,7 +910,10 @@ func (a *App) list(ctx context.Context, name string, args ...string) error {
 			return usageErrf("--format cannot be combined with --quiet or -o json")
 		}
 		if notTemplate(*format) {
-			return usageErrf("--format takes a Go template; for JSON use sortie -o json %s", name)
+			if *format == "json" {
+				return usageErrf("--format takes a Go template; for JSON use sortie -o json %s", name)
+			}
+			return usageErrf("--format takes a Go template")
 		}
 		var err error
 		if tmpl, err = template.New(name).Parse(*format); err != nil {
@@ -920,8 +924,8 @@ func (a *App) list(ctx context.Context, name string, args ...string) error {
 	if !*allFlag {
 		filters = append(filters, "status=running")
 	}
-	if !slices.Contains([]string{"name", "backend", "profile", "created"}, *sort) {
-		return usageErrf("unknown sort key")
+	if !slices.Contains(listSortKeys, *sort) {
+		return usageErrf("--sort expects %s", orList(listSortKeys))
 	}
 	for {
 		if err := a.listOnce(ctx, filters, *quiet, *sort, tmpl); err != nil || !*watch {
@@ -1286,7 +1290,7 @@ func (g *ghLazy) forSession(ctx context.Context, s *session.Session) *github.Cli
 func (a *App) remove(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
 	a.setUsage(fs, "sortie rm [-f] [--dry-run] [ID... | AGENT... | --all]", "Remove sessions and permanently delete their Grok conversations. Print each removed ID.\nWithout an ID, remove the newest session for this repo, or the only session.\nOne that fails or does not exist does not stop the rest.\nAGENT is an untracked Grok agent ID (bc-...) listed by doctor --backend=grok. Use rm --force AGENT.\n\nExample: sortie rm 1207-150000 worker")
-	dry := fs.Bool("dry-run", false, "list targets without changing them")
+	dry := fs.Bool("dry-run", false, previewHelp)
 	all := fs.Bool("all", false, "remove every session")
 	force := fs.Bool("force", false, "allow removal of a cloud shell session or a machine with unpushed work or no connection")
 	fs.BoolVar(force, "f", false, "short for --force")
@@ -1436,7 +1440,13 @@ func (a *App) prune(ctx context.Context, dry bool) error {
 		}
 	}
 	if dry {
-		if err := errors.Join(probeErrs...); err != nil {
+		var errs []error
+		for i, s := range sessions {
+			if probeErrs[i] != nil {
+				errs = append(errs, fmt.Errorf("session %s: %w", s.ID, probeErrs[i]))
+			}
+		}
+		if err := errors.Join(errs...); err != nil {
 			return err
 		}
 		ids := []string{}
@@ -1447,6 +1457,10 @@ func (a *App) prune(ctx context.Context, dry bool) error {
 		}
 		if len(ids) == 0 {
 			noteEmpty()
+			return a.removalPlan(ids)
+		}
+		if !a.json {
+			fmt.Fprintln(a.Out, "Dry run. Use sortie prune --yes to forget these sessions.")
 		}
 		return a.removalPlan(ids)
 	}

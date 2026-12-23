@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"os"
 	"path"
 	"time"
 
@@ -14,10 +15,10 @@ import (
 
 func (a *App) composeWatch(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("compose watch", flag.ContinueOnError)
-	file := fs.String("file", "sortie.yaml", "manifest path")
+	file := fs.String("file", "sortie.yaml", "manifest `path`")
 	fs.StringVar(file, "f", "sortie.yaml", "short for --file")
-	template := fs.String("template", "", "saved manifest")
-	interval := fs.Duration("interval", 2*time.Second, "time between sync passes")
+	template := fs.String("template", "", "use the saved manifest `NAME` instead of --file")
+	interval := durationFlag(fs, "interval", 2*time.Second, "time between sync passes")
 	once := fs.Bool("once", false, "run one sync pass and exit")
 	a.setUsage(fs, "sortie compose watch [OPTIONS] SERVICE LOCAL REMOTE", "Sync changed files to existing replicas over SSH.\n\nExample: sortie compose watch worker ./src '~/src'")
 	operands, help, err := a.parseMixed(fs, args)
@@ -28,11 +29,27 @@ func (a *App) composeWatch(ctx context.Context, args []string) error {
 		return usageErrf("watch expects SERVICE LOCAL REMOTE")
 	}
 	name, local, dst := operands[0], operands[1], operands[2]
-	if !session.ValidName(name) || local == "" || !validSyncPath(dst) || *interval <= 0 {
-		return usageErrf("watch expects SERVICE LOCAL REMOTE, a valid remote subpath and a positive --interval")
+	if err := checkInterval(*interval); err != nil {
+		return err
 	}
+	intervalSet := false
 	fileSet := false
-	fs.Visit(func(f *flag.Flag) { fileSet = fileSet || f.Name == "file" || f.Name == "f" })
+	fs.Visit(func(f *flag.Flag) {
+		fileSet = fileSet || f.Name == "file" || f.Name == "f"
+		intervalSet = intervalSet || f.Name == "interval"
+	})
+	if *once && intervalSet {
+		return usageErrf("--interval cannot be combined with --once")
+	}
+	if !session.ValidName(name) {
+		return usageErrf("invalid SERVICE (%s)", nameRules)
+	}
+	if local == "" {
+		return usageErrf("watch needs a nonempty LOCAL path")
+	}
+	if !validSyncPath(dst) {
+		return usageErrf("REMOTE expects a remote file or subdirectory")
+	}
 	if err := a.composeSource(file, *template, fileSet); err != nil {
 		return err
 	}
@@ -43,13 +60,16 @@ func (a *App) composeWatch(ctx context.Context, args []string) error {
 	if _, ok := cfg.Services[name]; !ok {
 		return usageErrf("unknown Compose service")
 	}
+	if _, err := os.Lstat(local); err != nil {
+		return textbound.RedactFSErr(err)
+	}
 	for {
 		targets, err := a.composeWatchTargets(cfg, name)
 		if err != nil {
 			return err
 		}
 		if len(targets) == 0 {
-			return usageErrf("no active sessions for Compose service %s", name)
+			return fmt.Errorf("no active sessions for Compose service %s", name)
 		}
 		results := make([]outcome, 0, len(targets))
 		for _, s := range targets {

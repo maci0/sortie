@@ -34,8 +34,8 @@ type sortieConfig struct {
 
 func (a *App) configCommand(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("config", flag.ContinueOnError)
-	file := fs.String("file", "", "Compose manifest path for the preview")
-	fs.StringVar(file, "f", "", "short for --file")
+	file := fs.String("file", "sortie.yaml", "Compose manifest path for the preview")
+	fs.StringVar(file, "f", "sortie.yaml", "short for --file")
 	args, help, err := a.parseMixed(fs, args)
 	if help || err != nil {
 		return err
@@ -46,7 +46,11 @@ func (a *App) configCommand(ctx context.Context, args []string) error {
 		return a.compose(ctx, []string{"--file", *file, "config"})
 	case len(args) == 0:
 		return a.compose(ctx, []string{"config"})
-	case len(args) != 1 || fileSet || (args[0] != "validate" && args[0] != "view"):
+	case (args[0] == "validate" || args[0] == "view") && fileSet:
+		return usageErrf("--file only applies to config without validate or view")
+	case (args[0] == "validate" || args[0] == "view") && len(args) != 1:
+		return usageErrf("config %s takes no arguments", args[0])
+	case args[0] != "validate" && args[0] != "view":
 		return usageErrf("expected config validate, config view or config [--file PATH]")
 	}
 	path, err := configPath()
@@ -96,7 +100,7 @@ func configPath() (string, error) {
 		dir = filepath.Join(home, ".config")
 	}
 	if !filepath.IsAbs(dir) {
-		return "", usageErrf("the configuration directory must be absolute")
+		return "", usageErrf("path in $XDG_CONFIG_HOME is relative")
 	}
 	return filepath.Join(dir, "sortie", "config.yaml"), nil
 }
@@ -185,7 +189,7 @@ func yamlDurationLines(err error) string {
 		return ""
 	}
 	return yamlErrorLines(&yaml.TypeError{Errors: slices.DeleteFunc(slices.Clone(typeErr.Errors), func(msg string) bool {
-		return !strings.HasSuffix(msg, " into time.Duration")
+		return !strings.HasSuffix(msg, notDuration)
 	})})
 }
 

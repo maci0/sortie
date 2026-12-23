@@ -29,15 +29,31 @@ type contextOutput struct {
 func (a *App) contextCommand(_ context.Context, args []string) error {
 	action := first(args)
 	var name string
-	switch {
-	case action == "ls" && len(args) == 1, action == "show" && len(args) == 1:
-	case (action == "use" || action == "show") && len(args) == 2:
+	switch action {
+	case "ls":
+		if len(args) != 1 {
+			return usageErrf("context ls takes no arguments")
+		}
+	case "show":
+		if len(args) > 2 {
+			return usageErrf("context show takes at most one context NAME")
+		}
+		if len(args) == 2 {
+			name = args[1]
+			if !session.ValidName(name) {
+				return usageErrf("invalid context name (%s)", nameRules)
+			}
+		}
+	case "use":
+		if len(args) != 2 {
+			return usageErrf("context use requires a context NAME")
+		}
 		name = args[1]
 		if !session.ValidName(name) {
-			return usageErrf("invalid context name")
+			return usageErrf("invalid context name (%s)", nameRules)
 		}
 	default:
-		return usageErrf("expected context ls, context show [NAME] or context use NAME")
+		return usageErrf("expected context ls, show [NAME] or use NAME")
 	}
 
 	path, err := configPath()
@@ -50,7 +66,7 @@ func (a *App) contextCommand(_ context.Context, args []string) error {
 	}
 	if name != "" {
 		if _, found := cfg.Contexts[name]; !found {
-			return usageErrf("unknown context %q", name)
+			return withKind(kindNotFound, fmt.Errorf("unknown context %q", name))
 		}
 	}
 	if action == "use" && cfg.CurrentContext != name {

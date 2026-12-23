@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/maci0/sortie/internal/session"
@@ -80,6 +81,11 @@ func errorKindOf(err error) (string, int) {
 	return kindInternal, 1
 }
 
+// attachedOutput reports a format attached to -o, as in -ojson.
+func attachedOutput(arg string) bool {
+	return slices.Contains([]string{"-o" + outputAuto, "-o" + outputText, "-o" + outputJSON}, arg)
+}
+
 // parseGlobalFlags consumes the global flags in front of the command and returns the rest.
 func (a *App) parseGlobalFlags(args []string) ([]string, error) {
 	for len(args) > 0 {
@@ -90,6 +96,8 @@ func (a *App) parseGlobalFlags(args []string) ([]string, error) {
 				return nil, usageErrf("%s needs a value: auto, text or json", arg)
 			}
 			val, args = args[1], args[2:]
+		case attachedOutput(arg):
+			val, args = arg[2:], args[1:]
 		case strings.HasPrefix(arg, "-o="), strings.HasPrefix(arg, "--output="):
 			_, val, _ = strings.Cut(arg, "=")
 			args = args[1:]
@@ -108,19 +116,55 @@ func (a *App) parseGlobalFlags(args []string) ([]string, error) {
 	return args, nil
 }
 
+// runOptionTakesValue reports whether arg (without "=") is a run option that consumes the next arg.
+func runOptionTakesValue(arg string) bool {
+	if !strings.HasPrefix(arg, "--") {
+		long, ok := longRunOption(arg)
+		if !ok {
+			var dummy runFlags
+			long, ok = dummy.expandShort(arg[1:])
+		}
+		if !ok || long == "" || strings.Contains(long, "=") {
+			return false
+		}
+		arg = long
+	}
+	for _, c := range schemaCommands {
+		if c.Name != "run" {
+			continue
+		}
+		for _, a := range c.Args {
+			if a.Name == arg {
+				return a.Type != "boolean"
+			}
+		}
+	}
+	return false
+}
+
 // misplacedGlobalOutput reports an -o/--output token cmd would reject as an unknown flag. It scans
 // only where the command accepts flags: it stops at "--", and for ssh, exec and run at the first non-flag
-// argument (the remote command, or the profile and its arguments, where the token is data).
+// argument (the remote command, or the profile and its arguments, where the token is data). batch's command
+// follows exec.
 func misplacedGlobalOutput(cmd string, args []string) (string, bool) {
-	for _, arg := range args {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
 		if arg == "--" {
 			return "", false
 		}
-		name, _, _ := strings.Cut(arg, "=")
-		if name == "-o" || name == "--output" {
+		name, _, hasVal := strings.Cut(arg, "=")
+		if name == "-o" || name == "--output" || attachedOutput(name) {
 			return arg, true
 		}
-		if (cmd == "ssh" || cmd == "exec" || cmd == "run") && !isFlagArg(arg) {
+		if cmd == "run" && isFlagArg(arg) && !hasVal && runOptionTakesValue(arg) {
+			i++
+			continue
+		}
+		if cmd == "batch" && !hasVal && (arg == "-l" || arg == "--label" || arg == "--parallel") {
+			i++
+			continue
+		}
+		if (cmd == "ssh" || cmd == "exec" || cmd == "run") && !isFlagArg(arg) || cmd == "batch" && arg == "exec" {
 			return "", false
 		}
 	}

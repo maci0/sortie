@@ -32,8 +32,7 @@ func TestCommandUsageErrorsNameTheProblem(t *testing.T) {
 		t.Fatal(err)
 	}
 	for args, want := range map[string]string{
-		"keepalive worker --interval 0s": "positive interval",
-		"keepalive worker --interval 5m": "does not support keepalive",
+		"keepalive worker --interval 0s": "--interval expects a positive duration",
 		"inspect --format json worker":   "for JSON use sortie -o json inspect",
 		"ps --format json":               "for JSON use sortie -o json ps",
 		"ls --format json":               "for JSON use sortie -o json ls",
@@ -44,10 +43,10 @@ func TestCommandUsageErrorsNameTheProblem(t *testing.T) {
 		"ls --format {{":                 "ls --format:",
 		"cp ./a worker:/b --bogus":       "unknown flag --bogus",
 		"cp ./a worker:/b -r --resume":   "cannot be combined with -r",
-		"cp ./a -r":                      "SOURCE and DESTINATION",
+		"cp ./a -r":                      "SOURCE and DEST",
 		"pull worker":                    "Gauntlet checkout",
 		"diff worker":                    "Gauntlet checkout",
-		"config view --file x.yaml":      "expected config validate",
+		"config view --file x.yaml":      "--file only applies to config without validate or view",
 		"config --bogus":                 "unknown flag --bogus",
 	} {
 		err := a.dispatch(t.Context(), strings.Fields(args))

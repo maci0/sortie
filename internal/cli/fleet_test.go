@@ -259,7 +259,7 @@ func TestFleetPreflightBlocksEveryLaunch(t *testing.T) {
 	a := &App{Store: session.Store{Dir: filepath.Join(dir, "state")}, Out: &out}
 	for _, args := range [][]string{{"compose", "--file", file, "up"}, {"config", "--file", file}} {
 		err := a.dispatch(t.Context(), args)
-		if err == nil || !strings.Contains(err.Error(), "second upload: no such file") {
+		if err == nil || !strings.Contains(err.Error(), "second: upload: ") || !strings.Contains(err.Error(), "missing: no such file") {
 			t.Fatalf("%v: %v", args, err)
 		}
 	}

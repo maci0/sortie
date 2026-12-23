@@ -25,14 +25,41 @@ import (
 type transfer struct{ local, remote string }
 
 func transferSpec(spec string, down bool) (transfer, error) {
-	left, right, ok := strings.Cut(spec, ":")
-	if down {
-		left, right = right, left
+	if textbound.HasControl(spec) {
+		if down {
+			return transfer{}, usageErrf("--download expects REMOTE:LOCAL")
+		}
+		return transfer{}, usageErrf("--upload expects LOCAL:REMOTE")
 	}
-	if !ok || left == "" || right == "" || textbound.HasControl(spec) {
-		return transfer{}, usageErrf("expected LOCAL:REMOTE for upload or REMOTE:LOCAL for download")
+	var left, right string
+	var ok bool
+	if !down {
+		if vol := filepath.VolumeName(spec); vol != "" && strings.HasPrefix(spec, vol) {
+			rest := spec[len(vol):]
+			l, r, found := strings.Cut(rest, ":")
+			left, right, ok = vol+l, r, found
+		} else {
+			left, right, ok = strings.Cut(spec, ":")
+		}
+	} else {
+		right, left, ok = strings.Cut(spec, ":")
+	}
+	if !ok || left == "" || right == "" {
+		if down {
+			return transfer{}, usageErrf("--download expects REMOTE:LOCAL")
+		}
+		return transfer{}, usageErrf("--upload expects LOCAL:REMOTE")
 	}
 	return transfer{left, right}, nil
+}
+
+// uploadErr names the local path of an upload that cannot be read.
+func uploadErr(t transfer, err error) error {
+	p := t.local
+	if abs, absErr := filepath.Abs(p); absErr == nil {
+		p = abs
+	}
+	return fmt.Errorf("upload: %s: %w", textbound.DisplayPath(p), textbound.RedactFSErr(err))
 }
 
 func (a *App) cp(ctx context.Context, args []string) error {
@@ -49,7 +76,7 @@ func (a *App) cp(ctx context.Context, args []string) error {
 		return usageErrf("cp --resume requires a regular file and cannot be combined with -r")
 	}
 	if len(args) != 2 {
-		return usageErrf("cp needs SOURCE and DESTINATION")
+		return usageErrf("cp needs SOURCE and DEST")
 	}
 	endpoint := func(x string) (string, string, bool) {
 		id, p, ok := strings.Cut(x, ":")
@@ -64,18 +91,51 @@ func (a *App) cp(ctx context.Context, args []string) error {
 	if up {
 		id, r, local = dest, d, args[0]
 	}
-	if r == "" || local == "" || textbound.HasControl(r) {
+	if r == "" || local == "" || textbound.HasControl(r) || textbound.HasControl(local) {
 		return usageErrf("cp needs nonempty paths without control characters")
 	}
-	if down && os.IsPathSeparator(local[len(local)-1]) {
-		base := path.Base(r)
-		if !filepath.IsLocal(base) || strings.Contains(base, "\\") {
-			return usageErrf("invalid source basename")
+	if down {
+		if _, err := copyRemotePath(r); err != nil {
+			return err
 		}
-		local = filepath.Join(local, base)
+		if os.IsPathSeparator(local[len(local)-1]) {
+			base := path.Base(r)
+			if !filepath.IsLocal(base) || strings.Contains(base, "\\") {
+				return usageErrf("invalid source basename")
+			}
+			local = filepath.Join(local, base)
+		}
+		if err := newCopyDestination(filepath.Clean(local)); err != nil {
+			return err
+		}
 	}
-	if up && strings.HasSuffix(r, "/") {
-		r = path.Join(r, filepath.Base(local))
+	if up {
+		if strings.HasSuffix(r, "/") {
+			base := filepath.Base(local)
+			if base == "." || base == ".." {
+				if abs, err := filepath.Abs(local); err == nil {
+					base = filepath.Base(abs)
+				}
+			}
+			if base == "." || base == ".." || base == "/" || base == "\\" || textbound.HasControl(base) {
+				return usageErrf("specify a remote file or subdirectory")
+			}
+			r = path.Join(r, base)
+		}
+		if _, err := copyRemotePath(r); err != nil {
+			return err
+		}
+		if resume {
+			info, err := os.Lstat(local)
+			if err != nil {
+				return textbound.RedactFSErr(err)
+			}
+			if !info.Mode().IsRegular() {
+				return usageErrf("cp --resume requires a regular file")
+			}
+		} else if err := pack(ctx, nil, local, recursive); err != nil {
+			return err
+		}
 	}
 	s, err := a.resolve(ctx, id)
 	if err != nil {
@@ -138,22 +198,26 @@ func pack(ctx context.Context, w io.Writer, src string, recursive bool) error {
 		if err != nil {
 			return err
 		}
-		h := &tar.Header{Name: path.Join("data", filepath.ToSlash(rel)), Mode: 0600, Typeflag: tar.TypeReg, Size: info.Size()}
 		if e.IsDir() {
-			h.Mode = 0700
-			h.Typeflag = tar.TypeDir
-			h.Size = 0
-		} else if info.Mode()&0100 != 0 {
-			h.Mode = 0700
-		}
-		if err = tw.WriteHeader(h); err != nil || e.IsDir() {
-			return err
+			h := &tar.Header{Name: path.Join("data", filepath.ToSlash(rel)), Mode: 0700, Typeflag: tar.TypeDir, Size: 0}
+			return tw.WriteHeader(h)
 		}
 		f, err := textbound.OpenNoFollowRegular(p)
 		if err != nil {
 			return err
 		}
-		_, err = io.Copy(tw, f)
+		st, err := f.Stat()
+		if err != nil {
+			return errors.Join(err, f.Close())
+		}
+		h := &tar.Header{Name: path.Join("data", filepath.ToSlash(rel)), Mode: 0600, Typeflag: tar.TypeReg, Size: st.Size()}
+		if st.Mode()&0100 != 0 {
+			h.Mode = 0700
+		}
+		if err = tw.WriteHeader(h); err != nil {
+			return errors.Join(err, f.Close())
+		}
+		_, err = io.Copy(tw, io.LimitReader(f, st.Size()))
 		return errors.Join(err, f.Close())
 	})
 	return errors.Join(err, tw.Close())
@@ -202,10 +266,10 @@ func unpack(ctx context.Context, r io.Reader, dir, base string, recursive bool) 
 }
 
 func copyRemotePath(p string) (string, error) {
-	p = path.Clean(p)
-	if p == "." || p == ".." || p == "/" || p == "~" || path.Base(p) == ".." {
+	if !validSyncPath(p) {
 		return "", usageErrf("specify a remote file or subdirectory")
 	}
+	p = path.Clean(p)
 	if !strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "~/") {
 		p = "./" + p
 	}
@@ -284,8 +348,8 @@ tar $h -cf - -C ` + remote.Path(parent) + " -- " + remote.Quote(path.Base(p)) + 
 	if err = unpack(ctx, f, tmp, path.Base(p), recursive); err != nil {
 		return err
 	}
-	if _, err = os.Lstat(local); !errors.Is(err, os.ErrNotExist) {
-		return errors.New("download destination must be new")
+	if err = newCopyDestination(local); err != nil {
+		return err
 	}
 	staged := filepath.Join(tmp, path.Base(p))
 	info, err := os.Stat(staged)

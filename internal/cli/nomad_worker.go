@@ -44,7 +44,7 @@ func (a *App) waitNomadWorker(ctx context.Context, v *vm.VM, s *session.Session)
 		out, err := v.OutputCtx(ctx, cmd)
 		if err != nil {
 			if ctx.Err() != nil {
-				return nomadRegistrationError(err)
+				return nomadRegistrationError(s, err)
 			}
 			return fmt.Errorf("check Nomad worker registration over SSH: %w", err)
 		}
@@ -64,12 +64,15 @@ func (a *App) waitNomadWorker(ctx context.Context, v *vm.VM, s *session.Session)
 			return nil
 		}
 		if err := sleep(ctx, 2*time.Second); err != nil {
-			return nomadRegistrationError(err)
+			return nomadRegistrationError(s, err)
 		}
 	}
 }
 
-func nomadRegistrationError(err error) error {
+func nomadRegistrationError(s *session.Session, err error) error {
+	if s.NomadIP != "" {
+		return fmt.Errorf("Nomad worker did not register with managed Nomad at %s:4647; check worker reachability to SORTIE_NOMAD_IP: %w", s.NomadIP, err)
+	}
 	return fmt.Errorf("Nomad worker did not register; check NOMAD_SERVERS reachability on the Nomad RPC port (usually 4647): %w", err)
 }
 

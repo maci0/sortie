@@ -9,19 +9,21 @@ import (
 	"os"
 	"strings"
 
+	"github.com/maci0/sortie/internal/remote"
+	"github.com/maci0/sortie/internal/session"
 	"golang.org/x/term"
 	"gopkg.in/yaml.v3"
 )
 
 func (a *App) composeInit(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("compose init", flag.ContinueOnError)
-	file := fs.String("file", "sortie.yaml", "path of the new manifest")
+	file := fs.String("file", "sortie.yaml", "`path` of the new manifest")
 	fs.StringVar(file, "f", "sortie.yaml", "short for --file")
 	noninteractive := fs.Bool("non-interactive", false, "use flag values and defaults without prompting")
-	name := fs.String("service", "worker", "service name")
-	profile := fs.String("profile", "shell", "profile name or script path")
-	backend := fs.String("backend", "grok", "backend name")
-	host := fs.String("host", "", "SSH host for the ssh backend")
+	name := fs.String("service", "worker", "service `name`")
+	profile := fs.String("profile", remote.ProfileShell, "profile `name` or script path")
+	backend := fs.String("backend", defaultBackend, "backend `name`")
+	host := fs.String("host", "", "server `[USER@]HOST[:PORT]` for the ssh backend")
 	a.setUsage(fs, "sortie compose init [OPTIONS]", "Create a single-service manifest. An existing file is preserved.\n\nExample: sortie compose init --backend ssh --host user@worker")
 	extra, help, err := a.parseMixed(fs, args)
 	if help || err != nil {
@@ -30,8 +32,27 @@ func (a *App) composeInit(ctx context.Context, args []string) error {
 	if len(extra) != 0 {
 		return usageErrf("compose init takes no positional arguments; name the manifest with --file")
 	}
-	if _, err := os.Lstat(*file); err == nil {
-		return usageErrf("Compose manifest already exists")
+	*name = strings.TrimSpace(*name)
+	*profile = strings.TrimSpace(*profile)
+	*backend = foldBackendName(strings.TrimSpace(*backend))
+	*host = strings.TrimSpace(*host)
+	if !session.ValidName(*name) {
+		return usageErrf("invalid --service (%s)", nameRules)
+	}
+	if *profile == "" {
+		return usageErrf("--profile needs a value")
+	}
+	if *backend == "" {
+		return usageErrf("--backend needs a value")
+	}
+	if *noninteractive && *backend == "ssh" && *host == "" {
+		return usageErrf("--backend=ssh needs --host")
+	}
+	if info, err := os.Lstat(*file); err == nil {
+		if info.IsDir() {
+			return fmt.Errorf("Compose manifest path is a directory")
+		}
+		return fmt.Errorf("Compose manifest already exists")
 	} else if !os.IsNotExist(err) {
 		return err
 	}
@@ -39,9 +60,20 @@ func (a *App) composeInit(ctx context.Context, args []string) error {
 		if err := promptComposeInit(os.Stdin, a.Err, name, profile, backend, host); err != nil {
 			return err
 		}
+		*name = strings.TrimSpace(*name)
+		*profile = strings.TrimSpace(*profile)
+		*backend = foldBackendName(strings.TrimSpace(*backend))
+		*host = strings.TrimSpace(*host)
 	}
-	if *name == "" || *profile == "" || *backend == "" || (*backend == "ssh" && *host == "") {
-		return usageErrf("set a service, profile and backend, and provide --host for SSH")
+	switch {
+	case !session.ValidName(*name):
+		return usageErrf("invalid --service (%s)", nameRules)
+	case *profile == "":
+		return usageErrf("--profile needs a value")
+	case *backend == "":
+		return usageErrf("--backend needs a value")
+	case *backend == "ssh" && *host == "":
+		return usageErrf("--backend=ssh needs --host")
 	}
 	cfg := composeSpec{Services: map[string]service{
 		*name: {Profile: *profile, Backend: *backend, Host: *host},
@@ -65,7 +97,7 @@ func (a *App) composeInit(ctx context.Context, args []string) error {
 	}
 	if err := publishFleetFile(*file, b, true); err != nil {
 		if os.IsExist(err) {
-			return usageErrf("Compose manifest already exists")
+			return fmt.Errorf("Compose manifest already exists")
 		}
 		return err
 	}
@@ -78,10 +110,14 @@ func promptComposeInit(in io.Reader, out io.Writer, name, profile, backend, host
 		label string
 		value *string
 	}{{"Service", name}, {"Profile", profile}, {"Backend", backend}, {"SSH host", host}} {
-		if field.value == host && *backend != "ssh" {
+		if field.value == host && foldBackendName(strings.TrimSpace(*backend)) != "ssh" {
 			break
 		}
-		if _, err := fmt.Fprintf(out, "%s [%s]: ", field.label, *field.value); err != nil {
+		prompt := field.label + ": "
+		if *field.value != "" {
+			prompt = fmt.Sprintf("%s [%s]: ", field.label, *field.value)
+		}
+		if _, err := io.WriteString(out, prompt); err != nil {
 			return err
 		}
 		if !scanner.Scan() {

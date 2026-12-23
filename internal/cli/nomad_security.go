@@ -57,17 +57,25 @@ func startNomadSecurity(dir string) (nomadSecurity, error) {
 	if err != nil {
 		return s, err
 	}
-	for key, dest := range map[string]*string{"SORTIE_NOMAD_TLS_DIR": &s.TLSDir, "SORTIE_NOMAD_TOKEN_FILE": &s.TokenFile} {
-		if value := os.Getenv(key); value != "" {
-			abs, err := filepath.Abs(value)
-			if err != nil {
-				return s, err
-			}
-			if *dest != "" && *dest != abs {
-				return s, fmt.Errorf("%s differs from the saved managed Nomad configuration", key)
-			}
-			*dest = abs
+	applyPath := func(key, value string, dest *string) error {
+		if value = strings.Trim(value, " \t\r\n"); value == "" {
+			return nil
 		}
+		abs, err := filepath.Abs(value)
+		if err != nil {
+			return err
+		}
+		if *dest != "" && *dest != abs {
+			return fmt.Errorf("%s differs from the saved managed Nomad configuration", key)
+		}
+		*dest = abs
+		return nil
+	}
+	if err := applyPath("SORTIE_NOMAD_TLS_DIR", os.Getenv("SORTIE_NOMAD_TLS_DIR"), &s.TLSDir); err != nil {
+		return s, err
+	}
+	if err := applyPath("SORTIE_NOMAD_TOKEN_FILE", os.Getenv("SORTIE_NOMAD_TOKEN_FILE"), &s.TokenFile); err != nil {
+		return s, err
 	}
 	if s.TokenFile != "" && s.TLSDir == "" {
 		return s, errors.New("managed Nomad ACLs require SORTIE_NOMAD_TLS_DIR")

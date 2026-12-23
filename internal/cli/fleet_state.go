@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,8 +21,8 @@ import (
 type poolPolicy struct {
 	Min             int
 	Max             *int
-	IdleAfter       time.Duration `yaml:"idle_after"`
-	MaxReplacements *int          `yaml:"max_replacements"`
+	IdleAfter       manifestDuration `yaml:"idle_after"`
+	MaxReplacements *int             `yaml:"max_replacements"`
 }
 
 func (p poolPolicy) max() int {
@@ -73,7 +74,8 @@ func readCompose(file string) (composeSpec, error) {
 	if err != io.EOF || len(cfg.Services) == 0 {
 		return cfg, usageErrf("invalid compose file: expected one services mapping with known fields%s", yamlErrorLines(err))
 	}
-	for name, p := range cfg.Pools {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Pools)) {
+		p := cfg.Pools[name]
 		s, ok := cfg.Services[name]
 		if !ok || p.Min < 0 || p.max() < p.Min || p.max() > 256 || p.replacements() < 0 || p.replacements() > 256 || p.IdleAfter < 0 ||
 			(p.IdleAfter > 0 && (p.Min != 0 || !s.Reconcile)) || (s.Replicas != 0 && (s.Replicas < p.Min || s.Replicas > p.max())) {

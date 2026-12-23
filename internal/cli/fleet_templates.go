@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -20,26 +19,45 @@ func (a *App) composeSource(file *string, template string, fileSet bool) error {
 	if template == "" {
 		return nil
 	}
-	if fileSet || !session.ValidName(template) {
-		return usageErrf("choose --file or a valid --template NAME")
+	if fileSet {
+		return usageErrf("--file and --template cannot be combined")
+	}
+	if !session.ValidName(template) {
+		return usageErrf("invalid --template (%s)", nameRules)
 	}
 	*file = filepath.Join(a.Store.Dir, "templates", template+".yaml")
+	if _, err := os.Stat(*file); errors.Is(err, os.ErrNotExist) {
+		return errors.New("no saved template with that name; list them with sortie compose template ls")
+	}
 	return nil
 }
 
 func (a *App) composeTemplate(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("compose template", flag.ContinueOnError)
-	file := fs.String("file", "sortie.yaml", "manifest to save")
+	file := fs.String("file", "sortie.yaml", "manifest `path` to save")
 	fs.StringVar(file, "f", "sortie.yaml", "short for --file")
 	dry := fs.Bool("dry-run", false, "validate without saving")
 	a.setUsage(fs, "sortie compose template [OPTIONS] save NAME | ls", "Save a manifest under a name for --template, or list saved names.\n\nExample: sortie compose template save workers")
+	rawArgs := args
 	args, help, err := a.parseMixed(fs, args)
 	if help || err != nil {
 		return err
 	}
 	dir := filepath.Join(a.Store.Dir, "templates")
 	switch {
-	case slices.Equal(args, []string{"ls"}):
+	case len(args) > 0 && args[0] == "ls":
+		if len(args) != 1 {
+			return usageErrf("template ls takes no arguments")
+		}
+		var bad string
+		fs.Visit(func(f *flag.Flag) {
+			if bad == "" {
+				bad = typedFlag(f.Name, rawArgs) + " belongs to compose template save"
+			}
+		})
+		if bad != "" {
+			return usageErrf("%s", bad)
+		}
 		entries, err := os.ReadDir(dir)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
@@ -56,8 +74,11 @@ func (a *App) composeTemplate(ctx context.Context, args []string) error {
 			}
 			return ctx.Err()
 		}
-		return a.fleetResults(ctx, results, *dry, "no saved templates")
-	case len(args) == 2 && args[0] == "save" && session.ValidName(args[1]):
+		return a.fleetResults(ctx, results, false, "no saved templates")
+	case len(args) == 2 && args[0] == "save":
+		if !session.ValidName(args[1]) {
+			return usageErrf("invalid template NAME (%s)", nameRules)
+		}
 		cfg, err := readCompose(*file)
 		if err != nil {
 			return err
@@ -66,24 +87,30 @@ func (a *App) composeTemplate(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
+		if err := checkFleetArgs(jobs); err != nil {
+			return err
+		}
 		if err := a.preflightFleet(ctx, jobs, true); err != nil {
 			return err
 		}
 		path := filepath.Join(dir, args[1]+".yaml")
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			if err == nil {
-				return usageErrf("template name already exists")
+				return errors.New("template name already exists")
 			}
 			return err
 		}
 		action := "save template"
 		if !*dry {
 			if err := publishFleetFile(path, cfg.source, true); err != nil {
+				if os.IsExist(err) {
+					return errors.New("template name already exists")
+				}
 				return err
 			}
 			action = "saved template"
 		}
-		return a.fleetResults(ctx, []outcome{{Target: args[1], Output: action}}, *dry, "")
+		return a.fleetResults(ctx, []outcome{{Target: args[1], Output: action, dry: *dry}}, *dry, "")
 	default:
 		return usageErrf("template expects save NAME or ls")
 	}

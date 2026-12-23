@@ -43,7 +43,7 @@ func TestServiceEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := jobs[0].run
-	if len(f.setup) != 1 || !bytes.Equal(f.setup[0], data) || f.check.Interval != 3*time.Second || f.ttl != 2*time.Hour || !f.supervise || f.workdir != "/tmp" {
+	if len(f.setup) != 1 || !bytes.Equal(f.setup[0], data) || f.check.Interval != manifestDuration(3*time.Second) || f.ttl != 2*time.Hour || !f.supervise || f.workdir != "/tmp" {
 		t.Fatal("lost service environment")
 	}
 	if err = os.WriteFile(script, []byte("echo edited"), 0600); err != nil {

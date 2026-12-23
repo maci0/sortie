@@ -29,18 +29,18 @@ func (a *App) monitorStartup(ctx context.Context, enable bool) error {
 	var path string
 	switch runtime.GOOS {
 	case "linux":
-		base := os.Getenv("XDG_CONFIG_HOME")
+		base := strings.Trim(os.Getenv("XDG_CONFIG_HOME"), " \t\r\n")
 		if base == "" {
 			base = filepath.Join(home, ".config")
 		}
 		if !filepath.IsAbs(base) {
-			return usageErrf("XDG_CONFIG_HOME must be an absolute path")
+			return errors.New("path in $XDG_CONFIG_HOME is relative")
 		}
 		path = filepath.Join(base, "systemd", "user", startupUnit)
 	case "darwin":
 		path = filepath.Join(home, "Library", "LaunchAgents", startupLabel+".plist")
 	default:
-		return usageErrf("supervisor startup requires Linux with systemd or macOS")
+		return errors.New("supervisor startup requires Linux with systemd or macOS")
 	}
 
 	current, err := readStartupFile(path)
@@ -61,7 +61,7 @@ func (a *App) monitorStartup(ctx context.Context, enable bool) error {
 		}
 		stateHome := filepath.Dir(a.Store.Dir)
 		if !filepath.IsAbs(exe) || !filepath.IsAbs(stateHome) || filepath.Base(a.Store.Dir) != "sortie" || textbound.HasControl(exe+stateHome) {
-			return usageErrf("supervisor startup needs an absolute, printable executable and Sortie state path")
+			return errors.New("supervisor startup needs an absolute, printable executable and Sortie state path")
 		}
 		content := startupConfig(runtime.GOOS, exe, stateHome)
 		if exists && !bytes.Equal(current, []byte(content)) {
@@ -84,6 +84,9 @@ func (a *App) monitorStartup(ctx context.Context, enable bool) error {
 		cmd := execctx.Command(ctx, "systemctl", "--user", op, startupUnit)
 		cmd.Stderr = textbound.NewBoundedWriter(&diagnostic, 4096)
 		if err := cmd.Run(); err != nil {
+			if enable && !exists {
+				_ = os.Remove(path)
+			}
 			return fmt.Errorf("systemctl --user %s %s: %w (%s)", op, startupUnit, err, textbound.SingleLine(textbound.RedactHome(diagnostic.String())))
 		}
 	}

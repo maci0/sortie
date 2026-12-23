@@ -20,12 +20,12 @@ import (
 func init() {
 	addCommand((*App).reconcile, "reconcile [OPTIONS]", "Preview replacement of workers opted in through Compose. Use --yes to launch and --watch to repeat.", "reconcile --file sortie.yaml --yes --watch", "non_idempotent",
 		[]schemaArg{
-			{Name: "--file", Short: "-f", Type: "path", Description: "manifest path (default sortie.yaml)"},
-			templateArg, parallelArg, dryArg,
-			{Name: "--yes", Short: "-y", Type: "boolean", Description: "launch missing or replacement workers"},
+			{Name: "--file", Short: "-f", Type: "path", Default: "sortie.yaml", Description: "manifest path"},
+			templateArg, parallelArg, previewArg, applyArg,
 			{Name: "--watch", Type: "boolean", Description: "repeat until interrupted, requires --yes"},
-			{Name: "--interval", Type: "duration", Description: "time between passes (default 1m)"},
+			{Name: "--interval", Type: "duration", Default: "1m", Description: "with --watch: time between passes"},
 		}, fleetFields...)
+	schemaCommands[len(schemaCommands)-1].Extensions["x-watch-format"] = "ndjson"
 }
 
 func (a *App) reconcile(ctx context.Context, args []string) error {
@@ -38,16 +38,40 @@ func (a *App) reconcile(ctx context.Context, args []string) error {
 	fs.StringVar(file, "f", "sortie.yaml", "short for --file")
 	dry := fs.Bool("dry-run", false, "preview")
 	watch := fs.Bool("watch", false, "repeat")
-	interval := fs.Duration("interval", time.Minute, "time between passes")
-	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
+	interval := durationFlag(fs, "interval", time.Minute, "time between passes")
+	extra, help, err := a.parseMixed(fs, args)
+	if help || err != nil {
 		return err
 	}
-	preview := !*yes || *dry
-	if fs.NArg() != 0 || *limit < 1 || *limit > 32 || *interval <= 0 || (*watch && preview) {
-		return usageErrf("reconcile needs 1-32 workers, a positive interval and --yes for --watch")
+	if len(extra) != 0 {
+		return usageErrf("reconcile takes no arguments; name the manifest with --file")
 	}
+	if err := checkParallel(*limit); err != nil {
+		return err
+	}
+	if err := checkInterval(*interval); err != nil {
+		return err
+	}
+	if *watch && *dry {
+		return usageErrf("--watch cannot be combined with --dry-run")
+	}
+	if *watch && !*yes {
+		return usageErrf("--watch needs --yes")
+	}
+	apply, err := previewChoice(fs, *yes, *dry)
+	if err != nil {
+		return err
+	}
+	preview := !apply
 	fileSet := false
-	fs.Visit(func(f *flag.Flag) { fileSet = fileSet || f.Name == "file" || f.Name == "f" })
+	intervalSet := false
+	fs.Visit(func(f *flag.Flag) {
+		fileSet = fileSet || f.Name == "file" || f.Name == "f"
+		intervalSet = intervalSet || f.Name == "interval"
+	})
+	if intervalSet && !*watch {
+		return usageErrf("--interval requires --watch")
+	}
 	if err := a.composeSource(file, *template, fileSet); err != nil {
 		return err
 	}
@@ -294,7 +318,7 @@ func (a *App) reconcilePass(ctx context.Context, cfg composeSpec, st fleetState,
 	idleChanged := false
 	idling := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(idle)) {
-		wait := cfg.Pools[name].IdleAfter
+		wait := time.Duration(cfg.Pools[name].IdleAfter)
 		if wait <= 0 {
 			continue
 		}

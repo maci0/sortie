@@ -94,7 +94,8 @@ func (a *App) completionCandidates(prefix string, words []string) ([]string, err
 	outputs := []string{outputAuto, outputText, outputJSON}
 	for len(words) > 0 {
 		name, _, inline := strings.Cut(words[0], "=")
-		if name != "-o" && name != "--output" {
+		inline = inline || attachedOutput(name)
+		if name != "-o" && name != "--output" && !attachedOutput(name) {
 			break
 		}
 		words = words[1:]
@@ -135,6 +136,7 @@ func (a *App) completionCandidates(prefix string, words []string) ([]string, err
 	}
 	var positional []string
 	var flag string
+	used := map[string]bool{}
 	parseOptions := true
 	for _, word := range words[1:] {
 		if flag != "" {
@@ -146,10 +148,18 @@ func (a *App) completionCandidates(prefix string, words []string) ([]string, err
 			continue
 		}
 		if parseOptions && strings.HasPrefix(word, "-") {
-			name, _, inline := strings.Cut(word, "=")
-			if arg, ok := flags[name]; ok && arg.Type != "boolean" && !inline {
+			name, value, inline := strings.Cut(word, "=")
+			if _, ok := flags["-"+name]; ok && len(name) > 2 {
+				name = "-" + name // -label
+			}
+			for !strings.HasPrefix(name, "--") && len(name) > 2 && flags[name[:2]].Type == "boolean" {
+				name = "-" + name[2:] // -dp: the last letter may take a value
+			}
+			arg, ok := flags[name]
+			if ok && arg.Type != "boolean" && !inline {
 				flag = arg.Name
 			}
+			used[arg.Name] = value != "false"
 			continue
 		}
 		positional = append(positional, word)
@@ -172,6 +182,9 @@ func (a *App) completionCandidates(prefix string, words []string) ([]string, err
 			return nil, nil
 		}
 		flag, lead, prefix = flags[name].Name, name+"=", value
+	}
+	if flag == "" && (used["--all"] || used["--scan"] || command == "config" && used["--file"]) {
+		return nil, nil // the option replaces the operand
 	}
 	var source string
 	var choices []string
@@ -225,9 +238,16 @@ func takesOption(command, action, option string) bool {
 		return action == "logs"
 	case "config": // --file replaces the action
 		return action == ""
+	case "batch":
+		if option == "--yes" {
+			return action == "" || action == "rm"
+		}
+		return true
 	case "compose":
 		var options []string
 		switch action {
+		case "":
+			options = []string{"--file", "--template", "--parallel", "--dry-run", "--yes", "--follow", "--detach"}
 		case "init":
 			options = []string{"--file", "--non-interactive", "--service", "--backend", "--profile", "--host"}
 		case "watch":
@@ -236,14 +256,16 @@ func takesOption(command, action, option string) bool {
 			options = []string{"--file", "--template", "--dry-run", "--yes"}
 		case "template":
 			options = []string{"--file", "--dry-run"}
-		default:
+		case "config":
+			options = []string{"--file", "--template"}
+		case "events":
+			options = []string{"--file", "--template", "--follow"}
+		case "up":
+			options = []string{"--file", "--template", "--parallel", "--dry-run", "--detach"}
+		case "ps", "logs", "wait":
+			options = []string{"--file", "--template", "--parallel", "--dry-run"}
+		default: // down, scale, restart
 			options = []string{"--file", "--template", "--parallel", "--dry-run", "--yes"}
-			if action == "" || action == "events" {
-				options = append(options, "--follow")
-			}
-			if action == "" || action == "up" {
-				options = append(options, "-d")
-			}
 		}
 		return slices.Contains(options, option)
 	}

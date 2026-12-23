@@ -39,7 +39,7 @@ func init() {
 		if cmd == "events" {
 			usage = "events [--follow=false] [--since DUR] [ID]"
 			summary = "Print lifecycle records and follow new ones. Use --follow=false for one pass. With -o json, print JSON Lines."
-			args = append(args, schemaArg{Name: "--follow", Short: "-f", Type: "boolean", Default: true, Description: "keep reading new events (default true)"})
+			args = append(args, schemaArg{Name: "--follow", Short: "-f", Type: "boolean", Default: true, Description: "keep reading new events"})
 		}
 		addCommand(func(a *App, ctx context.Context, args []string) error { return a.history(ctx, args, cmd == "events") }, usage, summary, cmd+" --since 1h", "read_only", args, fields...)
 	}
@@ -80,13 +80,22 @@ func (a *App) history(ctx context.Context, args []string, follow bool) error {
 		fs.BoolVar(&follow, "follow", true, "continue reading events")
 		fs.BoolVar(&follow, "f", true, "short for --follow")
 	}
-	since := fs.Duration("since", 0, "lookback")
+	since := durationFlag(fs, "since", 0, "lookback")
 	ids, help, err := a.parseMixed(fs, args)
 	if help || err != nil {
 		return err
 	}
-	if len(ids) > 1 || *since < 0 {
-		return usageErrf("%s takes at most one ID or name and a nonnegative --since", name)
+	if *since < 0 {
+		return usageErrf("--since expects a nonnegative duration")
+	}
+	sinceSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "since" {
+			sinceSet = true
+		}
+	})
+	if len(ids) > 1 {
+		return usageErrf("%s takes at most one ID or name", name)
 	}
 	id := ""
 	if len(ids) == 1 {
@@ -96,7 +105,7 @@ func (a *App) history(ctx context.Context, args []string, follow bool) error {
 	}
 	dir := filepath.Join(a.Store.Dir, "events")
 	cutoff := time.Time{}
-	if *since > 0 {
+	if sinceSet {
 		cutoff = a.now().Add(-*since)
 	}
 	seen := map[string]bool{}
@@ -168,7 +177,10 @@ func (a *App) recoverRun(ctx context.Context, args []string) error {
 	if help || err != nil {
 		return err
 	}
-	if *scan != (len(ids) == 0) || len(ids) > 1 || !*scan && ids[0] == "" {
+	if !*scan && len(ids) == 1 && ids[0] == "" {
+		return errEmptyID
+	}
+	if *scan != (len(ids) == 0) || len(ids) > 1 {
 		return usageErrf("recover expects --scan or ID")
 	}
 	agents := []string{}
@@ -195,6 +207,9 @@ func (a *App) recoverRun(ctx context.Context, args []string) error {
 					fmt.Fprintln(a.Out, ag.ID)
 				}
 			}
+		}
+		if len(agents) == 0 {
+			a.note("no untracked Grok agents")
 		}
 	} else {
 		s, err := a.resolve(ctx, ids[0])

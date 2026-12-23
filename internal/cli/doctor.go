@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -77,12 +78,6 @@ func (a *App) grokAgentChecks(ctx context.Context) []check {
 
 // doctor reports whether a run with these flags could start, without starting anything.
 func (a *App) doctor(ctx context.Context, args []string) error {
-	// Help anywhere before "--" (anyHelpArg): doctor has no operand a -h could
-	// belong to.
-	if anyHelpArg(args) {
-		a.cmdHelp("doctor")
-		return nil
-	}
 	// Only the flags that change what doctor checks: the rest change a run, not its preconditions,
 	// so accepting them would claim a check that cannot reflect them.
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
@@ -91,30 +86,49 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	provider := fs.String("provider", "", "external provider")
 	profile := fs.String("profile", remote.ProfileGauntlet, "profile")
 	all := fs.Bool("all", false, "check everything")
-	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
+	fs.BoolVar(all, "a", false, "short for --all")
+	extra, help, err := a.parseMixed(fs, args)
+	if help || err != nil {
 		return err
 	}
-	if fs.NArg() > 0 {
+	if len(extra) > 0 {
 		return usageErrf("doctor takes no arguments; name a profile with --profile (see sortie doctor --help)")
 	}
-	// The set flags become run's; --profile becomes its PROFILE, after them. With --all, --host and
+	prof := textbound.TrimEnvToken(*profile)
+	if prof == "" {
+		return usageErrf("--profile needs a value")
+	}
+	if !slices.Contains(launchProfiles(), prof) {
+		if near := closest(prof, launchProfiles()); near != "" {
+			return usageErrf("unknown --profile; did you mean %q? (see sortie profiles)", near)
+		}
+		return usageErrf("unknown --profile; use one of %s", strings.Join(launchProfiles(), ", "))
+	}
+	// The set flags become run's; --profile becomes its PROFILE, after "--". With --all, --host and
 	// --provider apply to their own backends' checks, not to the selected backend.
 	var runArgs []string
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "backend" || !*all && (f.Name == "host" || f.Name == "provider") {
-			runArgs = append(runArgs, "--"+f.Name+"="+f.Value.String())
+	var emptyErr error
+	fs.Visit(func(fl *flag.Flag) {
+		if (fl.Name == "host" || fl.Name == "provider") && textbound.TrimEnvToken(fl.Value.String()) == "" && emptyErr == nil {
+			emptyErr = usageErrf("--%s needs a value", fl.Name)
+		}
+		if fl.Name == "backend" || !*all && (fl.Name == "host" || fl.Name == "provider") {
+			runArgs = append(runArgs, "--"+fl.Name+"="+fl.Value.String())
 		}
 	})
-	f, err := parseRunFlags(append(runArgs, *profile))
+	if emptyErr != nil {
+		return emptyErr
+	}
+	f, err := parseRunOptions(append(runArgs, "--", prof))
 	if err != nil {
 		return err
 	}
 	if *all {
-		if *host != "" {
-			f.host = *host
+		if h := textbound.TrimEnvToken(*host); h != "" {
+			f.host = h
 		}
-		if *provider != "" {
-			f.provider = foldBackendName(textbound.TrimEnvToken(*provider))
+		if p := foldBackendName(textbound.TrimEnvToken(*provider)); p != "" {
+			f.provider = p
 		}
 	}
 	// prepare's split: only gauntlet needs the token, microagent config and git
@@ -389,9 +403,18 @@ func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(s
 		_, err := vm.FileKeyPubAndErr()
 		warning("Cloud SSH private key", err)
 	}
+	var defaults backendDefaults
+	if cfgPath, err := configPath(); err == nil {
+		if cfg, _, err := loadSortieConfig(cfgPath); err == nil {
+			defaults = cfg.backendForContext(cfg.CurrentContext)
+		}
+	}
 	if f.backend != "provider" {
 		if f.provider == "" {
 			f.provider = foldBackendName(textbound.TrimEnvToken(os.Getenv("SORTIE_PROVIDER")))
+		}
+		if f.provider == "" {
+			f.provider = defaults.Provider
 		}
 		_, err := backend.New("provider", f.options())
 		if err == nil {
@@ -400,6 +423,12 @@ func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(s
 		warning("External provider executable", err)
 	}
 	if f.backend != "ssh" {
+		if f.host == "" {
+			f.host = textbound.TrimEnvToken(os.Getenv("SORTIE_HOST"))
+		}
+		if f.host == "" {
+			f.host = defaults.Host
+		}
 		ssh, err := backend.New("ssh", f.options())
 		if err != nil {
 			warning("Direct SSH server", err)

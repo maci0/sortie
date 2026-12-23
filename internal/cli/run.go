@@ -87,6 +87,9 @@ func (a *App) run(ctx context.Context, args []string) error {
 			return err
 		}
 	}
+	if err := checkDownloads(f.downloads); err != nil {
+		return err
+	}
 	if f.dry || f.replicas > 1 {
 		return a.replicate(ctx, f)
 	}
@@ -94,7 +97,7 @@ func (a *App) run(ctx context.Context, args []string) error {
 }
 
 func (f runFlags) managed() bool {
-	return len(f.downloads) > 0 || f.timeout > 0 || f.autoRemove || f.ttl > 0 || f.publish != ""
+	return len(f.downloads) > 0 || f.timeout > 0 || f.autoRemove || f.ttl > 0 || len(f.publish) > 0
 }
 
 func (a *App) runOne(ctx context.Context, f runFlags) error {
@@ -107,8 +110,11 @@ func (a *App) runOne(ctx context.Context, f runFlags) error {
 		f.keep = true
 	}
 	for _, t := range f.uploads {
-		if _, err := os.Lstat(t.local); err != nil {
-			return err
+		if _, err := copyRemotePath(t.remote); err != nil {
+			return fmt.Errorf("upload: %w", err)
+		}
+		if err := pack(ctx, nil, t.local, true); err != nil {
+			return uploadErr(t, err)
 		}
 	}
 	if !managed && !f.detach && a.realOut && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {

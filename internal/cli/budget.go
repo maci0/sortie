@@ -19,10 +19,10 @@ import (
 
 func init() {
 	addCommand((*App).budget, "budget [--daily-hours HOURS] [--max-active N]",
-		"Report today's managed machine-hours and optionally set local launch limits.",
+		"Report today's managed machine-hours (SSH sessions excluded) and optionally set local launch limits. Omitted flags keep their current limits.",
 		"budget --daily-hours 24 --max-active 4", "idempotent",
 		[]schemaArg{
-			{Name: "--daily-hours", Type: "number", Description: "UTC-day machine-hour threshold, 0 disables it"},
+			{Name: "--daily-hours", Type: "number", Value: "HOURS", Description: "UTC-day machine-hour threshold, 0 disables it"},
 			{Name: "--max-active", Type: "integer", Description: "maximum active managed sessions, 0 disables it"},
 		}, str("utc_day"), schemaField{Name: "machine_hours", Type: "number"}, integer("active"),
 		schemaField{Name: "daily_hours", Type: "number"}, integer("max_active"))
@@ -78,28 +78,44 @@ func (a *App) budget(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("budget", flag.ContinueOnError)
 	daily := fs.Float64("daily-hours", 0, "")
 	active := fs.Int("max-active", 0, "")
-	help, err := a.parseFlagsErr(fs, args)
+	extra, help, err := a.parseMixed(fs, args)
 	if err != nil || help {
 		return err
 	}
-	if fs.NArg() != 0 || !validBudgetLimits(*daily, *active) {
-		return usageErrf("budget expects non-negative --daily-hours and --max-active limits and no positional arguments")
+	switch {
+	case len(extra) != 0:
+		return usageErrf("budget takes no arguments")
+	case !validBudgetLimits(*daily, 0) || math.Signbit(*daily):
+		return usageErrf("--daily-hours expects a finite nonnegative number")
+	case *active < 0:
+		return usageErrf("--max-active expects a nonnegative whole number")
 	}
 	var report budgetReport
-	err = a.withBudget(ctx, func(b *budgetState, now time.Time) (bool, error) {
-		fs.Visit(func(f *flag.Flag) {
-			switch f.Name {
-			case "daily-hours":
-				b.DailyHours = *daily
-			case "max-active":
-				b.MaxActive = *active
-			}
+	if fs.NFlag() == 0 {
+		if a.Store.Dir == "" {
+			return errors.New("budget requires a session state directory")
+		}
+		b, err := readBudget(filepath.Join(a.Store.Dir, "budget", "ledger.json"))
+		if err != nil {
+			return fmt.Errorf("read budget: %w", textbound.RedactFSErr(err))
+		}
+		report = b.report(a.now().UTC())
+	} else {
+		err = a.withBudget(ctx, func(b *budgetState, now time.Time) (bool, error) {
+			fs.Visit(func(f *flag.Flag) {
+				switch f.Name {
+				case "daily-hours":
+					b.DailyHours = *daily
+				case "max-active":
+					b.MaxActive = *active
+				}
+			})
+			report = b.report(now)
+			return true, nil
 		})
-		report = b.report(now)
-		return fs.NFlag() != 0, nil
-	})
-	if err != nil {
-		return err
+		if err != nil {
+			return err
+		}
 	}
 	if a.json {
 		return a.emit(report)

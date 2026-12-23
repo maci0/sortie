@@ -29,7 +29,7 @@ func TestEmptyIDIsAUsageError(t *testing.T) {
 		for _, args := range [][]string{append(strings.Fields(line), ""), append(strings.Fields(line), "--", "")} {
 			out.Reset()
 			err := a.dispatch(t.Context(), args)
-			if _, code := errorKindOf(err); code != 2 || err.Error() != errEmptyID.Error() || out.Len() != 0 {
+			if _, code := errorKindOf(err); code != 2 || err.Error() != errEmptyID.Error()+" (see sortie "+strings.Fields(line)[0]+" --help)" || out.Len() != 0 {
 				t.Errorf("%q = %v (exit %d), stdout %q", args, err, code, out)
 			}
 		}
@@ -43,30 +43,30 @@ func TestActionCommandsNameUnknownFlags(t *testing.T) {
 	a, _, _ := emptyApp(t)
 	lines := map[string]string{
 		"archive save --bogus": "unknown flag --bogus (see sortie archive --help)",
-		"archive save x --yes": "unknown flag --yes (see sortie archive --help)",
+		"archive save x --yes": "--yes belongs to archive prune (see sortie archive --help)",
 		"archive ls --bogus":   "unknown flag --bogus (see sortie archive --help)",
-		"archive ls x":         "archive ls takes no arguments",
+		"archive ls x":         "archive ls takes no arguments (see sortie archive --help)",
 		"job run -f.hcl":       "unknown flag -f.hcl (see sortie job --help)",
 		"job stop --bogus x":   "unknown flag --bogus (see sortie job --help)",
 		"job wait x --bogus":   "unknown flag --bogus (see sortie job --help)",
 		"job ls --bogus":       "unknown flag --bogus (see sortie job --help)",
 		"recover --bogus":      "unknown flag --bogus (see sortie recover --help)",
 		"recover --scn":        "unknown flag --scn; did you mean --scan? (see sortie recover --help)",
-		"recover --scan x":     "recover expects --scan or ID",
-		"recover":              "recover expects --scan or ID",
+		"recover --scan x":     "recover expects --scan or ID (see sortie recover --help)",
+		"recover":              "recover expects --scan or ID (see sortie recover --help)",
 		"cache ls --bogus":     "unknown flag --bogus (see sortie cache --help)",
-		"cache ls x":           "cache ls takes no arguments",
+		"cache ls x":           "cache ls takes no arguments (see sortie cache --help)",
 		"system df --bogus":    "unknown flag --bogus (see sortie system --help)",
-		"system orphans x":     "system orphans takes no arguments",
+		"system orphans x":     "system orphans takes no arguments (see sortie system --help)",
 		"doctor --profle=x":    "unknown flag --profle; did you mean --profile? (see sortie doctor --help)",
 		"doctor --profile":     "--profile needs a value (see sortie doctor --help)",
 		"doctor bench":         "doctor takes no arguments; name a profile with --profile (see sortie doctor --help)",
 	}
 	if runtime.GOOS != "windows" {
 		lines["job logs x --stdrr"] = "unknown flag --stdrr; did you mean --stderr? (see sortie job --help)"
-		lines["job logs --task --stderr x"] = "--task needs a value"
-		lines["job logs --alloc= x"] = "--alloc needs a value"
-		lines["job logs --alloc 12 x"] = "--alloc needs a full allocation UUID"
+		lines["job logs --task --stderr x"] = "--task needs a value (see sortie job --help)"
+		lines["job logs --alloc= x"] = "--alloc needs a value (see sortie job --help)"
+		lines["job logs --alloc 12 x"] = "--alloc needs a full allocation UUID (see sortie job --help)"
 	}
 	for line, want := range lines {
 		if err := a.dispatch(t.Context(), strings.Fields(line)); !errors.As(err, new(usageError)) || err.Error() != want {

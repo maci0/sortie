@@ -11,33 +11,47 @@ import (
 	"time"
 
 	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
 	"github.com/maci0/sortie/internal/vm"
 )
 
 func init() {
-	addCommand((*App).port, "port ID LOCAL:REMOTE", "Forward a local loopback TCP port to the machine's loopback through SSH, reconnecting with backoff until interrupted. Requires SSH direct-tcpip.", "port worker 8080:80", "read_only", []schemaArg{requiredIDArg, {Name: "LOCAL:REMOTE", Type: "string", Required: true, Description: "two port numbers from 1 to 65535"}})
+	addCommand((*App).port, "port [ID] LOCAL:REMOTE", "Forward a local loopback TCP port to the machine's loopback through SSH, reconnecting with backoff until interrupted. Requires SSH direct-tcpip.", "port worker 8080:80", "read_only", []schemaArg{idArg, {Name: "LOCAL:REMOTE", Type: "string", Required: true, Description: "two port numbers from 1 to 65535"}})
 }
 
 func ports(spec string) (string, string, error) {
 	l, r, _ := strings.Cut(spec, ":")
-	for _, p := range []string{l, r} {
-		n, err := strconv.ParseUint(p, 10, 16)
+	for _, p := range []*string{&l, &r} {
+		n, err := strconv.ParseUint(*p, 10, 16)
 		if err != nil || n == 0 {
 			return "", "", usageErrf("expected LOCAL:REMOTE ports in 1-65535")
 		}
+		*p = strconv.FormatUint(n, 10) // one spelling per port: 080 is 80
 	}
 	return "127.0.0.1:" + l, "127.0.0.1:" + r, nil
 }
 
 func (a *App) port(ctx context.Context, args []string) error {
-	if len(args) != 2 || args[0] == "" {
-		return usageErrf("port requires ID LOCAL:REMOTE")
+	var id, spec string
+	switch len(args) {
+	case 1:
+		if !strings.Contains(args[0], ":") {
+			return usageErrf("port requires [ID] LOCAL:REMOTE")
+		}
+		spec = args[0]
+	case 2:
+		if args[0] == "" {
+			return errEmptyID
+		}
+		id, spec = args[0], args[1]
+	default:
+		return usageErrf("port requires [ID] LOCAL:REMOTE")
 	}
-	l, r, err := ports(args[1])
+	l, r, err := ports(spec)
 	if err != nil {
 		return err
 	}
-	s, err := a.resolve(ctx, args[0])
+	s, err := a.resolve(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -54,7 +68,11 @@ func (a *App) forwardPort(ctx context.Context, s *session.Session, l, r string, 
 		if stable {
 			delay = time.Second
 		}
-		a.step("tunnel %s on %s unavailable; reconnecting in %s", l, s.ID, delay)
+		if err != nil {
+			a.step("tunnel %s on %s unavailable (%s); reconnecting in %s", l, s.ID, textbound.SingleLine(textbound.RedactHome(err.Error())), delay)
+		} else {
+			a.step("tunnel %s on %s unavailable; reconnecting in %s", l, s.ID, delay)
+		}
 		if err := a.sleep(ctx, delay); err != nil {
 			return err
 		}
@@ -106,7 +124,7 @@ func (a *App) forwardPortOnce(ctx context.Context, s *session.Session, l, r stri
 			d, err := v.DialLoopback(dial, r)
 			done()
 			if err != nil {
-				a.writeErrLocked("warning: SSH could not forward the connection\n")
+				a.writeErrLocked("warning: SSH could not forward the connection: " + textbound.SingleLine(textbound.RedactHome(err.Error())) + "\n")
 				return
 			}
 			defer d.Close()

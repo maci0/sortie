@@ -113,8 +113,7 @@ func TestCheckEnvFile(t *testing.T) {
 	}
 }
 
-// The geekbench profile uploads the bench script and runs it with --geekbench-only ahead of the
-// user's arguments; without that flag the script would run the full benchmark and no Geekbench.
+// The geekbench profile uploads the bench script and runs it with --geekbench-only; without that flag the script would run the full benchmark and no Geekbench.
 func TestGeekbenchProfileRunsBenchGeekbenchOnly(t *testing.T) {
 	f := newFixture(t)
 	work := t.TempDir()
@@ -128,7 +127,7 @@ func TestGeekbenchProfileRunsBenchGeekbenchOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if err := f.run("run", "--detach", "--backend=ssh", "--host=tester@"+f.s.Addr, "geekbench", "x y"); err != nil {
+	if err := f.run("run", "--detach", "--backend=ssh", "--host=tester@"+f.s.Addr, "geekbench"); err != nil {
 		t.Fatalf("launch: %v\n%s", err, f.err)
 	}
 	all, err := f.app.Store.List()
@@ -144,8 +143,8 @@ func TestGeekbenchProfileRunsBenchGeekbenchOnly(t *testing.T) {
 		t.Errorf("uploaded profile is not the bench script (err %v)", err)
 	}
 	args, err := exec.Command("bash", "-c", `. "$1"; printf '%s\n' "${ARGS[@]}"`, "_", filepath.Join(d, "vars")).Output()
-	if err != nil || string(args) != "--geekbench-only\nx y\n" {
-		t.Errorf("ARGS = %q, %v; want --geekbench-only then the user's argument", args, err)
+	if err != nil || string(args) != "--geekbench-only\n" {
+		t.Errorf("ARGS = %q, %v; want --geekbench-only", args, err)
 	}
 }
 

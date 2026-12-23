@@ -1,6 +1,6 @@
 # Copy over SSH
 
-Use `sortie cp SOURCE DESTINATION` with `ID:PATH` on one side. The destination must be new. End a destination path with a slash to keep the source basename. Use `-r` or `--recursive`, before or after the paths, for a directory. Copy refuses links and special files.
+Use `sortie cp SOURCE DEST` with `ID:PATH` on one side. The destination must be new. End a destination path with a slash to keep the source basename. Use `-r` or `--recursive`, before or after the paths, for a directory. Copy refuses links and special files.
 
 ## Resume a regular file
 

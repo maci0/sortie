@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/maci0/sortie/internal/remote"
@@ -26,7 +27,15 @@ func (a *App) lockProfile(_ context.Context, args []string) error {
 	switch {
 	case strings.ContainsAny(name, "/"+string(os.PathSeparator)):
 		name, file = remote.ProfileCustom, name
-	case name == remote.ProfileGauntlet || name == remote.ProfileShell || name == remote.ProfileCustom || !remote.KnownProfile(name):
+	case name == remote.ProfileGauntlet || name == remote.ProfileShell:
+		return usageErrf("%s has no script; lock applies to script profiles or a path containing /", name)
+	case name == remote.ProfileCustom || !remote.KnownProfile(name):
+		scriptProfiles := slices.DeleteFunc(launchProfiles(), func(p string) bool {
+			return p == remote.ProfileGauntlet || p == remote.ProfileShell
+		})
+		if near := closest(name, scriptProfiles); near != "" {
+			return usageErrf("unknown script profile; did you mean %q?", near)
+		}
 		return usageErrf("lock expects a script profile or a path to a script (containing /)")
 	}
 	script, err := loadProfileScript(name, file)

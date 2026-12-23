@@ -9,8 +9,8 @@ Save local artifact snapshots, list them, or prune old snapshots.
 - `ACTION` (string, required) archive operation · `save`, `ls`, `prune`
 - `ID` (string) session ID or name; required for save
 - `--older-than` (duration) positive age threshold for prune
-- `--dry-run` (boolean) preview pruning (default without --yes)
-- `-y, --yes` (boolean) delete eligible snapshots; otherwise preview
+- `--dry-run` (boolean) preview targets without changing them; the default without --yes
+- `-y, --yes` (boolean) apply; without it, preview
 
 JSON fields · `action`, `dry_run`, `items`
 
@@ -32,10 +32,10 @@ Reattach the terminal to the run (detach: Ctrl-b d).
 
 Run exec, stats, wait, logs, stop, start, restart or rm on matching sessions. Logs and stats are snapshots. Put options before exec: everything after it is the command. Removal requires --yes.
 
-- `--label` (string[], required) KEY=VALUE label, repeatable (all must match)
-- `--parallel` (integer) concurrent workers, 1-32
-- `--dry-run` (boolean) preview targets without running
-- `-y, --yes` (boolean) confirm removal
+- `-l, --label` (string[], required) select sessions with this label, repeatable (all must match)
+- `--parallel` (integer) concurrent workers, 1-32 · default `4`
+- `--dry-run` (boolean) preview targets without changing them
+- `-y, --yes` (boolean) apply rm, which needs it unless --dry-run is given
 - `ACTION` (string, required) operation · `exec`, `stats`, `wait`, `logs`, `stop`, `start`, `restart`, `rm`
 - `COMMAND` (string[]) exec arguments
 
@@ -43,7 +43,7 @@ JSON fields · `results`, `dry_run`
 
 ## sortie budget
 
-Report today's managed machine-hours and optionally set local launch limits.
+Report today's managed machine-hours (SSH sessions excluded) and optionally set local launch limits. Omitted flags keep their current limits.
 
 - `--daily-hours` (number) UTC-day machine-hour threshold, 0 disables it
 - `--max-active` (integer) maximum active managed sessions, 0 disables it
@@ -52,11 +52,11 @@ JSON fields · `utc_day`, `machine_hours`, `active`, `daily_hours`, `max_active`
 
 ## sortie cache
 
-List cached release binaries or preview their removal.
+List cached release binaries, or preview and remove them with --yes.
 
-- `ACTION` (string, required) list entries or preview pruning · `ls`, `prune`
-- `--dry-run` (boolean) preview pruning (default without --yes)
-- `-y, --yes` (boolean) remove the listed entries with prune
+- `ACTION` (string, required) list entries, or preview and prune with --yes · `ls`, `prune`
+- `--dry-run` (boolean) preview targets without changing them; the default without --yes
+- `-y, --yes` (boolean) apply; without it, preview
 
 JSON fields · `action`, `dry_run`, `entries`, `removed`
 
@@ -80,22 +80,22 @@ Print a completion script for bash, zsh, fish or powershell, or list live local 
 
 Manage Compose services. Use init to create a manifest or config to preview it. Up detaches. Wait downloads results. Other actions include ps, logs, down, scale, restart, events and template. Use watch SERVICE LOCAL REMOTE to sync changes. Use rolling-update SERVICE to preview replacements. Options may precede or follow the action, except those marked after init or after watch.
 
-- `-f, --file` (path) manifest path (default sortie.yaml)
+- `-f, --file` (path) manifest path · default `sortie.yaml`
 - `--template` (string) use a saved manifest instead of --file
-- `--parallel` (integer) concurrent workers, 1-32
-- `--dry-run` (boolean) preview targets without running
-- `-y, --yes` (boolean) confirm down, scale, restart or rolling-update
-- `--follow` (boolean) with events: follow new Compose events (default false: print recorded events and exit)
+- `--parallel` (integer) concurrent workers, 1-32 · default `4`
+- `--dry-run` (boolean) preview targets without changing them
+- `-y, --yes` (boolean) apply down, scale or restart, which need it unless --dry-run is given, or rolling-update, which previews without it
+- `--follow` (boolean) with events: follow new Compose events instead of exiting after the recorded ones · default `false`
+- `-d, --detach` (boolean) with up: accepted for docker compose compatibility; up always detaches
 - `--non-interactive` (boolean) after init: create the manifest without prompts
-- `--service` (string) after init: service name (default worker)
-- `--backend` (string) after init: backend (default grok)
-- `--profile` (string) after init: profile (default shell)
-- `--host` (string) after init: SSH host
+- `--service` (string) after init: service name · default `worker`
+- `--backend` (string) after init: backend · default `grok`
+- `--profile` (string) after init: profile · default `shell`
+- `--host` (string) after init: server for the ssh backend
 - `--once` (boolean) after watch: run one sync pass and exit
-- `--interval` (duration) after watch: delay between passes (default 2s)
+- `--interval` (duration) after watch: time between passes · default `2s`
 - `ACTION` (string, required) operation · `init`, `config`, `up`, `ps`, `logs`, `wait`, `events`, `scale`, `restart`, `rolling-update`, `watch`, `template`, `down`
-- `ARGUMENT` (string[]) scale SERVICE=N, restart [SERVICE], template save NAME or template ls
-- `-d` (boolean) detach on up (default)
+- `ARGUMENT` (string[]) scale SERVICE=N, restart [SERVICE], rolling-update SERVICE, watch SERVICE LOCAL REMOTE, template save NAME or template ls
 
 JSON fields · `results`, `dry_run`
 
@@ -104,7 +104,7 @@ JSON fields · `results`, `dry_run`
 Validate or view saved backend configuration. With no action, preview a Compose manifest.
 
 - `ACTION` (string) saved backend configuration action · `validate`, `view`
-- `-f, --file` (path) Compose manifest path for the preview
+- `-f, --file` (path) Compose manifest path for the preview · default `sortie.yaml`
 
 JSON fields · `path`, `exists`, `valid`, `config`
 
@@ -119,12 +119,12 @@ JSON fields · `current_context`, `contexts`, `name`, `backend`, `host`, `provid
 
 ## sortie cp
 
-Copy over SSH. Use ID:PATH on one side. Destination must be new.
+Copy over SSH. Use ID:PATH on one side. DEST must be new.
 
 - `-r, --recursive` (boolean) include directory contents, refusing links
 - `--resume` (boolean) reuse verified partial data for a regular file
 - `SOURCE` (path, required) local path or ID:PATH
-- `DESTINATION` (path, required) new local path or ID:PATH
+- `DEST` (path, required) new local path or ID:PATH
 
 JSON fields · `id`
 
@@ -146,11 +146,11 @@ Show tracked changes in the Gauntlet checkout since launch.
 
 Check local prerequisites for a backend and profile without starting anything.
 
-- `--backend` (string) backend to check · `agy`, `grok`, `provider`, `ssh`
-- `--host` (string) [USER@]HOST[:PORT] for the ssh backend
-- `--provider` (string) external provider name for the provider backend
-- `--profile` (string) launch profile to check for · `bench`, `blender`, `buildkit`, `code-server`, `devcontainer`, `docker`, `gauntlet`, `geekbench`, `ghrunner`, `jupyter`, `k0s`, `nomad`, `ollama`, `paseo`, `playwright`, `postgres`, `ray`, `redis`, `shell`, `vllm`
-- `--all` (boolean) also check other backends, rendezvous, workers and local services
+- `--backend` (string) backend to check (default: $SORTIE_BACKEND, else the config.yaml context, else grok) · `agy`, `grok`, `provider`, `ssh`
+- `--host` (string) [USER@]HOST[:PORT] for the ssh backend (default: $SORTIE_HOST, else the config.yaml context)
+- `--provider` (string) external provider name for the provider backend (default: $SORTIE_PROVIDER, else the config.yaml context)
+- `--profile` (string) launch profile to check for · default `gauntlet` · `bench`, `blender`, `buildkit`, `code-server`, `devcontainer`, `docker`, `gauntlet`, `geekbench`, `ghrunner`, `jupyter`, `k0s`, `nomad`, `ollama`, `paseo`, `playwright`, `postgres`, `ray`, `redis`, `shell`, `vllm`
+- `-a, --all` (boolean) also check other backends, rendezvous, workers and local services
 
 JSON fields · `backend`, `ok`, `checks`
 
@@ -168,7 +168,7 @@ Print lifecycle records and follow new ones. Use --follow=false for one pass. Wi
 
 - `--since` (duration) include records from the last DUR
 - `ID` (string) optional session ID or name; after removal, only the numeric ID
-- `-f, --follow` (boolean) keep reading new events (default true)
+- `-f, --follow` (boolean) keep reading new events · default `true`
 
 JSON fields · `time`, `id`, `action`, `backend`, `profile`, `exit_code`
 
@@ -225,21 +225,21 @@ JSON fields · `version`, `sessions`, `backends`, `profiles`
 Show machine and workload state and resource inventory.
 
 - `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
-- `-f, --format` (string) render a Go text template instead of default output
+- `-f, --format` (string) print the session through a Go template, text mode
 
 JSON fields · `name`, `labels`, `id`, `backend`, `repo`, `branch`, `profile`, `machine`, `machine_error`, `run`, `resumed`, `inventory`
 
 ## sortie job
 
-Manage jobs in the managed Nomad server's default namespace. Run submits an HCL jobspec. Logs selects one allocation and task. Wait succeeds when a batch job completes. Stop deregisters a job and retains its history.
+Manage jobs in the managed Nomad server's default namespace. Run submits an HCL jobspec. Logs selects one allocation and task (text output only). Wait succeeds when a batch job completes. Stop deregisters a job and retains its history.
 
 - `ACTION` (string, required) job operation · `run`, `ls`, `logs`, `wait`, `stop`
 - `FILE` (path) local HCL jobspec for run
 - `ID` (string) exact Nomad job ID for logs, wait or stop
-- `-f, --follow` (boolean) follow the selected task's logs
-- `--stderr` (boolean) read stderr
-- `--alloc` (string) select a full allocation UUID
-- `--task` (string) select a task by name
+- `-f, --follow` (boolean) with logs: follow the selected task's logs
+- `--stderr` (boolean) with logs: read stderr
+- `--alloc` (string) with logs: select a full allocation UUID
+- `--task` (string) with logs: select a task by name
 
 JSON fields · `id`, `status`, `evaluation_id`, `jobs`
 
@@ -255,7 +255,7 @@ JSON fields · `items`
 
 Poll cloud agents and resume ended turns until interrupted.
 
-- `--interval` (duration) poll interval (default 10m)
+- `--interval` (duration) time between polls · default `10m`
 - `ID` (string[], required) session IDs or names
 
 ## sortie lock
@@ -272,19 +272,19 @@ Show or follow the run log.
 
 - `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
 - `--saved` (boolean) read the saved local log by ID or name; after removal, only by numeric ID
-- `-f, --follow` (boolean) follow new lines, use --follow=false for a snapshot
-- `-n, --tail` (string) all or a nonnegative line count
+- `-f, --follow` (boolean) follow new lines, use --follow=false for a snapshot · default `true`
+- `-n, --tail` (string) all or a nonnegative line count · default `all`
 
 ## sortie ls
 
 List sessions with machine state and installed versions.
 
-- `-a, --all` (boolean) include all sessions (default)
+- `-a, --all` (boolean) include all sessions; false for running only · default `true`
 - `--watch` (boolean) refresh every 5 seconds
-- `--sort` (string) sort order · `created`, `name`, `backend`, `profile`
+- `--sort` (string) sort order · default `created` · `created`, `name`, `backend`, `profile`
 - `-q, --quiet` (boolean) IDs only, text mode
 - `--format` (string) print each session through a Go template, text mode
-- `-f, --filter` (string[]) match backend, profile, name, label or status
+- `-f, --filter` (string[]) KEY=VALUE to match, repeatable (all must match); KEY is backend, name, profile, label or status
 
 JSON fields · `items`
 
@@ -303,9 +303,9 @@ JSON fields · `node_id`, `nodes`, `stats`
 
 ## sortie nomad
 
-Manage Sortie's local Nomad server. Actions: start, status, stop, logs. Stop requires no saved managed workers, live clients or unfinished jobs. Start uses SORTIE_NOMAD_IP or Tailscale and SORTIE_NOMAD_IDLE (default 10m). Optional verified TLS uses SORTIE_NOMAD_TLS_DIR. Add SORTIE_NOMAD_TOKEN_FILE to enable ACLs.
+Manage Sortie's local Nomad server. Stop requires no saved managed workers, live clients or unfinished jobs. SORTIE_NOMAD_MODE is auto (default), external or off. Start uses SORTIE_NOMAD_IP or Tailscale, and SORTIE_NOMAD_IDLE sets the idle time before shutdown (default 10m). Optional verified TLS uses SORTIE_NOMAD_TLS_DIR. Add SORTIE_NOMAD_TOKEN_FILE to enable ACLs.
 
-- `ACTION` (string, required) managed server operation · `start`, `status`, `stop`, `logs`
+- `ACTION` (string, required) managed server operation · `start`, `status`, `logs`, `stop`
 
 JSON fields · `status`, `http`, `rpc`, `logs`
 
@@ -313,7 +313,7 @@ JSON fields · `status`, `http`, `rpc`, `logs`
 
 Forward a local loopback TCP port to the machine's loopback through SSH, reconnecting with backoff until interrupted. Requires SSH direct-tcpip.
 
-- `ID` (string, required) session ID or name
+- `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
 - `LOCAL:REMOTE` (string, required) two port numbers from 1 to 65535
 
 ## sortie profiles
@@ -324,9 +324,10 @@ JSON fields · `items`
 
 ## sortie prune
 
-Forget archived or cancelled Grok sessions, preserving saved logs.
+Preview or forget archived or cancelled Grok sessions, preserving saved logs.
 
-- `--dry-run` (boolean) preview targets without running
+- `--dry-run` (boolean) preview targets without changing them; the default without --yes
+- `-y, --yes` (boolean) apply; without it, preview
 
 JSON fields · `removed`
 
@@ -342,13 +343,13 @@ JSON fields · `id`, `refs`
 
 Preview replacement of workers opted in through Compose. Use --yes to launch and --watch to repeat.
 
-- `-f, --file` (path) manifest path (default sortie.yaml)
+- `-f, --file` (path) manifest path · default `sortie.yaml`
 - `--template` (string) use a saved manifest instead of --file
-- `--parallel` (integer) concurrent workers, 1-32
-- `--dry-run` (boolean) preview targets without running
-- `-y, --yes` (boolean) launch missing or replacement workers
+- `--parallel` (integer) concurrent workers, 1-32 · default `4`
+- `--dry-run` (boolean) preview targets without changing them; the default without --yes
+- `-y, --yes` (boolean) apply; without it, preview
 - `--watch` (boolean) repeat until interrupted, requires --yes
-- `--interval` (duration) time between passes (default 1m)
+- `--interval` (duration) with --watch: time between passes · default `1m`
 
 JSON fields · `results`, `dry_run`
 
@@ -391,7 +392,7 @@ JSON fields · `id`, `action`
 Stop the run, release the machine, permanently delete its Grok conversation, and remove the session and deploy key.
 
 - `ID` (string[]) session IDs or names, or Grok agent IDs (bc-...) no session tracks, which need --force; without one, the newest session for this repo, or the only session
-- `--dry-run` (boolean) preview targets
+- `--dry-run` (boolean) preview targets without changing them
 - `--all` (boolean) remove every session
 - `-f, --force` (boolean) remove despite unpushed work, a cloud shell session, or no connection
 
@@ -401,36 +402,36 @@ JSON fields · `removed`
 
 Start a machine, run a launch profile on it, and attach; with --detach, print the session and return.
 
-- `-w, --workdir` (path) absolute script directory
-- `--pull` (string) image pull policy · `always`, `missing`, `never`
-- `-p, --publish` (string) LOCAL:REMOTE loopback TCP ports
-- `--connect-attempts` (integer) initial SSH attempts, 1-20
-- `--restart` (string) restart a failed detached script · `no`, `on-failure`
-- `--supervise` (boolean) monitor a detached workload on Unix
-- `--ttl` (duration) lifetime from launch, request safe removal on expiry
-- `--upload` (string[]) local:remote input paths
-- `--setup` (string[]) local Bash scripts run in order on the machine before the profile
-- `--download` (string[]) remote:local output paths
-- `--rm` (boolean) remove after foreground completion and successful transfers
-- `--timeout` (duration) stop the workload after this runtime
-- `--replicas` (integer) number of detached runs, up to 256
-- `--parallel` (integer) concurrent workers, 1-32
-- `--dry-run` (boolean) preview targets without running
-- `--name` (string) unique session name
-- `-l, --label` (string[]) KEY=VALUE metadata, repeatable
-- `--backend` (string) backend (default: $SORTIE_BACKEND, else grok) · `agy`, `grok`, `provider`, `ssh`
-- `--host` (string) [USER@]HOST[:PORT] for the ssh backend
-- `--provider` (string) external provider name for the provider backend (runs sortie-provider-<NAME>)
-- `--provider-opt` (string[]) KEY=VALUE option passed to the external provider (repeatable)
+- `-w, --workdir` (path) absolute working directory for a script or its container
+- `--pull` (string) image pull policy, needs --image · `always`, `missing`, `never`
+- `-p, --publish` (string[]) LOCAL:REMOTE loopback TCP ports to forward while waiting (repeatable, distinct local ports)
+- `--connect-attempts` (integer) initial SSH attempts, 1-20 · default `5`
+- `--restart` (string) restart a failed detached script · default `no` · `no`, `on-failure`
+- `--supervise` (boolean) monitor one detached workload locally (Unix)
+- `--ttl` (duration) deadline from launch, request safe removal on expiry, also after an earlier --timeout
+- `--upload` (string[]) LOCAL:REMOTE file or directory to stage before launch (repeatable, new paths only)
+- `--setup` (string[]) local Bash script to run on the machine after uploads and before the profile (repeatable, in order; failure ends the launch)
+- `--download` (string[]) REMOTE:LOCAL results to copy after waiting (repeatable, in order, new paths only; keeps the VM)
+- `--rm` (boolean) wait and remove after completion and successful downloads
+- `--timeout` (duration) wait at most this long for the workload, then request a stop
+- `--replicas` (integer) number of sessions to launch, 1-256; more than one needs --detach
+- `--parallel` (integer) concurrent replica launches, 1-32, needs --replicas · default `4`
+- `--dry-run` (boolean) preview the launch without contacting a provider
+- `--name` (string) unique session name (letter first, then letters, digits, ., _ or -)
+- `-l, --label` (string[]) searchable KEY=VALUE metadata (repeatable, no secrets)
+- `--backend` (string) machine backend (default: $SORTIE_BACKEND, else the config.yaml context, else grok) · `agy`, `grok`, `provider`, `ssh`
+- `--host` (string) [USER@]HOST[:PORT] for the ssh backend (default: $SORTIE_HOST, else the config.yaml context); its host key must be in ~/.ssh/known_hosts
+- `--provider` (string) external provider name for the provider backend (default: $SORTIE_PROVIDER, else the config.yaml context); runs sortie-provider-<NAME> on PATH
+- `--provider-opt` (string[]) KEY=VALUE option passed to the external provider (repeatable, provider backend only)
 - `--env-file` (path) NAME=VALUE lines exported to gauntlet or a script profile, uploaded over SSH; required keys are checked before the machine starts
 - `-e, --env` (string[]) NAME whose value, from sortie's environment, joins the env file (repeatable; wins over --env-file); NAME=VALUE is a usage error
-- `--image` (string) container image to run the script profile in
-- `-d, --detach` (boolean) start the run but do not attach
-- `-i, --interactive` (boolean) accepted for docker run compatibility
-- `-t, --tty` (boolean) accepted for docker run compatibility
-- `--keep` (boolean) keep a cloud VM after the profile exits
+- `--image` (string) container image to run the script profile in (docker on the machine, privileged, host network)
+- `-d, --detach` (boolean) start the run, print its ID and do not attach
+- `-i, --interactive` (boolean) accepted for docker run compatibility; a foreground run attaches a terminal
+- `-t, --tty` (boolean) accepted for docker run compatibility; a foreground run attaches a terminal
+- `--keep` (boolean) keep a cloud VM alive after the profile exits
 - `--message` (string) extra instructions for a cloud agent (no secrets)
-- `--rendezvous` (string) how a cloud VM reports its address (default ntfy; gitref needs a private repo; tailnet needs TS_AUTHKEY on the VM and this host on the tailnet; boot starts SSH from the Grok environment) · `ntfy`, `gitref`, `tailnet`, `boot`
+- `--rendezvous` (string) how a cloud VM reports its address (gitref needs a private repo; tailnet needs Grok, TS_AUTHKEY on the VM and this host on the tailnet; boot needs Grok and starts SSH from its environment) · default `ntfy` · `ntfy`, `gitref`, `tailnet`, `boot`
 - `PROFILE` (string, required) after the flags: a launch profile (bench, blender, buildkit, code-server, devcontainer, docker, gauntlet, geekbench, ghrunner, jupyter, k0s, nomad, ollama, paseo, playwright, postgres, ray, redis, shell, vllm), or a path containing / to your own #! script
 - `ARGS` (string[]) after PROFILE, verbatim: arguments for the profile
 
@@ -532,11 +533,11 @@ JSON fields · `id`, `uploaded`
 
 ## sortie system
 
-Measure local Sortie storage, find artifacts without a session, or preview removal of cached release binaries. prune-boot previews removal of the boot rendezvous of the current repo from its Grok environment, for all your keys and computers.
+Measure local Sortie storage, find artifacts without a session, or preview and remove (with --yes) cached release binaries. prune-boot previews or removes (with --yes) the boot rendezvous of the current repo from its Grok environment, for all your keys and computers.
 
 - `ACTION` (string, required) show disk usage, find local orphans, prune disposable cache, or remove the boot rendezvous · `df`, `orphans`, `prune`, `prune-boot`
-- `--dry-run` (boolean) preview pruning (default without --yes)
-- `-y, --yes` (boolean) confirm removal
+- `--dry-run` (boolean) preview targets without changing them; the default without --yes
+- `-y, --yes` (boolean) apply; without it, preview
 
 JSON fields · `action`, `dry_run`, `usage`, `orphans`, `entries`, `removed`
 
@@ -566,6 +567,6 @@ Block until the profile exits, then exit with its status.
 
 - `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
 - `--timeout` (duration) give up waiting with exit status 124, without stopping the workload
-- `--interval` (duration) poll period
+- `--interval` (duration) poll period · default `1m`
 
 JSON fields · `id`, `exit_code`

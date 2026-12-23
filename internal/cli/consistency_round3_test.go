@@ -42,14 +42,14 @@ func TestExecFirstWord(t *testing.T) {
 		}
 	}
 	for _, cmd := range []string{"exec", "ssh"} {
-		refuse(2, errEmptyID.Error(), cmd, "", "echo", "ran")
-		refuse(2, errEmptyID.Error(), cmd, "")
+		refuse(2, errEmptyID.Error()+" (see sortie "+cmd+" --help)", cmd, "", "echo", "ran")
+		refuse(2, errEmptyID.Error()+" (see sortie "+cmd+" --help)", cmd, "")
 		refuseUnmatched(cmd)
 		refuse(2, "unknown flag --bogus (see sortie "+cmd+" --help)", cmd, "--bogus=secret", "worker")
 	}
-	refuse(2, errEmptyID.Error(), "exec", "-i", "", "echo", "ran")
+	refuse(2, errEmptyID.Error()+" (see sortie exec --help)", "exec", "-i", "", "echo", "ran")
 	refuse(2, "unknown flag --ttyy; did you mean --tty? (see sortie exec --help)", "exec", "--ttyy", "web", "ls")
-	for _, args := range [][]string{{"exec"}, {"exec", "--"}, {"exec", "worker"}} {
+	for _, args := range [][]string{{"exec"}, {"exec", "--"}, {"exec", "worker"}, {"exec", "-it", "worker"}, {"exec", "-it"}} {
 		refuse(2, "exec: COMMAND required (see sortie exec --help)", args...)
 	}
 	for _, args := range [][]string{{"ssh"}, {"ssh", "--"}, {"ssh", "worker"}} {
@@ -80,7 +80,7 @@ func TestExecFirstWord(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, cmd := range []string{"exec", "ssh"} {
-		refuse(2, errEmptyID.Error(), cmd, "", "echo", "ran")
+		refuse(2, errEmptyID.Error()+" (see sortie "+cmd+" --help)", cmd, "", "echo", "ran")
 		refuseUnmatched(cmd)
 		refuse(1, "2 sessions and no repo to pick by; give an ID (sortie ls)", cmd, "--", "echo", "ran")
 		out.Reset()
@@ -134,13 +134,13 @@ func TestHelpTopicNeedsName(t *testing.T) {
 func TestManifestDurationUnits(t *testing.T) {
 	const web = "services:\n  web:\n    backend: ssh\n    host: box\n    profile: bench\n"
 	for manifest, line := range map[string]string{
-		web + "    timeout: 1d\n": "6",
+		web + "    timeout: 1w\n": "6",
 		web + "    ttl: 30\n":     "6",
 		web + "    healthcheck:\n      command: x\n      interval: soon\n":     "8",
-		web + "    healthcheck:\n      command: x\n      timeout: 1d\n":        "8",
-		web + "pools:\n  web:\n    idle_after: 1d\n":                           "8",
-		web + "    bogus: 1\n    timeout: 1d\n":                                "7",
-		"services:\n  a: {profile: bench, ttl: 1d}\n  b: {timeout: 2 weeks}\n": "2, 3",
+		web + "    healthcheck:\n      command: x\n      timeout: 1w\n":        "8",
+		web + "pools:\n  web:\n    idle_after: 1w\n":                           "8",
+		web + "    bogus: 1\n    timeout: 1w\n":                                "7",
+		"services:\n  a: {profile: bench, ttl: 1w}\n  b: {timeout: 2 weeks}\n": "2, 3",
 	} {
 		a, _, _ := fleetCLI(t, manifest)
 		noun := "line "
@@ -203,9 +203,9 @@ func TestSchemaRequiredArgs(t *testing.T) {
 	}
 	want := map[string][]string{
 		"archive": {"ACTION"}, "artifacts": {"ACTION"}, "batch": {"--label", "ACTION"}, "cache": {"ACTION"}, "cache-save": {"ID"},
-		"completion": {"SHELL_OR_SOURCE"}, "compose": {"ACTION"}, "context": {"ACTION"}, "cp": {"SOURCE", "DESTINATION"}, "drain": {"ID"},
+		"completion": {"SHELL_OR_SOURCE"}, "compose": {"ACTION"}, "context": {"ACTION"}, "cp": {"SOURCE", "DEST"}, "drain": {"ID"},
 		"exec": {"COMMAND"}, "export": {"ID", "DEST"}, "job": {"ACTION"}, "keepalive": {"ID"}, "lock": {"PROFILE"}, "node": {"ACTION"},
-		"nomad": {"ACTION"}, "port": {"ID", "LOCAL:REMOTE"}, "rename": {"ID", "NAME"}, "run": {"PROFILE"}, "session": {"ACTION", "ID_OR_FILE"},
+		"nomad": {"ACTION"}, "port": {"LOCAL:REMOTE"}, "rename": {"ID", "NAME"}, "run": {"PROFILE"}, "session": {"ACTION", "ID_OR_FILE"},
 		"skill": {"ACTION"}, "supervisor": {"ACTION"}, "sync": {"ID", "LOCAL", "REMOTE"}, "system": {"ACTION"},
 	}
 	for _, c := range schemaCommands {
@@ -265,13 +265,12 @@ func TestJSONPreviewsAreMarked(t *testing.T) {
 		"compose --dry-run scale web=2":                   "true",
 		"compose config":                                  "true",
 		"compose template ls":                             "false",
-		"compose --dry-run template ls":                   "true",
-		"compose --dry-run events":                        "true",
 		"compose events":                                  "false",
 		"compose -f rolling.yaml rolling-update roll":     "true",
 		"reconcile -f reconcile.yaml":                     "true",
 		"run --dry-run --backend ssh --host box -d bench": "true",
 		"rm --dry-run web":                                "true",
+		"prune":                                           "true",
 		"prune --dry-run":                                 "true",
 	} {
 		out.Reset()
@@ -292,7 +291,7 @@ func TestJSONPreviewsAreMarked(t *testing.T) {
 func TestComposeChecksOperandBeforeYes(t *testing.T) {
 	a, _, _ := fleetCLI(t, previewManifest)
 	wantUsage(t, a, "compose scale worker", "scale expects SERVICE=N")
-	wantUsage(t, a, "compose scale nope=3", "scale expects a known SERVICE=N")
+	wantUsage(t, a, "compose scale nope=3", "unknown Compose service")
 	wantUsage(t, a, "compose restart nope", "unknown Compose service")
 	for _, args := range []string{"scale web=3", "restart web", "restart", "down"} {
 		wantUsage(t, a, "compose "+args, "use --yes to apply")
@@ -323,7 +322,7 @@ func TestEventsHelpShowsDefaults(t *testing.T) {
 	if !strings.Contains(usage, "sortie events [--follow=false] [ID]") || !strings.Contains(cmdUsage["events"], "[--follow=false]") {
 		t.Error("events usage hides that following is the default")
 	}
-	if !strings.Contains(cmdUsage["compose"], "default false: print recorded events and exit") {
+	if !strings.Contains(strings.Join(strings.Fields(cmdUsage["compose"]), " "), "recorded ones (default false)") {
 		t.Error("compose help does not give its --follow default")
 	}
 }

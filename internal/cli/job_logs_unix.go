@@ -5,7 +5,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,45 +13,9 @@ import (
 	"time"
 )
 
-type nomadLogOptions struct {
-	job, alloc, task string
-	follow, stderr   bool
-}
-
-func (a *App) parseNomadLogArgs(args []string) (nomadLogOptions, error) {
-	var opts nomadLogOptions
-	fs := flag.NewFlagSet("job", flag.ContinueOnError)
-	fs.BoolVar(&opts.follow, "follow", false, "follow the log")
-	fs.BoolVar(&opts.follow, "f", false, "short for --follow")
-	fs.BoolVar(&opts.stderr, "stderr", false, "read stderr")
-	fs.StringVar(&opts.alloc, "alloc", "", "allocation UUID")
-	fs.StringVar(&opts.task, "task", "", "task name")
-	operands, _, err := a.parseMixed(fs, args)
-	if err != nil {
-		return opts, err
-	}
-	fs.Visit(func(f *flag.Flag) {
-		value := f.Value.String()
-		if (f.Name == "alloc" || f.Name == "task") && (value == "" || value[0] == '-') {
-			err = usageErrf("--%s needs a value", f.Name)
-		}
-	})
-	if err != nil {
-		return opts, err
-	}
-	if len(operands) != 1 || !nomadJobID.MatchString(operands[0]) {
-		return opts, usageErrf("expected job logs [-f] [--stderr] [--alloc UUID] [--task NAME] ID")
-	}
-	opts.job = operands[0]
-	if opts.alloc != "" && !nomadUUID.MatchString(opts.alloc) {
-		return opts, usageErrf("--alloc needs a full allocation UUID")
-	}
-	return opts, nil
-}
-
 func (a *App) jobLogs(ctx context.Context, args []string) error {
 	opts, err := a.parseNomadLogArgs(args)
-	if err != nil {
+	if opts.help || err != nil {
 		return err
 	}
 	client, address, unlock, err := a.lockManagedNomad(ctx)

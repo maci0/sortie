@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/maci0/sortie/internal/stall"
@@ -23,7 +24,7 @@ const nomadVersion = "2.1.1"
 const nomadHTTP = "http://127.0.0.1:4646"
 
 func init() {
-	addCommand((*App).nomad, "nomad ACTION", "Manage Sortie's local Nomad server. Actions: start, status, stop, logs. Stop requires no saved managed workers, live clients or unfinished jobs. Start uses SORTIE_NOMAD_IP or Tailscale and SORTIE_NOMAD_IDLE (default 10m). Optional verified TLS uses SORTIE_NOMAD_TLS_DIR. Add SORTIE_NOMAD_TOKEN_FILE to enable ACLs.", "nomad status", "idempotent", []schemaArg{{Name: "ACTION", Type: "string", Required: true, Enum: []string{"start", "status", "stop", "logs"}, Description: "managed server operation"}}, optStr("status"), optStr("http"), optStr("rpc"), optStr("logs"))
+	addCommand((*App).nomad, "nomad start|status|logs|stop", "Manage Sortie's local Nomad server. Stop requires no saved managed workers, live clients or unfinished jobs. SORTIE_NOMAD_MODE is auto (default), external or off. Start uses SORTIE_NOMAD_IP or Tailscale, and SORTIE_NOMAD_IDLE sets the idle time before shutdown (default 10m). Optional verified TLS uses SORTIE_NOMAD_TLS_DIR. Add SORTIE_NOMAD_TOKEN_FILE to enable ACLs.", "nomad status", "idempotent", []schemaArg{{Name: "ACTION", Type: "string", Required: true, Enum: []string{"start", "status", "logs", "stop"}, Description: "managed server operation"}}, optStr("status"), optStr("http"), optStr("rpc"), optStr("logs"))
 }
 
 type nomadResult struct {
@@ -36,13 +37,24 @@ type nomadResult struct {
 var errManagedNomad = errors.New("managed Nomad requires Linux or macOS; use external mode")
 
 func (a *App) nomad(ctx context.Context, args []string) error {
-	if len(args) != 1 {
-		return usageErrf("expected sortie nomad start|status|stop|logs")
+	action := first(args)
+	switch action {
+	case "start", "status", "logs", "stop":
+		if len(args) != 1 {
+			return usageErrf("nomad %s takes no arguments", action)
+		}
+	default:
+		return a.badAction("nomad", "start, status, logs or stop", args)
 	}
 	var result nomadResult
 	var err error
-	switch args[0] {
+	switch action {
 	case "start":
+		if mode := strings.ToLower(strings.TrimSpace(os.Getenv("SORTIE_NOMAD_MODE"))); mode == "external" {
+			return errors.New("SORTIE_NOMAD_MODE=external disables the local Nomad server; unset it or set auto to start one")
+		} else if mode == "off" {
+			return errors.New("Nomad is disabled by SORTIE_NOMAD_MODE=off")
+		}
 		var ip string
 		ip, err = nomadIP("")
 		if err == nil {
@@ -54,16 +66,17 @@ func (a *App) nomad(ctx context.Context, args []string) error {
 			result = nomadResult{Status: "running", HTTP: security.address(), RPC: ip + ":4647"}
 		}
 	case "status", "stop":
-		result, err = a.nomadControl(ctx, args[0] == "stop")
+		result, err = a.nomadControl(ctx, action == "stop")
 	case "logs":
+		if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+			return errManagedNomad
+		}
 		var log string
 		log, err = nomadLogs(filepath.Join(a.Store.Dir, "nomad", "server.log"))
 		if errors.Is(err, os.ErrNotExist) {
 			return errors.New("no Nomad server log; run sortie nomad start")
 		}
 		result.Logs = &log
-	default:
-		return usageErrf("expected sortie nomad start|status|stop|logs")
 	}
 	if err != nil {
 		return err
@@ -92,7 +105,7 @@ func (a *App) nomad(ctx context.Context, args []string) error {
 var tailnet = netip.MustParsePrefix("100.64.0.0/10")
 
 func nomadIP(servers string) (string, error) {
-	switch os.Getenv("SORTIE_NOMAD_MODE") {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("SORTIE_NOMAD_MODE"))) {
 	case "", "auto":
 		if servers != "" {
 			return "", nil
@@ -107,7 +120,7 @@ func nomadIP(servers string) (string, error) {
 	default:
 		return "", errors.New("SORTIE_NOMAD_MODE must be auto, external or off")
 	}
-	wanted := os.Getenv("SORTIE_NOMAD_IP")
+	wanted := strings.TrimSpace(os.Getenv("SORTIE_NOMAD_IP"))
 	interfaces, err := net.Interfaces()
 	if err != nil {
 		return "", err
@@ -135,13 +148,13 @@ func nomadIP(servers string) (string, error) {
 }
 
 func nomadIdle() (time.Duration, error) {
-	v := os.Getenv("SORTIE_NOMAD_IDLE")
+	v := strings.TrimSpace(os.Getenv("SORTIE_NOMAD_IDLE"))
 	if v == "" {
 		return 10 * time.Minute, nil
 	}
-	d, err := time.ParseDuration(v)
+	d, err := parseDuration(v)
 	if err != nil || d < time.Second {
-		return 0, errors.New("SORTIE_NOMAD_IDLE must be a duration of at least 1s")
+		return 0, errors.New("SORTIE_NOMAD_IDLE must be a duration of at least 1s; " + durationUnits)
 	}
 	return d, nil
 }

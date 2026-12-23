@@ -153,7 +153,7 @@ func TestCommonMistakesNameTheFix(t *testing.T) {
 			t.Errorf("%s = %v, want %q", args, err, want)
 		}
 	}
-	if f, err := parseRunFlags([]string{"-it", "-e", "PATH", "bench", "-it"}); err != nil || !slices.Equal(f.gauntlet, []string{"-it"}) || len(f.env) != 1 {
+	if f, err := parseRunFlags([]string{"-it", "-e", "PATH", "k0s", "-it"}); err != nil || !slices.Equal(f.gauntlet, []string{"-it"}) || len(f.env) != 1 {
 		t.Errorf("run -it: %+v, %v", f, err)
 	}
 }
@@ -270,9 +270,12 @@ func TestComposeOptionsAfterAction(t *testing.T) {
 func TestPruneNeedsYesWithoutDryRun(t *testing.T) {
 	a := &App{Out: io.Discard, Err: io.Discard}
 	for args, want := range map[string]bool{"": false, "--dry-run": false, "-y": true, "--yes": true, "--yes --dry-run": false} {
-		if got, err := a.pruneConfirmed("cache prune", strings.Fields(args)); err != nil || got != want {
-			t.Errorf("%q = %t, %v, want %t", args, got, err, want)
+		if got, help, err := a.pruneConfirmed("cache prune", strings.Fields(args)); help || err != nil || got != want {
+			t.Errorf("%q = %t, %t, %v, want %t", args, got, help, err, want)
 		}
+	}
+	if _, _, err := a.pruneConfirmed("cache prune", []string{"--dry-run=false"}); !errors.As(err, new(usageError)) {
+		t.Errorf("--dry-run=false without --yes = %v, want usage error", err)
 	}
 }
 
@@ -289,7 +292,7 @@ func TestHelpAnywhereAndFlagErrors(t *testing.T) {
 		"logs --tial 5":       "unknown flag --tial; did you mean --tail? (see sortie logs --help)",
 		"logs -Z":             "unknown flag -Z (see sortie logs --help)",
 		"wait --interval":     "--interval needs a value (see sortie wait --help)",
-		"wait --interval abc": `invalid value "abc" for --interval: use units such as 30m or 168h (see sortie wait --help)`,
+		"wait --interval abc": `--interval expects a duration; use units such as 30m, 12h or 7d (see sortie wait --help)`,
 		"run --nam x bench":   "unknown flag; did you mean --name? (see sortie run --help)",
 	} {
 		if err := a.dispatch(t.Context(), strings.Fields(args)); !errors.As(err, new(usageError)) || err.Error() != want {

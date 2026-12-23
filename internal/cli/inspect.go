@@ -38,7 +38,10 @@ func (a *App) inspect(ctx context.Context, args []string) error {
 			return usageErrf("inspect --format cannot be combined with JSON output")
 		}
 		if notTemplate(*format) {
-			return usageErrf("--format takes a Go template; for JSON use sortie -o json inspect")
+			if *format == "json" {
+				return usageErrf("--format takes a Go template; for JSON use sortie -o json inspect")
+			}
+			return usageErrf("--format takes a Go template")
 		}
 		var err error
 		tmpl, err = template.New("inspect").Parse(*format)

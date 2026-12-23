@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/maci0/sortie/internal/textbound"
 	"github.com/maci0/sortie/skills/sortie"
@@ -17,15 +18,18 @@ func init() {
 }
 
 func (a *App) installSkill(_ context.Context, args []string) error {
-	if first(args) != "install" || len(args) > 2 {
+	if first(args) != "install" {
 		return usageErrf("expected skill install [DIRECTORY]")
 	}
+	if len(args) > 2 {
+		return usageErrf("skill install takes at most one DIRECTORY")
+	}
 	root := first(args[1:])
-	if len(args) == 2 && root == "" {
+	if len(args) == 2 && strings.TrimSpace(root) == "" {
 		return usageErrf("skill install: empty DIRECTORY; omit it to use ~/.agents/skills")
 	}
 	if root == "" {
-		home, err := os.UserHomeDir()
+		home, err := textbound.HomeDir()
 		if err != nil {
 			return err
 		}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/maci0/sortie/internal/session"
@@ -27,7 +28,9 @@ type monitorPlan struct {
 	// Expires is a TTL later than Deadline: the stopped session stays until then.
 	Expires time.Time
 	Publish string
-	Retries int
+	// PublishMore holds the ports after the first. Plans written before it existed have only Publish.
+	PublishMore []string `json:",omitempty"`
+	Retries     int
 }
 
 func init() {
@@ -35,7 +38,10 @@ func init() {
 }
 
 func (a *App) schedule(ctx context.Context, s *session.Session, f runFlags) error {
-	p := monitorPlan{Created: s.Created, Publish: f.publish}
+	p := monitorPlan{Created: s.Created}
+	if len(f.publish) > 0 {
+		p.Publish, p.PublishMore = f.publish[0], f.publish[1:]
+	}
 	if f.restart == "on-failure" {
 		if !s.Runs() || s.Gauntlet() || !s.Keep {
 			return usageErrf("--restart=on-failure needs a kept script workload")
@@ -68,9 +74,12 @@ func (a *App) startPlan(s *session.Session, p monitorPlan) error {
 const maxRestartRetries = 20
 
 func restartRetries() (int, error) {
-	raw := os.Getenv("SORTIE_RESTART_RETRIES")
+	raw := strings.Trim(os.Getenv("SORTIE_RESTART_RETRIES"), " \t\r\n")
 	if raw == "" {
 		return 3, nil
+	}
+	if strings.HasPrefix(raw, "+") {
+		return 0, usageErrf("SORTIE_RESTART_RETRIES must be from 1 to %d", maxRestartRetries)
 	}
 	n, err := strconv.Atoi(raw)
 	if err != nil || n < 1 || n > maxRestartRetries {
@@ -100,29 +109,31 @@ func writeMonitorJSON(path string, value any) error {
 }
 
 func (a *App) supervision(ctx context.Context, args []string) error {
-	if len(args) != 1 {
-		return usageErrf("expected supervisor status, start, enable or disable")
+	action := first(args)
+	switch action {
+	case "status", "start", "enable", "disable":
+		if len(args) != 1 {
+			return usageErrf("supervisor %s takes no arguments", action)
+		}
+	default:
+		return a.badAction("supervisor", "status, start, enable or disable", args)
 	}
 	result := struct {
 		Running []string `json:"running"`
 		Pending []string `json:"pending"`
 		Startup *string  `json:"startup"`
 	}{Running: []string{}, Pending: []string{}}
-	switch args[0] {
-	case "enable", "disable":
-		if err := a.monitorStartup(ctx, args[0] == "enable"); err != nil {
+	if action == "enable" || action == "disable" {
+		if err := a.monitorStartup(ctx, action == "enable"); err != nil {
 			return err
 		}
-		state := args[0] + "d"
+		state := action + "d"
 		if a.json {
 			result.Startup = &state
 			return a.emit(result)
 		}
 		fmt.Fprintln(a.Out, "Supervisor startup", state)
 		return nil
-	case "status", "start":
-	default:
-		return usageErrf("expected supervisor status, start, enable or disable")
 	}
 	dir := filepath.Join(a.Store.Dir, "supervisor")
 	entries, err := os.ReadDir(dir)

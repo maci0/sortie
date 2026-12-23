@@ -29,7 +29,7 @@ func init() {
 			{Name: "ACTION", Type: "string", Required: true, Enum: []string{"save", "ls", "prune"}, Description: "archive operation"},
 			{Name: "ID", Type: "string", Description: "session ID or name; required for save"},
 			{Name: "--older-than", Type: "duration", Description: "positive age threshold for prune"},
-			pruneDryArg, {Name: "--yes", Short: "-y", Type: "boolean", Description: "delete eligible snapshots; otherwise preview"},
+			previewArg, applyArg,
 		}, str("action"), boolean("dry_run"), schemaField{Name: "items", Type: "array", Items: &schemaItems{
 			Type: "object", Fields: []schemaField{str("id"), str("path"), str("saved_at"), integer("bytes")},
 		}})
@@ -51,8 +51,9 @@ func (a *App) archive(ctx context.Context, args []string) error {
 	action := first(args)
 	var operands []string
 	if action == "save" || action == "ls" {
+		var help bool
 		var err error
-		if operands, err = a.noFlags("archive", args[1:]); err != nil {
+		if operands, help, err = a.noFlags("archive", args[1:]); help || err != nil {
 			return err
 		}
 	}
@@ -60,8 +61,11 @@ func (a *App) archive(ctx context.Context, args []string) error {
 	var confirmed bool
 	switch action {
 	case "save":
-		if len(operands) != 1 || operands[0] == "" {
+		if len(operands) != 1 {
 			return usageErrf("archive save needs one session ID or name")
+		}
+		if operands[0] == "" {
+			return errEmptyID
 		}
 	case "ls":
 		if len(operands) != 0 {
@@ -69,19 +73,26 @@ func (a *App) archive(ctx context.Context, args []string) error {
 		}
 	case "prune":
 		flags := flag.NewFlagSet("archive", flag.ContinueOnError)
-		flags.DurationVar(&olderThan, "older-than", 0, "prune snapshots older than this duration")
+		age := durationFlag(flags, "older-than", 0, "prune snapshots older than this duration")
 		flags.BoolVar(&confirmed, "yes", false, "delete eligible snapshots")
 		flags.BoolVar(&confirmed, "y", false, "short for --yes")
 		dry := flags.Bool("dry-run", false, "preview")
-		if help, err := a.parseFlagsErr(flags, args[1:]); help || err != nil {
+		extra, help, err := a.parseMixed(flags, args[1:])
+		if help || err != nil {
 			return err
 		}
-		if flags.NArg() != 0 || olderThan <= 0 {
+		if len(extra) != 0 {
+			return usageErrf("archive prune takes no arguments")
+		}
+		if olderThan = *age; olderThan <= 0 {
 			return usageErrf("archive prune needs a positive --older-than duration")
 		}
-		confirmed = confirmed && !*dry
+		confirmed, err = previewChoice(flags, confirmed, *dry)
+		if err != nil {
+			return err
+		}
 	default:
-		return usageErrf("expected archive save, ls or prune")
+		return a.badAction("archive", "save, ls or prune", args)
 	}
 
 	var s *session.Session
@@ -90,6 +101,9 @@ func (a *App) archive(ctx context.Context, args []string) error {
 		s, err = a.resolve(ctx, operands[0])
 		if err != nil {
 			return err
+		}
+		if !s.Runs() {
+			return errors.New("shell sessions have no artifacts")
 		}
 	}
 	dir, err := filepath.Abs(a.Store.Dir)
@@ -130,7 +144,11 @@ func (a *App) archive(ctx context.Context, args []string) error {
 		}{action, dryRun, items})
 	}
 	if len(items) == 0 {
-		a.note("no matching archives")
+		if action == "ls" {
+			a.note("no archives")
+		} else {
+			a.note("no matching archives")
+		}
 	}
 	prefix := ""
 	if action == "prune" {

@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,7 +23,7 @@ type ServiceExtras struct {
 	Setup           []string
 	Cache           []string
 	Workdir         string
-	TTL             time.Duration
+	TTL             manifestDuration
 	Restart         string
 	Healthcheck     *serviceCheck
 	Lock            map[string]string
@@ -30,8 +32,8 @@ type ServiceExtras struct {
 
 type serviceCheck struct {
 	Command  string
-	Interval time.Duration
-	Timeout  time.Duration
+	Interval manifestDuration
+	Timeout  manifestDuration
 }
 
 func (x ServiceExtras) prepareEnvironment(f *runFlags) error {
@@ -39,7 +41,8 @@ func (x ServiceExtras) prepareEnvironment(f *runFlags) error {
 		return usageErrf("connect_attempts must be 1-20 when set")
 	}
 	f.connectAttempts = x.ConnectAttempts
-	for tool, tag := range x.Versions {
+	for _, tool := range slices.Sorted(maps.Keys(x.Versions)) {
+		tag := x.Versions[tool]
 		if f.profile != "" || (tool != "gauntlet" && tool != "microagent") || tag == "" {
 			return usageErrf("versions accepts gauntlet and microagent release tags for Gauntlet services")
 		}
@@ -74,9 +77,15 @@ func (x ServiceExtras) prepareEnvironment(f *runFlags) error {
 	if err := f.loadSetup(x.Setup); err != nil {
 		return err
 	}
-	for name, digest := range x.Lock {
+	for _, name := range slices.Sorted(maps.Keys(x.Lock)) {
+		digest := x.Lock[name]
 		if name == "" || textbound.HasControl(name) {
 			return usageErrf("invalid dependency path")
+		}
+		if len(digest) != sha256.Size*2 || strings.ContainsFunc(digest, func(r rune) bool {
+			return !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f')
+		}) {
+			return usageErrf("lock digest for %s must be a lowercase SHA-256 digest", textbound.DisplayPath(name))
 		}
 		data, err := readLocalFile(name)
 		if err != nil {
@@ -92,6 +101,9 @@ func (x ServiceExtras) prepareEnvironment(f *runFlags) error {
 // loadSetup reads local setup scripts before provisioning, so a bad path starts no machine.
 func (f *runFlags) loadSetup(files []string) error {
 	for _, file := range files {
+		if file == "" {
+			return usageErrf("setup: empty script path")
+		}
 		b, err := readLocalFile(file)
 		if err != nil {
 			return fmt.Errorf("setup: %w", err)
@@ -142,7 +154,7 @@ func (h *serviceCheck) wait(ctx context.Context, v *vm.VM, workdir string) error
 	if h == nil {
 		return nil
 	}
-	interval, timeout := h.Interval, h.Timeout
+	interval, timeout := time.Duration(h.Interval), time.Duration(h.Timeout)
 	if interval == 0 {
 		interval = 2 * time.Second
 	}

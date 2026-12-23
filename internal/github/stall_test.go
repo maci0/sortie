@@ -45,6 +45,8 @@ func TestStalledAssetDownloadRetriesThenTimesOut(t *testing.T) {
 	hits := make(chan struct{}, 10)
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits <- struct{}{}
+		// Without a length, the end of this handler could complete the body while the client closes.
+		w.Header().Set("Content-Length", "2")
 		_, _ = w.Write([]byte("x"))
 		_ = http.NewResponseController(w).Flush()
 		<-r.Context().Done()

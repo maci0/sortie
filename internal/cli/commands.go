@@ -19,11 +19,14 @@ func init() {
 			addCommand((*App).inspect, "inspect [--format TEMPLATE] [ID]",
 				"Show machine and workload state and resource inventory.",
 				"inspect --format '{{.ID}} {{.Machine}}' worker", "read_only",
-				[]schemaArg{idArg, {Name: "--format", Short: "-f", Type: "string", Description: "render a Go text template instead of default output"}}, fields...)
+				[]schemaArg{idArg, {Name: "--format", Short: "-f", Type: "string", Value: "TEMPLATE", Description: "print the session through a Go template, text mode"}}, fields...)
 			break
 		}
 	}
 }
+
+// formatHelp describes --format of ls and inspect.
+const formatHelp = "print each session through a Go template, text mode"
 
 type handler func(*App, context.Context, []string) error
 
@@ -39,11 +42,11 @@ func addCommand(fn handler, usage, summary, example, effects string, args []sche
 		commandNames = append(commandNames, name)
 	}
 	var help strings.Builder
-	help.WriteString("Usage: sortie " + usage + "\n\n" + summary + "\n")
+	help.WriteString("Usage: sortie " + usage + "\n\n" + wrapText(summary, 0) + "\n")
 	if strings.Contains(usage, "[ID") && slices.ContainsFunc(args, func(arg schemaArg) bool {
 		return strings.HasPrefix(arg.Description, idArg.Description) || arg.Description == idsArg.Description
 	}) {
-		help.WriteString(idDefaultHelp + "\n")
+		help.WriteString(wrapText(idDefaultHelp, 0) + "\n")
 	}
 	for _, arg := range args {
 		if strings.HasPrefix(arg.Name, "-") {
@@ -54,20 +57,31 @@ func addCommand(fn handler, usage, summary, example, effects string, args []sche
 			if arg.Type != "boolean" {
 				name += "=" + flagValueName(arg)
 			}
+			desc := arg.Description
+			if arg.Default != nil {
+				desc += fmt.Sprintf(" (default %v)", arg.Default)
+			}
+			desc = wrapText(desc, flagDescCol)
 			if name = "  " + name; len(name)+2 > flagDescCol {
 				name += "\n"
-				fmt.Fprintf(&help, "\n%s%*s%s", name, flagDescCol, "", arg.Description)
+				fmt.Fprintf(&help, "\n%s%*s%s", name, flagDescCol, "", desc)
 			} else {
-				fmt.Fprintf(&help, "\n%-*s%s", flagDescCol, name, arg.Description)
+				fmt.Fprintf(&help, "\n%-*s%s", flagDescCol, name, desc)
 			}
 		}
 	}
 	cmdUsage[name] = help.String() + "\n  -h, --help           show this help\n\nExample: sortie " + example + "\n"
-	c := schemaCommand{Name: name, Description: summary, Effects: effects, Args: args, Errors: sessionErrors, OutputFields: fields, OutputKind: "data", Cardinality: "single"}
+	errs := sessionErrors
+	if slices.Contains([]string{"info", "nomad", "job", "node", "cache", "system", "config", "skill", "manager", "supervisor", "lock", "budget"}, name) {
+		errs = baseErrors
+	}
+	c := schemaCommand{Name: name, Description: summary, Effects: effects, Args: args, Errors: errs, OutputFields: fields, OutputKind: "data", Cardinality: "single"}
 	if len(fields) == 0 {
 		c.OutputKind = "opaque"
 		c.Cardinality = ""
 		c.MediaType = "text/plain"
+	} else if slices.Contains([]string{"history", "journal", "archive"}, name) {
+		c.Cardinality = "bounded"
 	}
 	if effects == "non_idempotent" {
 		c.Extensions = map[string]any{"x-idempotency": summary}
@@ -80,6 +94,9 @@ func addCommand(fn handler, usage, summary, example, effects string, args []sche
 }
 
 func flagValueName(arg schemaArg) string {
+	if arg.Value != "" {
+		return arg.Value
+	}
 	switch arg.Type {
 	case "duration":
 		return "DUR"
@@ -121,7 +138,7 @@ func init() {
 		}, op+" [ID...]", action.description, op+" worker", write, ids, str("id"), str("action"))
 		schemaCommands[len(schemaCommands)-1].Extensions["x-multiple-output"] = []schemaField{{Name: "results", Type: "array", Items: &schemaItems{Type: "object", Fields: []schemaField{str("id"), str("action")}}}}
 	}
-	addCommand((*App).keepalive, "keepalive [--interval DUR] ID...", "Poll cloud agents and resume ended turns until interrupted.", "keepalive worker", "idempotent", []schemaArg{{Name: "--interval", Type: "duration", Description: "poll interval (default 10m)"}, {Name: "ID", Type: "string[]", Required: true, Description: "session IDs or names"}})
+	addCommand((*App).keepalive, "keepalive [--interval DUR] ID...", "Poll cloud agents and resume ended turns until interrupted.", "keepalive worker", "idempotent", []schemaArg{{Name: "--interval", Type: "duration", Default: "10m", Description: "time between polls"}, {Name: "ID", Type: "string[]", Required: true, Description: "session IDs or names"}})
 	addCommand((*App).info, "info", "Show the local version, backends, profiles and session count.", "-o json info", read, nil, str("version"), integer("sessions"), stringsField("backends"), stringsField("profiles"))
 	work := func(op string) handler {
 		return func(a *App, ctx context.Context, args []string) error { return a.workFiles(ctx, op, args) }
@@ -251,8 +268,14 @@ func (a *App) info(_ context.Context, args []string) error {
 }
 
 func (a *App) rename(ctx context.Context, args []string) error {
-	if len(args) != 2 || args[0] == "" || !session.ValidName(args[1]) {
-		return usageErrf("rename expects ID and a valid NAME")
+	if len(args) != 2 {
+		return usageErrf("rename expects ID NAME")
+	}
+	if args[0] == "" {
+		return errEmptyID
+	}
+	if !session.ValidName(args[1]) {
+		return usageErrf("invalid NAME (%s)", nameRules)
 	}
 	s, err := a.resolve(ctx, args[0])
 	if err != nil {
@@ -302,16 +325,12 @@ func (a *App) topicHelp(kind, name string) error {
 			return nil
 		}
 		args := " [ARGS...]"
-		help := profileHelp[name]
-		if help.description != "" {
-			args = ""
-			if help.args != "" {
-				args = " " + help.args
-			}
+		if rule, ok := profileArgs[name]; ok {
+			args = strings.TrimRight(" "+rule.usage, " ")
 		}
 		fmt.Fprintf(a.Out, "Usage: sortie run [OPTIONS] %s%s\n", name, args)
-		if help.description != "" {
-			fmt.Fprintf(a.Out, "\n%s\n", help.description)
+		if help := profileHelp[name]; help != "" {
+			fmt.Fprintf(a.Out, "\n%s\n", help)
 		}
 		env := profileEnvs[name]
 		if len(env.required) > 0 {

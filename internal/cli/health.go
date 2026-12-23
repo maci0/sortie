@@ -36,7 +36,7 @@ func (a *App) health(ctx context.Context, args []string) error {
 		if result.ExitCode != nil {
 			_, err = fmt.Fprintf(a.Out, "%s  %s  %s  %s (exit %d)\n", result.ID, result.Profile, result.Status, result.Check, *result.ExitCode)
 		} else {
-			_, err = fmt.Fprintln(a.Out, result.ID, result.Profile, result.Status, result.Check)
+			_, err = fmt.Fprintf(a.Out, "%s  %s  %s  %s\n", result.ID, result.Profile, result.Status, result.Check)
 		}
 		return err
 	})

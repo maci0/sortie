@@ -86,26 +86,34 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 
 func (a *App) keepalive(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("keepalive", flag.ContinueOnError)
-	every := fs.Duration("interval", 10*time.Minute, "poll interval")
+	every := durationFlag(fs, "interval", 10*time.Minute, "poll interval")
 	ids, help, err := a.parseMixed(fs, args)
 	if help || err != nil {
 		return err
 	}
-	if *every <= 0 || len(ids) == 0 {
-		return usageErrf("keepalive needs a positive interval and at least one ID")
+	if err := checkInterval(*every); err != nil {
+		return err
 	}
-	var targets []*session.Session
-	seen := make(map[string]bool)
+	if len(ids) == 0 {
+		return usageErrf("keepalive needs at least one session ID or name")
+	}
 	for _, id := range ids {
 		if id == "" {
 			return errEmptyID
 		}
+		if !session.ValidID(id) && !session.ValidName(id) {
+			return usageErrf("invalid session id or name")
+		}
+	}
+	var targets []*session.Session
+	seen := make(map[string]bool)
+	for _, id := range ids {
 		s, err := a.resolve(ctx, id)
 		if err != nil {
 			return err
 		}
 		if !canResume(s) {
-			return usageErrf("session %s does not support keepalive", s.ID)
+			return fmt.Errorf("session %s does not support keepalive", s.ID)
 		}
 		if !seen[s.ID] {
 			targets = append(targets, s)
@@ -185,12 +193,17 @@ func (a *App) finishRun(ctx context.Context, s *session.Session, f runFlags) err
 		defer cancel()
 	}
 	var forward chan error
-	if f.publish != "" {
+	if len(f.publish) > 0 {
 		var cancel context.CancelFunc
 		wait, cancel = context.WithCancel(wait)
-		forward = make(chan error, 1)
-		go func() { forward <- a.port(wait, []string{s.ID, f.publish}); cancel() }()
+		forward = make(chan error, len(f.publish))
+		var tunnels sync.WaitGroup
+		defer tunnels.Wait()
 		defer cancel()
+		// The first tunnel to stop ends the others, so its error is the first one queued.
+		for _, spec := range f.publish {
+			tunnels.Go(func() { forward <- a.port(wait, []string{s.ID, spec}); cancel() })
+		}
 	}
 	err := a.waitSession(wait, s, 2*time.Second, false)
 	if forward != nil && wait.Err() == context.Canceled && ctx.Err() == nil {
@@ -262,14 +275,38 @@ func (a *App) workFiles(ctx context.Context, op string, args []string) error {
 		args = args[1:]
 	}
 	if op == "export" {
-		if len(args) != 2 || args[0] == "" || args[1] == "" {
+		if len(args) != 2 {
 			return usageErrf("%s needs ID DEST", name)
+		}
+		if args[0] == "" {
+			return errEmptyID
+		}
+		if args[1] == "" {
+			return usageErrf("%s needs ID DEST", name)
+		}
+		dest := filepath.Clean(args[1])
+		if err := newCopyDestination(dest); err != nil {
+			return err
 		}
 		s, err := a.resolve(ctx, args[0])
 		if err != nil {
 			return err
 		}
-		return a.cp(ctx, []string{"-r", "--", s.ID + ":" + sessionDirPath(s) + "/artifacts", filepath.Clean(args[1])})
+		if !s.Runs() {
+			return errors.New("shell sessions have no artifacts")
+		}
+		v, err := vm.Dial(ctx, connOf(s))
+		if err != nil {
+			return err
+		}
+		defer v.Close()
+		if err := copyPath(ctx, v, transfer{local: dest, remote: sessionDirPath(s) + "/artifacts"}, true, true); err != nil {
+			return err
+		}
+		if a.json {
+			return a.emit(map[string]string{"id": s.ID})
+		}
+		return nil
 	}
 	return a.withTarget(ctx, args, func(s *session.Session) error {
 		var cmd string
@@ -277,6 +314,9 @@ func (a *App) workFiles(ctx context.Context, op string, args []string) error {
 		case "top":
 			cmd = "ps -eo pid,user,pcpu,pmem,comm --sort=-pcpu"
 		case "artifacts":
+			if !s.Runs() {
+				return errors.New("shell sessions have no artifacts")
+			}
 			cmd = "cd " + qSessionDir(s) + "/artifacts && find . -type f -print"
 		case "diff":
 			if !s.Gauntlet() || !isObjectID(s.Base) {

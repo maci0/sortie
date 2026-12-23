@@ -147,7 +147,7 @@ func TestStateDirRelativeFailsDispatchAndDoctorReports(t *testing.T) {
 	if err := app.dispatch(context.Background(), []string{"run", "--backend=ssh", "--help"}); err != nil {
 		t.Errorf("dispatch --backend=ssh --help with relative XDG_STATE_HOME = %v, want nil", err)
 	}
-	if err := app.dispatch(context.Background(), []string{"run", "--detach=x", "shell"}); err == nil || !strings.Contains(err.Error(), "takes no value") || strings.Contains(err.Error(), "XDG_STATE_HOME") {
+	if err := app.dispatch(context.Background(), []string{"run", "--detach=x", "shell"}); err == nil || !strings.Contains(err.Error(), "--detach expects true or false") || strings.Contains(err.Error(), "XDG_STATE_HOME") {
 		t.Errorf("dispatch run --detach=x with relative XDG_STATE_HOME = %v, want usage error", err)
 	}
 	if err := app.dispatch(context.Background(), []string{"run", "--backend=bogus", "shell"}); err == nil || !strings.Contains(err.Error(), "unknown backend") || strings.Contains(err.Error(), "XDG_STATE_HOME") {

@@ -33,12 +33,11 @@ const (
 // backends return. StatusErrOf maps any other value (a test double, a
 // misspelled variant) to Unknown, the direction the fail-closed switches
 // in Release/provisionCloud already treat as safe.
-func (s Status) Valid() bool {
-	switch s {
-	case Running, Stopped, Refused, Finished, Failed, Unknown:
-		return true
-	}
-	return false
+func (s Status) Valid() bool { return slices.Contains(StatusNames(), string(s)) }
+
+// StatusNames lists the statuses above.
+func StatusNames() []string {
+	return []string{string(Running), string(Stopped), string(Refused), string(Finished), string(Failed), string(Unknown)}
 }
 
 // ProvisionNotStarted confirms that a failed request created no machine.

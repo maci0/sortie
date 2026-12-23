@@ -35,7 +35,23 @@ func TestPruneForgetsOnlyConfirmedStoppedSessions(t *testing.T) {
 		return s.Agent != "bc-live", nil
 	}
 
-	out, errOut, code := runJSON(t, st, "-o", "json", "prune")
+	// Without --yes, prune previews eligible sessions without removing them.
+	dryOut, dryErr, dryCode := runJSON(t, st, "-o", "json", "prune")
+	if dryCode != 0 || dryErr != "" {
+		t.Fatalf("prune preview: code %d, stderr %q", dryCode, dryErr)
+	}
+	var plan struct {
+		Targets []string `json:"targets"`
+		DryRun  bool     `json:"dry_run"`
+	}
+	if err := json.Unmarshal([]byte(dryOut), &plan); err != nil || !plan.DryRun || len(plan.Targets) != 2 {
+		t.Fatalf("prune preview = %q, %v", dryOut, err)
+	}
+	if !st.Exists("20261209-100000") || !st.Exists("20261209-110000") {
+		t.Fatal("prune without --yes removed sessions")
+	}
+
+	out, errOut, code := runJSON(t, st, "-o", "json", "prune", "--yes")
 	if code == 0 {
 		t.Errorf("prune exit 0, want an error for the session whose deploy key needs a token")
 	}
@@ -96,7 +112,7 @@ func TestPruneProbesEverySessionAndOrdersErrors(t *testing.T) {
 		}
 		return false, nil
 	}
-	_, errOut, code := runJSON(t, st, "-o", "json", "prune")
+	_, errOut, code := runJSON(t, st, "-o", "json", "prune", "--yes")
 	if code == 0 {
 		t.Errorf("prune exit 0, want an error for the unreadable sessions")
 	}

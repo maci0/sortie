@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -95,11 +96,14 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 	if p.Retries < 0 || p.Retries > maxRestartRetries {
 		return 1
 	}
-	var l, r string
+	var tunnels [][2]string
 	if p.Publish != "" {
-		var err error
-		if l, r, err = ports(p.Publish); err != nil {
-			return 1
+		for _, spec := range append([]string{p.Publish}, p.PublishMore...) {
+			l, r, err := ports(spec)
+			if err != nil {
+				return 1
+			}
+			tunnels = append(tunnels, [2]string{l, r})
 		}
 	}
 	var wait context.Context
@@ -109,12 +113,10 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 	} else {
 		wait, cancel = context.WithDeadline(ctx, p.Deadline)
 	}
-	var forwarding chan struct{}
+	var forwarding sync.WaitGroup
 	defer func() {
 		cancel()
-		if forwarding != nil {
-			<-forwarding
-		}
+		forwarding.Wait()
 	}()
 	retriesPath := path + ".retries-" + strconv.FormatInt(p.Created.UnixNano(), 10)
 	retries := 0
@@ -164,13 +166,11 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 			_ = a.sleep(wait, time.Minute)
 			continue
 		} else {
-			if forwarding == nil && p.Publish != "" {
-				forwarding = make(chan struct{})
-				go func(ctx context.Context) {
-					defer close(forwarding)
-					_ = a.forwardPort(ctx, s, l, r, true)
-				}(wait)
+			until := wait // wait may be replaced while the tunnels run
+			for _, t := range tunnels {
+				forwarding.Go(func() { _ = a.forwardPort(until, s, t[0], t[1], true) })
 			}
+			tunnels = nil // started once
 			state, err := runState(wait, s)
 			code, codeErr := strconv.Atoi(strings.TrimPrefix(state, "exited "))
 			if err != nil || !strings.HasPrefix(state, "exited ") || codeErr != nil || code < 0 || code > 255 {

@@ -52,7 +52,8 @@ func inspectInventory(ctx context.Context, s *session.Session) inventory {
 }
 
 func parseInventory(raw string) inventory {
-	fields := strings.Split(strings.TrimRight(raw, "\r\n"), "\n")
+	raw = strings.ReplaceAll(raw, "\r\n", "\n")
+	fields := strings.Split(strings.TrimRight(raw, "\n"), "\n")
 	if len(fields) != 6 || fields[5] != "end" {
 		return inventory{}
 	}

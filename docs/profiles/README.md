@@ -1,6 +1,6 @@
 # Choose a profile
 
-The [backend](../backend/README.md) supplies a machine. The profile determines what starts there. Put Sortie options **before** the profile. Every later argument reaches the workload, including a literal `--`.
+The [backend](../backend/README.md) supplies a machine. The profile determines what starts there. Put Sortie options **before** the profile. Every later argument reaches the workload, including a literal `--`. Sortie refuses arguments that a built-in profile does not take before starting a machine.
 
 ```sh
 sortie profiles

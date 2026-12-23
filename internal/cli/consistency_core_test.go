@@ -57,24 +57,24 @@ func TestUnknownFlagIsNamed(t *testing.T) {
 		}
 	}
 	for line, want := range map[string]string{
-		"stop ---x=secret":              "bad flag syntax (see sortie stop --help)",
-		"stop --all":                    "unknown flag --all (see sortie stop --help)",
-		"skill install --bogus":         "unknown flag --bogus (see sortie skill --help)",
-		"prune --dry-rn":                "unknown flag --dry-rn; did you mean --dry-run? (see sortie prune --help)",
-		"-V":                            "unknown flag before the command (see sortie --help)",
-		"-x ls":                         "unknown flag before the command (see sortie --help)",
-		"--bogus=secret":                "unknown flag before the command (see sortie --help)",
-		"logs -Z5":                      "unknown flag -Z5 (see sortie logs --help)",
-		"wait -bogus":                   "unknown flag -bogus (see sortie wait --help)",
-		"logs --follow=x":               `invalid boolean value "x" for --follow: parse error (see sortie logs --help)`,
-		"history --since 1d":            `invalid value "1d" for --since: use units such as 30m or 168h (see sortie history --help)`,
-		"run --ttl 7d bench":            "--ttl needs a positive duration, such as 30m or 168h",
-		"run --xy bench":                "unknown flag; options go before PROFILE (see sortie run --help)",
-		"run --id=5 bench":              "unknown flag; options go before PROFILE (see sortie run --help)",
-		"run --tty=true bench":          "--tty takes no value",
-		"pause worker":                  "unknown command; use sortie stop (see sortie --help)",
-		"status --":                     "no session",
-		"archive prune --older-than 7d": `invalid value "7d" for --older-than: use units such as 30m or 168h`,
+		"stop ---x=secret":             "bad flag syntax (see sortie stop --help)",
+		"stop --all":                   "unknown flag --all (see sortie stop --help)",
+		"skill install --bogus":        "unknown flag --bogus (see sortie skill --help)",
+		"prune --dry-rn":               "unknown flag --dry-rn; did you mean --dry-run? (see sortie prune --help)",
+		"-V":                           "unknown flag before the command (see sortie --help)",
+		"-x ls":                        "unknown flag before the command (see sortie --help)",
+		"--bogus=secret":               "unknown flag before the command (see sortie --help)",
+		"logs -Z5":                     "unknown flag -Z5 (see sortie logs --help)",
+		"wait -bogus":                  "unknown flag -bogus (see sortie wait --help)",
+		"logs --follow=x":              `--follow expects true or false (see sortie logs --help)`,
+		"history --since 1w":           `--since expects a duration; use units such as 30m, 12h or 7d (see sortie history --help)`,
+		"run --ttl 7x bench":           "--ttl needs a positive duration; use units such as 30m, 12h or 7d",
+		"run --xy bench":               "unknown flag; options go before PROFILE (see sortie run --help)",
+		"run --id=5 bench":             "unknown flag; options go before PROFILE (see sortie run --help)",
+		"run --tty=yes bench":          "--tty expects true or false",
+		"pause worker":                 "unknown command; use sortie stop (see sortie --help)",
+		"status --":                    "no session",
+		"archive prune --older-than 7": `--older-than expects a duration; use units such as 30m, 12h or 7d`,
 	} {
 		if _, _, err := tryCLI(t, line); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s = %v, want %q", line, err, want)
@@ -114,7 +114,7 @@ func TestRunCombinedShortFlags(t *testing.T) {
 			t.Errorf("%s: detach %t, profile %q, %v", line, f.detach, f.profile, err)
 		}
 	}
-	for _, line := range []string{"-dx bench", "-dtp bench"} {
+	for _, line := range []string{"-dx bench", "-dtx bench"} {
 		if _, err := parseRunFlags(strings.Fields(line)); !errors.As(err, new(usageError)) {
 			t.Errorf("%s = %v, want a usage error", line, err)
 		}
@@ -146,7 +146,7 @@ func TestFlagErrorKeepsTypedDashes(t *testing.T) {
 	fs.Duration("wait", time.Second, "")
 	fs.String("n", "", "")
 	for line, want := range map[string]string{
-		"-wait 1d": `invalid value "1d" for -wait: use units such as 30m or 168h`,
+		"-wait 1d": `-wait expects a duration; use units such as 30m, 12h or 7d`,
 		"--n":      "--n needs a value",
 		"-n":       "-n needs a value",
 	} {
@@ -184,7 +184,7 @@ func TestHelpNamesDefaultSessionAndActions(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"start", "stop", "restart", "resume", "attach", "health", "artifacts"} {
-		if out, _, _ := tryCLI(t, name+" --help"); !strings.Contains(out, idDefaultHelp) {
+		if out, _, _ := tryCLI(t, name+" --help"); !strings.Contains(strings.Join(strings.Fields(out), " "), idDefaultHelp) {
 			t.Errorf("%s --help does not say which session is the default:\n%s", name, out)
 		}
 	}

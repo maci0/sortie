@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -12,7 +14,7 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-var templateArg = schemaArg{Name: "--template", Type: "string", Description: "use a saved manifest instead of --file"}
+var templateArg = schemaArg{Name: "--template", Type: "string", Value: "NAME", Description: "use a saved manifest instead of --file"}
 
 var composeActions = []string{"init", "config", "up", "ps", "logs", "wait", "events", "scale", "restart", "rolling-update", "watch", "template", "down"}
 
@@ -28,49 +30,76 @@ func (a *App) compose(ctx context.Context, args []string) error {
 	fs.StringVar(file, "f", "sortie.yaml", "short for --file")
 	dry := fs.Bool("dry-run", false, "preview")
 	follow := fs.Bool("follow", false, "follow events")
-	detach := fs.Bool("d", false, "detach on up (default)")
+	detach := fs.Bool("detach", false, "accepted with up")
+	fs.BoolVar(detach, "d", false, "short for --detach")
 	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
 		return err
 	}
-	if fs.NArg() == 0 || *parallel < 1 || *parallel > 32 {
-		return usageErrf("compose needs an action (%s) and --parallel 1-32", strings.Join(composeActions, ", "))
+	ended := len(args)-fs.NArg() > 0 && args[len(args)-fs.NArg()-1] == "--"
+	if fs.NArg() == 0 {
+		if err := checkParallel(*parallel); err != nil {
+			return err
+		}
+		return usageErrf("compose needs an action: %s", orList(composeActions))
 	}
 	op, rest := fs.Arg(0), fs.Args()[1:]
+	if !slices.Contains(composeActions, op) {
+		if err := checkParallel(*parallel); err != nil {
+			return err
+		}
+		return usageErrf("unknown Compose action; use %s", orList(composeActions))
+	}
 	const snapshot = "compose logs prints a snapshot; follow one session with sortie logs -f NAME"
-	if i := slices.Index(rest, "-f"); i >= 0 && (i == len(rest)-1 || !manifestArg(rest[i+1])) { // -f is --file here
-		switch op {
-		case "logs":
-			return usageErrf(snapshot)
-		case "events":
+	if !ended && !anyHelpArg(rest) && (op == "logs" || op == "events") {
+		if badFollowShort(rest) {
+			if op == "logs" {
+				return usageErrf(snapshot)
+			}
 			return usageErrf("compose reads -f as --file; follow events with sortie compose events --follow")
 		}
 	}
 	own := map[string]func(*App, context.Context, []string) error{
 		"init": (*App).composeInit, "watch": (*App).composeWatch, "rolling-update": (*App).composeRolling, "template": (*App).composeTemplate,
 	}[op]
-	if own == nil {
+	if own == nil && !ended {
 		var help bool
 		var err error
 		if rest, help, err = a.parseMixed(fs, rest); help || err != nil {
 			return err
 		}
-		if *parallel < 1 || *parallel > 32 {
-			return usageErrf("--parallel expects 1-32")
-		}
 	}
-	if *detach && op != "up" {
-		return usageErrf("only compose up accepts -d")
+	if own != nil { // it parses its own options, after the ones given before the action
+		if !ended && anyHelpArg(rest) {
+			return own(a, ctx, []string{"--help"})
+		}
+		var before []string
+		fs.Visit(func(f *flag.Flag) {
+			dashes := "--"
+			if len(f.Name) == 1 {
+				dashes = "-"
+			}
+			before = append(before, dashes+f.Name+"="+f.Value.String())
+		})
+		if ended {
+			rest = append([]string{"--"}, rest...)
+		}
+		return withHelpHint("compose "+op, own(a, ctx, append(before, rest...)))
+	}
+	if err := checkParallel(*parallel); err != nil {
+		return err
 	}
 	if *follow && op == "logs" {
 		return usageErrf(snapshot)
 	}
-	if *follow && op != "events" {
-		return usageErrf("--follow requires compose events")
-	}
-	if own != nil { // it parses its own options, after the ones given before the action
-		var before []string
-		fs.Visit(func(f *flag.Flag) { before = append(before, "--"+f.Name+"="+f.Value.String()) })
-		return own(a, ctx, append(before, rest...))
+	misplaced := ""
+	fs.Visit(func(f *flag.Flag) {
+		if op == "up" && (f.Name == "detach" || f.Name == "d") && !*detach {
+			misplaced = "compose up always detaches; follow a service with sortie logs -f NAME"
+		}
+		misplaced = cmp.Or(misplaced, misplacedOption("compose "+op, f.Name, args))
+	})
+	if misplaced != "" {
+		return usageErrf("%s", misplaced)
 	}
 	fileSet := false
 	fs.Visit(func(f *flag.Flag) { fileSet = fileSet || f.Name == "file" || f.Name == "f" })
@@ -92,10 +121,8 @@ func (a *App) compose(ctx context.Context, args []string) error {
 		}
 	case "config", "ps", "logs", "wait", "down", "events":
 		if len(rest) > 0 {
-			return usageErrf("unexpected Compose arguments")
+			return usageErrf("compose %s takes no arguments", op)
 		}
-	default:
-		return usageErrf("unknown Compose action; use one of %s", strings.Join(composeActions, ", "))
 	}
 	cfg, err := readCompose(*file)
 	if err != nil {
@@ -200,7 +227,7 @@ func (a *App) compose(ctx context.Context, args []string) error {
 		}
 	}
 	if op == "down" {
-		if !*dry {
+		if !*dry && len(selected) > 0 {
 			rememberFleetSessions(cfg, &st, sessions)
 			if err := a.saveFleetState(cfg, st); err != nil {
 				return err
@@ -209,6 +236,26 @@ func (a *App) compose(ctx context.Context, args []string) error {
 		op = "rm"
 	}
 	return a.fleet(ctx, selected, op, nil, *parallel, *dry)
+}
+
+// badFollowShort reports a -f in rest (before "--") that looks like --follow instead of --file.
+func badFollowShort(rest []string) bool {
+	for i := 0; i < len(rest); i++ {
+		arg := rest[i]
+		if arg == "--" {
+			return false
+		}
+		if arg == "-f=true" || arg == "-f=false" {
+			return true
+		}
+		if arg == "-f" {
+			if i == len(rest)-1 || !manifestArg(rest[i+1]) {
+				return true
+			}
+			i++
+		}
+	}
+	return false
 }
 
 // manifestArg reports whether the word after -f is meant as a manifest: an existing file, a path that
@@ -249,10 +296,18 @@ func (a *App) composeScale(ctx context.Context, cfg composeSpec, st fleetState, 
 
 func (cfg composeSpec) parseScale(spec string) (string, int, error) {
 	name, raw, _ := strings.Cut(spec, "=")
-	n, err := strconv.Atoi(raw)
-	p := cfg.Pools[name]
-	if _, ok := cfg.Services[name]; !ok || err != nil || n < p.Min || n > p.max() {
-		return "", 0, usageErrf("scale expects a known SERVICE=N within its pool bounds")
+	if _, ok := cfg.Services[name]; !ok {
+		return "", 0, usageErrf("unknown Compose service")
+	}
+	if strings.HasPrefix(raw, "+") {
+		return "", 0, usageErrf("scale expects SERVICE=N with a whole number N")
+	}
+	n, err := strconv.Atoi(raw) // out of range, n is the nearest int
+	if err != nil && !errors.Is(err, strconv.ErrRange) {
+		return "", 0, usageErrf("scale expects SERVICE=N with a whole number N")
+	}
+	if p := cfg.Pools[name]; n < p.Min || n > p.max() {
+		return "", 0, usageErrf("%s: scale expects N within %d-%d", name, p.Min, p.max())
 	}
 	return name, n, nil
 }

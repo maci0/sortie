@@ -3,6 +3,9 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"strings"
+
+	"github.com/maci0/sortie/internal/session"
 )
 
 func init() {
@@ -46,11 +49,19 @@ func (a *App) node(ctx context.Context, args []string) error {
 			return usageErrf("node ls takes no arguments")
 		}
 	case "drain", "stats":
-		if len(args) != 2 || args[1] == "" {
+		if len(args) != 2 {
 			return usageErrf("node %s requires a full Nomad node UUID", args[0])
 		}
+		uuid := strings.ToLower(args[1])
+		if !nomadUUID.MatchString(uuid) {
+			if args[0] == "drain" && (session.ValidID(args[1]) || session.ValidName(args[1])) {
+				return usageErrf("node drain requires a full Nomad node UUID; use sortie drain ID for a session ID or name")
+			}
+			return usageErrf("node %s requires a full Nomad node UUID", args[0])
+		}
+		return a.managedNode(ctx, args[0], []string{uuid})
 	default:
-		return usageErrf("expected node ls, drain or stats")
+		return a.badAction("node", "ls, drain or stats", args)
 	}
 	return a.managedNode(ctx, args[0], args[1:])
 }

@@ -16,4 +16,4 @@ Both limits start disabled; zero disables one. A set limit persists in the local
 
 A reservation starts immediately before provisioning and ends when Sortie records successful release or confirms terminal state during prune. The report measures reservation time, including provisioning and cleanup, by the local clock. The ledger excludes provider billing, VM uptime, and machines launched before budgeting was installed or from another session store.
 
-If a machine stops outside Sortie, use `sortie rm ID` or, for eligible sessions, `sortie prune` so Sortie can verify cleanup and close its reservation. Failed cleanup leaves the reservation active for retry. If provisioning was interrupted before Sortie recorded a resource handle, inspect the backend and the operation journal before resolving the session.
+If a machine stops outside Sortie, use `sortie rm ID` or, for eligible sessions, `sortie prune --yes` so Sortie can verify cleanup and close its reservation. Failed cleanup leaves the reservation active for retry. If provisioning was interrupted before Sortie recorded a resource handle, inspect the backend and the operation journal before resolving the session.

@@ -45,6 +45,6 @@ func (a *App) savedLog(id, lines string) error {
 			end = base
 		}
 	}
-	_, err = io.CopyN(a.Out, io.NewSectionReader(f, start, size-start), size-start)
+	_, err = io.Copy(a.Out, io.NewSectionReader(f, start, size-start))
 	return err
 }

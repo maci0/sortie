@@ -8,7 +8,7 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// A FlagSet command's parse error under -o json is one envelope line naming the bad flag or value:
+// A FlagSet command's parse error under -o json is one envelope line naming the flag:
 // the flag package's prose usage block would be a second, unparseable line on stderr.
 func TestFlagParseErrorJSONEnvelope(t *testing.T) {
 	st := session.Store{Dir: t.TempDir()}
@@ -28,8 +28,8 @@ func TestFlagParseErrorJSONEnvelope(t *testing.T) {
 		if env.Error.Kind != kindUsage || code != 2 || out != "" {
 			t.Errorf("%v: kind %q exit %d stdout %q, want usage and exit 2", args, env.Error.Kind, code, out)
 		}
-		if !strings.Contains(env.Error.Message, "bogus") && !strings.Contains(env.Error.Message, "invalid value") {
-			t.Errorf("%v: message %q names neither the flag nor the bad value", args, env.Error.Message)
+		if !strings.Contains(env.Error.Message, "bogus") && !strings.Contains(env.Error.Message, "--interval") {
+			t.Errorf("%v: message %q does not name the flag", args, env.Error.Message)
 		}
 	}
 	// Text mode prints one line that names the flag and the command's help.

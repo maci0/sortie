@@ -26,11 +26,23 @@ func init() {
 }
 
 func (a *App) sync(ctx context.Context, args []string) error {
-	if len(args) != 3 || args[0] == "" || args[1] == "" || !validSyncPath(args[2]) {
+	if len(args) != 3 {
 		return usageErrf("sync expects ID LOCAL REMOTE with a remote file or subdirectory")
+	}
+	if args[0] == "" {
+		return errEmptyID
+	}
+	if args[1] == "" {
+		return usageErrf("sync needs a nonempty LOCAL path")
+	}
+	if !validSyncPath(args[2]) {
+		return usageErrf("sync REMOTE expects a remote file or subdirectory")
 	}
 	s, err := a.resolve(ctx, args[0])
 	if err != nil {
+		return err
+	}
+	if err := validateSyncLocal(ctx, args[1], path.Clean(args[2])); err != nil {
 		return err
 	}
 	v, err := vm.Dial(ctx, connOf(s))
@@ -47,6 +59,30 @@ func (a *App) sync(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintf(a.Out, "%s: uploaded %d files\n", s.ID, uploaded)
 	return nil
+}
+
+func validateSyncLocal(ctx context.Context, local, dst string) error {
+	local = filepath.Clean(local)
+	return filepath.WalkDir(local, func(file string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return fmt.Errorf("sync %s: %w", textbound.DisplayPath(file), textbound.RedactFSErr(err))
+		}
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(local, file)
+		if err != nil {
+			return err
+		}
+		target := path.Join(dst, filepath.ToSlash(rel))
+		if !validSyncPath(target) {
+			return usageErrf("invalid path in sync source")
+		}
+		if !entry.IsDir() && !entry.Type().IsRegular() {
+			return fmt.Errorf("sync %s: %w", textbound.DisplayPath(file), usageErrf("sync accepts only regular files and directories"))
+		}
+		return nil
+	})
 }
 
 func validSyncPath(p string) bool {

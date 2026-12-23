@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"slices"
@@ -14,12 +15,12 @@ import (
 
 func (a *App) composeRolling(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("compose rolling-update", flag.ContinueOnError)
-	file := fs.String("file", "sortie.yaml", "manifest path")
-	template := fs.String("template", "", "saved manifest")
-	yes := fs.Bool("yes", false, "apply the rolling update")
+	file := fs.String("file", "sortie.yaml", "manifest `path`")
+	template := fs.String("template", "", "use the saved manifest `NAME` instead of --file")
+	yes := fs.Bool("yes", false, applyArg.Description)
 	fs.BoolVar(yes, "y", false, "short for --yes")
 	fs.StringVar(file, "f", "sortie.yaml", "short for --file")
-	dry := fs.Bool("dry-run", false, "preview the rolling update")
+	dry := fs.Bool("dry-run", false, previewArg.Description)
 	a.setUsage(fs, "sortie compose rolling-update [OPTIONS] SERVICE", "Replace one replica at a time after its replacement passes the service healthcheck. Previews unless --yes is given.\n\nExample: sortie compose rolling-update --yes worker")
 	services, help, err := a.parseMixed(fs, args)
 	if help || err != nil {
@@ -27,6 +28,13 @@ func (a *App) composeRolling(ctx context.Context, args []string) error {
 	}
 	if len(services) != 1 {
 		return usageErrf("rolling-update expects one service")
+	}
+	if !session.ValidName(services[0]) {
+		return usageErrf("invalid SERVICE (%s)", nameRules)
+	}
+	apply, err := previewChoice(fs, *yes, *dry)
+	if err != nil {
+		return err
 	}
 	fileSet := false
 	fs.Visit(func(f *flag.Flag) { fileSet = fileSet || f.Name == "file" || f.Name == "f" })
@@ -38,7 +46,10 @@ func (a *App) composeRolling(ctx context.Context, args []string) error {
 		return err
 	}
 	name := services[0]
-	s := cfg.Services[name]
+	s, ok := cfg.Services[name]
+	if !ok {
+		return usageErrf("unknown Compose service")
+	}
 	if s.Labels["rolling"] != "true" || s.Healthcheck == nil || s.Profile == "" || s.Profile == remote.ProfileShell {
 		return usageErrf("rolling-update requires a script service with labels.rolling set to \"true\" and a healthcheck")
 	}
@@ -46,7 +57,7 @@ func (a *App) composeRolling(ctx context.Context, args []string) error {
 		return usageErrf("rolling-update requires a service without ttl or idle_after")
 	}
 
-	preview := !*yes || *dry
+	preview := !apply
 	if !preview {
 		unlock, err := a.lockFleet(cfg)
 		if err != nil {
@@ -64,14 +75,14 @@ func (a *App) composeRolling(ctx context.Context, args []string) error {
 	}
 	jobs = slices.DeleteFunc(jobs, func(j job) bool { return j.service != name || !cfg.active(st, j) })
 	if len(jobs) == 0 || len(jobs) > cfg.Provisioning.MaxPerPass {
-		return usageErrf("rolling-update requires at least one active replica and room for all replacements in max_per_pass")
+		return errors.New("rolling-update requires at least one active replica and room for all replacements in max_per_pass")
 	}
 	all, err := a.Store.List()
 	if err != nil {
 		return err
 	}
 	if cfg.launchBudget(all) == 0 {
-		return usageErrf("rolling-update requires one spare session in max_sessions")
+		return errors.New("rolling-update requires one spare session in max_sessions")
 	}
 	current := st.current(all)
 	var old []*session.Session

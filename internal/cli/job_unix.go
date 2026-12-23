@@ -72,11 +72,18 @@ func (a *App) managedJob(ctx context.Context, action string, args []string) erro
 	if action == "logs" {
 		return a.jobLogs(ctx, args)
 	}
+	var hcl []byte
+	if action == "run" {
+		var err error
+		if hcl, err = readNomadJobspec(args[0]); err != nil {
+			return err
+		}
+	}
 	client, _, unlock, err := a.lockManagedNomad(ctx)
 	if err != nil {
 		return err
 	}
-	result, err := nomadJobOperation(ctx, client, action, args)
+	result, err := nomadJobOperation(ctx, client, action, args, hcl)
 	unlock() // before printing: a blocked pipe must not hold the lock
 	if err != nil {
 		return err
@@ -84,10 +91,27 @@ func (a *App) managedJob(ctx context.Context, action string, args []string) erro
 	return a.printJobResult(result)
 }
 
-func nomadJobOperation(ctx context.Context, client *http.Client, action string, args []string) (jobResult, error) {
+func readNomadJobspec(path string) ([]byte, error) {
+	f, err := textbound.OpenNoFollowRegular(path)
+	if err != nil {
+		return nil, textbound.RedactFSErr(err)
+	}
+	defer f.Close()
+	const limit = 1 << 20
+	hcl, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, textbound.RedactFSErr(err)
+	}
+	if len(hcl) > limit {
+		return nil, errors.New("Nomad jobspec exceeds 1 MiB")
+	}
+	return hcl, nil
+}
+
+func nomadJobOperation(ctx context.Context, client *http.Client, action string, args []string, hcl []byte) (jobResult, error) {
 	switch action {
 	case "run":
-		id, eval, err := registerNomadJob(ctx, client, args[0])
+		id, eval, err := registerNomadJobBytes(ctx, client, hcl)
 		status := "submitted"
 		return jobResult{ID: &id, Status: &status, Evaluation: &eval}, err
 	case "ls":
@@ -134,19 +158,14 @@ func (a *App) printJobResult(result jobResult) error {
 }
 
 func registerNomadJob(ctx context.Context, client *http.Client, path string) (string, string, error) {
-	f, err := textbound.OpenNoFollowRegular(path)
+	hcl, err := readNomadJobspec(path)
 	if err != nil {
 		return "", "", err
 	}
-	defer f.Close()
-	const limit = 1 << 20
-	hcl, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil {
-		return "", "", err
-	}
-	if len(hcl) > limit {
-		return "", "", errors.New("Nomad jobspec exceeds 1 MiB")
-	}
+	return registerNomadJobBytes(ctx, client, hcl)
+}
+
+func registerNomadJobBytes(ctx context.Context, client *http.Client, hcl []byte) (string, string, error) {
 	parse, err := json.Marshal(struct {
 		JobHCL       string
 		Canonicalize bool

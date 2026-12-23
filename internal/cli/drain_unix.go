@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -25,6 +26,9 @@ func (a *App) drainNomad(ctx context.Context, id string) error {
 
 	dir := filepath.Join(a.Store.Dir, "nomad")
 	unlock, err := lockInstallDir(ctx, dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.New("the session's managed Nomad server is unavailable")
+	}
 	if err != nil {
 		return err
 	}
@@ -99,13 +103,13 @@ func readyNomadNode(ctx context.Context, client *http.Client, sessionID string) 
 			return "", false, err
 		}
 		if node.ID != candidate.ID || node.Status != "ready" {
-			return "", false, nomadUnavailable{errors.New("Nomad node state changed during verification; retry drain")}
+			return "", false, nomadUnavailable{errors.New("Nomad node state changed during verification")}
 		}
 		if node.Meta["sortie_session_id"] != sessionID {
 			continue
 		}
 		if nodeID != "" {
-			return "", false, errors.New("multiple ready Nomad nodes claim this session; refusing drain")
+			return "", false, errors.New("multiple ready Nomad nodes claim this session")
 		}
 		nodeID, draining = node.ID, node.DrainStrategy != nil
 	}

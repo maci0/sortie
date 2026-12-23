@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/maci0/sortie/internal/backend"
+	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
 )
@@ -23,7 +25,7 @@ const maxSessionExportBytes = 16 << 10
 func init() {
 	addCommand((*App).sessionTransfer, "session export ID | session import FILE | session recover FILE",
 		"Export session metadata as JSON, import an SSH export, or restore a trusted private session record.",
-		"session export worker", "idempotent", []schemaArg{
+		"session export worker", "non_idempotent", []schemaArg{
 			{Name: "ACTION", Type: "string", Required: true, Enum: []string{"export", "import", "recover"}, Description: "export metadata, import an SSH export, or recover a private record"},
 			{Name: "ID_OR_FILE", Type: "string", Required: true, Description: "session ID or name to export, or file to import or recover"},
 		}, str("action"), str("id"), schemaField{Name: "record", Type: "object", Nullable: true, Fields: []schemaField{
@@ -55,10 +57,22 @@ type sessionExport struct {
 }
 
 func (a *App) sessionTransfer(ctx context.Context, args []string) error {
-	if len(args) != 2 || args[1] == "" {
-		return usageErrf("expected session export ID, session import FILE or session recover FILE")
+	action := first(args)
+	switch action {
+	case "export", "import", "recover":
+		if len(args) != 2 {
+			return usageErrf("expected session export ID, import FILE or recover FILE")
+		}
+		if args[1] == "" {
+			if action == "export" {
+				return errEmptyID
+			}
+			return usageErrf("expected session export ID, import FILE or recover FILE")
+		}
+	default:
+		return a.badAction("session", "export ID, import FILE or recover FILE", args)
 	}
-	action, operand := args[0], args[1]
+	operand := args[1]
 	var s *session.Session
 	var err error
 	switch action {
@@ -80,12 +94,10 @@ func (a *App) sessionTransfer(ctx context.Context, args []string) error {
 		s, err = (session.Store{Dir: dir}).Load(id)
 		if err != nil {
 			if errors.As(err, new(session.NotFoundError)) {
-				return err
+				return fmt.Errorf("open session record: %w", textbound.RedactFSErr(os.ErrNotExist))
 			}
 			return errors.New("cannot recover private session record: check its format, ownership and permissions")
 		}
-	default:
-		return usageErrf("expected session export, import or recover")
 	}
 	if err != nil {
 		return err
@@ -105,7 +117,7 @@ func (a *App) sessionTransfer(ctx context.Context, args []string) error {
 
 func exportSession(s *session.Session) sessionExport {
 	record := sessionExport{
-		Version: sessionExportVersion, ID: s.ID, Name: s.Name, Backend: s.Backend, Profile: s.Profile,
+		Version: sessionExportVersion, ID: s.ID, Name: s.Name, Backend: s.Backend, Profile: s.ProfileName(),
 		Created: s.Created, Repo: s.Repo, Branch: s.Branch, Base: s.Base, Workdir: s.Workdir, Image: s.Image,
 	}
 	if s.Backend == "ssh" && s.Transport == session.TransportSSH && s.Addr != "" {
@@ -149,8 +161,12 @@ func importSession(ctx context.Context, path string) (*session.Session, error) {
 	if err != nil {
 		return nil, errors.New("invalid SSH host in session export")
 	}
+	profile := record.Profile
+	if profile == remote.ProfileGauntlet {
+		profile = ""
+	}
 	s := &session.Session{
-		ID: record.ID, Name: record.Name, Backend: record.Backend, Profile: record.Profile,
+		ID: record.ID, Name: record.Name, Backend: record.Backend, Profile: profile,
 		Created: record.Created, Repo: record.Repo, Branch: record.Branch, Base: record.Base,
 		Workdir: record.Workdir, Image: record.Image,
 	}

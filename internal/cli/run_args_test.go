@@ -50,8 +50,8 @@ func TestRunDetachShort(t *testing.T) {
 			t.Errorf("parseRunFlags(%q) = detach %v, %v", args, f.detach, err)
 		}
 	}
-	if _, err := parseRunFlags([]string{"-d=yes", "shell"}); err == nil || !strings.Contains(err.Error(), "takes no value") {
-		t.Errorf("-d=yes: %v, want takes no value", err)
+	if _, err := parseRunFlags([]string{"-d=yes", "shell"}); err == nil || !strings.Contains(err.Error(), "--detach expects true or false") {
+		t.Errorf("-d=yes: %v, want true or false", err)
 	}
 }
 
@@ -144,7 +144,7 @@ func TestRunRendezvousFlag(t *testing.T) {
 		{[]string{"--backend=agy", "--rendezvous=tailnet", "shell"}, "", "requires Grok"},
 		{[]string{"--backend=agy", "--rendezvous=gitref", "shell"}, "gitref", ""},
 		{[]string{"--rendezvous", "ntfy", "shell"}, "", ""},
-		{[]string{"--rendezvous=carrier-pigeon", "shell"}, "", "not ntfy, gitref, tailnet or boot"},
+		{[]string{"--rendezvous=carrier-pigeon", "shell"}, "", "--rendezvous expects ntfy, gitref, tailnet or boot"},
 		{[]string{"--backend=ssh", "--host=h", "--rendezvous=gitref", "shell"}, "", "for cloud backends"},
 	} {
 		f, err := parseRunFlags(tc.args)

@@ -23,14 +23,14 @@ func (a *App) update(ctx context.Context, args []string) error {
 	a.setUsage(fs, "sortie update [--check]", "Install the latest checksum-verified release. With --check, exit 3 if an update is available.\n\nExample: sortie update --check")
 	checkOnly := fs.Bool("check", false, "only report whether a newer release exists")
 	fs.BoolVar(checkOnly, "c", false, "short for --check")
-	help, err := a.parseFlagsErr(fs, args)
+	extra, help, err := a.parseMixed(fs, args)
 	if help {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if fs.NArg() > 0 {
+	if len(extra) > 0 {
 		return usageErrf("update takes no arguments")
 	}
 	// Windows has no release binary (README: compile-only). replaceFileAt refuses it
@@ -38,11 +38,26 @@ func (a *App) update(ctx context.Context, args []string) error {
 	if runtime.GOOS == "windows" && !*checkOnly {
 		return errors.New("self-update is not supported on Windows; build sortie from source")
 	}
+	var self, cache string
+	if !*checkOnly {
+		if self, err = os.Executable(); err != nil {
+			return err
+		}
+		if self, err = filepath.EvalSymlinks(self); err != nil {
+			return err
+		}
+		if err := refuseSymlinkDst(self); err != nil {
+			return err
+		}
+		if cache, err = cacheDir(); err != nil {
+			return err
+		}
+	}
 	// The token is optional (public releases download anonymously), but a token
 	// error (broken gh, unreadable credential store) is not "no token": the
 	// anonymous fallback is rate-limited, so warn with the cause.
 	token, terr := github.TokenCtx(ctx)
-	if terr != nil && ctx.Err() == nil {
+	if terr != nil && ctx.Err() == nil && !a.json {
 		fmt.Fprintf(a.Err, "warning: GitHub token unavailable (%s); checking for a release anonymously\n", textbound.SingleLine(textbound.RedactHome(terr.Error())))
 	}
 	gh := github.New(token).WithNow(a.Now).WithSleep(a.Sleep)
@@ -72,17 +87,6 @@ func (a *App) update(ctx context.Context, args []string) error {
 		}
 		return exitCode(exitUpdateAvailable)
 	}
-	self, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	if self, err = filepath.EvalSymlinks(self); err != nil {
-		return err
-	}
-	cache, err := cacheDir()
-	if err != nil {
-		return err
-	}
 	path, tag, _, err := gh.FetchRelease(ctx, github.Self, cache, rel)
 	if err != nil {
 		return err
@@ -92,7 +96,7 @@ func (a *App) update(ctx context.Context, args []string) error {
 		return fmt.Errorf("replace %s: %w", textbound.DisplayPath(self), err)
 	}
 	if a.json {
-		res := updateResult{Current: a.Version, Latest: textbound.SingleLine(tag), Changed: true}
+		res := updateResult{Current: a.Version, Latest: textbound.SingleLine(tag), UpdateAvailable: true, Changed: true}
 		if keptPrev {
 			res.Previous = optional(textbound.DisplayPath(self + ".prev"))
 		}

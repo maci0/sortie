@@ -71,8 +71,8 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
   after the flags; arguments after PROFILE go to the profile, and anything before PROFILE is a usage
   error. An unknown flag is a usage error before any machine starts, and the message does not echo
   the flag name or argument (`parseRunFlags`; pinned by `internal/cli/help_test.go`
-  `TestLaunchNeedsRun`). `--image` is refused for `gauntlet` and `shell`, `--env-file` and `-e` for
-  `shell`; `shell` takes no arguments (`internal/cli/cli_test.go` `TestParseRunFlags`). `--provider-opt` takes
+  `TestLaunchNeedsRun`). A `-e` error repeats the name only in upper case, because another word may be a value (`checkEnvKey`). `--image` is refused for `gauntlet` and `shell`, `--env-file` and `-e` for
+  `shell`; `shell` takes no arguments (`internal/cli/cli_test.go` `TestParseRunFlags`). Other built-in profiles check theirs in `profileArgs` (`internal/cli/profile.go`). `--provider-opt` takes
   `KEY=VALUE` with no control characters and no whitespace in the key; values are unconstrained and
   are visible on argv. Keep vendor credentials in provider configuration (T15).
 - **Environment:** `SORTIE_BACKEND`, `SORTIE_HOST`, `SORTIE_PROVIDER`, `SORTIE_NOMAD_MODE`, `SORTIE_NOMAD_IP`, `SORTIE_NOMAD_IDLE`, `SORTIE_SSH_KEY`, `SSH_AUTH_SOCK`,

@@ -2,6 +2,41 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Breaking
+
+- `prune` previews by default like `cache prune`, `system prune` and `archive prune`; pass `--yes` (`-y`) to forget sessions. On every preview-by-default command, `--dry-run=false` without `--yes` is a usage error.
+- `run`, `compose`, `reconcile` and `compose template save` refuse arguments that a built-in profile does not take, and missing ones that `blender`, `buildkit` and `ray` need, before a machine starts. The profile script refused them only on the started machine. `bench` and `geekbench` ignored extra arguments and now refuse them too.
+- `run --parallel` without `--replicas`, `reconcile --interval` without `--watch`, `compose watch --once --interval`, and options that do not apply to the chosen `compose`, `compose template` or `batch` action (such as `--yes` on `compose ps` or `batch stop`, `--dry-run` on `compose events` or `compose template ls`, and `--follow=false` on `compose ps`) are usage errors.
+- `manager` refuses `-o json` with a usage error instead of streaming plain text.
+- An empty `--format=` for `ls` and `inspect`, negative zero for `budget --daily-hours`, and non-lowercase or malformed `lock` digests in `sortie.yaml` are usage errors.
+- An unknown `context` name exits 1 (`not_found`), and an existing Compose manifest or template name, a `compose watch` service without sessions, rolling-update capacity limits, unsupported supervisor startup platforms and a session that `keepalive` does not support exit 1, not 2.
+- `run --dry-run` without `--replicas` names no `replica-1`: text starts with "would", and the JSON `target` is the session name or the profile.
+- `session export` writes `"gauntlet"` instead of `""` for Gauntlet sessions, and `session` declares `effects: non_idempotent`.
+- Schema: `cp` calls its second operand `DEST`, `port` makes `ID` optional, `run --publish` is a list, `compose` lists `--detach` with `-d`, session-less commands omit `not_found`, and `history`, `journal` and `archive` declare `cardinality: bounded`.
+
+### Added
+
+- Durations accept days, such as `7d` or `1d12h`, in every option, `sortie.yaml` and `SORTIE_NOMAD_IDLE`.
+- `run --publish` can be repeated. Only the last port was forwarded.
+- `port` accepts `LOCAL:REMOTE` without an ID to select the default session, and logs underlying SSH errors when reconnecting or forwarding fails.
+- `run` accepts attached and grouped short options (`-p80:80`, `-dp 80:80`), one-dash long options (`-label=a=b`) and values for booleans (`--rm=true`), as other commands do. `-ojson` works before the command.
+- `batch -l`, `doctor -a`, `compose up --detach` and `prune --yes` (`-y`). `node drain` and `job logs --alloc` accept uppercase UUIDs.
+- Help shows defaults and what a value is, such as `--daily-hours=HOURS`, wraps long text, and describes every built-in profile in `help profile NAME`. The overview lists `SORTIE_HOST`, `XDG_CONFIG_HOME` and the `SORTIE_NOMAD_*` variables.
+
+### Fixed
+
+- `run --download` and Compose manifests check local destinations before launch, resolving symlinks in existing ancestors so aliased or overlapping paths and broken ancestor symlinks fail before provisioning. `run --upload`, `cp`, `sync`, `export`, `compose watch`, `job run` and `update` validate local inputs/destinations before provisioning, dialing or downloading.
+- `history` and `events --since 0s` filter from now instead of returning all history.
+- Valued flags followed by `-h`/`--help` (such as `inspect --format -h` or `history --since -h`) keep their value instead of printing help, and `--` before `batch` or `compose` actions stops flag parsing for trailing tokens.
+- `doctor` validates `--profile` against built-in profiles (preventing flag injection via `--profile=--help`), refuses empty `--host=`/`--provider=` under `--all`, and falls back to `$SORTIE_HOST` and `config.yaml` in `--all`.
+- Errors name the option or argument that is wrong and what it accepts, instead of listing every rule of the command. Misplaced options say where they belong, `run --profile` and `node drain NAME` suggest the right invocation, and usage errors point to the command's help.
+- `batch … exec` passes `-o json` in the remote command on, while `run -w /tmp -o json` and `batch -l exec -o json` still catch misplaced `-o`.
+- `export` and `artifacts pull` work when local `DEST` contains `:`. `budget` with no flags no longer creates `budget/` on disk. `system prune-boot` no longer requires `XDG_CACHE_HOME` or `XDG_STATE_HOME`. `update -o json` suppresses plain-text token warnings on stderr and reports `update_available: true` when updating.
+- A missing Compose template no longer suggests `compose init`, `compose --yes down` with no sessions writes no fleet state, `compose init` folds `--backend` case and validates flags before checking file existence, and `inventory` handles CRLF output.
+- Help for `--backend`, `--host` and `--provider` names the `config.yaml` context among the defaults.
+
 ## 0.31.0
 
 ### Breaking

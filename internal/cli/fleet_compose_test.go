@@ -48,8 +48,9 @@ func TestComposeScaleLimitsAndTemplates(t *testing.T) {
 		t.Fatalf("zero target: %q", got)
 	}
 	run("template", "save", "workers")
-	if got = run("template", "ls"); !strings.Contains(got, "workers") {
-		t.Fatalf("template list: %q", got)
+	out.Reset()
+	if err := a.dispatch(t.Context(), []string{"compose", "template", "ls"}); err != nil || !strings.Contains(out.String(), "workers") {
+		t.Fatalf("template list: %q, %v", out.String(), err)
 	}
 	if err := a.dispatch(t.Context(), []string{"compose", "--file", p, "template", "save", "workers"}); err == nil {
 		t.Fatal("overwrote saved template")

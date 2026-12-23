@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"unicode/utf8"
 )
 
 // commandNames is every spelling dispatch accepts as a command token, aliases included; the
@@ -31,22 +30,24 @@ func unknownCommandMsg(name string) string {
 // commandSynonyms maps words other tools use to the sortie command for them.
 var commandSynonyms = map[string]string{
 	"kill": "stop", "remove": "rm", "delete": "rm", "destroy": "rm", "terminate": "rm", "pause": "stop",
-	"create": "run", "launch": "run", "shell": "run shell", "connect": "ssh", "down": "compose down",
-	"images": "profiles", "container": "ls", "sessions": "ls",
+	"create": "run", "launch": "run", "up": "run", "shell": "run shell", "connect": "ssh", "down": "compose down",
+	"images": "profiles", "container": "ls",
 }
 
 // closest returns the choice one or two edits from name, nearest first and then in order, or "" when
 // none is that close. rm and prune delete, so they need a single edit.
 func closest(name string, choices []string) string {
 	// Beyond two edits, or with every character replaced, a suggestion would be a guess.
-	best, bestDist := "", min(3, utf8.RuneCountInString(name))
+	rn := []rune(name)
+	best, bestDist := "", min(3, len(rn))
 	for _, cmd := range choices {
-		if len(name) == len(cmd) {
-			for i := 0; i+1 < len(cmd); i++ {
-				if name[i] == cmd[i] {
+		rc := []rune(cmd)
+		if len(rn) == len(rc) {
+			for i := 0; i+1 < len(rc); i++ {
+				if rn[i] == rc[i] {
 					continue
 				}
-				if name[i] == cmd[i+1] && name[i+1] == cmd[i] && name[i+2:] == cmd[i+2:] {
+				if rn[i] == rc[i+1] && rn[i+1] == rc[i] && string(rn[i+2:]) == string(rc[i+2:]) {
 					return cmd
 				}
 				break

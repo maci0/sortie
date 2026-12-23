@@ -111,7 +111,8 @@ sortie rm [-f] [--dry-run] [ID... | AGENT... | --all]
 sortie profiles                      list built-in profiles and environment keys
 
 INSPECT
-sortie status|inspect [ID]           status may resume Grok, inspect only reads state
+sortie status [ID]                   show machine and profile state (may resume Grok)
+sortie inspect [OPTIONS] [ID]        read state and resource inventory without resuming
 sortie health [ID]                   check profile readiness
 sortie top [ID]                      list processes by CPU use
 sortie stats [OPTIONS] [ID | --all]  sample resources or use --watch for a dashboard
@@ -133,11 +134,11 @@ sortie pull [ID]                     fetch a gauntlet run's commits and uncommit
 sortie diff [ID]                     show tracked changes since Gauntlet launched
 
 MACHINES
-sortie port ID LOCAL:REMOTE          forward a loopback port through SSH
+sortie port [ID] LOCAL:REMOTE        forward a loopback port through SSH
 sortie rename ID NAME                change a local session name
 sortie resume [ID...]                ask cloud agents to resume their turns
 sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
-sortie prune [--dry-run]             forget archived or cancelled Grok sessions, delete their deploy keys
+sortie prune [--dry-run | --yes]     preview or forget archived or cancelled Grok sessions, delete their deploy keys
 sortie recover --scan | ID           find untracked Grok agents or save a run log
 sortie session export|import|recover export, import or recover sessions
 
@@ -158,7 +159,8 @@ sortie drain ID                      drain a managed Nomad worker
 SETUP AND LOCAL STATE
 sortie doctor [OPTIONS]              check local prerequisites for a backend and profile
 sortie context ls|show|use           manage backend defaults
-sortie config [validate|view]        check defaults or preview Compose
+sortie config [validate|view|--file PATH]
+                                     check defaults or preview Compose
 sortie budget [OPTIONS]              report machine hours or set launch limits
 sortie cache ls|prune                list or prune release binaries
 sortie system df|orphans|prune|prune-boot
@@ -176,38 +178,44 @@ sortie help TYPE NAME                describe a profile, backend or rendezvous
 
 ### Run options
 
-Put options before `PROFILE`. Sortie passes everything after `PROFILE` to the profile verbatim.
+Put options before `PROFILE`. Sortie passes everything after `PROFILE` to the profile verbatim. It refuses arguments that a built-in profile does not take before starting a machine.
 
 ```
 PROFILE              see sortie profiles for built-ins and required environment keys.
                      shell opens a shell, the rest run a script. Or a path containing / to
                      your own script (needs a #! line), like cloud-init user data
 --name=NAME          unique session name, usable wherever a live ID is accepted
--l, --label=K=V      repeatable metadata for selection (never put secrets in labels)
+-l, --label=KEY=VALUE
+                     repeatable metadata for selection (never put secrets in labels)
 --upload=LOCAL:REMOTE
-                     copy an input file or directory before launch
+                     copy an input file or directory before launch (repeatable)
 --setup=FILE         run a local Bash script on the machine after uploads and before PROFILE
                      (repeatable, in order; failure ends the launch)
 --download=REMOTE:LOCAL
-                     wait for completion and copy results, keeping the machine by default
+                     wait for completion and copy results, keeping the machine by default (repeatable, new paths only)
 -w, --workdir=PATH   absolute working directory for a script or container
 --pull=POLICY        Docker image pull policy (always, missing, never)
 --connect-attempts=N initial SSH attempts, 1-20 (default 5)
 --restart=POLICY     no (default) or on-failure for a detached script
 --supervise          monitor one detached workload locally (Unix)
--p, --publish=L:R    forward local loopback L to remote loopback R while waiting
+-p, --publish=LOCAL:REMOTE
+                     forward a local loopback port to a remote one while waiting
+                     (repeatable, distinct local ports)
 --timeout=DUR        stop a workload after DUR, keeping the session until any --ttl
 --ttl=DUR            request safe cleanup at completion or lifetime limit
 --rm                 request safe removal after a foreground workload finishes
---dry-run            print a plan without provisioning
---replicas=N         launch 1-256 detached sessions
---parallel=N         concurrent replica launches (1-32, default 4)
---backend=NAME       agy, grok, provider, ssh (default: $SORTIE_BACKEND, else grok)
+--dry-run            preview the launch without contacting a provider
+--replicas=N         launch 1-256 sessions; more than one needs --detach
+--parallel=N         concurrent replica launches (1-32, default 4), needs --replicas
+--backend=NAME       agy, grok, provider, ssh
+                     (default: $SORTIE_BACKEND, else the config.yaml context, else grok)
 --host=[USER@]HOST[:PORT]
                      server for the ssh backend; its host key must be in ~/.ssh/known_hosts
---provider=NAME      external provider for the provider backend (default: $SORTIE_PROVIDER);
-                     runs sortie-provider-<NAME> on PATH
---provider-opt=K=V   provider option passed to provision (repeatable, provider backend only)
+                     (default: $SORTIE_HOST, else the config.yaml context)
+--provider=NAME      external provider for the provider backend; runs sortie-provider-<NAME>
+                     on PATH (default: $SORTIE_PROVIDER, else the config.yaml context)
+--provider-opt=KEY=VALUE
+                     provider option passed to provision (repeatable, provider backend only)
 --env-file=PATH      NAME=VALUE lines exported to gauntlet or a script profile; uploaded over SSH (mode 600)
 -e, --env=NAME       add NAME with its value from sortie's environment to the env file
                      (repeatable; wins over an --env-file line); NAME=VALUE is refused
@@ -242,7 +250,7 @@ sortie rm --dry-run render
 sortie logs --saved 20261212-120000
 ```
 
-`ps`, `ls` and `list` take `-a, --all` (default true), `-q, --quiet` (IDs only), repeated `-f, --filter` for backend, name, profile, label or status, `--sort` for created, name, backend or profile, and `--watch`. `batch` takes `--label` (repeatable, all must match), `--parallel`, `--dry-run` and `-y, --yes`. `compose` takes the same options with `-f, --file` in place of `--label`, plus `--template`. Options work before or after the action, except that `batch exec` needs them before it, and options specific to `compose init` or `compose watch` go after it. Use `sortie COMMAND --help` for examples.
+`ps`, `ls` and `list` take `-a, --all` (default true), `-q, --quiet` (IDs only), repeated `-f, --filter` for backend, name, profile, label or status, `--sort` for created, name, backend or profile, and `--watch`. `batch` takes `-l, --label` (repeatable, all must match), `--parallel`, `--dry-run` and `-y, --yes`. `compose` takes the same options with `-f, --file` in place of `--label`, plus `--template`, and accepts `-d, --detach` with `up`. Options work before or after the action, except that `batch exec` needs them before it, and options specific to `compose init` or `compose watch` go after it. Durations take units such as `30m`, `12h` or `7d`. Use `sortie COMMAND --help` for examples.
 
 ### Scripting
 

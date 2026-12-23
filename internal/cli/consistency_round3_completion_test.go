@@ -51,7 +51,7 @@ func TestCompletionOffersAcceptedValues(t *testing.T) {
 		{"compose init", "--", []string{"--backend", "--file", "--host", "--non-interactive", "--profile", "--service"}},
 		{"compose init", "--backend=ss", []string{"--backend=ssh"}},
 		{"compose up", "--backend=ss", nil},
-		{"compose up", "-", []string{"--dry-run", "--file", "--parallel", "--template", "--yes", "-d", "-f", "-y"}},
+		{"compose up", "-", []string{"--detach", "--dry-run", "--file", "--parallel", "--template", "-d", "-f"}},
 		{"compose ps", "-d", nil},
 		{"compose ps", "--fo", nil},
 		{"compose template", "", []string{"ls", "save"}},

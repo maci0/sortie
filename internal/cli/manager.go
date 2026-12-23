@@ -16,6 +16,7 @@ import (
 	"github.com/maci0/sortie/internal/execctx"
 	"github.com/maci0/sortie/internal/github"
 	"github.com/maci0/sortie/internal/gitrepo"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 const managerRepo = "maci0/sortie-manager"
@@ -27,6 +28,9 @@ func init() {
 func (a *App) manager(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return usageErrf("manager takes no arguments")
+	}
+	if a.json {
+		return usageErrf("manager requires text output")
 	}
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		return fmt.Errorf("sortie manager requires Linux or macOS")
@@ -42,6 +46,9 @@ func (a *App) manager(ctx context.Context, args []string) error {
 	rel, err := github.New("").LatestRelease(ctx, managerRepo)
 	if err != nil {
 		return fmt.Errorf("find latest Sortie Manager release: %w", err)
+	}
+	if !cacheReleaseTag(rel.Tag) {
+		return fmt.Errorf("invalid Sortie Manager release tag")
 	}
 	dir, err := a.managerDir(ctx, filepath.Join(cache, "manager"), rel.Tag, bun)
 	if err != nil {
@@ -85,7 +92,7 @@ func (a *App) managerDir(ctx context.Context, root, tag, bun string) (string, er
 		return "", err
 	}
 	defer os.RemoveAll(tmp)
-	fmt.Fprintf(a.Err, "Installing Sortie Manager %s\n", tag)
+	fmt.Fprintf(a.Err, "Installing Sortie Manager %s\n", textbound.SingleLine(tag))
 	args := append(gitrepo.SafeConfigArgs(), "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth=1", "--branch", tag, "https://github.com/"+managerRepo+".git", tmp)
 	clone := execctx.Command(ctx, "git", args...)
 	clone.Dir = root

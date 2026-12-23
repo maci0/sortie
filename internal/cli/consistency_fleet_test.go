@@ -47,8 +47,8 @@ func TestBatchLabelsAllMatch(t *testing.T) {
 			t.Errorf("%s: %q, %v", args, out, err)
 		}
 	}
-	wantUsage(t, a, "batch --label bad --label b=2 --dry-run rm", "--label KEY=VALUE")
-	wantUsage(t, a, "batch --label b=2 --label= --dry-run rm", "--label KEY=VALUE")
+	wantUsage(t, a, "batch --label bad --label b=2 --dry-run rm", "--label expects KEY=VALUE")
+	wantUsage(t, a, "batch --label b=2 --label= --dry-run rm", "--label expects KEY=VALUE")
 	for _, flag := range []string{"--dry-run", "-y", "--parallel=2", "--label a=1"} {
 		wantUsage(t, a, "batch --label b=2 exec "+flag+" -- uptime", "before exec")
 	}
@@ -75,7 +75,7 @@ func TestRunDryRunLocalChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	const ssh = "run --dry-run --backend ssh --host box "
-	wantUsage(t, a, ssh+"--replicas 2 bench", "replicas require -d")
+	wantUsage(t, a, ssh+"--replicas 2 bench", "--replicas needs --detach")
 	wantUsage(t, a, ssh+"--name worker bench", "occupied session name")
 	wantUsage(t, a, ssh+"-d --name worker --replicas 1 bench", "occupied session name")
 	for _, args := range []string{ssh + "gauntlet", "run --dry-run --backend grok shell"} {
@@ -176,8 +176,8 @@ func TestComposeInitOptionOrder(t *testing.T) {
 	if _, err := os.Stat("sortie.yaml"); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("init used the default path: %v", err)
 	}
-	wantUsage(t, a, "compose --yes init", "unknown flag --yes (see sortie compose init --help)")
-	wantUsage(t, a, "compose -d init", "only compose up accepts -d")
+	wantUsage(t, a, "compose --yes init", "--yes does not apply to compose init (see sortie compose init --help)")
+	wantUsage(t, a, "compose -d init", "-d belongs to compose up")
 }
 
 // No session matches, so watch stops before any connection.
@@ -193,9 +193,11 @@ func TestComposeWatchOptionOrder(t *testing.T) {
 		"compose watch -f x.yaml web . sub", "compose watch web . sub --once --file x.yaml", "compose -f x.yaml watch web . sub --once",
 		"compose watch --template saved web . sub", "compose --template saved watch web . sub",
 	} {
-		wantUsage(t, a, args, "no active sessions for Compose service web")
+		if err := a.dispatch(t.Context(), strings.Fields(args)); err == nil || err.Error() != "no active sessions for Compose service web" || errors.As(err, new(usageError)) {
+			t.Errorf("%s = %v", args, err)
+		}
 	}
-	wantUsage(t, a, "compose -f x.yaml watch --template saved web . sub", "choose --file or a valid --template")
+	wantUsage(t, a, "compose -f x.yaml watch --template saved web . sub", "--file and --template cannot be combined")
 	wantUsage(t, a, "compose watch web .", "SERVICE LOCAL REMOTE")
 }
 
@@ -204,7 +206,7 @@ func TestComposeDetachAndFollow(t *testing.T) {
 	if err := a.dispatch(t.Context(), strings.Fields("compose -d --dry-run up")); err != nil || out.String() != "web\twould run ssh bench\n" {
 		t.Errorf("compose -d up: %q, %v", out, err)
 	}
-	wantUsage(t, a, "compose -d ps", "only compose up accepts -d")
+	wantUsage(t, a, "compose -d ps", "-d belongs to compose up")
 	for _, args := range []string{"compose logs -f", "compose logs --follow", "compose --follow logs"} {
 		wantUsage(t, a, args, "sortie logs -f NAME")
 	}
@@ -234,7 +236,7 @@ func TestComposeYesShortAndRollingOptions(t *testing.T) {
 	} {
 		wantUsage(t, a, "compose "+args, "rolling-update requires a script service")
 	}
-	wantUsage(t, a, "compose --parallel 2 rolling-update web", "unknown flag --parallel")
+	wantUsage(t, a, "compose --parallel 2 rolling-update web", "--parallel does not apply to compose rolling-update")
 	// Only --yes applies: it takes the project lock, which an earlier holder keeps.
 	rolling := "services:\n  web:\n    backend: ssh\n    host: box\n    profile: bench\n    reconcile: true\n    labels: {rolling: \"true\"}\n    healthcheck: {command: \"true\"}\n"
 	if err := os.WriteFile("x.yaml", []byte(rolling), 0600); err != nil {
