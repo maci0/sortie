@@ -11,10 +11,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/maci0/sortie/internal/remote"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 func copyTestTool(t *testing.T, name string) string {
@@ -146,6 +148,58 @@ func TestCopyResumeDownload(t *testing.T) {
 	}
 	if got, err := os.ReadFile(tailLog); err != nil || string(got) != "+1" {
 		t.Fatalf("stale checkpoint retry offset = %q, %v", got, err)
+	}
+}
+
+// cancelWhenFull is cancelled at its check number n after the download in dir has all its bytes.
+type cancelWhenFull struct {
+	context.Context
+	dir string
+	n   atomic.Int64
+}
+
+func (c *cancelWhenFull) Err() error {
+	parts, _ := filepath.Glob(filepath.Join(c.dir, ".sortie-part-*"))
+	if len(parts) == 1 {
+		if info, err := os.Stat(parts[0]); err == nil && info.Size() == 16 && c.n.Add(-1) <= 0 {
+			return context.Canceled
+		}
+	}
+	return c.Context.Err()
+}
+
+// The download of a large file is worth keeping while sortie still hashes it.
+func TestCopyResumeKeepsAFullDownload(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX remote tools")
+	}
+	_, s, _ := streamCmdFixture(t)
+	src := filepath.Join(t.TempDir(), "source")
+	copyTestWrite(t, src, "0123456789abcdef", 0600)
+	for n := int64(1); ; n++ {
+		dir := t.TempDir()
+		dst := filepath.Join(dir, "download")
+		v, err := vm.Dial(t.Context(), connOf(s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := &cancelWhenFull{Context: t.Context(), dir: dir}
+		ctx.n.Store(n)
+		err = resumeCopy(ctx, v, transfer{dst, src}, true, s.ID)
+		v.Close()
+		if err == nil {
+			if n < 3 {
+				t.Fatalf("only %d checks after the last byte", n)
+			}
+			return
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		part := filepath.Join(dir, copyCheckpoint(s.ID+"\x00"+src+"\x00download"))
+		if got, err := os.ReadFile(part); err != nil || string(got) != "0123456789abcdef" {
+			t.Errorf("cancelled at check %d: checkpoint = %q, %v", n, got, err)
+		}
 	}
 }
 

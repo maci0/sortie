@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -119,14 +120,11 @@ func resumeDownload(ctx context.Context, v *vm.VM, local, p, id string) error {
 		return err
 	}
 	sum, size, err := copyHash(ctx, f)
-	if err != nil {
-		return err
+	if err = cmp.Or(err, ctx.Err()); err != nil {
+		return errors.Join(err, saveDownloadPrefix(f, checkpoint, offset))
 	}
 	if size != want.size || sum != want.sum {
 		return errors.New("download size or checksum mismatch")
-	}
-	if err := ctx.Err(); err != nil {
-		return err
 	}
 	if strings.HasSuffix(out, "\nexecutable") {
 		if err := f.Chmod(0700); err != nil {
@@ -185,7 +183,7 @@ func loadDownloadPrefix(ctx context.Context, v *vm.VM, regular, source, checkpoi
 }
 
 func saveDownloadPrefix(f *os.File, checkpoint string, previous int64) error {
-	size, err := f.Seek(0, io.SeekCurrent)
+	size, err := f.Seek(0, io.SeekEnd)
 	if err != nil || size <= previous {
 		return err
 	}
