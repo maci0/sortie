@@ -206,7 +206,7 @@ These limits end at readiness and do not limit the workload or attached session.
   -p, --publish=LOCAL:REMOTE
                        forward a local loopback port to a remote one while waiting
                        (repeatable, distinct local ports)
-  --ttl=DUR            deadline from launch, request safe removal on expiry,
+  --ttl=DUR            deadline from launch, request safe removal on completion or expiry,
                        also after an earlier --timeout
   --timeout=DUR        wait at most DUR for the workload, then request a stop
   --rm                 wait and remove after completion and successful downloads
@@ -240,7 +240,8 @@ These limits end at readiness and do not limit the workload or attached session.
   -d, --detach         start the run, print its ID and do not attach
   -i, --interactive, -t, --tty
                        accepted for docker run compatibility; a foreground run attaches a terminal
-  --keep               keep a cloud VM alive after the profile exits
+  --keep               keep a cloud VM alive after the profile exits; --timeout, --publish, --download and
+                       --restart=on-failure do the same, unless --ttl or --rm removes the session
   --message=TEXT       extra instructions for a cloud agent, carried out after it installs the
                        repository's dependencies and before the profile starts (no secrets: the
                        provider receives it in the agent's prompt)

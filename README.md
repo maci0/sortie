@@ -224,7 +224,8 @@ PROFILE              see sortie profiles for built-ins and required environment 
 -d, --detach         start the run, print its ID and do not attach
 -i, --interactive, -t, --tty
                      accepted for docker run compatibility; a foreground run attaches a terminal
---keep               keep a cloud VM alive after the profile exits
+--keep               keep a cloud VM alive after the profile exits; --timeout, --publish, --download and
+                     --restart=on-failure do the same, unless --ttl or --rm removes the session
 --message=TEXT       extra instructions for a cloud agent (no secrets: it is part of the prompt)
 --rendezvous=NAME    how a cloud VM reports its address: tailcat (default), ntfy, gitref, tailnet or boot (both Grok only); see docs/rendezvous/README.md
 -h, --help           show help
@@ -306,7 +307,7 @@ The [backend guide](docs/backend/README.md) compares prerequisites and removal b
 | [`ssh`](docs/backend/ssh.md) | your server, its host key in `~/.ssh/known_hosts`; bash, git, tmux, curl, sha256sum or shasum | host-dependent |
 | [`provider`](docs/backend/provider.md) | `sortie-provider-<NAME>` on `PATH` returning a direct TCP SSH endpoint (`provision`/`status`/`release`) | provider-dependent |
 
-Detached cloud workloads request release on exit unless launched with `--keep`; detaching alone does not preserve the VM. Shell sessions have no exit marker and require explicit removal. [Foreground cleanup and transfers](docs/fleet/README.md#transfers-and-cleanup) follow the selected options. Copy out needed files before forced removal. [Grok keepalive and conversation deletion](docs/backend/grok.md) · [Antigravity session cleanup](docs/backend/agy.md)
+A detached cloud workload requests release on exit unless launched with `--keep`, `--timeout`, `--publish` or `--restart=on-failure`; detaching alone does not preserve the VM. A kept VM stays until `sortie rm` or a `--ttl` removes the session. Shell sessions have no exit marker and require explicit removal. [Foreground cleanup and transfers](docs/fleet/README.md#transfers-and-cleanup) follow the selected options. Copy out needed files before forced removal. [Grok keepalive and conversation deletion](docs/backend/grok.md) · [Antigravity session cleanup](docs/backend/agy.md)
 
 ## Rendezvous
 
