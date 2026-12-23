@@ -390,13 +390,15 @@ func (a *App) journal(ctx context.Context, args []string) error {
 		}
 	}
 	items := []journalItem{}
+	var bad []error // reported after the operations that can be read
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		r, err := readOperation(filepath.Join(a.journalDir(), id+".json"), id)
 		if err != nil {
-			return err
+			bad = append(bad, err)
+			continue
 		}
 		if r.Phase == "" {
 			continue
@@ -407,7 +409,8 @@ func (a *App) journal(ctx context.Context, args []string) error {
 		case errors.As(err, new(session.NotFoundError)):
 			next = "inspect local history with sortie history " + id
 		case err != nil:
-			return err
+			bad = append(bad, err)
+			continue
 		case !journalMatches(r, s):
 			next = "inspect mismatched local state before taking action"
 		case unknownProvision(s, r.Phase):
@@ -419,8 +422,11 @@ func (a *App) journal(ctx context.Context, args []string) error {
 		}
 		items = append(items, journalItem{id, r.Phase, next})
 	}
+	if len(items) == 0 && len(bad) > 0 {
+		return errors.Join(bad...)
+	}
 	if a.json {
-		return a.emit(map[string]any{"items": items})
+		return errors.Join(append(bad, a.emit(map[string]any{"items": items}))...)
 	}
 	if len(items) == 0 {
 		a.note("no pending operations")
@@ -430,5 +436,5 @@ func (a *App) journal(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	return nil
+	return errors.Join(bad...)
 }

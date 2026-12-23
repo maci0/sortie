@@ -368,3 +368,24 @@ func TestRemoveAfterReleasedRollback(t *testing.T) {
 		t.Fatalf("reservation left behind: %v", err)
 	}
 }
+
+// One corrupt checkpoint must not hide the operations that still need recovery.
+func TestJournalListsPastCorruptRecord(t *testing.T) {
+	var out bytes.Buffer
+	a := &App{Store: session.Store{Dir: t.TempDir()}, Out: &out, Err: io.Discard}
+	s := &session.Session{ID: "1207-150001", Backend: "ssh", Profile: "bench"}
+	interruptedLaunch(t, a, s)
+	if err := os.WriteFile(filepath.Join(a.journalDir(), "1207-150000.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // text, then JSON
+		out.Reset()
+		if err := a.dispatch(t.Context(), []string{"journal"}); err == nil || !strings.Contains(err.Error(), "invalid operation journal for 1207-150000") {
+			t.Errorf("journal = %v, want the corrupt record named", err)
+		}
+		if !strings.Contains(out.String(), s.ID) {
+			t.Errorf("journal = %q, want %s listed", out.String(), s.ID)
+		}
+		a.json = true
+	}
+}
