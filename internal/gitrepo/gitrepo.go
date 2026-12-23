@@ -387,11 +387,16 @@ func RepoOfDir(dir string) string {
 
 // ValidBranch reports whether name is safe as a git branch argv word.
 func ValidBranch(name string) bool {
-	if name == "" || !utf8.ValidString(name) || strings.HasPrefix(name, "-") || strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") || strings.HasSuffix(name, ".lock") || strings.HasSuffix(name, ".") {
+	if name == "" || !utf8.ValidString(name) || strings.HasPrefix(name, "-") || strings.HasSuffix(name, ".") {
 		return false
 	}
-	if strings.Contains(name, "..") || strings.Contains(name, "//") || strings.Contains(name, "@{") || name == "@" {
+	if strings.Contains(name, "..") || strings.Contains(name, "@{") || name == "@" {
 		return false
+	}
+	for part := range strings.SplitSeq(name, "/") {
+		if part == "" || part[0] == '.' || strings.HasSuffix(part, ".lock") {
+			return false
+		}
 	}
 	// textbound.HasControl refuses C1 controls and invisible format runes
 	// (variation selectors pass: emoji branches carry U+FE0F); invalid UTF-8,
