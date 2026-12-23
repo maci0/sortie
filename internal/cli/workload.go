@@ -247,7 +247,7 @@ func (a *App) finishRun(ctx context.Context, s *session.Session, f runFlags) err
 	if forward != nil && wait.Err() == context.Canceled && ctx.Err() == nil {
 		return fmt.Errorf("port forwarding stopped, kept session %s: %w", s.ID, <-forward)
 	}
-	if errors.Is(wait.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+	if f.timeout != 0 && errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		stopErr := a.control(ctx, s, "stop")
 		kept := "retained for recovery"
 		// Uncollected downloads exist only on the machine, so they outlive the TTL.

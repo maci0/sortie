@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/maci0/sortie/internal/session"
 )
@@ -65,4 +66,16 @@ func TestNewDeployKeyDistinct(t *testing.T) {
 	if ua == ub || ua == "" {
 		t.Errorf("deploy keys collide or are empty: %q %q", ua, ub)
 	}
+}
+
+// asleep returns at as time.Now reads it once the computer has slept for d: the wall clock went on and the
+// monotonic reading did not. Time.Add moves both, which hides a comparison by the reading that stood still.
+func asleep(t *testing.T, at time.Time, d time.Duration) time.Time {
+	t.Helper()
+	after := at
+	(*struct{ wall uint64 })(unsafe.Pointer(&after)).wall += uint64(d/time.Second) << 30
+	if after.Sub(at) != 0 || after.Round(0).Sub(at.Round(0)) != d {
+		t.Fatal("package time stores its readings in another way now")
+	}
+	return after
 }

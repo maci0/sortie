@@ -21,9 +21,8 @@ func (a *App) preflightFleet(ctx context.Context, jobs []job, dry bool) error {
 	if !dry {
 		all, err := a.Store.List()
 		if err != nil {
-			// A record List cannot read may hold a wanted name. Unnamed launches only need a usable store.
-			_, dirErr := os.ReadDir(a.Store.Dir)
-			if dirErr != nil || slices.ContainsFunc(jobs, func(j job) bool { return j.run.name != "" }) {
+			// SaveNew ignores the name of a record it cannot read. A launch only needs a usable store.
+			if _, dirErr := os.ReadDir(a.Store.Dir); dirErr != nil {
 				return err
 			}
 			a.writeErrLocked(unreadable(err) + "\n")
@@ -61,13 +60,15 @@ func (a *App) preflightFleet(ctx context.Context, jobs []job, dry bool) error {
 		if f.backend == "ssh" {
 			uploads = sshUploads[b]
 		}
+		others := len(uploads)
 		for _, t := range f.uploads {
 			p, err := fleetRemotePath(t.remote)
 			if err != nil {
 				return fmt.Errorf("%supload: %w", target, err)
 			}
-			for _, prev := range uploads {
-				if p == prev || strings.HasPrefix(p, prev+"/") || strings.HasPrefix(prev, p+"/") {
+			for k, prev := range uploads {
+				// A launch uploads in order, so a later path can be inside an earlier one of its own.
+				if p == prev || strings.HasPrefix(prev, p+"/") || k < others && strings.HasPrefix(p, prev+"/") {
 					return usageErrf("%soverlapping upload destinations", target)
 				}
 			}

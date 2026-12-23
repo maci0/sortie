@@ -52,7 +52,8 @@ func (a *App) schedule(ctx context.Context, s *session.Session, f runFlags) erro
 		}
 	}
 	if f.ttl > 0 {
-		p.Deadline, _ = ctx.Deadline()
+		deadline, _ := ctx.Deadline()
+		p.Deadline = deadline.Round(0) // compared by the wall clock: timers can stand still during a launch
 		p.Remove = true
 	}
 	if t := time.Now().Add(f.timeout); f.timeout > 0 && (p.Deadline.IsZero() || t.Before(p.Deadline)) {
