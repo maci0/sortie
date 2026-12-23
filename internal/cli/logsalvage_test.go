@@ -178,3 +178,30 @@ func TestRecoverWithoutMachineLog(t *testing.T) {
 		t.Errorf("recover = %v, output %q, want an error", err, f.out)
 	}
 }
+
+// A log over the cap must not keep the session: rm saves its end, where the result is, and says so.
+func TestRemoveSavesEndOfOversizedLog(t *testing.T) {
+	old := maxLogBytes
+	maxLogBytes = 16
+	defer func() { maxLogBytes = old }()
+	for _, args := range [][]string{{"rm"}, {"rm", "--force"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			f := newFixture(t)
+			if err := f.run("pull", f.s.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(f.remoteD, "run.log"), []byte("started\n"+strings.Repeat("step\n", 20)+"all tests passed"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.run(append(args, f.s.ID)...); err != nil {
+				t.Fatalf("%v with an oversized log: %v", args, err)
+			}
+			if b, err := os.ReadFile(filepath.Join(f.app.Store.Dir, "logs", f.s.ID+".log")); err != nil || string(b) != "all tests passed" {
+				t.Errorf("saved log = %q, %v; want its last 16 bytes", b, err)
+			}
+			if !strings.Contains(f.err.String(), "only its last") {
+				t.Errorf("stderr %q does not say that the log was cut", f.err)
+			}
+		})
+	}
+}

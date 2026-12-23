@@ -59,9 +59,6 @@ const (
 	// streamed to a temp file, so a compromised or runaway machine cannot fill the
 	// local disk. Raise only if a run's new commits could legitimately exceed it.
 	maxBundleBytes = 2 << 30
-	// maxLogBytes caps the run log rm salvages (`cat run.log`; human-read text),
-	// so a runaway remote cannot fill the local disk. Raise as for maxBundleBytes.
-	maxLogBytes = 256 << 20
 	// maxDrainCheckLines bounds the remote git-log lines rm's work check buffers.
 	// OutputCtx caps bytes (32 MiB), but each line becomes a local batch-check entry
 	// and a line of .dropped evidence, so a runaway history would bloat one rm's
@@ -69,6 +66,10 @@ const (
 	// (the --force evidence path), never passing a truncated list as complete.
 	maxDrainCheckLines = 4096
 )
+
+// maxLogBytes caps the run log rm and recover save, so a runaway remote cannot fill the local disk.
+// A var for tests.
+var maxLogBytes = 256 << 20
 
 // connOf projects a session onto the dial fields vm needs. vm does not import
 // session, so every cli dial goes through here.
@@ -1995,7 +1996,7 @@ var errLogUnchanged = errors.New("log transfer failed; saved log unchanged")
 // saveRunLog transfers the machine log to a temp fsynced beside logPath, then
 // renames it over logPath and fsyncs the dir. A failed or empty transfer never
 // truncates a saved log: the temp publishes only after a complete transfer. A
-// missing machine log with no prior copy publishes nothing.
+// missing machine log with no prior copy publishes nothing. Of a log over maxLogBytes it saves the end.
 func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, s *session.Session) error {
 	// Sweep this ID's temps (up to maxLogBytes each) a SIGKILLed rm never removed
 	// (here or in writeDroppedWorkAt). Only this ID's prefix, so a concurrent rm of
@@ -2012,9 +2013,10 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 		cerr := tmp.Close()
 		return fmt.Errorf("%w: chmod: %w", errLogUnchanged, errors.Join(err, cerr))
 	}
-	logW := textbound.NewBoundedWriter(tmp, maxLogBytes)
+	logW := textbound.NewBoundedWriter(tmp, int64(maxLogBytes))
 	log := remote.Path(sessionDirPath(s) + "/run.log")
-	rerr := v.RunCtx(ctx, "if [ -e "+log+" ] || [ -L "+log+" ]; then cat "+log+"; fi", nil, logW, nil)
+	// Refusing a longer log would keep the machine: no removal without --force could ever finish.
+	rerr := v.RunCtx(ctx, fmt.Sprintf("if [ -e %[1]s ] || [ -L %[1]s ]; then tail -c %[2]d %[1]s; fi", log, maxLogBytes), nil, logW, nil)
 	if rerr == nil {
 		rerr = logW.Err()
 	}
@@ -2042,7 +2044,11 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 	if err := textbound.SyncDir(logDir); err != nil {
 		return fmt.Errorf("sync log dir %s: %w", textbound.DisplayPath(logDir), textbound.RedactFSErr(err))
 	}
-	fmt.Fprintf(a.Err, "==> log saved to %s\n", textbound.DisplayPath(logPath))
+	cut := ""
+	if st.Size() == int64(maxLogBytes) {
+		cut = fmt.Sprintf(" (only its last %d MiB)", maxLogBytes>>20)
+	}
+	fmt.Fprintf(a.Err, "==> log saved to %s%s\n", textbound.DisplayPath(logPath), cut)
 	return nil
 }
 
