@@ -94,6 +94,7 @@ Disasters:
   mismatch, trailing data). `List` skips corrupt files and names them
   in its error instead of blocking every session: `ls` warns and lists
   the survivors and `Resolve` by repo still reaches a good session.
+  `prune` handles the survivors, keeps the named file and exits 1.
   `rm --all` fails closed on the named error (a sweep claiming
   "every session" must not silently leave one behind), and so does a
   command without an ID outside a repo (the good session is not known

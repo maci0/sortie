@@ -1514,8 +1514,12 @@ func probeStore(ctx context.Context, sessions []*session.Session) (stopped []boo
 // can confirm terminal state is eligible.
 func (a *App) prune(ctx context.Context, dry bool) error {
 	sessions, err := a.Store.List()
+	var errs []error
 	if err != nil {
-		return err
+		if len(sessions) == 0 {
+			return err
+		}
+		errs = append(errs, err) // names the records it cannot read, which are kept
 	}
 	stopped, probeErrs := probeStore(ctx, sessions)
 	for i, s := range sessions {
@@ -1532,7 +1536,6 @@ func (a *App) prune(ctx context.Context, dry bool) error {
 	}
 	if dry {
 		ids := []string{}
-		var errs []error
 		for i, s := range sessions {
 			if probeErrs[i] != nil {
 				errs = append(errs, fmt.Errorf("session %s: %w", s.ID, probeErrs[i]))
@@ -1549,7 +1552,6 @@ func (a *App) prune(ctx context.Context, dry bool) error {
 		return errors.Join(append(errs, a.removalPlan(ids))...)
 	}
 	removed := []string{}
-	var errs []error
 	gh := ghLazy{app: a}
 	keys := &keySweep{}
 	for i, s := range sessions {
