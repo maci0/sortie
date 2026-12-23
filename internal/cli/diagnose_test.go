@@ -129,6 +129,49 @@ func TestDiagnoseOmitsScriptName(t *testing.T) {
 	}
 }
 
+// Session records store ntfy as "", like a backend that uses no rendezvous. The bundle tells them apart.
+func TestDiagnoseNamesRendezvous(t *testing.T) {
+	temp := t.TempDir()
+	t.Setenv("TMPDIR", temp)
+	t.Setenv("TMP", temp)
+	t.Setenv("TEMP", temp)
+	for _, tt := range []struct{ backend, flag, want string }{
+		{"grok", "", "tailcat"},
+		{"grok", "ntfy", "ntfy"},
+		{"grok", "boot", "boot"},
+		{"agy", "ntfy", "ntfy"},
+		{"ssh", "", ""},
+		{"provider", "", ""},
+	} {
+		var out bytes.Buffer
+		a := &App{Out: &out, Err: io.Discard, Store: session.Store{Dir: t.TempDir()}}
+		s := &session.Session{ID: "0101-010100", Backend: tt.backend, Profile: "shell", Rendezvous: recordedRendezvous(tt.flag, tt.backend == "grok" || tt.backend == "agy")}
+		switch tt.backend {
+		case "ssh":
+			s.Transport, s.Addr = "ssh", "private.example:22"
+		case "provider":
+			s.Provider = "lab"
+		}
+		if err := a.Store.SaveNew(s); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.dispatch(t.Context(), []string{"diagnose", s.ID}); err != nil {
+			t.Fatal(err)
+		}
+		payload, err := os.ReadFile(strings.TrimSpace(out.String()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var bundle diagnosticBundle
+		if err := json.Unmarshal(payload, &bundle); err != nil {
+			t.Fatal(err)
+		}
+		if bundle.Rendezvous != tt.want {
+			t.Errorf("%s with --rendezvous=%q: bundle says %q, want %q", tt.backend, tt.flag, bundle.Rendezvous, tt.want)
+		}
+	}
+}
+
 type diagnoseBrokenOutput struct{}
 
 func (diagnoseBrokenOutput) Write([]byte) (int, error) {
