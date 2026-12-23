@@ -51,12 +51,19 @@ func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 // hooksPath/attributesFile use os.DevNull (NUL on Windows): a literal
 // /dev/null is relative on Windows, where a crafted repo could plant a
 // dev/null hooks dir.
-var safeGitConfig = []string{
+var safeGitConfig = append(append([]string{}, repoPins...), userPins...)
+
+// userPins also turn off the user's own setting. gitCmd leaves them out once
+// driverOverrides has read the config: it adds the pin if the repo sets the key.
+var userPins = []string{
+	"-c", "credential.helper=",
+}
+
+var repoPins = []string{
 	"-c", "core.fsmonitor=false",
 	"-c", "core.pager=cat",
 	"-c", "core.hooksPath=" + os.DevNull,
 	"-c", "core.sshCommand=ssh -oBatchMode=yes",
-	"-c", "credential.helper=",
 	"-c", "core.askPass=",
 	"-c", "protocol.allow=user",
 	"-c", "protocol.ext.allow=never",
@@ -93,7 +100,10 @@ const fetchLocal = "GIT_ALLOW_PROTOCOL=file"
 // server's cookies over http.cookieFile, which may be a shell startup file, so
 // a repo that names one gets no saved cookies. It sends the user's ~/.netrc
 // login for a host to the proxy or address the repo names, so such a repo gets
-// fetchLocal.
+// fetchLocal. A fetch from a private promisor remote needs the user's own
+// credential helper and core.sshCommand. The helper stays off for a repo that
+// names one, lets a URL forge the request to it or changes how git checks the
+// server's certificate.
 // Names come from the repo's config --list under the static prefix
 // (which executes nothing). Git takes any name without a newline or NUL, so
 // none is skipped. A name containing "=" (filter.a=b.clean,
@@ -118,6 +128,7 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 	}
 	seen := map[string]bool{}
 	rerouted := false
+	userSSH := ""
 	addKey := func(key, val string) {
 		if seen[key] {
 			return
@@ -166,14 +177,17 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 	fields := strings.Split(out, "\x00")
 	for i := 0; i+1 < len(fields); i += 2 {
 		scope, keyField := fields[i], fields[i+1]
-		if scope != "local" && scope != "worktree" {
-			continue
-		}
 		// The key ends at the first newline.
 		key, value, ok := strings.Cut(keyField, "\n")
 		if !ok {
 			// Valueless key: still a configured driver, so neutralize it.
 			key = keyField
+		}
+		if scope != "local" && scope != "worktree" {
+			if (scope == "system" || scope == "global") && asciiFoldEq(key, "CORE.SSHCOMMAND") {
+				userSSH = value
+			}
+			continue
 		}
 		pinLFS(key)
 		// Git LFS before 3.8.1 reads the plain key=value listing by line and
@@ -201,6 +215,15 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 				addKey(key[:len(key)-len(last)]+"savecookies", "false")
 			case "proxy", "curloptresolve":
 				rerouted = rerouted || value != ""
+			case "sslverify", "sslcainfo", "sslcapath":
+				addKey("credential.helper", "")
+			}
+			continue
+		}
+		if asciiFoldEq(parts[0], "CREDENTIAL") { // credential.<key> or credential.<url>.<key>
+			switch strings.ToLower(parts[len(parts)-1]) {
+			case "helper", "protectprotocol":
+				addKey("credential.helper", "")
 			}
 			continue
 		}
@@ -262,6 +285,9 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 	}
 	if rerouted {
 		envPins = append(envPins, fetchLocal)
+	}
+	if userSSH != "" {
+		overrides = append(overrides, "-c", "core.sshCommand="+userSSH+" -oBatchMode=yes")
 	}
 	return overrides, envPins, nil
 }
@@ -337,8 +363,10 @@ func gitCmd(ctx context.Context, limit time.Duration, stdin io.Reader, args ...s
 	// Driver-free subcommands skip driverOverrides' extra `git config
 	// --list` process (three of a launch's CheckCtx calls are driver-free).
 	sub := gitSubcommand(args)
+	pins := safeGitConfig
 	var overrides, envPins []string
 	if !driverFreeSubcommand(sub) {
+		pins = repoPins
 		var err error
 		if overrides, envPins, err = driverOverrides(ctx, args); err != nil {
 			return "", fmt.Errorf("git %s: %w", textbound.SingleLine(sub), err)
@@ -347,9 +375,10 @@ func gitCmd(ctx context.Context, limit time.Duration, stdin io.Reader, args ...s
 	if sub != "fetch" { // the others need only what every partial clone has
 		envPins = append(envPins, noFetch...)
 	}
-	c := execctx.Command(ctx, "git", append(append(append([]string{}, safeGitConfig...), overrides...), args...)...)
+	c := execctx.Command(ctx, "git", append(append(append([]string{}, pins...), overrides...), args...)...)
 	c.Stdin, c.Stdout, c.Stderr = stdin, outW, errW
-	c.Env = append(sanitizedGitEnv(), envPins...)
+	// git runs in a process group of its own, which stops when it reads an answer from the terminal.
+	c.Env = append(append(sanitizedGitEnv(), envPins...), "GIT_TERMINAL_PROMPT=0")
 	// Never echo argv ("-C <repo>", refspecs): the repo path names the user
 	// (as in ls/doctor, no free-form values in shareable errors). Show only
 	// the subcommand; the stderr snippet has $HOME redacted.

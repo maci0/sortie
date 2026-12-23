@@ -21,6 +21,8 @@ import (
 // containing "=" (filter.a=b.clean), which a -c key cannot express (git
 // splits at the first "=") and which pin through the GIT_CONFIG env tier.
 func FuzzDriverOverrides(f *testing.F) {
+	f.Setenv("GIT_CONFIG_GLOBAL", os.DevNull) // the user's own core.sshCommand is an override too
+	f.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	for _, c := range [][]string{
 		{"filter.EvilDrv.clean", "evil-cmd"},
 		{"filter.evil.smudge", "evil-cmd"},
@@ -46,6 +48,10 @@ func FuzzDriverOverrides(f *testing.F) {
 		{"alias.remote-Evil.command", "!evil-cmd"},
 		{"http.cookieFile", "/evil"},
 		{"http.https://h/a=b.saveCookies", "true"},
+		{"http.https://h/a=b.sslVerify", "false"},
+		{"credential.https://h/a=b.helper", "evil-cmd"},
+		{"credential.protectProtocol", "false"},
+		{"credential.username", "me"},
 		{"filter.evil.required", "true"},
 		{"filter.evil.clean", ""},
 		{"core.fsmonitor", "evil-cmd"},
@@ -140,6 +146,11 @@ func FuzzDriverOverrides(f *testing.F) {
 				want[strings.TrimSuffix(k, last)+"savecookies=false"] = "false"
 				continue
 			}
+			if last := parts[len(parts)-1]; parts[0] == "http" && (last == "sslverify" || last == "sslcainfo" || last == "sslcapath") ||
+				parts[0] == "credential" && (last == "helper" || last == "protectprotocol") {
+				want["credential.helper="] = ""
+				continue
+			}
 			if len(parts) < 3 {
 				continue
 			}
@@ -177,12 +188,12 @@ func FuzzDriverOverrides(f *testing.F) {
 				t.Fatalf("driverOverrides(%q=%q) emitted unsafe override %q", key, val, kv)
 			}
 			got[kv] = kv
-			// Every emitted override must parse as family.name.suffix=value, alias.name=, http.name=value or lfs.storage=.
+			// Every emitted override must parse as family.name.suffix=value, alias.name=, http.name=value, lfs.storage= or credential.helper=.
 			k, _, ok := strings.Cut(kv, "=")
 			if !ok {
 				t.Fatalf("driverOverrides(%q=%q) emitted %q without =", key, val, kv)
 			}
-			if strings.Count(k, ".") < 2 && !strings.HasPrefix(k, "alias.") && !strings.HasPrefix(k, "http.") && k != "lfs.storage" {
+			if strings.Count(k, ".") < 2 && !strings.HasPrefix(k, "alias.") && !strings.HasPrefix(k, "http.") && k != "lfs.storage" && k != "credential.helper" {
 				t.Fatalf("driverOverrides(%q=%q) emitted malformed key %q", key, val, kv)
 			}
 		}

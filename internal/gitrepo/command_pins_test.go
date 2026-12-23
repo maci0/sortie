@@ -411,6 +411,103 @@ done
 	}
 }
 
+// pull into a partial clone of a private repository logs in the way the user's own git does. The repo must
+// not name the helper, change what the helper is asked or turn off the check of the server's certificate.
+func TestPartialCloneUsesOwnLogin(t *testing.T) {
+	execPath, err := exec.Command("git", "--exec-path").Output()
+	if err != nil {
+		t.Skip("git not on PATH")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the helpers are shell scripts")
+	}
+	backend := filepath.Join(strings.TrimSpace(string(execPath)), "git-http-backend")
+	if _, err := os.Stat(backend); err != nil {
+		t.Skip("git has no http-backend")
+	}
+	for _, k := range []string{"GIT_SSH_COMMAND", "GIT_SSH", "GIT_ASKPASS", "SSH_ASKPASS"} {
+		t.Setenv(k, "")
+		if err := os.Unsetenv(k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("no_proxy", "127.0.0.1")
+	tools := t.TempDir()
+	tool := func(name, body string) string {
+		path := filepath.Join(tools, name)
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	// A git that may ask on the terminal would stop there: it runs in a background process group.
+	helper := tool("helper", `[ "$1" != get ] || [ "$GIT_TERMINAL_PROMPT" != 0 ] || printf 'username=me\npassword=s3cret\n'`+"\n")
+	ssh := tool("ssh", `for arg; do
+  case $arg in
+    -G) exit 0 ;;
+    -oBatchMode=yes) batch=1 ;;
+  esac
+done
+[ -n "$batch" ] && eval "$arg"
+`)
+	for _, tc := range []struct {
+		name, scheme, global, value, repo, planted string
+		ok                                         bool
+	}{
+		{"own helper", "http", "credential.helper", helper, "", "", true},
+		{"own helper beside the repo's user name", "http", "credential.helper", helper, "credential.username", "me", true},
+		{"repo's helper", "http", "credential.helper", helper, "credential.helper", "", false},
+		{"repo's helper for a URL", "http", "credential.helper", helper, "credential.http://127.0.0.1.helper", "", false},
+		{"repo lets a URL forge the request", "http", "credential.helper", helper, "credential.protectProtocol", "false", false},
+		{"repo skips the certificate check", "http", "credential.helper", helper, "http.sslVerify", "false", false},
+		{"own ssh command", "ssh", "core.sshCommand", ssh, "", "", true},
+		{"own ssh command beside the repo's", "ssh", "core.sshCommand", ssh, "core.sshCommand", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			globalConfig(t)
+			dir, script, sentinel := commandRepo(t)
+			bundle := filepath.Join(t.TempDir(), "b.bundle")
+			partialClone(t, dir, thinBundle(t, dir, bundle))
+			origin := gitRun(t, dir, "config", "remote.origin.url")
+			git := &cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + origin, "GIT_HTTP_EXPORT_ALL=1"}}
+			var login atomic.Bool
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if user, password, _ := r.BasicAuth(); user != "me" || password != "s3cret" {
+					w.Header().Set("WWW-Authenticate", `Basic realm="x"`)
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				login.Store(true)
+				git.ServeHTTP(w, r)
+			}))
+			defer srv.Close()
+			url := srv.URL
+			if tc.scheme == "ssh" {
+				url = "ssh://git.example.test" + origin
+			}
+			gitIn(t, dir, "config", "remote.origin.url", url)
+			gitIn(t, dir, "config", "--global", tc.global, tc.value)
+			if tc.repo != "" {
+				planted := tc.planted
+				if planted == "" {
+					planted = script
+				}
+				gitIn(t, dir, "config", tc.repo, planted)
+			}
+			_, err := GitCtx(t.Context(), "-C", dir, "fetch", "-q", bundle, "+refs/heads/*:refs/remotes/pulled/*")
+			if tc.ok != (err == nil) {
+				t.Errorf("fetch = %v, want success %v", err, tc.ok)
+			}
+			if !tc.ok && login.Load() {
+				t.Error("the user's login was sent")
+			}
+			if _, err := os.Stat(sentinel); err == nil {
+				t.Error("ran a command named by the repo's config")
+			}
+		})
+	}
+}
+
 // git sends the user's ~/.netrc login for a host to the proxy that the repo's config names, so a
 // missing object must not start a fetch through it.
 func TestRepoProxyGetsNoLogin(t *testing.T) {
