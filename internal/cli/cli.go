@@ -389,7 +389,9 @@ type App struct {
 	writeMu sync.Mutex
 	// declined holds the agents resumeAgent has reported as declined.
 	declined sync.Map
-	Store    session.Store
+	// keys is what the parallel removals of one runFleet share; nil gives each rm its own.
+	keys  *keySweep
+	Store session.Store
 	// storeFromEnv marks Store as session.DefaultStore() (production Main): only
 	// then does a relative XDG_STATE_HOME fail commands. An injected Store (tests,
 	// simulators) is the chosen location.

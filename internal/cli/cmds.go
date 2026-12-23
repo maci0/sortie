@@ -1384,7 +1384,7 @@ func (a *App) remove(ctx context.Context, args []string) error {
 		return errors.Join(append(errs, a.removalPlan(append(plan, agents...)))...)
 	}
 	gh := ghLazy{app: a}
-	keys := &keySweep{}
+	keys := cmp.Or(a.keys, &keySweep{})
 	removed := []string{}
 	done := func(id string) {
 		removed = append(removed, id)
@@ -1681,29 +1681,32 @@ func (a *App) recordUnverifiedDrop(s *session.Session, reason, notice string) er
 // sessions doomed before the listing are swept, so one snapshot per repo stays
 // correct; a key deleted out from under it 404s, which DeleteDeployKey counts as
 // deleted. A failure also holds for the command: it comes after the client's own
-// retries, minutes under a rate limit.
+// retries, minutes under a rate limit. Parallel removals share one keySweep.
 type keySweep struct {
-	repos map[string]keyListing
+	repos sync.Map // repo -> *keyListing
 }
 
 type keyListing struct {
+	turn    chan struct{} // of one, held while listing or reading
+	listed  bool
 	byTitle map[string][]int64 // NFC title -> ids
 	err     error
 }
 
-// titleIDs returns the ids titled title in repo, listing repo on first use. An interrupted listing says
-// nothing about repo and is not kept.
+// titleIDs returns the ids titled title in repo, listing repo on first use or waiting for the removal that
+// does. An interrupted listing says nothing about repo and is not kept.
 func (k *keySweep) titleIDs(ctx context.Context, gh *github.Client, repo, title string) ([]int64, error) {
-	l, ok := k.repos[repo]
-	if !ok {
+	v, _ := k.repos.LoadOrStore(repo, &keyListing{turn: make(chan struct{}, 1)})
+	l := v.(*keyListing)
+	select {
+	case l.turn <- struct{}{}:
+		defer func() { <-l.turn }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if !l.listed {
 		l.byTitle, l.err = gh.DeployKeyIDsByTitle(ctx, repo)
-		if l.err != nil && ctx.Err() != nil {
-			return nil, l.err
-		}
-		if k.repos == nil {
-			k.repos = map[string]keyListing{}
-		}
-		k.repos[repo] = l
+		l.listed = l.err == nil || ctx.Err() == nil
 	}
 	return l.byTitle[title], l.err
 }
