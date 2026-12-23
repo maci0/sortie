@@ -124,9 +124,11 @@ func (a *App) composeRolling(ctx context.Context, args []string) error {
 	return a.fleetResults(ctx, results, false, "")
 }
 
+const rollingPrefix = "rolling-"
+
 func rollingJob(j job, predecessor string) job {
 	key := replacement(j, &session.Session{ID: predecessor}).run.name
-	j.run.name = "rolling-" + strings.TrimPrefix(key, "replacement-")
+	j.run.name = rollingPrefix + strings.TrimPrefix(key, "replacement-")
 	return j
 }
 

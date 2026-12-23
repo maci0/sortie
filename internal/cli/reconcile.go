@@ -390,7 +390,8 @@ func (a *App) reconcilePass(ctx context.Context, cfg composeSpec, st fleetState,
 		if replacing {
 			historical := 0
 			for _, s := range all {
-				if composeMember(w.job, s) && slices.ContainsFunc(s.Labels, func(l string) bool { return strings.HasPrefix(l, "compose-replaces=") }) {
+				// A rolling update is not an automatic attempt.
+				if composeMember(w.job, s) && !strings.HasPrefix(s.Name, rollingPrefix) && slices.ContainsFunc(s.Labels, func(l string) bool { return strings.HasPrefix(l, "compose-replaces=") }) {
 					historical++
 				}
 			}

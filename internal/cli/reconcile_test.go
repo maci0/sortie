@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -126,5 +127,27 @@ func TestReplacementRetiresOlderGenerations(t *testing.T) {
 	}
 	if head, ambiguous := reconcileHead(j, saved.current(all)); ambiguous || head == nil || head.ID != next.ID {
 		t.Fatalf("current worker after removing its predecessor: %+v, conflicting = %v", head, ambiguous)
+	}
+}
+
+func TestRollingUpdateLeavesReplacementBudget(t *testing.T) {
+	a, cfg, j, chain, out := chainFixture(t, 1)
+	one := 1
+	cfg.Pools = map[string]poolPolicy{"worker": {MaxReplacements: &one}}
+	rolled := *chain[0]
+	r := rollingJob(j, chain[0].ID)
+	rolled.ID, rolled.Name, rolled.Labels = "20261223-100009", r.run.name, append(slices.Clone(r.run.labels), "compose-replaces="+chain[0].ID)
+	if err := a.Store.SaveNew(&rolled); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Store.Remove(chain[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.streamCmd(t.Context(), &rolled, "mkdir -p "+qSessionDir(&rolled)+" && echo 7 > "+qSessionDir(&rolled)+"/exit-code"); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := a.reconcilePass(t.Context(), cfg, newFleetState(), []job{j}, 1, true); err != nil || !strings.Contains(out.String(), "replace with") {
+		t.Fatalf("rolled worker with an unused budget: %v, %s", err, out)
 	}
 }
