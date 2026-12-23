@@ -50,6 +50,19 @@ func TestProviderNoisyStderr(t *testing.T) {
 	}
 }
 
+// Programs on Windows end their lines with CR LF.
+func TestProviderStderrCRLF(t *testing.T) {
+	var log strings.Builder
+	err := fakeProvider(t, `printf 'ordering\r\n\r\nquota exhausted\r\n' >&2; exit 1`+"\n").
+		Provision(t.Context(), &session.Session{ID: "1207-150000"}, Env{Log: &log})
+	if err == nil || !strings.Contains(err.Error(), "quota exhausted (exit status 1)") {
+		t.Errorf("err = %q, want the last stderr line", err)
+	}
+	if want := "==> fake: ordering\n==> fake: quota exhausted\n"; log.String() != want {
+		t.Errorf("log = %q, want %q", log.String(), want)
+	}
+}
+
 // A VM or tunnel left running keeps the pipes open after the provider exits.
 func TestProviderBackgroundChild(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)

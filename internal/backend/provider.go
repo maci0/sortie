@@ -411,7 +411,8 @@ type providerStderr struct {
 }
 
 func (e *providerStderr) add(line string) error {
-	clean := strings.TrimSpace(textbound.SingleLine(textbound.RedactHome(line)))
+	line = strings.TrimSpace(line) // a CR LF end too: SingleLine would show the CR as U+FFFD
+	clean := textbound.SingleLine(textbound.RedactHome(line))
 	if clean == "" {
 		return nil
 	}
