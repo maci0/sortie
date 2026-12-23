@@ -72,9 +72,9 @@ else
   (
     set -- "$D/bin/gauntlet" "${ARGS[@]}" "${extra[@]}" "${log[@]}"
     if [ -r "$D/env" ]; then
-      while IFS= read -r line || [ -n "$line" ]; do
-        case $line in "" | "#"*) continue ;; *) ;; esac
-        export "${line%%=*}=${line#*=}"
+      while IFS= read -r _sortie_env || [ -n "$_sortie_env" ]; do
+        case $_sortie_env in "" | "#"*) continue ;; *) ;; esac
+        export "${_sortie_env%%=*}=${_sortie_env#*=}"
       done < "$D/env"
     fi
     exec "$@"
@@ -82,6 +82,8 @@ else
   code=$?
   ended="gauntlet exited with $code"
 fi
+# Another Ctrl-C would kill the commands below and lose the status.
+trap '' INT
 # exit-code is how `wait` learns the result: a failed write is loud (the run
 # counts as not-exited), never a silent missing file `wait` reports as "gone".
 # Temp + rename publishes it whole or not at all (a torn > write would read
@@ -106,6 +108,7 @@ if [ -n "$CLOUD" ] && [ -z "$KEEP" ]; then
   fi
   echo "VM release requested. The agent ends its turn at its next check and the provider recycles the VM after that."
 fi
+trap - INT # or the shell and everything started in it would ignore Ctrl-C
 # Keep the pane open in a shell: $SHELL (the user's login shell) when
 # executable, else $BASH (the running bash's absolute path). Not $0: that is
 # this script, which would hit its one-shot guard and close the pane. Not a

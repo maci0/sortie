@@ -130,6 +130,30 @@ func TestInterruptedMarkerSyncReleases(t *testing.T) {
 	}
 }
 
+// Ctrl-C pressed again while the script writes the exit status to disk must not lose it.
+func TestRepeatedInterruptKeepsStatus(t *testing.T) {
+	machineOnly(t)
+	for name, argv := range map[string][]string{"gauntlet": {"run.sh"}, "profile": {"launch.sh", "run"}} {
+		t.Run(name, func(t *testing.T) {
+			const workload = "#!/bin/sh\n: > \"$HOME/ended\"\nexit 130\n"
+			vars := Vars{ID: "id1", Dir: "~/.sortie/id1", Workdir: "~/work", Cloud: true, Release: "~/.sortie-release"}
+			home, d := sessionHome(t, vars, workload, map[string][]byte{
+				".sortie/id1/launch.sh":     Launch(),
+				".sortie/id1/profile":       []byte(workload),
+				".sortie/id1/toolchains.sh": []byte("exit 0\n"),
+				// Every sync after the workload gets a Ctrl-C.
+				"stub/sync":  []byte("#!/bin/bash\n[ -e \"$HOME/ended\" ] || exit 0\n: > \"$HOME/up\"\nuntil [ -e \"$HOME/signalled\" ]; do sleep 0.05; done\nkill -INT 0\n"),
+				"stub/shell": []byte("#!/bin/sh\n"),
+			})
+			out := interruptScript(t, home, append([]string{filepath.Join(d, argv[0])}, argv[1:]...)...)
+			assertInterrupted(t, home, d, out)
+			if !strings.Contains(out, "VM release requested") {
+				t.Errorf("the release request was cut short: %q", out)
+			}
+		})
+	}
+}
+
 // interruptScript runs a session script in its own process group, signals the group as Ctrl-C does once
 // the script's child has created ~/up, creates ~/signalled and returns the output after the script ends.
 // Commands in ~/stub come first on PATH, and ~/stub/shell is the login shell the script ends in.
