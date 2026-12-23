@@ -1,9 +1,11 @@
 package vm
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -67,7 +69,7 @@ func TestAgentSignsAfterIdling(t *testing.T) {
 	}
 	useAgent(t, func(c net.Conn) { _ = agent.ServeAgent(keys, c) })
 	setVar(t, &agentTimeout, 100*time.Millisecond)
-	am, done, err := authFor(transportSSH)
+	am, done, err := authFor(t.Context(), transportSSH)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,5 +134,26 @@ func TestAgentRefusalIsNotRetried(t *testing.T) {
 	}
 	if n := asked.Load(); n != 1 {
 		t.Errorf("asked %d times, want 1", n)
+	}
+}
+
+// An agent that accepts but never answers must not outlast ctx.
+func TestDialCancelsHungAgent(t *testing.T) {
+	_, s := setup(t)
+	useAgent(t, func(c net.Conn) { _, _ = io.Copy(io.Discard, c) })
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := Probe(ctx, s)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Probe = %v, want the deadline", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Probe waited for the agent")
 	}
 }

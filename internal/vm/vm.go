@@ -129,7 +129,7 @@ func redactedFS(err error, disp string) error {
 // ssh transport: the key file parses as an unencrypted private key, or an
 // ssh-agent answers.
 func HasUsableKey() error {
-	if _, done, err := authFor(transportSSH); err == nil {
+	if _, done, err := authFor(context.Background(), transportSSH); err == nil {
 		done()
 		return nil
 	} else {
@@ -220,7 +220,7 @@ func readCappedKey(path string) ([]byte, error) {
 // authFor returns the auth method for a transport and a closer for the
 // ssh-agent connection (see auth): file-key-only for tailcat, file key plus
 // ssh-agent keys for the operator's own ssh server.
-func authFor(transport string) (ssh.AuthMethod, func(), error) {
+func authFor(ctx context.Context, transport string) (ssh.AuthMethod, func(), error) {
 	switch transport {
 	case transportTailcat, "":
 		s, err := fileKeySigner()
@@ -230,7 +230,7 @@ func authFor(transport string) (ssh.AuthMethod, func(), error) {
 		}
 		return ssh.PublicKeys(s), func() {}, nil
 	case transportSSH:
-		return auth()
+		return auth(ctx)
 	default:
 		return nil, nil, fmt.Errorf("unknown transport")
 	}
@@ -241,7 +241,7 @@ func authFor(transport string) (ssh.AuthMethod, func(), error) {
 // delegates Sign to the client), so it must stay open through the handshake: callers call the
 // returned closer once their Dial finishes. Closing earlier makes signers fail with "use of
 // closed network connection", so agent-only logins never authenticate.
-func auth() (ssh.AuthMethod, func(), error) {
+func auth(ctx context.Context) (ssh.AuthMethod, func(), error) {
 	var signers []ssh.Signer
 	var reasons []string
 	keyPath, disp := KeyPath(), ""
@@ -271,8 +271,11 @@ func auth() (ssh.AuthMethod, func(), error) {
 		// accepts but never replies would hang every command (doctor's
 		// HasUsableKey included).
 		d := net.Dialer{Timeout: dialTimeout}
-		if conn, err := d.Dial("unix", sock); err == nil {
-			if more, err := agent.NewClient(agentConn{conn}).Signers(); err == nil {
+		if conn, err := d.DialContext(ctx, "unix", sock); err == nil {
+			stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+			more, err := agent.NewClient(agentConn{conn}).Signers()
+			stop()
+			if err == nil {
 				signers = append(signers, more...)
 				closeAgent = func() { _ = conn.Close() }
 			} else {
@@ -281,6 +284,9 @@ func auth() (ssh.AuthMethod, func(), error) {
 			}
 		} else {
 			reasons = append(reasons, "ssh-agent: "+err.Error())
+		}
+		if err := ctx.Err(); err != nil && closeAgent == nil {
+			return nil, nil, fmt.Errorf("list ssh-agent keys: %w", err)
 		}
 	}
 	if len(signers) == 0 {
@@ -487,7 +493,7 @@ func Probe(ctx context.Context, s Conn) (*VM, error) {
 }
 
 func dial(ctx context.Context, s Conn, policy retry.Policy) (*VM, error) {
-	am, done, err := authFor(s.Transport)
+	am, done, err := authFor(ctx, s.Transport)
 	if err != nil {
 		return nil, err
 	}
