@@ -156,3 +156,44 @@ else:
 `
 	probePython(t, "geekbench map count and scores", []string{"HOME=" + t.TempDir()}, probe)
 }
+
+// rm sends TERM and then closes the pane, whose HUP follows at once. Either used to end python on the
+// spot: vm.max_map_count stayed raised on the server and the disk sample stayed in /var/tmp.
+func TestBenchStopRestoresTheMachine(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("bench profile runs only on Linux x86_64")
+	}
+	const probe = `import contextlib, io, os, sys, time
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+
+home = os.path.expanduser("~")
+mapfile = os.path.join(home, "max_map_count")
+profile_bench.MAP_COUNT_PATH = mapfile
+profile_bench.os.geteuid = lambda: 0  # root path: a direct write to the stand-in file
+with open(mapfile, "w") as f:
+    f.write("65530\n")
+d = os.path.join(home, ".sortie", "geekbench", profile_bench.GEEKBENCH_VERSION)
+os.makedirs(d)
+binary = os.path.join(d, "geekbench6")
+with open(binary, "w") as f:
+    f.write("#!/bin/sh\ncat " + mapfile + " > " + home + "/during\nkill -TERM $PPID\nkill -HUP $PPID\nexec sleep 60\n")
+os.chmod(binary, 0o755)
+sys.argv = ["profile", "--geekbench-only"]
+start = time.monotonic()
+code = None
+try:
+    with contextlib.redirect_stderr(io.StringIO()):
+        profile_bench.main()
+except SystemExit as err:
+    code = err.code
+got = [open(p).read().strip() for p in (home + "/during", mapfile)]
+if got != ["262144", "65530"] or code not in (129, 143):  # python may handle either first
+    print("map count during and after", got, "exit", code)
+    sys.exit(1)
+if time.monotonic() - start > 30:
+    print("the stop waited for Geekbench")
+    sys.exit(1)
+`
+	probePython(t, "bench stop", []string{"HOME=" + t.TempDir()}, probe)
+}

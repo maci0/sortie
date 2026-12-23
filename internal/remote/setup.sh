@@ -48,6 +48,14 @@ if [ -z "$workdir_safe" ]; then
   echo "refusing unsafe WORKDIR: $WORKDIR" >&2
   exit 1
 fi
+# A repository named like one of the session's own files would replace it with the checkout.
+case "${WORKDIR#"$D"/}" in
+  bin | vars | env | setup.sh | run.sh | toolchains.sh | known_hosts | deploy_key | microagent.toml | run.log | running | exit-code)
+    echo "cannot check out a repository named ${WORKDIR##*/}: sortie uses that name in the session directory" >&2
+    exit 1
+    ;;
+  *) ;;
+esac
 
 # The deploy key is used through core.sshCommand under host alias sortie-github: a cloud VM's gitconfig
 # rewrites github.com URLs to a short-lived token, and the alias matches none of those rewrites.
@@ -130,7 +138,8 @@ git config commit.gpgsign false
 git config tag.gpgsign false
 
 # Zig projects: install the version build.zig.zon asks for, checksum-verified, shared across sessions.
-zig_v=$(sed -n 's/.*minimum_zig_version *= *"\([^"]*\)".*/\1/p' build.zig.zon 2>/dev/null || true)
+# A commented-out minimum_zig_version (older zig init templates) asks for nothing.
+zig_v=$(sed -n '/^[[:space:]]*\/\//d; s/.*minimum_zig_version *= *"\([^"]*\)".*/\1/p' build.zig.zon 2>/dev/null || true)
 # zig_v is repo-controlled and becomes a path under ~/.sortie/zig/, a symlink target and
 # curl/jq input: accept only a plain version token (no "..", leading dot, shell/URL metachars).
 case $zig_v in
@@ -271,6 +280,6 @@ fi
 # A racing rerun may have started the session since the guard; tmux then
 # refuses the duplicate name, and that session counts as success (run.sh's
 # one-shot guard is the second defence).
-if ! tmux new-session -d -s "sortie-$ID" -x 200 -y 50 "$D/run.sh" 2>/dev/null; then
-  tmux has-session -t "=sortie-$ID" 2>/dev/null || exit 1
+if ! err=$(tmux new-session -d -s "sortie-$ID" -x 200 -y 50 "$D/run.sh" 2>&1); then
+  tmux has-session -t "=sortie-$ID" 2>/dev/null || { echo "tmux could not start the session: $err" >&2; exit 1; }
 fi

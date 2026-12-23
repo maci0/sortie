@@ -4,6 +4,10 @@
 # shellcheck source=/dev/null # vars is rendered per session by sortie
 . "$(dirname "$0")/vars"
 export PATH="$D/bin:$PATH" MICROAGENT_CONFIG="$D/microagent.toml"
+# Ctrl-C in the attached pane reaches every process there. This shell outlives them to record the run's
+# status and release the VM. Commands get the default action.
+interrupted=''
+trap 'interrupted=1' INT
 # One-shot guard: a replay (direct invocation, or setup.sh retried after tmux
 # died) must not run gauntlet twice (duplicate commits, pushes and review
 # passes). The marker is claimed atomically (noclobber) before gauntlet
@@ -40,7 +44,9 @@ esac
 # booted from a Grok Build that already ran it finds them in place), then loads ~/.profile, where they
 # land on PATH. A failed install is reported and gauntlet starts anyway. $D/bin stays first.
 if [ -n "$CLOUD" ]; then
-  bash "$D/toolchains.sh" || echo "sortie: some toolchains failed to install (above); starting gauntlet anyway"
+  # With a terminal on stdin, sudo runs its command on another one, where Ctrl-C does not reach this shell.
+  bash "$D/toolchains.sh" </dev/null || [ -n "$interrupted" ] ||
+    echo "sortie: some toolchains failed to install (above); starting gauntlet anyway"
   # shellcheck source=/dev/null # user's login profile; not in this repo to follow
   [ -r "$HOME/.profile" ] && . "$HOME/.profile"
   export PATH="$D/bin:$PATH"
@@ -59,17 +65,23 @@ for a in "${ARGS[@]}"; do
 done
 # The --env-file is exported as launch.sh does: in a subshell, after the command is fixed by its
 # absolute path (no key such as D or PATH can change what runs), values never on argv.
-(
-  set -- "$D/bin/gauntlet" "${ARGS[@]}" "${extra[@]}" "${log[@]}"
-  if [ -r "$D/env" ]; then
-    while IFS= read -r line || [ -n "$line" ]; do
-      case $line in "" | "#"*) continue ;; *) ;; esac
-      export "${line%%=*}=${line#*=}"
-    done < "$D/env"
-  fi
-  exec "$@"
-)
-code=$?
+# After an interrupt gauntlet must not start: it commits and pushes.
+if [ -n "$interrupted" ]; then
+  code=130 ended="interrupted before gauntlet started"
+else
+  (
+    set -- "$D/bin/gauntlet" "${ARGS[@]}" "${extra[@]}" "${log[@]}"
+    if [ -r "$D/env" ]; then
+      while IFS= read -r line || [ -n "$line" ]; do
+        case $line in "" | "#"*) continue ;; *) ;; esac
+        export "${line%%=*}=${line#*=}"
+      done < "$D/env"
+    fi
+    exec "$@"
+  )
+  code=$?
+  ended="gauntlet exited with $code"
+fi
 # exit-code is how `wait` learns the result: a failed write is loud (the run
 # counts as not-exited), never a silent missing file `wait` reports as "gone".
 # Temp + rename publishes it whole or not at all (a torn > write would read
@@ -86,7 +98,7 @@ if ! {
   rm -f "$D/.exit-code.tmp.$$"
   echo "sortie: failed to record exit code $code in $D/exit-code" >&2
 fi
-echo "gauntlet exited with $code"
+echo "$ended"
 if [ -n "$CLOUD" ] && [ -z "$KEEP" ]; then
   if ! touch "$RELEASE" || ! { sync "$RELEASE" "$HOME" 2>/dev/null || sync; }; then
     echo "sortie: failed to record the VM release request" >&2

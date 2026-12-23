@@ -12,9 +12,28 @@ fi
 command -v postgres >/dev/null || { echo "postgres profile: missing on this machine: postgres" >&2; exit 1; }
 umask 077
 data=$PWD/postgres-data
-if [[ ! -s $data/PG_VERSION ]]; then
+# initdb writes PG_VERSION first, so a machine crash halfway leaves a cluster that never starts. This marker
+# is on disk while initdb fills a directory that was empty. Only then does the next start clear it.
+marker=$data.initializing
+# The server writes postmaster.opts, initdb does not: this cluster has been in use.
+if [[ -e $data/postmaster.opts ]]; then rm -f "$marker"; fi
+if [[ -e $marker || ! -s $data/PG_VERSION ]]; then
   command -v initdb >/dev/null || { echo "postgres profile: missing on this machine: initdb" >&2; exit 1; }
-  initdb -D "$data" --auth-local=peer --auth-host=scram-sha-256 --pwfile=<(printf '%s\n' "$POSTGRES_PASSWORD")
+  shopt -s dotglob nullglob
+  if [[ -e $marker ]]; then rm -rf -- "${data:?}"/*; fi
+  files=("$data"/*)
+  if ((${#files[@]} == 0)); then
+    : > "$marker"
+    sync "$marker" "$PWD" 2>/dev/null || sync
+  fi
+  code=0
+  initdb -D "$data" --auth-local=peer --auth-host=scram-sha-256 --pwfile=<(printf '%s\n' "$POSTGRES_PASSWORD") || code=$?
+  # A failed initdb removes its files, a killed one leaves them for the next start to clear.
+  files=("$data"/*)
+  if ((code == 0 || ${#files[@]} == 0)); then rm -f "$marker"; fi
+  ((code == 0)) || exit "$code"
+  # The marker must not come back after a crash: it would clear a cluster in use.
+  sync "$PWD" 2>/dev/null || sync
 fi
 unset POSTGRES_PASSWORD
 postgres -D "$data" -h 127.0.0.1 -p "$port" -k '' &

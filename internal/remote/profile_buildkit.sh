@@ -19,6 +19,21 @@ if ! "${docker_local[@]}" info >/dev/null 2>&1; then
   fi
 fi
 
-"${docker_local[@]}" run --rm --privileged \
+# Stopping the client leaves the container building: its first process ignores the signals Docker forwards.
+# A stop (rm's TERM, tmux's HUP, Ctrl-C) kills the container by name.
+session=${0%/*}
+name=sortie-buildkit-${session##*/}-$$
+stop() {
+  [[ -z $pid ]] || kill "$pid" 2>/dev/null || :
+  "${docker_local[@]}" kill "$name" >/dev/null 2>&1 || :
+  wait
+  exit "$1"
+}
+pid=''
+trap 'stop 130' INT
+trap 'stop 143' HUP TERM
+"${docker_local[@]}" run --rm --name "$name" --privileged \
   --volume "$PWD:/workspace" --workdir /workspace \
-  --entrypoint buildctl-daemonless.sh moby/buildkit:buildx-stable-1 build "$@"
+  --entrypoint buildctl-daemonless.sh moby/buildkit:buildx-stable-1 build "$@" &
+pid=$!
+wait "$pid"

@@ -18,8 +18,8 @@ if [ "${1:-}" != run ]; then
     command -v docker >/dev/null || { echo "missing on this machine: docker (needed for --image)" >&2; exit 1; }
   fi
   (umask 077; : >> "$D/run.log")
-  if ! tmux new-session -d -s "sortie-$ID" -x 200 -y 50 "$D/launch.sh" run 2>/dev/null; then
-    tmux has-session -t "=sortie-$ID" 2>/dev/null || exit 1
+  if ! err=$(tmux new-session -d -s "sortie-$ID" -x 200 -y 50 "$D/launch.sh" run 2>&1); then
+    tmux has-session -t "=sortie-$ID" 2>/dev/null || { echo "tmux could not start the session: $err" >&2; exit 1; }
   fi
   exit 0
 fi
@@ -40,6 +40,10 @@ if ! cd "$D"; then
   rm -f "$D/running"
   exit 1
 fi
+# Ctrl-C in the attached pane reaches every process there. This shell outlives the profile to record its
+# status and release the VM, and tee the profile's last output. Both ignore it from the start (tee -i would
+# not until it runs). The profile gets the default action back.
+trap '' INT
 # The env file is docker --env-file format: KEY=VALUE lines, no quoting, # comments. The launcher
 # validated every key; values are taken verbatim and never put on argv, where secrets would show.
 # Exported in the subshell only, after the command is fixed in the positional parameters (which no
@@ -52,10 +56,14 @@ if [ -n "$IMAGE" ]; then
   # Privileged with host networking: cluster agents manage the host's interfaces and cgroups.
   docker+=(run)
   if [ -n "${PULL:-}" ]; then docker+=(--pull "$PULL"); fi
-  "${docker[@]}" --rm --name "sortie-$ID" --privileged --network host \
-    -v "$D:$D" -w "${WORKDIR:-$D}" "${env_args[@]}" "$IMAGE" "$D/profile" "${ARGS[@]}" 2>&1 | tee -a "$D/run.log"
+  (
+    trap - INT
+    exec "${docker[@]}" --rm --name "sortie-$ID" --privileged --network host \
+      -v "$D:$D" -w "${WORKDIR:-$D}" "${env_args[@]}" "$IMAGE" "$D/profile" "${ARGS[@]}"
+  ) 2>&1 | tee -a "$D/run.log"
 else
   (
+    trap - INT
     cd "${WORKDIR:-$D}" || exit 1
     set -- "$D/profile" "${ARGS[@]}"
     echo "$BASHPID" > "$D/profile.pid" # exec keeps the PID; rm signals it (see stopRunCmd)
@@ -92,6 +100,7 @@ if [ -n "$CLOUD" ] && [ -z "$KEEP" ]; then
   fi
   echo "VM release requested. The agent ends its turn at its next check and the provider recycles the VM after that."
 fi
+trap - INT # or the shell and everything started in it would ignore Ctrl-C
 if [ -n "${SHELL:-}" ] && [ -x "${SHELL}" ]; then
   exec "${SHELL}" || { echo "sortie: failed to exec shell ${SHELL}" >&2; exit 1; }
 fi
