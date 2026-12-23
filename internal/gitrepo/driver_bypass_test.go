@@ -74,6 +74,28 @@ func TestGitCtxIgnoresWorktreeScopeDriver(t *testing.T) {
 	}
 }
 
+// GIT_CONFIG makes `git config` read that file instead of the repo's, and no other git command: with
+// it set, the listing missed the drivers that status then ran, and RepoOfDir found no origin.
+func TestGitConfigEnvDoesNotHideRepoConfig(t *testing.T) {
+	dir, script, sentinel := evilRepo(t)
+	gitIn(t, dir, "config", "filter.evil.clean", script)
+	gitIn(t, dir, "config", "remote.origin.url", "git@github.com:o/a.git")
+	other := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(other, []byte("[user]\n\tname = t\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG", other)
+	if _, err := GitCtx(context.Background(), "-C", dir, "status", "--porcelain"); err != nil {
+		t.Errorf("GitCtx status: %v", err)
+	}
+	if _, err := os.Stat(sentinel); err == nil {
+		t.Error("the repo's filter driver executed during GitCtx status")
+	}
+	if got := RepoOfDir(dir); got != "o/a" {
+		t.Errorf("RepoOfDir = %q, want o/a", got)
+	}
+}
+
 // When the driver listing itself fails (here: a config too large for the
 // listing's output cap), GitCtx must fail rather than run git unpinned.
 func TestGitCtxFailsClosedWhenListingFails(t *testing.T) {

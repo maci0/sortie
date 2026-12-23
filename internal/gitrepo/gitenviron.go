@@ -5,10 +5,12 @@ import (
 	"strings"
 )
 
-// sanitizedGitEnv returns os.Environ() without GIT_CONFIG_COUNT/KEY_*/
-// VALUE_*/PARAMETERS: planted env config overrides repo config unseen by the
-// repo listing: an env-only driver escapes driver enumeration, and env can
-// redefine remote.origin.url (session's config read, RepoOfDir). Kept:
+// sanitizedGitEnv returns os.Environ() without GIT_CONFIG and
+// GIT_CONFIG_COUNT/KEY_*/VALUE_*/PARAMETERS: planted env config overrides repo
+// config unseen by the repo listing: an env-only driver escapes driver
+// enumeration, and env can redefine remote.origin.url (session's config read,
+// RepoOfDir). GIT_CONFIG names the one file `git config` reads, and only that
+// command, so the listing would miss the drivers other commands run. Kept:
 // GIT_CONFIG_GLOBAL/SYSTEM/NOSYSTEM (operator configuration, e.g. a global
 // url.insteadOf the remote lookup legitimately applies) and repo-selection
 // vars (GIT_DIR and peers: the caller chose that repo, and the listing reads
@@ -19,7 +21,7 @@ func sanitizedGitEnv() []string {
 	strip := false
 	for _, kv := range env {
 		k, _, _ := strings.Cut(kv, "=")
-		if asciiFoldEq(k, "GIT_CONFIG_COUNT") || asciiFoldEq(k, "GIT_CONFIG_PARAMETERS") ||
+		if asciiFoldEq(k, "GIT_CONFIG") || asciiFoldEq(k, "GIT_CONFIG_COUNT") || asciiFoldEq(k, "GIT_CONFIG_PARAMETERS") ||
 			asciiFoldHasPrefix(k, "GIT_CONFIG_KEY_") || asciiFoldHasPrefix(k, "GIT_CONFIG_VALUE_") {
 			strip = true
 			break
@@ -33,7 +35,7 @@ func sanitizedGitEnv() []string {
 		k, _, _ := strings.Cut(kv, "=")
 		// ASCII-only fold (see asciiFoldEq).
 		switch {
-		case asciiFoldEq(k, "GIT_CONFIG_COUNT"), asciiFoldEq(k, "GIT_CONFIG_PARAMETERS"):
+		case asciiFoldEq(k, "GIT_CONFIG"), asciiFoldEq(k, "GIT_CONFIG_COUNT"), asciiFoldEq(k, "GIT_CONFIG_PARAMETERS"):
 			continue
 		case asciiFoldHasPrefix(k, "GIT_CONFIG_KEY_"), asciiFoldHasPrefix(k, "GIT_CONFIG_VALUE_"):
 			continue
