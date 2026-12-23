@@ -21,7 +21,8 @@ func (g grok) launch(ctx context.Context, s *session.Session, prompt string) err
 	return g.launchAs(ctx, s, prompt, "bc-"+grokRequestID())
 }
 
-// launchAs starts the agent under id, which the caller may have derived a topic from.
+// launchAs starts the agent under id, which the caller may have derived a topic from. An error leaves
+// s.Agent empty only if no agent can exist (ProvisionNotStarted).
 func (grok) launchAs(ctx context.Context, s *session.Session, prompt, id string) error {
 	if s.Agent != "" {
 		return nil
@@ -58,21 +59,14 @@ func (grok) launchAs(ctx context.Context, s *session.Session, prompt, id string)
 	if op, ok := errors.AsType[*net.OpError](err); ok && (op.Op == "dial" || op.Op == "proxyconnect") {
 		return &ProvisionNotStarted{Err: fmt.Errorf("start Grok agent: %w", err)} // no connection, so nothing was sent
 	}
+	// The agent may exist, or appear after the lookup below, so the session keeps its ID for rollback and rm.
+	s.Agent = id
 	// Ctrl-C can land after Grok accepted the request, so the lookup ignores it.
-	if live := context.WithoutCancel(ctx); ambiguousGrokMutation(live, err) {
-		// Never repeat the create. Keep a confirmed agent for rollback.
+	if live := context.WithoutCancel(ctx); ambiguousGrokMutation(live, err) { // never repeat the create
 		probe, cancel := context.WithTimeout(live, rpcTimeout)
 		defer cancel()
-		candidate := *s
-		candidate.Agent = id
-		// Any answer proves the agent exists, one with an unrecognized status too.
-		if c, lookupErr := readGrokComposer(probe, &candidate); lookupErr == nil {
-			s.Agent = id
-			if st, _, _ := grokStatusOf(id, c.Status, c.IsArchived); st == Running && ctx.Err() == nil {
-				return nil
-			}
-		} else {
-			err = fmt.Errorf("%w (if it was created, release it with sortie rm --force %s)", err, id)
+		if st, _ := (grok{}).StatusErr(probe, s); st == Running && ctx.Err() == nil {
+			return nil
 		}
 	}
 	return fmt.Errorf("start Grok agent: %w", err)

@@ -40,7 +40,7 @@ A host-side keepalive can also be deterministic: `POST https://api2.cursor.sh/ai
 
 ## Release and recovery
 
-Explicit `sortie rm` releases the VM and permanently deletes its conversation; cloud shell removal needs `--force`. Save files with `sortie cp` first and preview the target with `sortie rm --dry-run desk`. After confirming the shell VM can be destroyed, run `sortie rm --force desk`. After a launcher failure, `sortie recover --scan` lists untracked agents. Reauthenticate with `grok login` if the login expires.
+Explicit `sortie rm` releases the VM and permanently deletes its conversation; cloud shell removal needs `--force`. Save files with `sortie cp` first and preview the target with `sortie rm --dry-run desk`. After confirming the shell VM can be destroyed, run `sortie rm --force desk`. Sortie saves the agent ID before it requests the VM, so `sortie rm --force ID` also releases the VM of an interrupted launch. If the session record is lost, `sortie recover --scan` lists untracked agents that Sortie had named. Reauthenticate with `grok login` if the login expires.
 
 Cloud setup honors an exact `X.Y.Z` in `.bun-version` before installing locked dependencies.
 
