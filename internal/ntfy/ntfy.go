@@ -167,8 +167,8 @@ func (c *Client) sleep(ctx context.Context, d time.Duration) error {
 }
 
 // WaitAddress polls topic until a message carries "tailcat=<address>", the timeout passes, or alive
-// returns an error. alive runs every poll so a refused or failed agent ends the wait at once.
-// Failed polls (network errors, 429, 5xx) retry until the timeout; ErrConflict and other 4xx
+// returns an error. alive runs every poll so a refused or failed agent ends the wait after one last
+// poll. Failed polls (network errors, 429, 5xx) retry until the timeout; ErrConflict and other 4xx
 // statuses return at once.
 func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Duration, alive func() error) (string, error) {
 	return c.WaitWith(ctx, func(ctx context.Context) (string, error) { return c.poll(ctx, topic) }, timeout, alive)
@@ -253,6 +253,10 @@ func (c *Client) WaitWith(ctx context.Context, poll func(context.Context) (strin
 			}
 		}
 		if err := alive(); err != nil {
+			// The agent ends its turn after its VM posted: the address may have arrived since the poll.
+			if addr, _ := poll(ctx); addr != "" {
+				return addr, nil
+			}
 			return "", err
 		}
 		if err := c.sleep(ctx, wait); err != nil {

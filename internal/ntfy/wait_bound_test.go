@@ -33,3 +33,29 @@ func TestWaitAddressVirtualSleepPastTimeoutReturns(t *testing.T) {
 		t.Fatalf("virtual wait burned %v real time; budget must bound it", d)
 	}
 }
+
+// The VM posts its address and the agent then ends its turn, both after a poll that saw neither. The
+// launch must take the address instead of discarding a working VM.
+func TestWaitTakesAddressPostedBeforeTheAgentEnded(t *testing.T) {
+	t.Parallel()
+	posted := false
+	poll := func(context.Context) (string, error) {
+		if posted {
+			return addr, nil
+		}
+		return "", nil
+	}
+	ended := errors.New("agent ended its turn")
+	alive := func() error {
+		posted = true
+		return ended
+	}
+	c := &Client{PollEvery: time.Millisecond}
+	if got, err := c.WaitWith(t.Context(), poll, time.Minute, alive); got != addr || err != nil {
+		t.Errorf("WaitWith = %q, %v; want the address", got, err)
+	}
+	none := func(context.Context) (string, error) { return "", errors.New("poll failed") }
+	if _, err := c.WaitWith(t.Context(), none, time.Minute, alive); !errors.Is(err, ended) {
+		t.Errorf("err = %v, want the agent's", err)
+	}
+}
