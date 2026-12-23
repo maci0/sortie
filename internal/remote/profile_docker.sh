@@ -19,7 +19,9 @@ if ! command -v dockerd >/dev/null || ! command -v docker >/dev/null; then
 fi
 
 if ! "${docker_local[@]}" info >/dev/null 2>&1; then
-  if [[ -d /run/systemd/system || -x /etc/init.d/docker ]]; then
+  if [[ -d /run/systemd/system ]]; then
+    "${root[@]}" systemctl start docker # Arch, Fedora and others ship no service command
+  elif [[ -x /etc/init.d/docker ]]; then
     "${root[@]}" service docker start
   else
     # Grok runs tini. Ubuntu's docker.io ships only a systemd unit.

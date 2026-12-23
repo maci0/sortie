@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -29,5 +30,24 @@ func TestDockerProfileReusesLocalDaemon(t *testing.T) {
 	r = runProfile(t, "profile_docker.sh", stub, t.TempDir(), nil, []string{"unexpected"})
 	if r.code != 2 || !strings.Contains(r.stderr, "usage:") {
 		t.Fatalf("unexpected argument: %+v", r)
+	}
+}
+
+// Arch, Fedora and other systemd distributions have no service command, so an installed but stopped
+// Docker failed there with "service: command not found".
+func TestDockerProfileStartsSystemdUnit(t *testing.T) {
+	if _, err := os.Stat("/run/systemd/system"); err != nil {
+		t.Skip("needs a host booted with systemd")
+	}
+	stub := stubDir(t, map[string]string{
+		"sudo":      "[ \"$1\" = -n ] || exit 99\nshift\nexec \"$@\"",
+		"dockerd":   "exit 99",
+		"service":   "exit 127",
+		"systemctl": "[ \"$*\" = 'start docker' ] && : > \"$HOME/started\"",
+		"docker":    "[ -e \"$HOME/started\" ] && echo 'Docker ready'",
+	})
+	r := runProfile(t, "profile_docker.sh", stub, t.TempDir(), nil, nil)
+	if r.code != 0 || !strings.Contains(r.stdout, "Docker ready") {
+		t.Fatalf("docker profile = %d, %q, %q", r.code, r.stdout, r.stderr)
 	}
 }
