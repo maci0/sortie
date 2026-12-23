@@ -6,7 +6,7 @@
 # without ext::, diff.external cleared, attributes file /dev/null, git's own
 # signature programs), plus a pin for each key the repo config sets for
 # filter/textconv/merge drivers, Git LFS extensions and transfers, config hooks, aliases, proxy, askpass,
-# editors, diff and merge tools, remote helpers given as a path, signing keys, trailers, archive formats,
+# editors, rebase instruction formats, diff and merge tools, remote helpers given as a path, signing keys, trailers, archive formats,
 # submodule update commands, help viewers, browsers, web servers and mail commands.
 # It refuses a repo that sets remote.<name>.uploadpack or receivepack,
 # gc.recentObjectsHook or includeIf, which cannot be pinned.
@@ -104,6 +104,8 @@ while IFS= read -r line; do
     filter.*.process | diff.*.command | merge.*.driver) v="" ;;
     alias.* | core.askpass | difftool.*.path | mergetool.*.path) v="" ;;
     difftool.*.cmd | mergetool.*.cmd) v="false" ;;
+    # git evaluates the layout as shell, and a %n in the format starts a rebase instruction such as exec.
+    mergetool.*.layout | rebase.instructionformat) v="" ;;
     hook.*.command | core.alternaterefscommand) v="true" ;;
     gpg.ssh.defaultkeycommand | trailer.*.cmd | trailer.*.command) v="true" ;;
     man.*.cmd | man.*.path) v="man" ;;

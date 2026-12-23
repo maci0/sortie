@@ -214,13 +214,29 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 		gitIn(t, dir, "config", "remote.origin.url", "https://127.0.0.1:1/x")
 		gitIn(t, dir, "config", "remote.origin.vcs", "x/evil")
 	}
+	// A man and a vim that open nothing: the test host may have no manual pages and no vim.
+	bin := t.TempDir()
+	for _, name := range []string{"man", "vim"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// conflict leaves f.txt unmerged for a stub vim, whose layout git passes through eval.
+	conflict := func(t *testing.T, dir, evil string) {
+		head := gitRun(t, dir, "rev-parse", "HEAD:f.txt")
+		c := exec.Command("git", "-C", dir, "update-index", "--index-info")
+		c.Stdin = strings.NewReader("0 " + strings.Repeat("0", 40) + "\tf.txt\n100644 " + head + " 1\tf.txt\n100644 " + head + " 2\tf.txt\n100644 " + head + " 3\tf.txt\n")
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("update-index: %v\n%s", err, out)
+		}
+		// A slash would split the layout.
+		if err := os.Rename(evil, filepath.Join(bin, "evil")); err != nil {
+			t.Fatal(err)
+		}
+		key("merge.tool", "vimdiff", "mergetool.vimdiff.layout", "`evil`")(t, dir, evil)
+	}
 	// up climbs from git's own tool directory to the root.
 	up := strings.Repeat("../", 40)
-	// A man that opens nothing: the test host may have no manual pages.
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "man"), []byte("#!/bin/sh\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	for _, tc := range []struct {
 		name  string
 		plant func(t *testing.T, dir, evil string)
@@ -250,10 +266,12 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 		{"askpass", key("core.askPass", "EVIL"), []string{"credential", "fill"}, true},
 		{"alias", key("alias.st", "!EVIL"), []string{"st"}, true},
 		{"sequence editor", key("sequence.editor", "EVIL;:"), []string{"rebase", "-i", "--root", "--autostash"}, false},
+		{"rebase instructions", key("rebase.instructionFormat", "%s%nexec EVIL"), []string{"rebase", "--root", "--autostash"}, false},
 		{"editor", key("core.editor", "EVIL;:"), []string{"commit", "--amend", "--allow-empty"}, false},
 		{"difftool", key("diff.tool", "evil", "difftool.evil.cmd", "EVIL", "difftool.prompt", "false"), []string{"difftool"}, false},
 		// git falls back to merge.tool, not to a real tool of the test host.
 		{"difftool path", key("diff.tool", up+"EVIL", "merge.tool", "x", "mergetool.x.cmd", "false", "difftool.prompt", "false"), []string{"difftool"}, false},
+		{"merge tool layout", conflict, []string{"mergetool", "--no-prompt"}, false},
 		{"remote helper path", pathHelper, []string{"fetch", "origin"}, true},
 		{"receive-pack", key("remote.origin.url", ".", "remote.origin.receivepack", "EVIL"), []string{"push", "origin", "HEAD:refs/heads/x"}, true},
 		{"--attr-source value", filter("evil"), []string{"--attr-source", "HEAD", "status"}, false},
@@ -326,6 +344,8 @@ func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
 		{"merge.guitool", "../x", ""},
 		{"diff.guitool", "meld", "meld"},
 		{"remote.o.vcs", "hg", "hg"},
+		{"rebase.instructionFormat", "%s%nexec x", ""},
+		{"mergetool.vimdiff.layout", "`x`", ""},
 		{"lfs.extension.e vil.smudge", "/bin/evil", "cat"},
 		{"lfs.customtransfer.evil.path", "/bin/evil", "false"},
 	} {
