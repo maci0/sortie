@@ -237,7 +237,12 @@ func manifest(file string) ([]job, error) {
 	return cfg.jobs(fleetState{})
 }
 
-func (cfg composeSpec) jobs(state fleetState) ([]job, error) {
+// jobs plans every known slot for a launch.
+func (cfg composeSpec) jobs(state fleetState) ([]job, error) { return cfg.plan(state, true) }
+
+// plan lists every known slot. Without launch it leaves out the local files only a launch needs, so
+// running services can still be read, collected and removed after those change.
+func (cfg composeSpec) plan(state fleetState, launch bool) ([]job, error) {
 	var jobs []job
 	seen := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Services)) {
@@ -290,7 +295,7 @@ func (cfg composeSpec) jobs(state fleetState) ([]job, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
-		if err = s.prepareEnvironment(&f); err != nil {
+		if err = s.prepareEnvironment(&f, launch); err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
 		if _, err = backend.New(f.backend, f.options()); err != nil {

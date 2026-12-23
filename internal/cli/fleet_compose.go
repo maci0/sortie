@@ -182,11 +182,12 @@ func (a *App) compose(ctx context.Context, args []string) error {
 	if op == "scale" {
 		return a.composeScale(ctx, cfg, st, rest[0], *parallel, *dry)
 	}
-	jobs, err := cfg.jobs(st)
+	launch := op == "up" || op == "config"
+	jobs, err := cfg.plan(st, launch)
 	if err != nil {
 		return err
 	}
-	if op == "up" || op == "config" {
+	if launch {
 		active := slices.DeleteFunc(jobs, func(j job) bool { return !cfg.active(st, j) })
 		if op == "config" {
 			results, err := a.fleetOutcomes(ctx, active, "run", nil, *parallel, true)

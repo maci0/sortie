@@ -75,3 +75,29 @@ func TestManifestZeroReplicasStartsNothing(t *testing.T) {
 		}
 	}
 }
+
+// Launch inputs can change or go away while sessions run. Collecting and removing them needs neither.
+func TestRunningServicesIgnoreLocalLaunchFiles(t *testing.T) {
+	setup := filepath.Join(t.TempDir(), "setup.sh")
+	digest := strings.Repeat("0", 64)
+	for name, extra := range map[string]string{
+		"setup":        fmt.Sprintf("    setup: [%q]\n", setup),
+		"lock":         fmt.Sprintf("    lock: {%q: %q}\n", setup, digest),
+		"profile_lock": fmt.Sprintf("    profile_lock: %q\n", digest),
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, out, file := slotFixture(t, "services:\n  worker:\n    backend: ssh\n    host: localhost\n    profile: bench\n"+extra, "worker")
+			for _, op := range []string{"down", "logs", "wait", "ps", "restart"} {
+				out.Reset()
+				if err := a.dispatch(t.Context(), []string{"compose", "--file", file, "--dry-run", op}); err != nil || !strings.Contains(out.String(), "worker\twould") {
+					t.Errorf("%s: %q, %v", op, out, err)
+				}
+			}
+			for _, op := range []string{"config", "up"} {
+				if err := a.dispatch(t.Context(), []string{"compose", "--file", file, "--dry-run", op}); err == nil {
+					t.Errorf("%s accepted a bad %s", op, name)
+				}
+			}
+		})
+	}
+}

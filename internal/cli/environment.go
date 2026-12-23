@@ -38,7 +38,7 @@ type serviceCheck struct {
 	Timeout  manifestDuration
 }
 
-func (x ServiceExtras) prepareEnvironment(f *runFlags) error {
+func (x ServiceExtras) prepareEnvironment(f *runFlags, launch bool) error {
 	if x.ConnectAttempts < 0 || x.ConnectAttempts > 20 {
 		return usageErrf("connect_attempts must be 1-20 when set")
 	}
@@ -65,12 +65,14 @@ func (x ServiceExtras) prepareEnvironment(f *runFlags) error {
 		if f.profile == "" || f.profile == remote.ProfileShell {
 			return usageErrf("profile_lock requires a script profile")
 		}
-		script, err := loadProfileScript(f.profile, f.profileFile)
-		if err != nil {
-			return err
-		}
-		if err := verifyProfileLock(f.profile, x.ProfileLock, script); err != nil {
-			return err
+		if launch {
+			script, err := loadProfileScript(f.profile, f.profileFile)
+			if err != nil {
+				return err
+			}
+			if err := verifyProfileLock(f.profile, x.ProfileLock, script); err != nil {
+				return err
+			}
 		}
 		f.profileLock = x.ProfileLock
 	}
@@ -87,8 +89,10 @@ func (x ServiceExtras) prepareEnvironment(f *runFlags) error {
 	}
 	f.caches = x.Cache
 	f.check = x.Healthcheck
-	if err := f.loadSetup(x.Setup); err != nil {
-		return err
+	if launch {
+		if err := f.loadSetup(x.Setup); err != nil {
+			return err
+		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(x.Lock)) {
 		digest := x.Lock[name]
@@ -99,6 +103,9 @@ func (x ServiceExtras) prepareEnvironment(f *runFlags) error {
 			return !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f')
 		}) {
 			return usageErrf("lock digest for %s must be a lowercase SHA-256 digest", textbound.DisplayPath(name))
+		}
+		if !launch {
+			continue
 		}
 		data, err := readLocalFile(name)
 		if err != nil {

@@ -74,7 +74,7 @@ func TestProfileLockBuiltIn(t *testing.T) {
 		{"", result["profile_lock"], "requires a script profile"},
 	} {
 		f := runFlags{profile: tc.name}
-		err := (ServiceExtras{ProfileLock: tc.lock}).prepareEnvironment(&f)
+		err := (ServiceExtras{ProfileLock: tc.lock}).prepareEnvironment(&f, true)
 		if tc.errorText == "" {
 			if err != nil || f.profileLock != tc.lock {
 				t.Errorf("profile %q: lock was not applied: %v", tc.name, err)
