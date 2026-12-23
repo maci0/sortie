@@ -54,6 +54,7 @@ func FuzzDriverOverrides(f *testing.F) {
 		{"credential.https://h/a=b.helper", "evil-cmd"},
 		{"credential.protectProtocol", "false"},
 		{"credential.username", "me"},
+		{"core.attributesFile", "/evil"},
 		{"filter.evil.required", "true"},
 		{"filter.evil.clean", ""},
 		{"core.fsmonitor", "evil-cmd"},
@@ -148,6 +149,10 @@ func FuzzDriverOverrides(f *testing.F) {
 				want[strings.TrimSuffix(k, last)+"savecookies=false"] = "false"
 				continue
 			}
+			if k == "core.attributesfile" {
+				want[k+"="+os.DevNull] = os.DevNull
+				continue
+			}
 			if last := parts[len(parts)-1]; parts[0] == "http" && (last == "sslverify" || last == "sslcainfo" || last == "sslcapath") ||
 				parts[0] == "credential" && (last == "helper" || last == "protectprotocol") {
 				want["credential.helper="] = ""
@@ -193,12 +198,12 @@ func FuzzDriverOverrides(f *testing.F) {
 				t.Fatalf("driverOverrides(%q=%q) emitted unsafe override %q", key, val, kv)
 			}
 			got[kv] = kv
-			// Every emitted override must parse as family.name.suffix=value, alias.name=, http.name=value, lfs.storage= or credential.helper=.
+			// Every emitted override must parse as family.name.suffix=value, alias.name=, http.name=value, or one of the keys below.
 			k, _, ok := strings.Cut(kv, "=")
 			if !ok {
 				t.Fatalf("driverOverrides(%q=%q) emitted %q without =", key, val, kv)
 			}
-			if strings.Count(k, ".") < 2 && !strings.HasPrefix(k, "alias.") && !strings.HasPrefix(k, "http.") && k != "lfs.storage" && k != "credential.helper" {
+			if strings.Count(k, ".") < 2 && !strings.HasPrefix(k, "alias.") && !strings.HasPrefix(k, "http.") && k != "lfs.storage" && k != "credential.helper" && k != "core.attributesfile" {
 				t.Fatalf("driverOverrides(%q=%q) emitted malformed key %q", key, val, kv)
 			}
 		}

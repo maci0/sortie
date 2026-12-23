@@ -622,6 +622,45 @@ cat >/dev/null
 	}
 }
 
+// Attributes from the user's own file decide what git status calls changed, here the line endings.
+func TestStatusReadsOwnAttributes(t *testing.T) {
+	for _, tc := range []struct{ name, scope string }{
+		{"default file", ""}, {"core.attributesFile", "--global"}, {"file the repo names", "--local"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := filepath.Dir(globalConfig(t))
+			dir, script, sentinel := commandRepo(t)
+			path := filepath.Join(home, ".config", "git", "attributes")
+			attributes := "*.txt text eol=crlf\n"
+			if tc.scope != "" {
+				path = filepath.Join(home, "attributes")
+				gitIn(t, dir, "config", tc.scope, "core.attributesFile", path)
+			}
+			if tc.scope == "--local" {
+				gitIn(t, dir, "config", "--global", "filter.own.clean", script)
+				attributes = "* filter=own\n"
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(attributes), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.scope != "--local" {
+				commitFile(t, dir, "crlf.txt", "a\r\n")
+				stale(t, filepath.Join(dir, "crlf.txt"))
+			}
+			stale(t, filepath.Join(dir, "f"))
+			if st, err := readStatus(t.Context(), dir); err != nil || st.dirty {
+				t.Errorf("readStatus = %+v, %v; want a clean tree", st, err)
+			}
+			if _, err := os.Stat(sentinel); err == nil {
+				t.Error("used the attributes file named by the repo's config")
+			}
+		})
+	}
+}
+
 // Sortie's status fetches nothing, so it must not need the content of a file it only reports.
 func TestStatusInPartialCloneNeedsNoContent(t *testing.T) {
 	dir, _, _ := commandRepo(t)

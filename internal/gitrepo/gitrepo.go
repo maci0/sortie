@@ -45,7 +45,8 @@ func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 // (gc.recentObjectsHook, and gc.pruneExpire decides what it deletes),
 // fetches in submodules, whose own config driverOverrides does not list, and
 // downloads fetch.bundleURI whatever protocols are allowed.
-// diff.external and core.attributesFile cover attribute-driven external diff. Per-driver commands (filter.<name>.clean on status/add,
+// diff.external and core.attributesFile cover attribute-driven external diff. The
+// user's own attributes file stays: it decides what status calls changed. Per-driver commands (filter.<name>.clean on status/add,
 // diff.<name>.textconv on diff) need a concrete name, since git 2.43
 // ignores a wildcard "-c filter.*.clean=": GitCtx appends driverOverrides.
 // hooksPath/attributesFile use os.DevNull (NUL on Windows): a literal
@@ -57,6 +58,7 @@ var safeGitConfig = append(append([]string{}, repoPins...), userPins...)
 // driverOverrides has read the config: it adds the pin if the repo sets the key.
 var userPins = []string{
 	"-c", "credential.helper=",
+	"-c", "core.attributesFile=" + os.DevNull,
 }
 
 var repoPins = []string{
@@ -74,7 +76,6 @@ var repoPins = []string{
 	"-c", "fetch.recurseSubmodules=false",
 	"-c", "fetch.bundleURI=",
 	"-c", "diff.external=",
-	"-c", "core.attributesFile=" + os.DevNull,
 }
 
 // noFetch stops git fetching a partial clone's missing objects. git before 2.39.4 (macOS 13's) ignores
@@ -187,6 +188,10 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 			if (scope == "system" || scope == "global") && asciiFoldEq(key, "CORE.SSHCOMMAND") {
 				userSSH = value
 			}
+			continue
+		}
+		if asciiFoldEq(key, "CORE.ATTRIBUTESFILE") {
+			addKey(key, os.DevNull)
 			continue
 		}
 		pinLFS(key)
