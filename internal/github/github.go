@@ -191,6 +191,8 @@ type statusError struct {
 	Code   int
 	Status string // e.g. "404 Not Found"
 	Body   string // trimmed response body, already capped by the caller
+	// Retryable marks a status a later call may not get: transient, or a rate-limit 403.
+	Retryable bool
 	// Err records the body read/drain failure that cut the snippet short.
 	Err error
 }
@@ -248,8 +250,9 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 		defer resp.Body.Close()
 		if resp.StatusCode/100 != 2 {
 			body, rerr := textbound.StatusSnippet(resp.Body)
-			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: body, Err: rerr}
-			if transient(resp.StatusCode) || rateLimited(resp) {
+			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: body, Err: rerr,
+				Retryable: transient(resp.StatusCode) || rateLimited(resp)}
+			if err.Retryable {
 				// Honor the server's Retry-After (429 rate limits, 503).
 				return retry.After(err, retry.ParseRetryAfter(resp.Header, c.nowTime()))
 			}
@@ -1026,7 +1029,7 @@ func refErr(err error) error {
 	switch {
 	case ok && se.Code == http.StatusNotFound:
 		return nil
-	case ok && !transient(se.Code):
+	case ok && !se.Retryable:
 		return retry.Permanent(err)
 	}
 	return err

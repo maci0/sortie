@@ -3,8 +3,10 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/maci0/sortie/internal/retry"
 )
@@ -82,5 +84,20 @@ func TestSortieRef(t *testing.T) {
 	}
 	if deleted != 5 {
 		t.Errorf("delete calls = %d, want 5", deleted)
+	}
+}
+
+// A 403 that asks to wait is GitHub's secondary rate limit, and the caller's poll budget can end
+// during that wait. As a permanent error it ended a launch whose machine was already starting,
+// where a 429 kept polling.
+func TestSortieRefRateLimitIsNotPermanent(t *testing.T) {
+	c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	c.retryPolicy = nil
+	c.sleep = func(context.Context, time.Duration) error { return context.DeadlineExceeded }
+	if _, err := c.SortieRefMessage(t.Context(), "o/r", "sortie-abc"); !errors.Is(err, context.DeadlineExceeded) || retry.IsPermanent(err) {
+		t.Errorf("rate-limited 403 at the poll deadline = %v, want an error the poll retries", err)
 	}
 }
