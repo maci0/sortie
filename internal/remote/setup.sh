@@ -130,7 +130,8 @@ git config commit.gpgsign false
 git config tag.gpgsign false
 
 # Zig projects: install the version build.zig.zon asks for, checksum-verified, shared across sessions.
-zig_v=$(sed -n 's/.*minimum_zig_version *= *"\([^"]*\)".*/\1/p' build.zig.zon 2>/dev/null || true)
+# A commented-out minimum_zig_version (older zig init templates) asks for nothing.
+zig_v=$(sed -n '/^[[:space:]]*\/\//d; s/.*minimum_zig_version *= *"\([^"]*\)".*/\1/p' build.zig.zon 2>/dev/null || true)
 # zig_v is repo-controlled and becomes a path under ~/.sortie/zig/, a symlink target and
 # curl/jq input: accept only a plain version token (no "..", leading dot, shell/URL metachars).
 case $zig_v in
