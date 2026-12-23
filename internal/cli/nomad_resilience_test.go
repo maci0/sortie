@@ -83,6 +83,48 @@ func TestJobLogsOutliveClientTimeout(t *testing.T) {
 	}
 }
 
+// Nomad ends the response as if the log were complete when it loses the worker, as after the sleep of a laptop.
+func TestJobLogsFollowReportsAnEndedStream(t *testing.T) {
+	const name = "sortie-XXXXXXXXXXXX"
+	var out strings.Builder
+	a := App{Out: &out, Err: io.Discard, Store: session.Store{Dir: t.TempDir()}}
+	dir := filepath.Join(a.Store.Dir, "nomad")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	copyTestWrite(t, filepath.Join(dir, "lease"), name, 0600)
+	lease, err := os.Open(filepath.Join(dir, "lease"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Close()
+	if err := syscall.Flock(int(lease.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	old := localNomad
+	t.Cleanup(func() { localNomad = old })
+	localNomad = &http.Client{Transport: nomadTestTransport(func(r *http.Request) (string, error) {
+		switch {
+		case r.URL.Path == "/v1/agent/self":
+			return fmt.Sprintf(`{"Config":{"NodeName":%q}}`, name), nil
+		case r.URL.Path == "/v1/status/leader":
+			return `"127.0.0.1:4647"`, nil
+		case r.URL.Path == "/v1/job/render":
+			return `{"ID":"render"}`, nil
+		case r.URL.Path == "/v1/job/render/allocations":
+			return `[{"ID":"44444444-3333-2222-1111-000000000000","TaskStates":{"renderer":{}}}]`, nil
+		}
+		return "frame 1\n", nil
+	})}
+	for _, args := range [][]string{{"render"}, {"-f", "render"}} {
+		out.Reset()
+		err := a.managedJob(t.Context(), "logs", args)
+		if (err == nil) != (len(args) == 1) || out.String() != "frame 1\n" {
+			t.Errorf("logs %v = %q, %v", args, out.String(), err)
+		}
+	}
+}
+
 func TestNomadReadsLargeAllocationLists(t *testing.T) {
 	one := `{"ID":"44444444-3333-2222-1111-000000000000","JobVersion":3,"Pad":"` + strings.Repeat("x", 3<<10) + `"}`
 	list := "[" + strings.Repeat(one+",", 1999) + one + "]"

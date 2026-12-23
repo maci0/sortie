@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -58,9 +59,9 @@ func parseCopyFingerprint(out string) (copyFingerprint, error) {
 	return copyFingerprint{size, fields[1]}, nil
 }
 
-func copyHash(r io.Reader) (string, int64, error) {
+func copyHash(ctx context.Context, r io.Reader) (string, int64, error) {
 	h := sha256.New()
-	n, err := io.Copy(h, r)
+	n, err := io.Copy(h, ctxReader{ctx, r})
 	return hex.EncodeToString(h.Sum(nil)), n, err
 }
 
@@ -118,15 +119,12 @@ func resumeDownload(ctx context.Context, v *vm.VM, local, p, id string) error {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	sum, size, err := copyHash(f)
-	if err != nil {
-		return err
+	sum, size, err := copyHash(ctx, f)
+	if err = cmp.Or(err, ctx.Err()); err != nil {
+		return errors.Join(err, saveDownloadPrefix(f, checkpoint, offset))
 	}
 	if size != want.size || sum != want.sum {
 		return errors.New("download size or checksum mismatch")
-	}
-	if err := ctx.Err(); err != nil {
-		return err
 	}
 	if strings.HasSuffix(out, "\nexecutable") {
 		if err := f.Chmod(0700); err != nil {
@@ -167,7 +165,7 @@ func loadDownloadPrefix(ctx context.Context, v *vm.VM, regular, source, checkpoi
 		return 0, err
 	}
 	defer part.Close()
-	sum, n, err := copyHash(io.TeeReader(io.LimitReader(part, size), f))
+	sum, n, err := copyHash(ctx, io.TeeReader(io.LimitReader(part, size), f))
 	if err != nil || n == 0 {
 		return 0, err
 	}
@@ -185,7 +183,7 @@ func loadDownloadPrefix(ctx context.Context, v *vm.VM, regular, source, checkpoi
 }
 
 func saveDownloadPrefix(f *os.File, checkpoint string, previous int64) error {
-	size, err := f.Seek(0, io.SeekCurrent)
+	size, err := f.Seek(0, io.SeekEnd)
 	if err != nil || size <= previous {
 		return err
 	}
@@ -208,7 +206,7 @@ func resumeUpload(ctx context.Context, v *vm.VM, local, p string) error {
 		return err
 	}
 	defer f.Close()
-	sum, size, err := copyHash(f)
+	sum, size, err := copyHash(ctx, f)
 	if err != nil {
 		return err
 	}
@@ -264,7 +262,7 @@ fingerprint() { wc -c < "$part" && ` + copySHA + ` < "$part"; }
 	}
 	offset := int64(0)
 	if partial.size <= size {
-		prefix, n, err := copyHash(io.NewSectionReader(f, 0, partial.size))
+		prefix, n, err := copyHash(ctx, io.NewSectionReader(f, 0, partial.size))
 		if err != nil {
 			return err
 		}

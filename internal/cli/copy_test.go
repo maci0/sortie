@@ -2,7 +2,9 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -157,5 +159,47 @@ func TestClaimCopyNeverReplacesAFile(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(dir, "second")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("placeholder after a failed claim: %v", err)
+	}
+}
+
+// cancelWriter cancels its context at the first write and counts what still arrives.
+type cancelWriter struct {
+	cancel context.CancelFunc
+	n      int64
+}
+
+func (w *cancelWriter) Write(p []byte) (int, error) {
+	w.cancel()
+	w.n += int64(len(p))
+	return len(p), nil
+}
+
+// One file can take minutes to read, and sortie ignores a second Ctrl-C.
+func TestCopyStopsWithinALargeFile(t *testing.T) {
+	const size = 8 << 20
+	src := filepath.Join(t.TempDir(), "large")
+	copyTestWrite(t, src, strings.Repeat("x", size), 0600)
+	var archive bytes.Buffer
+	if err := pack(t.Context(), &archive, src, false); err != nil {
+		t.Fatal(err)
+	}
+	for name, run := range map[string]func(context.Context, *cancelWriter) error{
+		"pack": func(ctx context.Context, w *cancelWriter) error { return pack(ctx, w, src, false) },
+		"hash": func(ctx context.Context, w *cancelWriter) error {
+			_, _, err := copyHash(ctx, io.TeeReader(bytes.NewReader(archive.Bytes()), w))
+			return err
+		},
+		"unpack": func(ctx context.Context, w *cancelWriter) error {
+			return unpack(ctx, io.TeeReader(bytes.NewReader(archive.Bytes()), w), t.TempDir(), "data", false)
+		},
+	} {
+		ctx, cancel := context.WithCancel(t.Context())
+		w := &cancelWriter{cancel: cancel}
+		if err := run(ctx, w); !errors.Is(err, context.Canceled) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if w.n > size/2 {
+			t.Errorf("%s went on for %d of %d bytes", name, w.n, size)
+		}
 	}
 }

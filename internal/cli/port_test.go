@@ -202,3 +202,80 @@ func TestPortForwardsAndReconnects(t *testing.T) {
 		t.Fatal("local port still open after cancellation")
 	}
 }
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// Connection pools and load tests against a forwarded database or model server open many connections at once.
+func TestPortServesManyConnections(t *testing.T) {
+	addr, _ := forwardingServer(t)
+	service, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	go func() {
+		for {
+			c, err := service.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				_, _ = io.Copy(c, c)
+			}()
+		}
+	}()
+	for _, tc := range []struct{ limit, open, served int }{{portConns, 64, 64}, {2, 3, 2}} {
+		old := portConns
+		portConns = tc.limit
+		free, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		local := free.Addr().String()
+		free.Close()
+		ready, warnings := make(chan struct{}, 1), &strings.Builder{}
+		a := &App{Err: writerFunc(func(p []byte) (int, error) {
+			if strings.Contains(string(p), "->") {
+				ready <- struct{}{}
+			}
+			return warnings.Write(p)
+		})}
+		s := &session.Session{ID: "1207-150000", Backend: "ssh", Transport: session.TransportSSH, Addr: addr, User: "tester"}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- a.forwardPort(ctx, s, local, service.Addr().String(), false) }()
+		select {
+		case <-ready:
+		case err := <-done:
+			t.Fatalf("forward ended: %v", err)
+		}
+		served := 0
+		for range tc.open { // each stays open
+			c, err := net.Dial("tcp4", local)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			_ = c.SetDeadline(time.Now().Add(20 * time.Second))
+			b := []byte("x")
+			_, _ = c.Write(b)
+			if _, err := io.ReadFull(c, b); err == nil {
+				served++
+			} else if errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Fatal("a connection got neither an answer nor an end")
+			}
+		}
+		cancel()
+		<-done
+		portConns = old
+		if served != tc.served {
+			t.Errorf("limit %d: %d of %d connections served, want %d", tc.limit, served, tc.open, tc.served)
+		}
+		if refused := strings.Contains(warnings.String(), "refused a connection"); refused != (tc.served < tc.open) {
+			t.Errorf("limit %d: stderr = %q", tc.limit, warnings.String())
+		}
+	}
+}

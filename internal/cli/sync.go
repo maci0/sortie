@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"fmt"
 	"io"
 	"io/fs"
@@ -176,11 +175,10 @@ func syncUploadFile(ctx context.Context, v *vm.VM, local, dst string) (bool, err
 	if err != nil {
 		return false, err
 	}
-	h := sha256.New()
-	if _, err = io.Copy(h, f); err != nil {
+	sum, _, err := copyHash(ctx, f)
+	if err != nil {
 		return false, err
 	}
-	sum := fmt.Sprintf("%x", h.Sum(nil))
 	mode, executable := os.FileMode(0600), "test ! -x "
 	if info.Mode()&0100 != 0 {
 		mode, executable = 0700, "test -x "
