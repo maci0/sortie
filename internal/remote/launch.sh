@@ -63,6 +63,8 @@ if [ -n "$IMAGE" ]; then
       -v "$D:$D" -w "${WORKDIR:-$D}" "${env_args[@]}" "$IMAGE" "$D/profile" "${ARGS[@]}"
   ) 2>&1 | tee -a "$D/run.log"
 else
+  # sortie compares it to tell a profile.pid from before a reboot. Empty without /proc.
+  cat /proc/sys/kernel/random/boot_id 2>/dev/null >| "$D/profile.boot"
   (
     trap - INT
     cd "${WORKDIR:-$D}" || exit 1

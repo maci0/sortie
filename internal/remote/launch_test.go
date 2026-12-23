@@ -101,6 +101,7 @@ func TestLaunchEnvCannotRedirect(t *testing.T) {
 
 // run mode without an image writes the profile's own PID to
 // profile.pid, the process rm signals before it kills the tmux session.
+// profile.boot names the boot that PID belongs to, also after a run in an earlier boot.
 func TestLaunchRecordsProfilePID(t *testing.T) {
 	machineOnly(t)
 	t.Parallel()
@@ -112,12 +113,13 @@ func TestLaunchRecordsProfilePID(t *testing.T) {
 	vars := Vars{ID: "id1", Dir: "~/.sortie/id1"}
 	for name, body := range map[string]string{
 		"launch.sh": string(Launch()), "vars": string(vars.Render()), "profile": "#!/bin/sh\necho $$ > \"$HOME/pid\"\n",
+		"profile.boot": "an earlier boot\n",
 	} {
 		if err := os.WriteFile(filepath.Join(d, name), []byte(body), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("bash", filepath.Join(d, "launch.sh"), "run")
+	cmd := exec.Command("bash", "-o", "noclobber", filepath.Join(d, "launch.sh"), "run")
 	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "SHELL=/bin/true"}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("launch.sh run: %v\n%s", err, out)
@@ -128,6 +130,10 @@ func TestLaunchRecordsProfilePID(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(d, "profile.pid")); err != nil || string(got) != string(want) {
 		t.Errorf("profile.pid = %q, %v; want the profile's PID %q", got, err, want)
+	}
+	boot, _ := os.ReadFile("/proc/sys/kernel/random/boot_id") // empty where the machine has none
+	if got, err := os.ReadFile(filepath.Join(d, "profile.boot")); err != nil || string(got) != string(boot) {
+		t.Errorf("profile.boot = %q, %v; want this boot's ID %q", got, err, boot)
 	}
 }
 
