@@ -223,7 +223,7 @@ func TestWaitOutage(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "in a row") || polls != 30 {
 		t.Errorf("gave up after %d polls: %v", polls, err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Hour)
 	defer cancel()
 	polls = 0
 	f.app.Sleep = func(context.Context, time.Duration) error {
@@ -236,6 +236,22 @@ func TestWaitOutage(t *testing.T) {
 	}
 	if err := f.app.waitSession(ctx, f.s, time.Minute, false); err != context.Canceled {
 		t.Errorf("with a deadline: gave up after %d polls: %v", polls, err)
+	}
+	// The deadline passes while the computer sleeps. Its network can take a moment after that.
+	ctx, cancel = context.WithTimeout(t.Context(), time.Hour)
+	defer cancel()
+	var slept time.Duration
+	f.app.Now = func() time.Time { return asleep(t, time.Now(), slept) }
+	polls = 0
+	f.app.Sleep = func(context.Context, time.Duration) error {
+		slept = 2 * time.Hour
+		if polls++; polls == 100 {
+			cancel()
+		}
+		return ctx.Err()
+	}
+	if err := f.app.waitSession(ctx, f.s, time.Minute, false); err != context.DeadlineExceeded || polls != waitMisses-1 {
+		t.Errorf("with a deadline that passed asleep: gave up after %d polls: %v", polls, err)
 	}
 }
 

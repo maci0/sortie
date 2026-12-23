@@ -462,20 +462,23 @@ func (a *App) wait(ctx context.Context, args []string) error {
 		return errors.New("this session runs no profile to wait for")
 	}
 	err = a.waitSession(ctx, s, *every, true)
-	// With parent still live, only --timeout can have expired. The machine may have been
-	// unreachable, so the message does not claim that the workload still runs.
-	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil && parent.Err() == nil {
+	// Without --timeout, or with an earlier deadline in parent, both deadlines are the same. The machine
+	// may have been unreachable, so the message does not claim that the workload still runs.
+	own, _ := ctx.Deadline()
+	outer, _ := parent.Deadline()
+	if errors.Is(err, context.DeadlineExceeded) && !own.Equal(outer) && parent.Err() == nil {
 		return withKind(kindTimeout, fmt.Errorf("gave up waiting for session %s after %s; the workload was not stopped", s.ID, *timeout))
 	}
 	return err
 }
 
 // waitSession polls until the profile exits. A ctx with a deadline outlasts any outage: its
-// caller still has a timeout to enforce.
+// caller still has a timeout to enforce. If the deadline passes while the computer sleeps, waitSession
+// returns context.DeadlineExceeded before ctx ends.
 func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Duration, emit bool) error {
 	misses := 0
 	var lost time.Time
-	_, bounded := ctx.Deadline()
+	deadline, bounded := ctx.Deadline()
 	triedResume := false
 	var v *vm.VM
 	closeProbe := func() {
@@ -556,6 +559,12 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 			// file, a run.sh change) as running would reset the miss counter and
 			// wait forever on an ended run.
 			return fmt.Errorf("bad run state from the machine")
+		}
+		// Timers can stand still while the computer sleeps, so the wall clock counts, too: Round drops the
+		// reading that stood still. After a sleep the connection is lost and the network can still be down,
+		// so a few polls must fail before the run counts as unfinished.
+		if bounded && (err == nil || misses >= waitMisses) && !a.now().Round(0).Before(deadline.Round(0)) {
+			return context.DeadlineExceeded
 		}
 		if err := a.sleep(ctx, every); err != nil {
 			if ctx.Err() != nil {

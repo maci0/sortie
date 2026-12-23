@@ -106,6 +106,36 @@ func TestWaitTimeoutKind(t *testing.T) {
 	}
 }
 
+// Timers stand still while the computer sleeps. A timeout that passed meanwhile applies when it wakes.
+func TestWaitTimeoutPassesDuringSleep(t *testing.T) {
+	a, all, _ := twoWorkers(t)
+	s := all[0]
+	if err := a.streamCmd(t.Context(), s, "rm "+qSessionDir(s)+"/exit-code"); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var slept time.Duration
+	polls := 0
+	a.Now = func() time.Time { return asleep(t, time.Now(), slept) }
+	a.Sleep = func(ctx context.Context, _ time.Duration) error {
+		slept = 2 * time.Hour
+		if polls++; polls == 5 {
+			cancel()
+		}
+		return ctx.Err()
+	}
+	err := a.wait(ctx, []string{s.ID, "--timeout=1h"})
+	if kind, code := errorKindOf(err); kind != kindTimeout || code != 124 || polls != 1 || !strings.Contains(err.Error(), "gave up waiting for session "+s.ID+" after 1h0m0s") {
+		t.Errorf("wait = %v (%s, %d) after %d polls", err, kind, code, polls)
+	}
+}
+
 func TestEmptyListingsUseStderr(t *testing.T) {
 	a, out, stderr := emptyApp(t)
 	for args, want := range map[string]string{

@@ -311,3 +311,103 @@ func TestMonitorDeadlinePassesDuringSleep(t *testing.T) {
 		})
 	}
 }
+
+// As TestMonitorDeadlinePassesDuringSleep for a foreground run, which has no monitor.
+func TestForegroundDeadlinePassesDuringSleep(t *testing.T) {
+	old := monitorExe
+	t.Cleanup(func() { monitorExe = old })
+	monitorExe = func() (string, error) { return exec.LookPath("true") }
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		flags   runFlags
+		ends    bool // the workload ends during the sleep
+		want    string
+		removed bool
+	}{
+		"timeout":          {runFlags{timeout: 2 * time.Hour}, false, "timed out, retained for recovery", false},
+		"ttl":              {runFlags{ttl: 2 * time.Hour, autoRemove: true}, false, exitCode(124).Error(), true},
+		"timeout then ttl": {runFlags{timeout: 2 * time.Hour, ttl: 12 * time.Hour, autoRemove: true}, false, "retained for recovery until its TTL", false},
+		"ended meanwhile":  {runFlags{ttl: 2 * time.Hour, autoRemove: true}, true, exitCode(0).Error(), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := keptWorkload(t)
+			// The connection from before the sleep is lost, so the first poll after it fails.
+			bin, lost := t.TempDir(), filepath.Join(t.TempDir(), "lost")
+			stub := "#!/bin/sh\nif [ -e '" + lost + "' ]; then rm '" + lost + "'; exit 255; fi\nexec " + bash + " \"$@\"\n"
+			if err := os.WriteFile(filepath.Join(bin, "bash"), []byte(stub), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var slept time.Duration
+			polls := 0
+			f.app.Now = func() time.Time { return asleep(t, time.Now(), slept) }
+			f.app.Sleep = func(ctx context.Context, _ time.Duration) error {
+				if polls++; polls == 1 {
+					slept = 8 * time.Hour
+					if err := os.WriteFile(lost, nil, 0o600); err != nil {
+						t.Error(err)
+					}
+					if tc.ends {
+						if err := os.WriteFile(filepath.Join(f.remoteD, "exit-code"), []byte("0\n"), 0o600); err != nil {
+							t.Error(err)
+						}
+					}
+				} else if polls == 5 {
+					cancel()
+				}
+				return ctx.Err()
+			}
+			start := time.Now()
+			if err := f.app.finishRun(ctx, f.s, tc.flags); err == nil || !strings.Contains(err.Error(), tc.want) || polls != 2 {
+				t.Errorf("finishRun = %v after %d polls, want %q", err, polls, tc.want)
+			}
+			if _, err := os.Stat(filepath.Join(f.srv.Home, "stopped")); err != nil {
+				t.Errorf("workload not stopped: %v", err)
+			}
+			if exists := f.app.Store.Exists(f.s.ID); exists == tc.removed {
+				t.Errorf("session exists = %v", exists)
+			}
+			b, err := os.ReadFile(filepath.Join(f.app.Store.Dir, "supervisor", f.s.ID))
+			if planned := err == nil; planned != (name == "timeout then ttl") {
+				t.Errorf("monitor planned = %v", planned)
+			} else if planned {
+				var p monitorPlan
+				if err := json.Unmarshal(b, &p); err != nil || p.Expires.Sub(start.Round(0)).Round(time.Minute) != tc.flags.ttl {
+					t.Errorf("TTL ends at %s, %v; the run began at %s", p.Expires, err, start)
+				}
+			}
+		})
+	}
+}
+
+// sleptLaunch is a launch context whose deadline was set before the computer slept.
+type sleptLaunch struct {
+	context.Context
+	deadline time.Time
+}
+
+func (c sleptLaunch) Deadline() (time.Time, bool) { return c.deadline, true }
+
+func TestScheduleAfterSleepDuringLaunch(t *testing.T) {
+	old := monitorExe
+	t.Cleanup(func() { monitorExe = old })
+	monitorExe = func() (string, error) { return exec.LookPath("true") }
+	f := keptWorkload(t)
+	ttl := asleep(t, time.Now().Add(2*time.Hour), -3*time.Hour) // it passed an hour ago
+	if err := f.app.schedule(sleptLaunch{t.Context(), ttl}, f.s, runFlags{ttl: 2 * time.Hour, timeout: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(f.app.Store.Dir, "supervisor", f.s.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p monitorPlan
+	if err := json.Unmarshal(b, &p); err != nil || !p.Remove || !p.Deadline.Equal(ttl.Round(0)) || !p.Expires.IsZero() {
+		t.Errorf("plan = %+v, %v; want the TTL %s first", p, err, ttl.Round(0))
+	}
+}
