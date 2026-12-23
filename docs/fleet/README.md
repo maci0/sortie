@@ -41,7 +41,7 @@ For declared downloads, `down` requires a successful collection record and verif
 
 ### Use a custom Sortiefile
 
-A file named `Sortiefile` uses the same YAML format. Supply `--file PATH` on each command. The project label depends on the absolute manifest path, so keep the path and service names unchanged until cleanup.
+A file named `Sortiefile` uses the same YAML format. Supply `-f, --file PATH` on each command. The project label depends on the absolute manifest path, so keep the path and service names unchanged until cleanup.
 
 ```sh
 sortie compose --file Sortiefile config
@@ -51,7 +51,7 @@ sortie compose --file Sortiefile --dry-run down
 sortie compose --file Sortiefile --yes down
 ```
 
-Put `--file` before the action except for [rolling updates](rolling.md), which take options after `rolling-update`.
+Compose options work before or after the action, except that options specific to `init` or [`watch`](watch.md) go after it.
 
 ### Manifest fields
 
@@ -78,7 +78,7 @@ sortie exec renderer -- uname -a
 sortie logs --follow=false --tail 20 renderer
 ```
 
-Names start with an ASCII letter, contain letters, digits, dots, underscores and dashes, and are at most 63 characters. The `bc-` prefix belongs to Grok agents. Names and labels are visible in the local session record and in sortie-manager. Keep secrets in the SSH-uploaded env file. Use `ssh -- COMMAND` or `exec -- COMMAND` if a command matches a session name.
+Names start with an ASCII letter, contain letters, digits, dots, underscores and dashes, and are at most 63 characters. The `bc-` prefix belongs to Grok agents. Names and labels are visible in the local session record and in sortie-manager. Keep secrets in the SSH-uploaded env file. The first word after `exec` or `ssh` must name a session. Use `exec -- COMMAND` or `ssh -- COMMAND` for the default session.
 
 Filters combine with AND. `ps -q` skips machine probes unless a status is required. `ps --all=false` selects running machines. `inspect` probes a machine and its workload. `status` may also request a new Grok agent turn. Use `resume ID` for an explicit request or `keepalive --interval 10m ID...` to check periodically. Keepalive ends when its foreground process exits.
 
@@ -98,11 +98,11 @@ Use new destination paths. A trailing slash on a `cp` destination appends the so
 
 A script can put outputs under `artifacts/` in the default session working directory. Use `sortie artifacts ls ID` and `sortie artifacts pull ID ./out` or `sortie export ID ./out`. Keep a cloud VM with `--keep` for later retrieval. Docker sees the session directory through a bind mount. Staging elsewhere on the host does not mount that path into the container.
 
-Managed foreground runs use `--download`, `--publish`, `--timeout`, `--ttl` or `--rm` and wait without attaching. Watch logs in another terminal. A timeout requests a stop and preserves the session. TTL starts at provisioning and requests ordinary removal on completion or expiry. After an earlier timeout, a local monitor applies the TTL on Unix, unless the run has downloads to collect. Required downloads run before removal. Transfer failures leave the session for recovery. Cleanup never implies `rm --force`. These limits require the local process to stay alive; interrupting the client can leave the machine running. `wait --timeout` limits only the wait.
+Managed foreground runs use `--download`, `--publish`, `--timeout`, `--ttl` or `--rm` and wait without attaching. Watch logs in another terminal. A timeout requests a stop and preserves the session. TTL starts at provisioning and requests ordinary removal on completion or expiry. After an earlier timeout, a local monitor applies the TTL on Unix, unless the run has downloads to collect. Required downloads run before removal. Transfer failures leave the session for recovery. Cleanup never implies `rm --force`. These limits require the local process to stay alive; interrupting the client can leave the machine running. `wait --timeout` limits only the wait. On expiry it exits 124 with error kind `timeout`.
 
 `stop` targets the workload and tmux session. It publishes exit 143 if no exit code was recorded. `start` and `restart` reuse an existing script and its environment on a reachable machine. They append to the log. Repeating a script can repeat its external effects. Start a new run for Gauntlet. Shell sessions have no workload. Cloud machines released by their provider cannot restart.
 
-`history --since 24h` shows local observations. `events` prints records and follows new ones. A client records starts, observed exits, controls and removals under the state directory's `events/` directory, with ID, time, backend, profile, action and exit code. Repeated waits can record the same exit. No automatic retention policy runs. `recover ID` saves a reachable log. `logs --saved ID` uses the numeric ID even after removal. `recover --scan` lists untracked Grok agents without adopting or deleting them. See [recovery](../recovery.md).
+`history --since 24h` shows local observations. `events` prints records and follows new ones. A client records starts, observed exits, controls and removals under the state directory's `events/` directory, with ID, time, backend, profile, action and exit code. Repeated waits can record the same exit. No automatic retention policy runs. `recover ID` saves a reachable log. `history`, `events` and `logs --saved` accept a name or ID. After removal, use the numeric ID. `recover --scan` lists untracked Grok agents without adopting or deleting them. See [recovery](../recovery.md).
 
 ## Batches
 
@@ -115,7 +115,7 @@ sortie batch --label role=worker --dry-run rm
 sortie batch --label role=worker --yes rm
 ```
 
-Replica names gain a one-based suffix. Batches select an exact label, run at most four workers by default and report each exit code. Commands also include logs, start, stop and restart. Logs and stats are snapshots. Output is bounded to 256 KiB per target. An overflow or partial failure fails the batch. Successful sessions remain available after a partial launch failure. A removal preview lists targets only. Actual removal still checks connectivity and unpushed work.
+Replica names gain a one-based suffix. Batches select an exact label. Repeat `--label` to require several. Options work before or after the action, except that `exec` needs them before it. Batches run at most four workers by default and report each exit code. Commands also include logs, start, stop and restart. Logs and stats are snapshots. Output is bounded to 256 KiB per target. An overflow or partial failure fails the batch. Successful sessions remain available after a partial launch failure. A removal preview lists targets only. Actual removal still checks connectivity and unpushed work.
 
 ## Telemetry
 

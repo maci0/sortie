@@ -32,8 +32,8 @@ func TestUnknownCommandSuggestion(t *testing.T) {
 			t.Errorf("%s: msg = %q, want %q", typo, uerr.msg, want)
 		}
 	}
-	// Nothing close enough (and a flag token is not a command): the plain line, no guess.
-	for _, args := range [][]string{{"zzzzzz"}, {"--bogus"}, {"q"}, {"help", "zzzzzz"}, {"schema", "zzzzzz"}} {
+	// Nothing close enough: the plain line, no guess.
+	for _, args := range [][]string{{"zzzzzz"}, {"--"}, {"q"}, {"help", "zzzzzz"}, {"schema", "zzzzzz"}} {
 		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 		err := app.dispatch(context.Background(), args)
 		var uerr usageError

@@ -13,18 +13,17 @@ import (
 )
 
 func init() {
-	addCommand((*App).installSkill, "skill install [DIRECTORY]", "Install the bundled guide under DIRECTORY/sortie/SKILL.md (default ~/.agents/skills). Preserve local edits.", "skill install .agents/skills", "idempotent", []schemaArg{{Name: "DIRECTORY", Type: "path", Description: "parent directory for installed skills"}}, str("path"), boolean("changed"))
+	addCommand((*App).installSkill, "skill install [DIRECTORY]", "Install the bundled guide under DIRECTORY/sortie/SKILL.md (default ~/.agents/skills). Preserve local edits.", "skill install .agents/skills", "idempotent", []schemaArg{{Name: "ACTION", Type: "string", Required: true, Enum: []string{"install"}, Description: "skill operation"}, {Name: "DIRECTORY", Type: "path", Description: "parent directory for installed skills"}}, str("path"), boolean("changed"))
 }
 
 func (a *App) installSkill(_ context.Context, args []string) error {
-	if anyHelpArg(args) {
-		a.cmdHelp("skill")
-		return nil
-	}
 	if first(args) != "install" || len(args) > 2 {
 		return usageErrf("expected skill install [DIRECTORY]")
 	}
 	root := first(args[1:])
+	if len(args) == 2 && root == "" {
+		return usageErrf("skill install: empty DIRECTORY; omit it to use ~/.agents/skills")
+	}
 	if root == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {

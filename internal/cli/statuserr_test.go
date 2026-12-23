@@ -25,7 +25,7 @@ func TestListWarnsProbeCause(t *testing.T) {
 	}
 	var out, errb bytes.Buffer
 	app := &App{Out: &out, Err: &errb, Store: st}
-	if err := app.list(context.Background()); err != nil {
+	if err := app.list(context.Background(), "ls"); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "unknown") {

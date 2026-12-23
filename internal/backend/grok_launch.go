@@ -16,11 +16,15 @@ import (
 
 const grokStartMethod = "StartBackgroundComposerFromSnapshot"
 
-func (grok) launch(ctx context.Context, s *session.Session, prompt string) error {
+func (g grok) launch(ctx context.Context, s *session.Session, prompt string) error {
+	return g.launchAs(ctx, s, prompt, "bc-"+grokRequestID())
+}
+
+// launchAs starts the agent under id, which the caller may have derived a topic from.
+func (grok) launchAs(ctx context.Context, s *session.Session, prompt, id string) error {
 	if s.Agent != "" {
 		return nil
 	}
-	id := "bc-" + grokRequestID()
 	payload := grokStartPayload(s.Repo, s.Branch, prompt, id, grokRequestID(), grokRequestID())
 	err := rpcPayload(ctx, grokStartMethod, "application/proto", payload, func(r io.Reader) error {
 		body, err := io.ReadAll(r)

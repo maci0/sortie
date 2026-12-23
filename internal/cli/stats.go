@@ -16,7 +16,7 @@ import (
 
 func init() {
 	addCommand((*App).stats, statsUsage,
-		"Sample Linux CPU, memory, disk and network counters over SSH. JSON streams one sample per line.",
+		"Sample Linux CPU, memory, disk and network counters over SSH. JSON streams one sample per line. Press Ctrl-C to stop streaming.",
 		"stats --watch --all", "read_only", []schemaArg{
 			idArg,
 			{Name: "--all", Short: "-a", Type: "boolean", Description: "sample all saved sessions"},
@@ -43,7 +43,6 @@ func (a *App) stats(ctx context.Context, args []string) error {
 	all := fs.Bool("all", false, "sample all saved sessions")
 	fs.BoolVar(all, "a", false, "short for --all")
 	watch := fs.Bool("watch", false, statsWatchHelp)
-	a.setUsage(fs, "sortie "+statsUsage, "Press Ctrl-C to stop streaming.")
 	ids, help, err := a.parseMixed(fs, args)
 	if help || err != nil {
 		return err
@@ -88,8 +87,12 @@ func (a *App) stats(ctx context.Context, args []string) error {
 	}
 	for {
 		sessions, err := a.Store.List()
-		if err != nil || len(sessions) == 0 {
+		if err != nil {
 			return err
+		}
+		if len(sessions) == 0 {
+			a.note("no sessions")
+			return nil
 		}
 		failed := false
 		err = statsRound(ctx, sessions, func(id, raw string, sampleErr error) error {

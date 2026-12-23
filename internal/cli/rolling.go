@@ -17,16 +17,19 @@ func (a *App) composeRolling(ctx context.Context, args []string) error {
 	file := fs.String("file", "sortie.yaml", "manifest path")
 	template := fs.String("template", "", "saved manifest")
 	yes := fs.Bool("yes", false, "apply the rolling update")
+	fs.BoolVar(yes, "y", false, "short for --yes")
+	fs.StringVar(file, "f", "sortie.yaml", "short for --file")
 	dry := fs.Bool("dry-run", false, "preview the rolling update")
-	a.setUsage(fs, "sortie compose rolling-update [OPTIONS] SERVICE", "Replace one replica at a time after its replacement passes the service healthcheck.")
-	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
+	a.setUsage(fs, "sortie compose rolling-update [OPTIONS] SERVICE", "Replace one replica at a time after its replacement passes the service healthcheck. Previews unless --yes is given.\n\nExample: sortie compose rolling-update --yes worker")
+	services, help, err := a.parseMixed(fs, args)
+	if help || err != nil {
 		return err
 	}
-	if fs.NArg() != 1 {
+	if len(services) != 1 {
 		return usageErrf("rolling-update expects one service")
 	}
 	fileSet := false
-	fs.Visit(func(f *flag.Flag) { fileSet = fileSet || f.Name == "file" })
+	fs.Visit(func(f *flag.Flag) { fileSet = fileSet || f.Name == "file" || f.Name == "f" })
 	if err := a.composeSource(file, *template, fileSet); err != nil {
 		return err
 	}
@@ -34,7 +37,7 @@ func (a *App) composeRolling(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	name := fs.Arg(0)
+	name := services[0]
 	s := cfg.Services[name]
 	if s.Labels["rolling"] != "true" || s.Healthcheck == nil || s.Profile == "" || s.Profile == remote.ProfileShell {
 		return usageErrf("rolling-update requires a script service with labels.rolling set to \"true\" and a healthcheck")
@@ -93,7 +96,7 @@ func (a *App) composeRolling(ctx context.Context, args []string) error {
 		return err
 	}
 	if preview {
-		return a.fleetResults(ctx, results)
+		return a.fleetResults(ctx, results, true, "")
 	}
 
 	rememberFleetSessions(cfg, &st, all)
@@ -104,10 +107,10 @@ func (a *App) composeRolling(ctx context.Context, args []string) error {
 		err := a.rollSlot(ctx, cfg, st, l, jobs[i], old[i], all, r)
 		if err != nil {
 			r.Code, r.Output = 1, textbound.RedactHome(err.Error())
-			return a.fleetResults(ctx, results[:i+1])
+			return a.fleetResults(ctx, results[:i+1], false, "")
 		}
 	}
-	return a.fleetResults(ctx, results)
+	return a.fleetResults(ctx, results, false, "")
 }
 
 func rollingJob(j job, predecessor string) job {

@@ -29,6 +29,8 @@ func FuzzWithBootTerminal(f *testing.F) {
 		`{"terminals":[]}`,
 		`{"big":9007199254740993,"nested":{"a":[1,2.5,null,true]},"start":42}`,
 		`{"start":"` + bootStart + `","terminals":[{"name":"db"}]}`,
+		`{"start":"a&b"}`,
+		`{"terminals":[{"name":"` + bootTerminal + `-0123abcd","command":"boot"},{"name":"a&b"}]}`,
 		"{\"install\":\"caf\\u00e9\",\"terminals\":[{\"name\":\"caf\\u00e9\"}]}",
 	} {
 		f.Add([]byte(s))
@@ -39,12 +41,12 @@ func FuzzWithBootTerminal(f *testing.F) {
 			return
 		}
 		if !utf8.Valid(envJSON) {
-			_, _ = launchEnvironment(string(envJSON), false)
+			_, _ = launchEnvironment(string(envJSON), false, "", "")
 			return
 		}
 		// Malformed envJSON must refuse with an empty result, never panic
 		// or emit a half-write.
-		out, err := launchEnvironment(string(envJSON), false)
+		out, err := launchEnvironment(string(envJSON), false, "", "")
 		// Independent classification: blank or a JSON object; terminals,
 		// when present and not null, a list of objects.
 		var obj map[string]json.RawMessage
@@ -111,14 +113,14 @@ func FuzzWithBootTerminal(f *testing.F) {
 				t.Fatalf("launchEnvironment(%q): boot start not removed: %s", envJSON, gotStart)
 			}
 		} else {
-			if hadStart != hasStart || (hadStart && !bytes.Equal(compactBytes(rawStart), compactBytes(gotStart))) {
+			if hadStart != hasStart || (hadStart && !sameJSON(string(rawStart), string(gotStart))) {
 				t.Fatalf("launchEnvironment(%q): start changed: had %s present=%v, got %s present=%v", envJSON, rawStart, hadStart, gotStart, hasStart)
 			}
 		}
 		var kept []map[string]json.RawMessage
 		for _, term := range terms {
 			var name string
-			if json.Unmarshal(term["name"], &name) == nil && name == bootTerminal {
+			if json.Unmarshal(term["name"], &name) == nil && bootTerminalPattern.MatchString(name) {
 				continue
 			}
 			kept = append(kept, term)
@@ -133,11 +135,13 @@ func FuzzWithBootTerminal(f *testing.F) {
 			t.Fatal("wrong terminal count")
 		}
 		for i, term := range kept {
-			if !reflect.DeepEqual(term, gotTerms[i]) {
+			want, _ := json.Marshal(term)
+			have, _ := json.Marshal(gotTerms[i])
+			if !sameJSON(string(want), string(have)) { // escapes such as \u0026 may differ
 				t.Fatalf("launchEnvironment(%q): terminal %d changed: want %v got %v", envJSON, i, term, gotTerms[i])
 			}
 		}
-		again, aerr := launchEnvironment(out, false)
+		again, aerr := launchEnvironment(out, false, "", "")
 		if aerr != nil {
 			t.Fatalf("launchEnvironment rerun on own output (%q): %v", out, aerr)
 		}
@@ -146,12 +150,4 @@ func FuzzWithBootTerminal(f *testing.F) {
 			t.Fatalf("launchEnvironment(%q) not a fixed point:\nfirst  %s\nsecond %s", out, out, again)
 		}
 	})
-}
-
-func compactBytes(b []byte) []byte {
-	var buf bytes.Buffer
-	if err := json.Compact(&buf, b); err != nil {
-		return b
-	}
-	return buf.Bytes()
 }

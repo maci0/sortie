@@ -51,7 +51,7 @@ type operationJournal struct {
 
 func init() {
 	addCommand((*App).journal, "journal [ID]", "Show pending local operations and their recovery steps.",
-		"journal", "read_only", []schemaArg{{Name: "ID", Type: "string", Description: "optional exact session ID"}},
+		"journal", "read_only", []schemaArg{{Name: "ID", Type: "string", Description: "optional session ID or name; after removal, only the numeric ID"}},
 		schemaField{Name: "items", Type: "array", Items: &schemaItems{Type: "object", Fields: []schemaField{
 			str("id"), str("phase"), str("next"),
 		}}})
@@ -325,12 +325,16 @@ type journalItem struct {
 }
 
 func (a *App) journal(ctx context.Context, args []string) error {
-	if len(args) > 1 || len(args) == 1 && !session.ValidID(args[0]) {
-		return usageErrf("journal expects an optional exact session ID")
+	if len(args) > 1 {
+		return usageErrf("journal takes at most one ID or name")
 	}
 	var ids []string
 	if len(args) == 1 {
-		ids = args
+		id, err := a.localID(ctx, args[0])
+		if err != nil {
+			return err
+		}
+		ids = []string{id}
 	} else {
 		entries, err := os.ReadDir(a.journalDir())
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -374,6 +378,9 @@ func (a *App) journal(ctx context.Context, args []string) error {
 	}
 	if a.json {
 		return a.emit(map[string]any{"items": items})
+	}
+	if len(items) == 0 {
+		a.note("no pending operations")
 	}
 	for _, item := range items {
 		if _, err := fmt.Fprintln(a.Out, item.ID, item.Phase, item.Next); err != nil {

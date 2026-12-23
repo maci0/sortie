@@ -23,7 +23,7 @@ const nomadVersion = "2.1.1"
 const nomadHTTP = "http://127.0.0.1:4646"
 
 func init() {
-	addCommand((*App).nomad, "nomad ACTION", "Manage Sortie's local Nomad server. Actions: start, status, stop, logs. Stop requires no saved managed workers, live clients or unfinished jobs. Start uses SORTIE_NOMAD_IP or Tailscale and SORTIE_NOMAD_IDLE (default 10m). Optional verified TLS uses SORTIE_NOMAD_TLS_DIR. Add SORTIE_NOMAD_TOKEN_FILE to enable ACLs.", "nomad status", "idempotent", []schemaArg{{Name: "ACTION", Type: "string", Enum: []string{"start", "status", "stop", "logs"}, Description: "managed server operation"}}, optStr("status"), optStr("http"), optStr("rpc"), optStr("logs"))
+	addCommand((*App).nomad, "nomad ACTION", "Manage Sortie's local Nomad server. Actions: start, status, stop, logs. Stop requires no saved managed workers, live clients or unfinished jobs. Start uses SORTIE_NOMAD_IP or Tailscale and SORTIE_NOMAD_IDLE (default 10m). Optional verified TLS uses SORTIE_NOMAD_TLS_DIR. Add SORTIE_NOMAD_TOKEN_FILE to enable ACLs.", "nomad status", "idempotent", []schemaArg{{Name: "ACTION", Type: "string", Required: true, Enum: []string{"start", "status", "stop", "logs"}, Description: "managed server operation"}}, optStr("status"), optStr("http"), optStr("rpc"), optStr("logs"))
 }
 
 type nomadResult struct {
@@ -58,6 +58,9 @@ func (a *App) nomad(ctx context.Context, args []string) error {
 	case "logs":
 		var log string
 		log, err = nomadLogs(filepath.Join(a.Store.Dir, "nomad", "server.log"))
+		if errors.Is(err, os.ErrNotExist) {
+			return errors.New("no Nomad server log; run sortie nomad start")
+		}
 		result.Logs = &log
 	default:
 		return usageErrf("expected sortie nomad start|status|stop|logs")

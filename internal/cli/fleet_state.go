@@ -63,8 +63,15 @@ func readCompose(file string) (composeSpec, error) {
 	}
 	d := yaml.NewDecoder(bytes.NewReader(b))
 	d.KnownFields(true)
-	if d.Decode(&cfg) != nil || len(cfg.Services) == 0 || d.Decode(new(any)) != io.EOF {
-		return cfg, usageErrf("invalid compose file: expected one services mapping with known fields")
+	err = d.Decode(&cfg)
+	if err == nil {
+		err = d.Decode(new(any)) // io.EOF after a single document
+	}
+	if at := yamlDurationLines(err); at != "" {
+		return cfg, usageErrf("invalid compose file: bad duration, %s%s", durationUnits, at)
+	}
+	if err != io.EOF || len(cfg.Services) == 0 {
+		return cfg, usageErrf("invalid compose file: expected one services mapping with known fields%s", yamlErrorLines(err))
 	}
 	for name, p := range cfg.Pools {
 		s, ok := cfg.Services[name]

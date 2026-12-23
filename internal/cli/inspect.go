@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"flag"
-	"fmt"
 	"text/template"
 
 	"github.com/maci0/sortie/internal/session"
@@ -27,7 +26,6 @@ type statusOutput struct {
 
 func (a *App) inspect(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("inspect", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(fs.Output(), cmdUsage["inspect"]) }
 	format := fs.String("format", "", "render a Go text template")
 	fs.StringVar(format, "f", "", "short for --format")
 	ids, help, err := a.parseMixed(fs, args)
@@ -38,6 +36,9 @@ func (a *App) inspect(ctx context.Context, args []string) error {
 	if fs.NFlag() != 0 {
 		if a.json {
 			return usageErrf("inspect --format cannot be combined with JSON output")
+		}
+		if notTemplate(*format) {
+			return usageErrf("--format takes a Go template; for JSON use sortie -o json inspect")
 		}
 		var err error
 		tmpl, err = template.New("inspect").Parse(*format)

@@ -129,10 +129,11 @@ func TestFlagParseErrorPrintedOnce(t *testing.T) {
 		out, errb := &bytes.Buffer{}, &bytes.Buffer{}
 		app := &App{Version: "test", Out: out, Err: errb, Store: session.Store{Dir: t.TempDir()}}
 		err := app.dispatch(context.Background(), []string{cmd, "--bogus"})
+		app.exit(context.Background(), err, nil)
 		if _, ok := errors.AsType[usageError](err); !ok {
 			t.Fatalf("%s --bogus: err = %v, want usageError", cmd, err)
 		}
-		if n := strings.Count(errb.String(), "flag provided but not defined"); n != 1 {
+		if n := strings.Count(errb.String(), "unknown flag --bogus"); n != 1 {
 			t.Errorf("%s --bogus: flag error printed %d times", cmd, n)
 		}
 		if out.Len() != 0 {
@@ -359,8 +360,8 @@ func TestDoctorRejectsMessage(t *testing.T) {
 	app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 	err := app.dispatch(context.Background(), []string{"doctor", "--message=install foo"})
 	var ue usageError
-	if !errors.As(err, &ue) || !strings.Contains(ue.msg, "only --backend") {
-		t.Errorf("doctor --message: err = %v, want usage error naming the accepted flags", err)
+	if !errors.As(err, &ue) || !strings.Contains(ue.msg, "unknown flag --message (see sortie doctor --help)") {
+		t.Errorf("doctor --message: err = %v, want usage error naming the flag", err)
 	}
 	if app.Out.(*bytes.Buffer).Len() != 0 {
 		t.Errorf("doctor --message: stdout not empty (checks ran)")

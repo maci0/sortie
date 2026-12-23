@@ -121,7 +121,7 @@ func TestSplitShortFlags(t *testing.T) {
 	for in, want := range map[string]string{
 		"-aq":           "-a -q",
 		"-aqn 5 -qa":    "-a -q -n 5 -q -a",
-		"-na":           "-na", // -n takes a value, so it cannot come first
+		"-na":           "-n a", // -n takes a value, so the rest is it
 		"-n -aq":        "-n -aq",
 		"-name -aq -aq": "-name -aq -a -q",
 		"x -aq":         "x -aq",
@@ -209,6 +209,91 @@ func TestAgeText(t *testing.T) {
 	} {
 		if got := ageText(in); got != want {
 			t.Errorf("ageText(%s) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Names work wherever an ID does, and options may follow the operands.
+func TestNamesAndOptionOrder(t *testing.T) {
+	a, all, out := twoWorkers(t)
+	stderr := &bytes.Buffer{}
+	a.Err = stderr
+	a.record(all[0], "started", nil)
+	a.record(all[1], "started", nil)
+	for _, args := range []string{"history worker-1 --since 1h", "events worker-1 -f=false"} {
+		out.Reset()
+		if err := a.dispatch(t.Context(), strings.Fields(args)); err != nil || !strings.Contains(out.String(), all[0].ID) || strings.Contains(out.String(), all[1].ID) {
+			t.Errorf("%s: %q, %v", args, out, err)
+		}
+	}
+	for args, want := range map[string]string{
+		"journal worker-1":                        "no pending operations",
+		"batch rm --label none=x --dry-run":       "no matching sessions",
+		"archive prune --older-than 1h --dry-run": "no matching archives",
+	} {
+		out.Reset()
+		stderr.Reset()
+		if err := a.dispatch(t.Context(), strings.Fields(args)); err != nil || out.Len() != 0 || !strings.Contains(stderr.String(), want) {
+			t.Errorf("%s: stdout %q, stderr %q, %v", args, out, stderr, err)
+		}
+	}
+	// A removed session's records stay readable by its numeric ID.
+	if err := a.dispatch(t.Context(), []string{"rm", "worker-1"}); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := a.dispatch(t.Context(), []string{"history", all[0].ID}); err != nil || !strings.Contains(out.String(), "started") {
+		t.Errorf("history after rm: %q, %v", out, err)
+	}
+}
+
+func TestComposeOptionsAfterAction(t *testing.T) {
+	a := &App{Out: &bytes.Buffer{}, Err: io.Discard, Store: session.Store{Dir: t.TempDir()}}
+	file := filepath.Join(t.TempDir(), "fleet.yaml")
+	if err := os.WriteFile(file, []byte("services:\n  web: {backend: ssh, host: box, profile: bench}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"-f", file, "--dry-run", "up"}, {"up", "-d", "-f", file, "--dry-run"}} {
+		out := a.Out.(*bytes.Buffer)
+		out.Reset()
+		if err := a.dispatch(t.Context(), append([]string{"compose"}, args...)); err != nil || !strings.Contains(out.String(), "would run ssh bench") {
+			t.Errorf("compose %q: %q, %v", args, out, err)
+		}
+	}
+	for _, args := range []string{"compose down -d", "compose up --parallel 99", "compose up web"} {
+		if err := a.dispatch(t.Context(), strings.Fields(args)); !errors.As(err, new(usageError)) {
+			t.Errorf("%s = %v, want a usage error", args, err)
+		}
+	}
+}
+
+func TestPruneNeedsYesWithoutDryRun(t *testing.T) {
+	a := &App{Out: io.Discard, Err: io.Discard}
+	for args, want := range map[string]bool{"": false, "--dry-run": false, "-y": true, "--yes": true, "--yes --dry-run": false} {
+		if got, err := a.pruneConfirmed("cache", strings.Fields(args)); err != nil || got != want {
+			t.Errorf("%q = %t, %v, want %t", args, got, err, want)
+		}
+	}
+}
+
+func TestHelpAnywhereAndFlagErrors(t *testing.T) {
+	a := &App{Out: &bytes.Buffer{}, Err: io.Discard, Store: session.Store{Dir: t.TempDir()}}
+	for _, args := range []string{"rename a --help", "events --since 1h --help", "compose up --help", "status x -h", "cache prune --help"} {
+		out := a.Out.(*bytes.Buffer)
+		out.Reset()
+		if err := a.dispatch(t.Context(), strings.Fields(args)); err != nil || !strings.Contains(out.String(), "Usage: sortie "+strings.Fields(args)[0]) {
+			t.Errorf("%s: %q, %v", args, out, err)
+		}
+	}
+	for args, want := range map[string]string{
+		"logs --tial 5":       "unknown flag --tial; did you mean --tail? (see sortie logs --help)",
+		"logs -Z":             "unknown flag -Z (see sortie logs --help)",
+		"wait --interval":     "--interval needs a value (see sortie wait --help)",
+		"wait --interval abc": `invalid value "abc" for --interval: use units such as 30m or 168h (see sortie wait --help)`,
+		"run --nam x bench":   "unknown flag; did you mean --name? (see sortie run --help)",
+	} {
+		if err := a.dispatch(t.Context(), strings.Fields(args)); !errors.As(err, new(usageError)) || err.Error() != want {
+			t.Errorf("%s = %v, want %s", args, err, want)
 		}
 	}
 }

@@ -32,8 +32,8 @@ func TestFlagParseErrorJSONEnvelope(t *testing.T) {
 			t.Errorf("%v: message %q names neither the flag nor the bad value", args, env.Error.Message)
 		}
 	}
-	// Text mode keeps the prose error and usage block.
-	if _, errOut, code := runJSON(t, st, "wait", "--bogus"); !strings.Contains(errOut, "flag provided but not defined") || code != 2 {
+	// Text mode prints one line that names the flag and the command's help.
+	if _, errOut, code := runJSON(t, st, "wait", "--bogus"); !strings.Contains(errOut, "unknown flag --bogus (see sortie wait --help)") || code != 2 {
 		t.Errorf("text mode wait --bogus: stderr %q exit %d", errOut, code)
 	}
 }

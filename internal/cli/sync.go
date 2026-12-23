@@ -19,14 +19,13 @@ import (
 )
 
 func init() {
-	addCommand((*App).sync, "sync ID LOCAL REMOTE", "Upload changed files over SSH, preserving remote-only entries.", "sync worker ./src ~/src", "idempotent", []schemaArg{
-		idArg, {Name: "LOCAL", Type: "path", Description: "local file or directory"},
-		{Name: "REMOTE", Type: "path", Description: "remote destination"},
+	addCommand((*App).sync, "sync ID LOCAL REMOTE", "Upload changed files over SSH, preserving remote-only entries.", "sync worker ./src '~/src'", "idempotent", []schemaArg{
+		requiredIDArg, {Name: "LOCAL", Type: "path", Required: true, Description: "local file or directory"},
+		{Name: "REMOTE", Type: "path", Required: true, Description: "remote destination"},
 	}, str("id"), integer("uploaded"))
 }
 
 func (a *App) sync(ctx context.Context, args []string) error {
-	args = stripDoubleDash(args)
 	if len(args) != 3 || args[0] == "" || args[1] == "" || !validSyncPath(args[2]) {
 		return usageErrf("sync expects ID LOCAL REMOTE with a remote file or subdirectory")
 	}

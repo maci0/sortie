@@ -29,7 +29,7 @@ func TestListOmitsArgs(t *testing.T) {
 	}
 	out, errb := &bytes.Buffer{}, &bytes.Buffer{}
 	app := &App{Out: out, Err: errb, Store: st}
-	if err := app.list(context.Background()); err != nil {
+	if err := app.list(context.Background(), "ls"); err != nil {
 		t.Fatal(err)
 	}
 	for _, leak := range []string{"Jane Q Public", "jane.qpublic@example.com", "/home/janeq", "--note", "ARGS"} {
@@ -58,7 +58,7 @@ func TestDoctorUsageOmitsGauntletValues(t *testing.T) {
 	if strings.Contains(err.Error(), "Jane") || strings.Contains(err.Error(), "jane@example.com") {
 		t.Errorf("doctor error echoes gauntlet values: %v", err)
 	}
-	if !strings.Contains(err.Error(), "only --backend") {
+	if !strings.Contains(err.Error(), "unknown flag --note (see sortie doctor --help)") {
 		t.Errorf("doctor error lost its guidance: %v", err)
 	}
 }
@@ -137,7 +137,7 @@ func TestListShowsVersions(t *testing.T) {
 		}
 	}
 	out := &bytes.Buffer{}
-	if err := (&App{Out: out, Err: &bytes.Buffer{}, Store: st}).list(context.Background()); err != nil {
+	if err := (&App{Out: out, Err: &bytes.Buffer{}, Store: st}).list(context.Background(), "ls"); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(out.String(), "\n")

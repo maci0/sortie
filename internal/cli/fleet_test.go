@@ -39,7 +39,7 @@ func TestNamedFleet(t *testing.T) {
 		want string
 	}{
 		{"ps -q -f label=role=render", s.ID + "\n"}, {"ps -q -f name=missing", ""}, {"exec worker -- echo yes", "yes\n"}, {"batch --label role=render --dry-run rm", s.ID},
-		{"completion sessions", "worker"}, {"info", "Sessions: 2"}, {"run --dry-run --name build --replicas 2 bench", "build-2"},
+		{"completion sessions", "worker"}, {"info", "Sessions: 2"}, {"run --dry-run -d --backend ssh --host box --name build --replicas 2 bench", "build-2"},
 	} {
 		out.Reset()
 		err := a.dispatch(t.Context(), strings.Fields(tc.args))

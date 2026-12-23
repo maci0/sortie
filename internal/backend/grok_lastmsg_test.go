@@ -65,6 +65,7 @@ func TestGrokBootDiagnostics(t *testing.T) {
 		{"ERROR", "", "no agent message"},
 		{"ERROR", "unavailable", "agent conversation unavailable: HTTP 403"},
 		{"FINISHED", "DECLINED", "declined SSH setup"},
+		{"FINISHED", "FAILED: I report DECLINED", "declined SSH setup"},
 		{"FINISHED", "I can't keep this turn open for that loop", "I can't keep this turn open"},
 		{"FINISHED", "unavailable", "agent conversation unavailable: HTTP 403"},
 	} {

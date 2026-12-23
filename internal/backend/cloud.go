@@ -380,7 +380,7 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			if messageErr != nil {
 				return fmt.Errorf("agent %s finished before SSH setup could be confirmed", s.Agent)
 			}
-			if strings.HasPrefix(message, "DECLINED") {
+			if declined(message) {
 				return fmt.Errorf("agent %s declined SSH setup or the session wait; use --backend=ssh --host=USER@HOST on an authorized server", s.Agent)
 			}
 			marker, _, _ := strings.Cut(message, " ")
@@ -433,7 +433,7 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 		if messageErr != nil {
 			err = fmt.Errorf("%w (agent conversation unavailable: %w)", err, messageErr)
 		} else if message != "" {
-			err = fmt.Errorf("%w (agent's last message: %q)", err, message)
+			err = fmt.Errorf("%w (agent's last message: %q)", err, textbound.TruncateBytes([]byte(message), maxAgentMessageBytes))
 		} else if reader != nil && waitCtx.Err() == nil {
 			err = fmt.Errorf("%w (no agent message)", err)
 		}

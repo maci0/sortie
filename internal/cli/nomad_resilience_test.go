@@ -56,7 +56,7 @@ func TestJobLogsOutliveClientTimeout(t *testing.T) {
 		fmt.Fprintln(w, "last")
 	})
 	for _, args := range [][]string{{"gpu-test"}, {"gpu-test", "-f"}} {
-		opts, err := parseNomadLogArgs(args)
+		opts, err := new(App).parseNomadLogArgs(args)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io/fs"
 	"os"
@@ -14,21 +15,48 @@ import (
 )
 
 func init() {
-	addCommand((*App).cache, "cache ls | cache prune [--yes]", "List cached release binaries or preview their removal.", "cache prune", "idempotent", []schemaArg{
-		{Name: "ACTION", Type: "string", Enum: []string{"ls", "prune"}, Description: "list entries or preview pruning"},
-		{Name: "--yes", Type: "boolean", Description: "remove the listed entries with prune"},
+	addCommand((*App).cache, "cache ls | cache prune [--dry-run | --yes]", "List cached release binaries or preview their removal.", "cache prune", "idempotent", []schemaArg{
+		{Name: "ACTION", Type: "string", Required: true, Enum: []string{"ls", "prune"}, Description: "list entries or preview pruning"},
+		pruneDryArg, {Name: "--yes", Short: "-y", Type: "boolean", Description: "remove the listed entries with prune"},
 	}, str("action"), boolean("dry_run"), stringsField("entries"), stringsField("removed"))
 }
 
-func (a *App) cache(ctx context.Context, args []string) error {
-	if anyHelpArg(args) {
-		a.cmdHelp("cache")
-		return nil
+var pruneDryArg = schemaArg{Name: "--dry-run", Type: "boolean", Description: "preview with prune (default without --yes)"}
+
+// pruneConfirmed parses the flags of a prune action that previews unless --yes is given.
+func (a *App) pruneConfirmed(cmd string, args []string) (bool, error) {
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	yes := fs.Bool("yes", false, "confirm")
+	fs.BoolVar(yes, "y", false, "short for --yes")
+	dry := fs.Bool("dry-run", false, "preview")
+	if _, err := a.parseFlagsErr(fs, args); err != nil {
+		return false, err
 	}
+	if fs.NArg() != 0 {
+		return false, usageErrf("%s prune takes no arguments", cmd)
+	}
+	return *yes && !*dry, nil
+}
+
+func (a *App) cache(ctx context.Context, args []string) error {
 	action := first(args)
-	remove := len(args) == 2 && action == "prune" && args[1] == "--yes"
-	if (action != "ls" && action != "prune") || (len(args) != 1 && !remove) {
-		return usageErrf("expected cache ls or cache prune [--yes] (see sortie cache --help)")
+	remove := false
+	switch {
+	case action == "prune":
+		var err error
+		if remove, err = a.pruneConfirmed("cache", args[1:]); err != nil {
+			return err
+		}
+	case action == "ls":
+		operands, err := a.noFlags("cache", args[1:])
+		if err != nil {
+			return err
+		}
+		if len(operands) != 0 {
+			return usageErrf("cache ls takes no arguments")
+		}
+	default:
+		return usageErrf("expected cache ls or cache prune [--dry-run | --yes] (see sortie cache --help)")
 	}
 	dir, err := cacheDir()
 	if err != nil {
@@ -57,8 +85,11 @@ func (a *App) cache(ctx context.Context, args []string) error {
 	if a.json {
 		return errors.Join(err, a.emit(result))
 	}
-	if result.DryRun {
+	if result.DryRun && len(result.Entries) > 0 {
 		fmt.Fprintln(a.Out, "Dry run. Use sortie cache prune --yes to remove these files.")
+	}
+	if len(result.Entries) == 0 && err == nil {
+		a.note("no cached releases")
 	}
 	paths := result.Entries
 	if remove {

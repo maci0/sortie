@@ -47,28 +47,49 @@ func (grok) Workdir() string { return "/workspace" }
 
 func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error {
 	attempted := s.Agent != ""
-	err := provisionCloudBoot(ctx, g, s, env, grokWaitS, func(ctx context.Context, s *session.Session, prompt string) (string, error) {
-		fallback := ""
-		if env.PrepareGrok != nil {
-			sole := env.PrepareGrok()
-			if err := prepareGrokEnv(ctx, "github.com/"+s.Repo, sole); err != nil {
-				if !sole {
-					return "", fmt.Errorf("remove another launch's boot terminal from the Grok environment: %w", err)
+	agentID := "bc-" + grokRequestID()
+	retryOnce := false
+	if s.Agent == "" && env.PrepareGrok != nil {
+		sole := env.PrepareGrok()
+		boot, isBoot := env.Rendezvous.(BootRendezvous)
+		var bootCommand func(string) (string, error)
+		if isBoot {
+			bootCommand = func(seed string) (string, error) { return boot.bootCommand(seed, env.PubKey) }
+		}
+		seed, err := prepareGrokEnv(ctx, "github.com/"+s.Repo, sole, bootCommand)
+		if err != nil && !sole && !isBoot {
+			return &ProvisionNotStarted{Err: fmt.Errorf("remove another launch's boot terminal from the Grok environment: %w", err)}
+		}
+		if err != nil {
+			env.warn("could not prepare the Grok environment", err)
+		}
+		retryOnce = err == nil && sole
+		if isBoot && seed != "" && s.Topic == "" {
+			topic := bootTopicFor(seed, agentID)
+			if err := boot.Post(ctx, topic, bootWanted); err != nil {
+				env.warn("could not announce the launch, so SSH may wait for the agent", err)
+			}
+			// Kept after a failed post too: ntfy may have accepted it, and the agent can use any topic.
+			s.Topic = topic
+			if env.Persist != nil {
+				if err := env.Persist(s); err != nil {
+					return &ProvisionNotStarted{Err: fmt.Errorf("record topic: %w", err)}
 				}
-				if env.Log != nil {
-					fmt.Fprintf(env.Log, "warning: could not prepare the Grok environment: %s\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
-				}
-			} else if sole {
-				// A retry must never replay user instructions.
-				retryPrompt, err := cloudPrompt(env.Rendezvous, s.Topic, env.PubKey, grokWaitS, "", !s.Gauntlet())
-				if err != nil {
-					return "", err
-				}
-				fallback = "Retry the SSH bootstrap once. Do not repeat any prior setup instructions.\n" + retryPrompt
 			}
 		}
+	}
+	err := provisionCloudBoot(ctx, g, s, env, grokWaitS, func(ctx context.Context, s *session.Session, prompt string) (string, error) {
+		fallback := ""
+		if retryOnce {
+			// A retry must never replay user instructions.
+			retryPrompt, err := cloudPrompt(env.Rendezvous, s.Topic, env.PubKey, grokWaitS, "", !s.Gauntlet())
+			if err != nil {
+				return "", err
+			}
+			fallback = "Retry the SSH bootstrap once. Do not repeat any prior setup instructions.\n" + retryPrompt
+		}
 		attempted = true
-		return fallback, g.launch(ctx, s, prompt)
+		return fallback, g.launchAs(ctx, s, prompt, agentID)
 	})
 	if err != nil {
 		if !attempted {
@@ -78,8 +99,8 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 	}
 	// After the address, so the provider's prompt-derived title does not overwrite this name. A
 	// failed rename costs only the label.
-	if err := nameAgent(ctx, s); err != nil && env.Log != nil {
-		fmt.Fprintf(env.Log, "warning: could not name agent %s: %s\n", s.Agent, textbound.SingleLine(textbound.RedactHome(err.Error())))
+	if err := nameAgent(ctx, s); err != nil {
+		env.warn("could not name agent "+s.Agent, err)
 	}
 	return nil
 }
@@ -372,9 +393,9 @@ func grokConversation(ctx context.Context, agent string) ([]grokMessage, error) 
 	return conv.Conversation, err
 }
 
-// LastMessage returns the agent's latest non-empty chat message on one line, controls stripped,
-// capped at maxAgentMessageBytes. Grok returns no terminal output for the agent's commands, but its
-// own words say why it stopped (a refusal, a failed step).
+// LastMessage returns the agent's latest non-empty chat message on one line, controls stripped.
+// Callers cap what they show at maxAgentMessageBytes. Grok returns no terminal output for the
+// agent's commands, but its own words say why it stopped (a refusal, a failed step).
 func (grok) LastMessage(ctx context.Context, s *session.Session) (string, error) {
 	conv, err := grokConversation(ctx, s.Agent)
 	if err != nil {
@@ -389,8 +410,8 @@ func (grok) LastMessage(ctx context.Context, s *session.Session) (string, error)
 			if s.Topic != "" {
 				text = strings.ReplaceAll(text, s.Topic, "[redacted]")
 			}
-			if t := textbound.TruncateBytes([]byte(text), maxAgentMessageBytes); t != "" {
-				return t, nil
+			if text != "" {
+				return text, nil
 			}
 		}
 	}
@@ -430,7 +451,13 @@ func (grok) Prunable(ctx context.Context, s *session.Session) (bool, error) {
 }
 
 // holdFollowup is the message Resume sends; it applies to older and current launch prompts.
-const holdFollowup = "My run on this VM is still going. Run only the final wait command from the SSH launch instructions until it prints RELEASE. Do not rerun setup. If waiting is disallowed, stop."
+const holdFollowup = "My run on this VM is still going. Run only the final wait command from the SSH launch instructions until it prints RELEASE. Do not rerun setup. If waiting is disallowed or you will not hold the VM, reply DECLINED and stop."
+
+// ErrDeclined marks a Resume of an agent that declined to hold its VM.
+var ErrDeclined = errors.New("declined to hold its VM")
+
+// declined matches anywhere: agents wrap the word in markup or a sentence.
+func declined(message string) bool { return strings.Contains(message, "DECLINED") }
 
 // Resume re-opens the turn of an agent that ended it early (Finished), so it holds the VM again;
 // Grok recycles a finished agent's VM, run and all. resumed reports whether a follow-up was sent.
@@ -475,6 +502,15 @@ func (g grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err
 		return false, fmt.Errorf("recheck agent %s before resume: %w", s.Agent, serr)
 	} else if st != Finished {
 		return false, nil
+	}
+	// A server started at boot can be in use before the agent decides. Its refusal stands,
+	// and an unreadable reply may be one.
+	msg, err := g.LastMessage(ctx, s)
+	if err != nil {
+		return false, fmt.Errorf("check the last message of agent %s before resume: %w", s.Agent, err)
+	}
+	if declined(msg) {
+		return false, fmt.Errorf("agent %s %w, and Grok can recycle it within minutes: copy your work off it now", s.Agent, ErrDeclined)
 	}
 	if err := g.Followup(ctx, s, holdFollowup); err != nil {
 		return false, fmt.Errorf("resume agent %s: %w", s.Agent, err)

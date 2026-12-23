@@ -103,7 +103,7 @@ func TestComposeWatchIncremental(t *testing.T) {
 		return ctx.Err()
 	}
 	args := []string{"--interval", "1s", "worker", local, "~/watched"}
-	if err := a.composeWatch(ctx, file, args); !errors.Is(err, context.Canceled) {
+	if err := a.composeWatch(ctx, append([]string{"--file", file}, args...)); !errors.Is(err, context.Canceled) {
 		t.Fatalf("watch = %v, output = %q", err, out)
 	}
 	if passes != 3 || strings.Count(out.String(), "uploaded") != 2 ||

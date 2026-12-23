@@ -9,7 +9,7 @@ func init() {
 	addCommand((*App).node, "node ls | drain UUID | stats UUID",
 		"List managed Nomad nodes, request a graceful drain, or read a node's host metrics and device inventory.",
 		"node ls", "idempotent", []schemaArg{
-			{Name: "ACTION", Type: "string", Enum: []string{"ls", "drain", "stats"}, Description: "node operation"},
+			{Name: "ACTION", Type: "string", Required: true, Enum: []string{"ls", "drain", "stats"}, Description: "node operation"},
 			{Name: "UUID", Type: "string", Description: "full Nomad node UUID for drain or stats"},
 		}, optStr("node_id"), schemaField{Name: "nodes", Type: "array", Nullable: true, Items: &schemaItems{Type: "object", Fields: []schemaField{
 			str("id"), str("name"), str("datacenter"), str("status"), str("scheduling_eligibility"), boolean("drain"),

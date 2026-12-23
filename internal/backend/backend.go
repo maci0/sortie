@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 // Status is the machine state visible to a session.
@@ -65,6 +66,12 @@ type Env struct {
 	// Now supplies the wall clock for persisted instants (grok trust decided_at); nil uses
 	// time.Now. A simulator fixes it to replay byte-for-byte.
 	Now func() time.Time
+}
+
+func (e Env) warn(what string, err error) {
+	if e.Log != nil {
+		fmt.Fprintf(e.Log, "warning: %s: %s\n", what, textbound.SingleLine(textbound.RedactHome(err.Error())))
+	}
 }
 
 // Backend is one kind of machine. A backend with a readable failure cause also

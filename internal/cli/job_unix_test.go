@@ -94,10 +94,20 @@ func TestJobWaitUsesCurrentAllocationAttempts(t *testing.T) {
 	}
 }
 
+func TestJobLogsFollowSpellings(t *testing.T) {
+	short, err := new(App).parseNomadLogArgs([]string{"-f", "gpu-test"})
+	if err != nil || !short.follow {
+		t.Fatalf("-f = %+v, %v", short, err)
+	}
+	if long, err := new(App).parseNomadLogArgs([]string{"--follow", "gpu-test"}); err != nil || long != short {
+		t.Fatalf("--follow = %+v, %v, want %+v", long, err, short)
+	}
+}
+
 func TestJobLogsFollowsSelectedTask(t *testing.T) {
 	const older = "00000000-1111-2222-3333-444444444444"
 	const newest = "44444444-3333-2222-1111-000000000000"
-	opts, err := parseNomadLogArgs([]string{"gpu-test", "-f", "--stderr", "--task=renderer"})
+	opts, err := new(App).parseNomadLogArgs([]string{"gpu-test", "-f", "--stderr", "--task=renderer"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -83,55 +84,37 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		return nil
 	}
 	// Only the flags that change what doctor checks: the rest change a run, not its preconditions,
-	// so accepting them would claim a check that cannot reflect them. The error names no value:
-	// doctor output gets pasted into bug reports.
-	// --profile becomes run's PROFILE, after the other flags.
-	profile := remote.ProfileGauntlet
-	all := false
+	// so accepting them would claim a check that cannot reflect them.
+	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
+	fs.String("backend", "", "backend")
+	host := fs.String("host", "", "ssh server")
+	provider := fs.String("provider", "", "external provider")
+	profile := fs.String("profile", remote.ProfileGauntlet, "profile")
+	all := fs.Bool("all", false, "check everything")
+	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return usageErrf("doctor takes no arguments; name a profile with --profile (see sortie doctor --help)")
+	}
+	// The set flags become run's; --profile becomes its PROFILE, after them. With --all, --host and
+	// --provider apply to their own backends' checks, not to the selected backend.
 	var runArgs []string
-	var host, provider string
-	var backendOpts []string
-	for i := 0; i < len(args); i++ {
-		name, val, hasVal := strings.Cut(args[i], "=")
-		if args[i] == "--all" {
-			all = true
-			continue
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "backend" || !*all && (f.Name == "host" || f.Name == "provider") {
+			runArgs = append(runArgs, "--"+f.Name+"="+f.Value.String())
 		}
-		if name != "--backend" && name != "--host" && name != "--provider" && name != "--profile" {
-			return usageErrf("doctor takes only --backend, --host, --provider, --profile and --all (see sortie doctor --help)")
-		}
-		if !hasVal {
-			if i++; i >= len(args) {
-				return usageErrf("%s needs a value", name)
-			}
-			val = args[i]
-		}
-		switch {
-		case name == "--profile":
-			profile = val
-		case name == "--host":
-			host = val
-			backendOpts = append(backendOpts, name+"="+val)
-		case name == "--provider":
-			provider = val
-			backendOpts = append(backendOpts, name+"="+val)
-		default:
-			runArgs = append(runArgs, name+"="+val)
-		}
-	}
-	if !all {
-		runArgs = append(runArgs, backendOpts...)
-	}
-	f, err := parseRunFlags(append(runArgs, profile))
+	})
+	f, err := parseRunFlags(append(runArgs, *profile))
 	if err != nil {
 		return err
 	}
-	if all {
-		if host != "" {
-			f.host = host
+	if *all {
+		if *host != "" {
+			f.host = *host
 		}
-		if provider != "" {
-			f.provider = foldBackendName(textbound.TrimEnvToken(provider))
+		if *provider != "" {
+			f.provider = foldBackendName(textbound.TrimEnvToken(*provider))
 		}
 	}
 	// prepare's split: only gauntlet needs the token, microagent config and git
@@ -189,13 +172,13 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	var grokChecks []check
 	if f.backend == "grok" {
 		grokLoginErr = homeFile(".grok/auth.json")
-		if grokLoginErr == nil && !all {
+		if grokLoginErr == nil && !*all {
 			wg.Go(func() { grokChecks = a.grokAgentChecks(ctx) })
 		}
 	}
 	var serverChecks []check
 	if f.backend == "ssh" && berr == nil {
-		wg.Go(func() { serverChecks = a.probeServer(ctx, b, all) })
+		wg.Go(func() { serverChecks = a.probeServer(ctx, b, *all) })
 	}
 	// Cloud skips HasUsableKey's agent dial; one signer load serves both the SSH-key
 	// and derived-public-key checks.
@@ -330,7 +313,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		}
 	}
 
-	if all {
+	if *all {
 		checks = append(checks, a.doctorAll(ctx, f, homeFile, onPath, rerr, terr)...)
 	}
 	return a.reportDoctor(ctx, f.backend, checks)
@@ -437,6 +420,7 @@ func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(s
 	warning("gitref local GitHub repo", repoErr)
 	warning("gitref local GitHub token", tokenErr)
 	warning("gitref rendezvous", errors.New("requires a private GitHub repo and VM push access; both are unverified"))
+	warning("boot rendezvous", errors.New("requires Grok and changes the repository's Grok environment; the snapshot build and VM boot step are unverified"))
 	warning("Tailnet rendezvous local Tailscale and MagicDNS", doctorTailnet(ctx))
 	warning("Tailnet rendezvous VM setup", errors.New("requires a Grok TS_AUTHKEY provider secret and access to the VM; both are unverified"))
 	for _, profile := range []string{remote.ProfileK0s, remote.ProfileGHRunner} {

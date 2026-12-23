@@ -140,7 +140,7 @@ func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) err
 func (a *App) logs(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("logs", flag.ContinueOnError)
 	a.setUsage(fs, "sortie logs [OPTIONS] [ID]", "Show the run log. Press Ctrl-C to stop following.\n\nExample: sortie logs --tail 1 --follow=false 1207-150000")
-	saved := fs.Bool("saved", false, "read the local log by ID after removal (no following)")
+	saved := fs.Bool("saved", false, "read the saved local log, also after removal by numeric ID (no following)")
 	follow := fs.Bool("follow", true, "follow new lines (default true, --follow=false for a snapshot)")
 	fs.BoolVar(follow, "f", true, "short for --follow")
 	tail := fs.String("tail", "all", "show the last `N` lines")
@@ -161,8 +161,12 @@ func (a *App) logs(ctx context.Context, args []string) error {
 		lines = strconv.FormatUint(n, 10)
 	}
 	if *saved {
-		if !session.ValidID(first(ids)) {
-			return usageErrf("logs --saved requires a numeric session ID")
+		if len(ids) == 0 {
+			return usageErrf("logs --saved requires an ID or name")
+		}
+		id, err := a.localID(ctx, ids[0])
+		if err != nil {
+			return err
 		}
 		errFollow := false
 		fs.Visit(func(f *flag.Flag) {
@@ -173,7 +177,10 @@ func (a *App) logs(ctx context.Context, args []string) error {
 		if errFollow {
 			return usageErrf("--saved cannot follow a file")
 		}
-		return a.savedLog(first(ids), lines)
+		if err := a.savedLog(id, lines); !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return fmt.Errorf("no saved log for %s; use sortie logs %s", id, id)
 	}
 	return a.withSession(ctx, ids, func(s *session.Session) error {
 		if !s.Runs() {
@@ -187,48 +194,51 @@ func (a *App) logs(ctx context.Context, args []string) error {
 	})
 }
 
-// ssh opens a shell in the checkout, or runs COMMAND there. The first argument is a session ID when one
-// with that name exists.
+// ssh opens a shell in the checkout, or runs COMMAND there. The first word names the
+// session; a leading "--" selects the default one.
 func (a *App) ssh(ctx context.Context, args []string, requireCommand bool) error {
 	name := "ssh"
 	if requireCommand {
 		name = "exec"
+	}
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	var tty bool
+	if requireCommand {
 		// docker exec's -i and -t: a terminal already gets a TTY and stdin is always forwarded.
-		for len(args) > 0 && slices.Contains([]string{"-i", "-t", "-it", "-ti", "--interactive", "--tty"}, args[0]) {
-			if strings.Contains(args[0], "tty") || !strings.HasPrefix(args[0], "--") && strings.Contains(args[0], "t") {
-				if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
-					return withKind(kindTTYRequired, errors.New("exec -t needs a terminal"))
-				}
-			}
-			args = args[1:]
-		}
+		fs.Bool("interactive", false, "")
+		fs.Bool("i", false, "")
+		fs.BoolVar(&tty, "tty", false, "")
+		fs.BoolVar(&tty, "t", false, "")
 	}
-	// After a leading "--" (dispatch passes it unstripped) the next word is the
-	// remote COMMAND, even if it looks like a flag or a session ID.
-	forced := hasDoubleDash(args)
-	if forced {
-		args = args[1:]
+	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
+		return err
 	}
+	if tty && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
+		return withKind(kindTTYRequired, errors.New("exec -t needs a terminal"))
+	}
+	n := len(args) - fs.NArg()
+	useDefault := n > 0 && args[n-1] == "--"
+	args = fs.Args()
 	var s *session.Session
 	var err error
-	if !forced && len(args) > 0 {
+	if !useDefault && len(args) > 0 {
 		token := args[0]
 		switch {
+		case token == "":
+			return errEmptyID
 		case a.Store.Exists(token):
 			s, err = a.resolve(ctx, token)
 		case session.ValidName(token):
 			s, err = a.Store.Named(token)
-		case isFlagArg(token):
-			return usageErrf("%s: unknown flag (see sortie %s --help)", name, name)
 		}
 		if err != nil {
 			return err
 		}
-		if s != nil {
-			args = stripDoubleDash(args[1:])
-		} else if len(args) > 1 && args[1] == "--" && (session.ValidName(token) || session.ValidID(token)) {
-			return session.NotFoundError{Msg: "no such session"}
+		if s == nil {
+			// The word is not echoed: it may be part of a command.
+			return session.NotFoundError{Msg: "no such session; for the default session use sortie " + name + " -- COMMAND"}
 		}
+		args = stripDoubleDash(args[1:])
 	}
 	if requireCommand && len(args) == 0 {
 		return usageErrf("exec: COMMAND required (see sortie exec --help)")
@@ -391,8 +401,12 @@ func (a *App) printStatus(s *session.Session, result statusOutput) error {
 	if result.Resumed {
 		shown += " (agent resumed)"
 	}
-	fmt.Fprintf(a.Out, "session  %s\nbackend  %s\nrepo     %s@%s\nmachine  %s\nrun      %s\n",
-		s.ID, s.Backend, s.Repo, s.Branch, shown, result.Run)
+	repo := "-"
+	if s.Repo != "" {
+		repo = s.Repo + "@" + s.Branch
+	}
+	fmt.Fprintf(a.Out, "session  %s\nbackend  %s\nrepo     %s\nmachine  %s\nrun      %s\n",
+		s.ID, s.Backend, repo, shown, result.Run)
 	if result.Inventory != nil {
 		result.Inventory.print(a.Out)
 	}
@@ -404,7 +418,7 @@ func (a *App) wait(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("wait", flag.ContinueOnError)
 	a.setUsage(fs, "sortie wait [OPTIONS] [ID]", "Block until the profile exits; exit with its status.\n\nExample: sortie wait --interval 5s 1207-150000")
 	every := fs.Duration("interval", waitInterval, "poll period")
-	timeout := fs.Duration("timeout", 0, "give up waiting after this duration (leaves the workload running)")
+	timeout := fs.Duration("timeout", 0, "give up waiting after this duration with exit status 124 (leaves the workload running)")
 	ids, help, err := a.parseMixed(fs, args)
 	if help || err != nil {
 		return err
@@ -412,6 +426,7 @@ func (a *App) wait(ctx context.Context, args []string) error {
 	if *timeout < 0 {
 		return usageErrf("negative timeout")
 	}
+	parent := ctx
 	if *timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, *timeout)
@@ -423,6 +438,9 @@ func (a *App) wait(ctx context.Context, args []string) error {
 	if len(ids) > 1 {
 		return usageErrf("wait: expected at most one session ID")
 	}
+	if len(ids) == 1 && ids[0] == "" {
+		return errEmptyID
+	}
 
 	s, err := a.resolve(ctx, first(ids))
 	if err != nil {
@@ -431,7 +449,13 @@ func (a *App) wait(ctx context.Context, args []string) error {
 	if !s.Runs() {
 		return errors.New("this session runs no profile to wait for")
 	}
-	return a.waitSession(ctx, s, *every, true)
+	err = a.waitSession(ctx, s, *every, true)
+	// With parent still live, only --timeout can have expired. The machine may have been
+	// unreachable, so the message does not claim that the workload still runs.
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil && parent.Err() == nil {
+		return withKind(kindTimeout, fmt.Errorf("gave up waiting for session %s after %s; the workload was not stopped", s.ID, *timeout))
+	}
+	return err
 }
 
 // waitSession polls until the profile exits. A ctx with a deadline outlasts any outage: its
@@ -557,7 +581,7 @@ func linkedCmd(body string) string {
 // refs/remotes/sortie-ID/*, via a git bundle streamed over SSH, with no GitHub push.
 func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if !s.Gauntlet() {
-		return errors.New("this session has no managed checkout to pull")
+		return usageErrf("pull needs a Gauntlet checkout")
 	}
 	gitDir, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "rev-parse", "--absolute-git-dir")
 	if err != nil {
@@ -835,9 +859,14 @@ func syncFile(path string) error {
 // grokAgentStates reads every listed Grok agent's state in one call; tests swap it.
 var grokAgentStates = backend.GrokAgentStates
 
-func (a *App) list(ctx context.Context, args ...string) error {
-	fs := flag.NewFlagSet("ps", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(fs.Output(), cmdUsage["ps"]) }
+// notTemplate reports whether format is one of docker's named --format values, not a Go template.
+func notTemplate(format string) bool {
+	return format == "json" || format == "table" || strings.HasPrefix(format, "table ")
+}
+
+// list runs ls. name is the spelling typed: ls, list or ps.
+func (a *App) list(ctx context.Context, name string, args ...string) error {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	quiet := fs.Bool("quiet", false, "IDs only")
 	fs.BoolVar(quiet, "q", false, "short for --quiet")
 	format := fs.String("format", "", "Go template")
@@ -869,7 +898,7 @@ func (a *App) list(ctx context.Context, args ...string) error {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return usageErrf("ps takes no arguments")
+		return usageErrf("%s takes no arguments; select one with --filter name=NAME", name)
 	}
 	if *quiet && a.json {
 		return usageErrf("--quiet and -o json cannot be combined")
@@ -879,12 +908,12 @@ func (a *App) list(ctx context.Context, args ...string) error {
 		if *quiet || a.json {
 			return usageErrf("--format cannot be combined with --quiet or -o json")
 		}
-		if *format == "json" || *format == "table" || strings.HasPrefix(*format, "table ") {
-			return usageErrf("--format takes a Go template; for JSON use sortie -o json ps")
+		if notTemplate(*format) {
+			return usageErrf("--format takes a Go template; for JSON use sortie -o json %s", name)
 		}
 		var err error
-		if tmpl, err = template.New("ps").Parse(*format); err != nil {
-			return usageErrf("ps --format: %v", err)
+		if tmpl, err = template.New(name).Parse(*format); err != nil {
+			return usageErrf("%s --format: %v", name, err)
 		}
 	}
 
@@ -908,6 +937,14 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 	if err != nil {
 		// List skips corrupt files (named here); the rest still list.
 		fmt.Fprintf(a.Err, "warning: %s\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
+	}
+	stored := len(all) // before the filters
+	noteEmpty := func() {
+		if stored > 0 {
+			a.note("no matching sessions")
+		} else {
+			a.note("no sessions")
+		}
 	}
 	if sort != "created" {
 		key := func(s *session.Session) string {
@@ -957,10 +994,9 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 				Items []lsItem `json:"items"`
 			}{[]lsItem{}})
 		}
-		if quiet || tmpl != nil {
-			return nil
+		if !quiet {
+			noteEmpty()
 		}
-		fmt.Fprintln(a.Out, "no sessions")
 		return nil
 	}
 	states := make([]backend.Status, len(all))
@@ -1097,6 +1133,10 @@ feed:
 		}
 		return nil
 	}
+	if len(all) == 0 && !a.json {
+		noteEmpty()
+		return nil
+	}
 	if a.json || tmpl != nil {
 		optional := optional
 		if tmpl != nil {
@@ -1114,7 +1154,7 @@ feed:
 			for i := range items {
 				items[i].Host = optional(*cmp.Or(items[i].Host, new(string)))
 				if err := tmpl.Execute(a.Out, items[i]); err != nil {
-					return usageErrf("ps --format: %v", err)
+					return usageErrf("%s --format: %v", tmpl.Name(), err)
 				}
 				fmt.Fprintln(a.Out)
 			}
@@ -1245,7 +1285,7 @@ func (g *ghLazy) forSession(ctx context.Context, s *session.Session) *github.Cli
 
 func (a *App) remove(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
-	a.setUsage(fs, "sortie rm [-f] [ID... | AGENT... | --all]", "Remove sessions and permanently delete their Grok conversations. Print each removed ID.\nOne that fails or does not exist does not stop the rest.\nAGENT is an untracked Grok agent ID (bc-...) listed by doctor --backend=grok. Use rm --force AGENT.\n\nExample: sortie rm 1207-150000 worker")
+	a.setUsage(fs, "sortie rm [-f] [--dry-run] [ID... | AGENT... | --all]", "Remove sessions and permanently delete their Grok conversations. Print each removed ID.\nWithout an ID, remove the newest session for this repo, or the only session.\nOne that fails or does not exist does not stop the rest.\nAGENT is an untracked Grok agent ID (bc-...) listed by doctor --backend=grok. Use rm --force AGENT.\n\nExample: sortie rm 1207-150000 worker")
 	dry := fs.Bool("dry-run", false, "list targets without changing them")
 	all := fs.Bool("all", false, "remove every session")
 	force := fs.Bool("force", false, "allow removal of a cloud shell session or a machine with unpushed work or no connection")
@@ -1276,6 +1316,9 @@ func (a *App) remove(ctx context.Context, args []string) error {
 		// or delete it first (docs/recovery.md).
 		if targets, err = a.Store.List(); err != nil {
 			return err
+		}
+		if len(targets) == 0 {
+			a.note("no sessions")
 		}
 	case len(args) == 0:
 		s, err := a.resolve(ctx, "")
@@ -1386,6 +1429,12 @@ func (a *App) prune(ctx context.Context, dry bool) error {
 		return err
 	}
 	stopped, probeErrs := probeStore(ctx, sessions)
+	noteEmpty := func() {
+		a.note("no archived or cancelled Grok sessions to prune")
+		if len(sessions) > 0 {
+			a.note(fmt.Sprintf("%d other session(s) kept; list them with sortie ls, remove one with sortie rm ID", len(sessions)))
+		}
+	}
 	if dry {
 		if err := errors.Join(probeErrs...); err != nil {
 			return err
@@ -1395,6 +1444,9 @@ func (a *App) prune(ctx context.Context, dry bool) error {
 			if stopped[i] {
 				ids = append(ids, s.ID)
 			}
+		}
+		if len(ids) == 0 {
+			noteEmpty()
 		}
 		return a.removalPlan(ids)
 	}
@@ -1424,10 +1476,7 @@ func (a *App) prune(ctx context.Context, dry bool) error {
 			Removed []string `json:"removed"`
 		}{removed}))
 	} else if len(removed) == 0 && len(errs) == 0 {
-		fmt.Fprintln(a.Out, "no archived or cancelled Grok sessions to prune")
-		if len(sessions) > 0 {
-			fmt.Fprintf(a.Out, "%d other session(s) kept; list them with sortie ls, remove one with sortie rm ID\n", len(sessions))
-		}
+		noteEmpty()
 	}
 	return errors.Join(errs...)
 }
@@ -1996,16 +2045,18 @@ func canResume(s *session.Session) bool {
 
 // resumeAgent re-opens a cloud agent's turn when it ended early while the run still goes, so the
 // provider does not recycle the VM under it. A failure is a warning: the caller's own work does not
-// depend on it. raw marks a terminal in raw mode (attach), which needs "\r\n" line ends.
+// depend on it. A declined agent is reported once, since callers poll. raw marks a terminal in raw
+// mode (attach), which needs "\r\n" line ends.
 func (a *App) resumeAgent(ctx context.Context, s *session.Session, raw bool) bool {
 	b, err := backendFor(s)
 	if err != nil {
 		return false
 	}
 	r, ok := b.(resumer)
-	if !ok {
-		return false
-	}
+	return ok && a.resumeWith(ctx, r, s, raw)
+}
+
+func (a *App) resumeWith(ctx context.Context, r resumer, s *session.Session, raw bool) bool {
 	lead, nl := "", "\n"
 	if raw {
 		lead, nl = "\r\n", "\r\n"
@@ -2013,6 +2064,11 @@ func (a *App) resumeAgent(ctx context.Context, s *session.Session, raw bool) boo
 	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	resumed, err := r.Resume(pctx, s)
+	if errors.Is(err, backend.ErrDeclined) {
+		if _, warned := a.declined.LoadOrStore(s.Agent, true); warned {
+			return false
+		}
+	}
 	switch {
 	case err != nil && ctx.Err() == nil:
 		a.writeErrLocked(fmt.Sprintf("%s==> warning: %s%s", lead, textbound.SingleLine(textbound.RedactHome(err.Error())), nl))

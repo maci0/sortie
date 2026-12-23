@@ -12,10 +12,8 @@ import (
 )
 
 func init() {
-	id := idArg
-	id.Description = "required session ID or name"
-	addCommand((*App).health, "health ID", "Check profile readiness over SSH.", "health worker", "read_only",
-		[]schemaArg{id}, str("id"), str("profile"), str("status"), str("check"), schemaField{Name: "exit_code", Type: "integer", Nullable: true})
+	addCommand((*App).health, "health [ID]", "Check profile readiness over SSH.", "health worker", "read_only",
+		[]schemaArg{idArg}, str("id"), str("profile"), str("status"), str("check"), schemaField{Name: "exit_code", Type: "integer", Nullable: true})
 }
 
 type healthResult struct {
@@ -27,9 +25,6 @@ type healthResult struct {
 }
 
 func (a *App) health(ctx context.Context, args []string) error {
-	if len(args) != 1 || args[0] == "" {
-		return usageErrf("health needs one session ID or name")
-	}
 	return a.withTarget(ctx, args, func(s *session.Session) error {
 		result, err := probeHealth(ctx, s)
 		if err != nil {

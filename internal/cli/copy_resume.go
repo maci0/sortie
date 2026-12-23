@@ -22,10 +22,10 @@ func init() {
 	addCommand((*App).cp, "cp [-r | --resume] SOURCE DESTINATION",
 		"Copy over SSH. Use ID:PATH on one side. Destination must be new.",
 		"cp --resume worker:/tmp/report.tar ./report.tar", "non_idempotent", []schemaArg{
-			{Name: "-r", Type: "boolean", Description: "include directory contents, refusing links"},
+			{Name: "--recursive", Short: "-r", Type: "boolean", Description: "include directory contents, refusing links"},
 			{Name: "--resume", Type: "boolean", Description: "reuse verified partial data for a regular file"},
-			{Name: "SOURCE", Type: "path", Description: "local path or ID:PATH"},
-			{Name: "DESTINATION", Type: "path", Description: "new local path or ID:PATH"},
+			{Name: "SOURCE", Type: "path", Required: true, Description: "local path or ID:PATH"},
+			{Name: "DESTINATION", Type: "path", Required: true, Description: "new local path or ID:PATH"},
 		}, str("id"))
 }
 

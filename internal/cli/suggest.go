@@ -30,18 +30,16 @@ func unknownCommandMsg(name string) string {
 
 // commandSynonyms maps words other tools use to the sortie command for them.
 var commandSynonyms = map[string]string{
-	"kill": "stop", "remove": "rm", "delete": "rm", "destroy": "rm", "terminate": "rm",
+	"kill": "stop", "remove": "rm", "delete": "rm", "destroy": "rm", "terminate": "rm", "pause": "stop",
 	"create": "run", "launch": "run", "shell": "run shell", "connect": "ssh", "down": "compose down",
 	"images": "profiles", "container": "ls", "sessions": "ls",
 }
 
 // closest returns the choice one or two edits from name, nearest first and then in order, or "" when
-// none is that close.
+// none is that close. rm and prune delete, so they need a single edit.
 func closest(name string, choices []string) string {
-	if utf8.RuneCountInString(name) < 2 { // one character is no name: every suggestion would be a guess
-		return ""
-	}
-	best, bestDist := "", 3 // beyond two edits is not a typo worth guessing at
+	// Beyond two edits, or with every character replaced, a suggestion would be a guess.
+	best, bestDist := "", min(3, utf8.RuneCountInString(name))
 	for _, cmd := range choices {
 		if len(name) == len(cmd) {
 			for i := 0; i+1 < len(cmd); i++ {
@@ -54,7 +52,7 @@ func closest(name string, choices []string) string {
 				break
 			}
 		}
-		if d := editDistance(name, cmd, bestDist-1); d < bestDist {
+		if d := editDistance(name, cmd, bestDist-1); d < bestDist && (d < 2 || cmd != "rm" && cmd != "prune") {
 			best, bestDist = cmd, d
 		}
 	}

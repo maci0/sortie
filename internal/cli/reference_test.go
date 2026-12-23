@@ -26,7 +26,11 @@ func TestCommandReference(t *testing.T) {
 			if arg.Short != "" {
 				name = arg.Short + ", " + name
 			}
-			fmt.Fprintf(&b, "- `%s` (%s) %s", name, arg.Type, arg.Description)
+			kind := arg.Type
+			if arg.Required {
+				kind += ", required"
+			}
+			fmt.Fprintf(&b, "- `%s` (%s) %s", name, kind, arg.Description)
 			if len(arg.Enum) > 0 {
 				fmt.Fprintf(&b, " · `%s`", strings.Join(arg.Enum, "`, `"))
 			}

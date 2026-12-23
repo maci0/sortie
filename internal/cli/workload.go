@@ -87,17 +87,18 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 func (a *App) keepalive(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("keepalive", flag.ContinueOnError)
 	every := fs.Duration("interval", 10*time.Minute, "poll interval")
-	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
+	ids, help, err := a.parseMixed(fs, args)
+	if help || err != nil {
 		return err
 	}
-	if *every <= 0 || fs.NArg() == 0 {
+	if *every <= 0 || len(ids) == 0 {
 		return usageErrf("keepalive needs a positive interval and at least one ID")
 	}
 	var targets []*session.Session
 	seen := make(map[string]bool)
-	for _, id := range fs.Args() {
+	for _, id := range ids {
 		if id == "" {
-			return usageErrf("keepalive requires an explicit session ID or name")
+			return errEmptyID
 		}
 		s, err := a.resolve(ctx, id)
 		if err != nil {
@@ -249,25 +250,26 @@ func (a *App) finishRun(ctx context.Context, s *session.Session, f runFlags) err
 }
 
 func (a *App) workFiles(ctx context.Context, op string, args []string) error {
+	name := op
 	if op == "artifacts" {
 		switch first(args) {
 		case "pull":
-			op = "export"
+			op, name = "export", "artifacts pull"
 		case "ls":
 		default:
-			return usageErrf("expected artifacts ls ID or artifacts pull ID DEST")
+			return usageErrf("expected artifacts ls [ID] or artifacts pull ID DEST")
 		}
 		args = args[1:]
 	}
 	if op == "export" {
-		if len(args) != 2 || args[0] == "" {
-			return usageErrf("export needs ID DEST")
+		if len(args) != 2 || args[0] == "" || args[1] == "" {
+			return usageErrf("%s needs ID DEST", name)
 		}
 		s, err := a.resolve(ctx, args[0])
 		if err != nil {
 			return err
 		}
-		return a.cp(ctx, []string{"-r", s.ID + ":" + sessionDirPath(s) + "/artifacts", filepath.Clean(args[1])})
+		return a.cp(ctx, []string{"-r", "--", s.ID + ":" + sessionDirPath(s) + "/artifacts", filepath.Clean(args[1])})
 	}
 	return a.withTarget(ctx, args, func(s *session.Session) error {
 		var cmd string

@@ -13,21 +13,24 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func (a *App) composeInit(ctx context.Context, file string, args []string) error {
+func (a *App) composeInit(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("compose init", flag.ContinueOnError)
+	file := fs.String("file", "sortie.yaml", "path of the new manifest")
+	fs.StringVar(file, "f", "sortie.yaml", "short for --file")
 	noninteractive := fs.Bool("non-interactive", false, "use flag values and defaults without prompting")
 	name := fs.String("service", "worker", "service name")
 	profile := fs.String("profile", "shell", "profile name or script path")
 	backend := fs.String("backend", "grok", "backend name")
 	host := fs.String("host", "", "SSH host for the ssh backend")
-	a.setUsage(fs, "sortie compose [--file PATH] init [OPTIONS]", "Create a single-service manifest. An existing file is preserved.")
-	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
+	a.setUsage(fs, "sortie compose init [OPTIONS]", "Create a single-service manifest. An existing file is preserved.\n\nExample: sortie compose init --backend ssh --host user@worker")
+	extra, help, err := a.parseMixed(fs, args)
+	if help || err != nil {
 		return err
 	}
-	if fs.NArg() != 0 || file == "" {
-		return usageErrf("compose init expects a manifest path and no positional arguments")
+	if len(extra) != 0 {
+		return usageErrf("compose init takes no positional arguments; name the manifest with --file")
 	}
-	if _, err := os.Lstat(file); err == nil {
+	if _, err := os.Lstat(*file); err == nil {
 		return usageErrf("Compose manifest already exists")
 	} else if !os.IsNotExist(err) {
 		return err
@@ -60,13 +63,13 @@ func (a *App) composeInit(ctx context.Context, file string, args []string) error
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := publishFleetFile(file, b, true); err != nil {
+	if err := publishFleetFile(*file, b, true); err != nil {
 		if os.IsExist(err) {
 			return usageErrf("Compose manifest already exists")
 		}
 		return err
 	}
-	return a.fleetResults(ctx, []outcome{{Target: file, Output: "created manifest"}})
+	return a.fleetResults(ctx, []outcome{{Target: *file, Output: "created manifest"}}, false, "")
 }
 
 func promptComposeInit(in io.Reader, out io.Writer, name, profile, backend, host *string) error {

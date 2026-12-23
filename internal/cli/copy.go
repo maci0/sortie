@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -35,16 +36,18 @@ func transferSpec(spec string, down bool) (transfer, error) {
 }
 
 func (a *App) cp(ctx context.Context, args []string) error {
-	recursive, resume := false, false
-	for first(args) == "-r" || first(args) == "--resume" {
-		recursive = recursive || args[0] == "-r"
-		resume = resume || args[0] == "--resume"
-		args = args[1:]
+	var recursive, resume bool
+	fs := flag.NewFlagSet("cp", flag.ContinueOnError)
+	fs.BoolVar(&recursive, "recursive", false, "copy a directory")
+	fs.BoolVar(&recursive, "r", false, "short for --recursive")
+	fs.BoolVar(&resume, "resume", false, "resume a partial copy")
+	args, help, err := a.parseMixed(fs, args)
+	if help || err != nil {
+		return err
 	}
 	if recursive && resume {
 		return usageErrf("cp --resume requires a regular file and cannot be combined with -r")
 	}
-	args = stripDoubleDash(args)
 	if len(args) != 2 {
 		return usageErrf("cp needs SOURCE and DESTINATION")
 	}

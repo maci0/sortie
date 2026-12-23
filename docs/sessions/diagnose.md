@@ -1,6 +1,6 @@
 # Local support bundles
 
-Run `sortie diagnose ID` with an explicit saved session ID or name. Sortie writes a JSON bundle in the local temporary directory and prints its absolute path. With `-o json`, it prints an object with a single `path` field.
+Run `sortie diagnose [ID]` with a saved session ID or name. Without one, it uses the current repository’s latest session, or the sole saved session outside a repository. Sortie writes a JSON bundle in the local temporary directory and prints its absolute path. With `-o json`, it prints an object with a single `path` field.
 
 The bundle includes the format version, platform, Sortie release version when available, backend, profile, transport, rendezvous, keep setting, and flags indicating whether an address or agent handle was recorded. Those flags describe saved state. The command reads the local session store and makes no network requests.
 

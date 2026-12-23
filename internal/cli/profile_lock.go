@@ -15,7 +15,7 @@ import (
 
 func init() {
 	addCommand((*App).lockProfile, "lock PROFILE", "Print a Compose lock for a script profile.", "lock bench", "read_only",
-		[]schemaArg{{Name: "PROFILE", Type: "string", Description: "built-in script profile or path to a custom script"}}, str("profile_lock"))
+		[]schemaArg{{Name: "PROFILE", Type: "string", Required: true, Description: "built-in script profile or path to a custom script"}}, str("profile_lock"))
 }
 
 func (a *App) lockProfile(_ context.Context, args []string) error {

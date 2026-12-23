@@ -47,77 +47,80 @@ EXAMPLES
   sortie run shell                     a disposable VM with a shell
   sortie run -d -e K0S_TOKEN k0s       join a k0s cluster as a worker
 
-USAGE
+RUN AND FOLLOW
   sortie run [OPTIONS] PROFILE [ARGS...]
                                        start a machine, run a profile, attach (see run --help)
-  sortie nomad start|status|logs|stop  manage the local Nomad server
-  sortie drain ID                      drain a managed Nomad worker
-  sortie job ACTION                    submit, follow or stop Nomad jobs
-  sortie node ACTION                   list, drain or sample Nomad workers
-  sortie session ACTION                export, import or recover sessions
-  sortie snapshot ID                   show recorded environment versions
-  sortie system df|orphans|prune       inspect state or prune release caches
-  sortie sync ID LOCAL REMOTE          upload changed files incrementally
-  sortie cache-save ID [REMOTE...]     save build caches for another run
-  sortie archive ACTION                save, list or prune local artifacts
-  sortie health ID                     check profile readiness
-  sortie context ls|show|use           manage backend defaults
-  sortie cache ls|prune                list or prune release binaries
-  sortie reconcile [OPTIONS]           preview or replace opted-in workers
-  sortie supervisor ACTION             inspect, restart or enable monitors
-  sortie profiles                      list built-in profiles and environment keys
+  sortie ls|list|ps [OPTIONS]          list sessions, machine state and installed versions
   sortie attach [ID]                   reattach to the run (detach: Ctrl-b d)
-  sortie exec [-it] [ID] [--] COMMAND...
-                                       run one command on the machine, exit with its status
   sortie logs [OPTIONS] [ID]           show or follow the run log
   sortie wait [OPTIONS] [ID]           block until the profile exits; exit with its status
-
-MACHINES
-  sortie ls|list|ps [OPTIONS]          list sessions, machine state and installed versions
-  sortie status|inspect [ID]           status may resume Grok, inspect only reads state
-  sortie ssh [ID] [COMMAND...]         shell, or one command, on the machine
-  sortie port ID LOCAL:REMOTE          forward a loopback port through SSH
-  sortie stats [OPTIONS] [ID|--all]    sample resources or use --watch for a dashboard
-  sortie lock PROFILE                  print a Compose profile script digest
-  sortie journal [ID]                  inspect local operation records
-  sortie budget [OPTIONS]              report machine hours or set launch limits
-  sortie diagnose ID                   write a private support bundle
-  sortie top [ID]                      list processes by CPU use
-  sortie rename ID NAME                change a local session name
-
-WORKLOADS AND CLEANUP
+  sortie exec [-it] ID|-- COMMAND...
+                                       run one command on the machine, exit with its status
+  sortie ssh [ID|--] [COMMAND...]      shell, or one command, on the machine
   sortie start|stop|restart [ID...]    control workloads on their existing machines
-  sortie resume [ID...]                ask cloud agents to resume their turns
-  sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
   sortie rm [-f] [--dry-run] [ID... | AGENT... | --all]
                                        stop the run, release the machine, delete its deploy key
-  sortie prune [--dry-run]             forget archived or cancelled Grok sessions, delete their deploy keys
-  sortie recover --scan | ID           find untracked Grok agents or save a run log
+  sortie profiles                      list built-in profiles and environment keys
+
+INSPECT
+  sortie status|inspect [ID]           status may resume Grok, inspect only reads state
+  sortie health [ID]                   check profile readiness
+  sortie top [ID]                      list processes by CPU use
+  sortie stats [OPTIONS] [ID | --all]  sample resources or use --watch for a dashboard
+  sortie snapshot [ID]                 show recorded environment versions
   sortie history [--since DUR] [ID]    list recorded lifecycle events
-  sortie events [--follow] [ID]        follow local lifecycle events
+  sortie events [--follow=false] [ID]  follow local lifecycle events
+  sortie journal [ID]                  inspect local operation records
+  sortie diagnose [ID]                 write a private support bundle
 
 FILES AND GIT
   sortie cp [-r|--resume] SOURCE DEST  copy files between this host and a session
-  sortie artifacts ls|pull ID [DEST]   list or collect script artifacts
+  sortie sync ID LOCAL REMOTE          upload changed files incrementally
+  sortie artifacts ls [ID] | pull ID DEST
+                                       list or collect script artifacts
   sortie export ID DEST                download the artifacts directory
-  sortie diff [ID]                     show tracked changes since Gauntlet launched
+  sortie archive save|ls|prune         save, list or prune local artifacts
+  sortie cache-save ID [REMOTE...]     save build caches for another run
   sortie pull [ID]                     fetch a gauntlet run's commits and uncommitted work (sortie-ID/wip)
+  sortie diff [ID]                     show tracked changes since Gauntlet launched
+
+MACHINES
+  sortie port ID LOCAL:REMOTE          forward a loopback port through SSH
+  sortie rename ID NAME                change a local session name
+  sortie resume [ID...]                ask cloud agents to resume their turns
+  sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
+  sortie prune [--dry-run]             forget archived or cancelled Grok sessions, delete their deploy keys
+  sortie recover --scan | ID           find untracked Grok agents or save a run log
+  sortie session export|import|recover export, import or recover sessions
 
 FLEETS
-  sortie batch [OPTIONS] ACTION        run an action on matching sessions
   sortie compose [OPTIONS] ACTION      manage a sortie.yaml project
-  sortie config [validate|view]        check defaults or preview Compose
+  sortie batch [OPTIONS] ACTION        run an action on matching sessions
+  sortie reconcile [OPTIONS]           preview or replace opted-in workers
+  sortie supervisor status|start|enable|disable
+                                       inspect, restart or enable monitors
+  sortie lock PROFILE                  print a Compose profile script digest
 
-SYSTEM
+NOMAD
+  sortie nomad start|status|logs|stop  manage the local Nomad server
+  sortie job ACTION                    submit, follow or stop Nomad jobs
+  sortie node ACTION                   list, drain or sample Nomad workers
+  sortie drain ID                      drain a managed Nomad worker
+
+SETUP AND LOCAL STATE
+  sortie doctor [OPTIONS]              check local prerequisites for a backend and profile
+  sortie context ls|show|use           manage backend defaults
+  sortie config [validate|view]        check defaults or preview Compose
+  sortie budget [OPTIONS]              report machine hours or set launch limits
+  sortie cache ls|prune                list or prune release binaries
+  sortie system df|orphans|prune       inspect state or prune release caches
   sortie info                          show local capabilities and session count
-  sortie doctor [--all] [--backend=NAME] [--host=HOST] [--provider=NAME] [--profile=NAME]
-                                       check local prerequisites for a backend and profile
+  sortie update [--check]              replace this binary with the latest checksum-verified release
   sortie skill install [DIRECTORY]     install the bundled agent guide
   sortie completion SHELL              print a shell completion script
   sortie manager                       run the latest Sortie Manager and open the browser
-  sortie update [--check]              replace this binary with the latest checksum-verified release
-  sortie version|--version|-v          print the version
   sortie schema [COMMAND]              print the capability document (clispec.dev, JSON)
+  sortie version|--version|-v          print the version
   sortie help [COMMAND]                show help for the whole CLI or one command
   sortie help TYPE NAME                describe a profile, backend or rendezvous
 
@@ -157,7 +160,7 @@ EXIT STATUS
   2    a usage error: a bad flag or argument, before anything ran
   3    update --check: a newer release is available
   130  interrupted (Ctrl-C or SIGTERM)
-  124  lifetime expired and cleanup completed
+  124  wait --timeout expired, or a lifetime expired and cleanup completed
   Managed run, wait, exec and ssh also pass through remote exit codes.
 
 Docs and issues: https://github.com/maci0/sortie
@@ -217,14 +220,17 @@ These limits end at readiness and do not limit the workload or attached session.
   --image=REF          run the script profile in this container image (docker on the machine,
                        privileged, host network)
   -d, --detach         start the run, print its ID and do not attach
-  -i, -t, -it          accepted for docker run compatibility; a foreground run attaches a terminal
+  -i, --interactive, -t, --tty
+                       accepted for docker run compatibility; a foreground run attaches a terminal
   --keep               keep a cloud VM alive after the profile exits
   --message=TEXT       extra instructions for a cloud agent, carried out after it installs the
                        repository's dependencies and before the profile starts (no secrets: the
                        provider receives it in the agent's prompt)
   --rendezvous=NAME    how a cloud VM reports its address: ntfy (default),
-                       gitref (a hidden ref in the private repo) or tailnet (Grok only,
-                       requires TS_AUTHKEY on the VM and MagicDNS on the launcher); see docs/rendezvous
+                       gitref (a hidden ref in the private repo), tailnet (Grok only,
+                       requires TS_AUTHKEY on the VM and MagicDNS on the launcher) or boot
+                       (Grok only, the repository's Grok environment starts SSH before the
+                       agent acts); see docs/rendezvous
   -h, --help           show this help
 
 Examples:
@@ -235,6 +241,10 @@ Examples:
 // listUsageBody is ls's help after its usage line, shared with its alias list.
 const listUsageBody = ` [OPTIONS]
 
+List all sessions, machine state, deploy keys and installed versions.
+Cloud versions come from launch records. SSH refreshes them when reachable.
+Use sortie -o json ps for scripts.
+
   -a, --all            include all sessions (default, --all=false for running only)
   --sort=KEY           created (newest first), name, backend or profile
   --watch              refresh every 5 seconds (JSON Lines with -o json)
@@ -244,43 +254,44 @@ const listUsageBody = ` [OPTIONS]
   -f, --filter=K=V     match name, backend, profile, label or status (repeatable, AND)
   -h, --help           show this help
 
-List all sessions, machine state, deploy keys and installed versions.
-Cloud versions come from launch records. SSH refreshes them when reachable.
-Use sortie -o json ps for scripts.
-
 Examples:
   sortie ps -q -f label=role=worker
   sortie ps --format '{{.ID}} {{.Profile}} {{.Machine}}'
 `
 
-const statusUsageBody = ` [ID]
+const statusUsage = `Usage: sortie status [ID]
 
 Show machine and profile state. status can resume a finished Grok agent. inspect never requests a resume.
 Use sortie ps to find session IDs.
 
-Example: sortie -o json inspect 1207-150000
+  -h, --help           show this help
+
+Example: sortie -o json status 1207-150000
 `
+
+// firstWordHelp says how ssh and exec pick a session.
+const firstWordHelp = `The first word must be the ID or name of a session. Without an ID, put -- before COMMAND. The default
+session is the newest for the current repo or, outside a repo, the only one.`
 
 // cmdUsage is per-command help for commands without a flag.FlagSet: a "Usage: ..." line and a
 // short note, printed by every help path (CMD --help, CMD -h, help CMD) instead of the global
 // text. wait, rm and update use their FlagSet usage so flag defaults cannot drift; run and doctor
 // parse flags by hand, so their entries list them.
 var cmdUsage = map[string]string{
-	"profiles": "Usage: sortie profiles\n\nList built-in profiles and their required or paired environment keys. Supply paired keys together or omit both. No machine is started.\n\nExample: sortie -o json profiles\n",
+	"profiles": "Usage: sortie profiles\n\nList built-in profiles and their required or paired environment keys. Supply paired keys together or omit both. No machine is started.\n\n  -h, --help           show this help\n\nExample: sortie -o json profiles\n",
 	"run":      runUsage,
-	"attach":   "Usage: sortie attach [ID]\n\nID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one. Needs a terminal; detach with Ctrl-b d.\n\nExample: sortie attach 1207-150000\n",
+	"attach":   "Usage: sortie attach [ID]\n\n" + idDefaultHelp + " Needs a terminal; detach with Ctrl-b d.\n\n  -h, --help           show this help\n\nExample: sortie attach 1207-150000\n",
 	"ps":       "Usage: sortie ps" + listUsageBody,
-	"status":   "Usage: sortie status" + statusUsageBody,
-	"inspect":  "Usage: sortie inspect" + statusUsageBody,
-	"pull":     "Usage: sortie pull [ID]\n\nFetch a gauntlet run's commits and uncommitted work (sortie-ID/wip). ID defaults as for attach.\n\nExample: sortie pull 1207-150000\n",
-	"ssh":      "Usage: sortie ssh [ID] [COMMAND...]\n\nShell, or one command, on the machine (in the checkout for the gauntlet profile). The first argument selects a session if it matches an ID or name. Use ssh -- COMMAND to bypass lookup. A shell needs a terminal; COMMAND exits with the remote command's status.\n\nExample: sortie ssh 1207-150000\n",
+	"status":   statusUsage,
+	"pull":     "Usage: sortie pull [ID]\n\nFetch a gauntlet run's commits and uncommitted work (sortie-ID/wip). ID defaults as for attach.\n\n  -h, --help           show this help\n\nExample: sortie pull 1207-150000\n",
+	"ssh":      "Usage: sortie ssh [ID|--] [COMMAND...]\n\nShell, or one command, on the machine (in the checkout for the gauntlet profile). A shell needs a terminal; COMMAND exits with the remote command's status.\n\n" + firstWordHelp + "\n\n  -h, --help           show this help\n\nExamples: sortie ssh 1207-150000\n          sortie ssh -- uname -a\n",
 	"ls":       "Usage: sortie ls" + listUsageBody,
-	"exec":     "Usage: sortie exec [-it] [ID] [--] COMMAND...\n\n  -i, --interactive    accepted for docker exec compatibility; stdin is always forwarded\n  -t, --tty            fail without a terminal (a terminal gets a TTY by default)\n  -h, --help           show this help\n\nRun one command on the machine (in the checkout for the gauntlet profile) and exit with its status, like docker exec. Same as sortie ssh with a COMMAND; a missing COMMAND is a usage error, never a shell.\n\nExample: sortie exec 1207-150000 -- uname -a\n",
+	"exec":     "Usage: sortie exec [-it] ID|-- COMMAND...\n\nRun one command on the machine (in the checkout for the gauntlet profile) and exit with its status, like docker exec. Same as sortie ssh with a COMMAND; a missing COMMAND is a usage error, never a shell.\n\n" + firstWordHelp + "\n\n  -i, --interactive    accepted for docker exec compatibility; stdin is always forwarded\n  -t, --tty            fail without a terminal (a terminal gets a TTY by default)\n  -h, --help           show this help\n\nExamples: sortie exec 1207-150000 uname -a\n          sortie exec -- uname -a\n",
 	"list":     "Usage: sortie list" + listUsageBody,
-	"prune":    "Usage: sortie prune [--dry-run]\n\n  --dry-run            preview eligible IDs without removing them\n\nForget archived or cancelled Grok sessions and delete their deploy keys. Saved logs are preserved.\n\nExample: sortie prune\n",
-	"doctor":   "Usage: sortie doctor [flags]\n\n  --backend=NAME       %s (default: $SORTIE_BACKEND, else %s)\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  --provider=NAME      external provider for the provider backend (default: $SORTIE_PROVIDER)\n  --profile=NAME       profile to check for: %s (default gauntlet)\n  --all                also check other backends, rendezvous, workers and local services\n  -h, --help           show this help\n\nCheck local prerequisites for a backend and profile without starting anything.\n\nExample: sortie doctor --profile=bench\n",
-	"version":  "Usage: sortie version|--version|-v\n\nPrint the version.\n\nExample: sortie -o json version\n",
-	"schema":   "Usage: sortie schema [COMMAND]\n\nPrint the capability document (https://clispec.dev, version " + clispecVersion + ") as JSON: commands, arguments, output fields, error kinds and exit codes. With COMMAND, only that command's entry. Needs no network, credentials, or session store.\n\nExample: sortie schema logs\n",
+	"prune":    "Usage: sortie prune [--dry-run]\n\nForget archived or cancelled Grok sessions and delete their deploy keys. Saved logs are preserved.\n\n  --dry-run            preview eligible IDs without removing them\n  -h, --help           show this help\n\nExample: sortie prune\n",
+	"doctor":   "Usage: sortie doctor [OPTIONS]\n\nCheck local prerequisites for a backend and profile without starting anything.\n\n  --backend=NAME       %s (default: $SORTIE_BACKEND, else %s)\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  --provider=NAME      external provider for the provider backend (default: $SORTIE_PROVIDER)\n  --profile=NAME       profile to check for: %s (default gauntlet)\n  --all                also check other backends, rendezvous, workers and local services\n  -h, --help           show this help\n\nExample: sortie doctor --profile=bench\n",
+	"version":  "Usage: sortie version|--version|-v\n\nPrint the version.\n\n  -h, --help           show this help\n\nExample: sortie -o json version\n",
+	"schema":   "Usage: sortie schema [COMMAND]\n\nPrint the capability document (https://clispec.dev, version " + clispecVersion + ") as JSON: commands, arguments, output fields, error kinds and exit codes. With COMMAND, only that command's entry. Needs no network, credentials, or session store.\n\n  -h, --help           show this help\n\nExample: sortie schema logs\n",
 }
 
 // cmdHelp prints the global header plus cmdUsage[cmd]. run's and doctor's entries carry format
@@ -312,6 +323,10 @@ func (e usageError) Error() string { return e.msg }
 
 func usageErrf(format string, args ...any) error { return usageError{fmt.Sprintf(format, args...)} }
 
+// errEmptyID answers an explicit empty ID, such as a script's unset "$ID", which must not select the
+// default session.
+var errEmptyID = usageError{"empty session ID or name"}
+
 // errUpRemoved answers the removed up command, which run replaced.
 var errUpRemoved = usageError{"up was replaced by run: sortie run [OPTIONS] PROFILE [ARGS...], e.g. sortie run gauntlet review -r project (see sortie run --help)"}
 
@@ -331,7 +346,9 @@ type App struct {
 	// and backend Env.Log may write during a step, and reconnect notices overlap
 	// resumeWhile's loop. Single-goroutine Fprintf(a.Out/a.Err) needs no lock.
 	writeMu sync.Mutex
-	Store   session.Store
+	// declined holds the agents resumeAgent has reported as declined.
+	declined sync.Map
+	Store    session.Store
 	// storeFromEnv marks Store as session.DefaultStore() (production Main): only
 	// then does a relative XDG_STATE_HOME fail commands. An injected Store (tests,
 	// simulators) is the chosen location.
@@ -452,12 +469,6 @@ func (a *App) exit(ctx context.Context, err, werr error) int {
 	switch {
 	case kind == kindInterrupted && !errors.As(err, &warning):
 		msg = "interrupted"
-	case kind == kindUsage && msg == "":
-		// The flag package already printed the problem.
-		if !a.json {
-			return exit
-		}
-		msg = "invalid arguments (see sortie --help)"
 	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok && msg == err.Error() {
 		var lines []string
@@ -519,6 +530,9 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	if cmd == "up" {
 		return errUpRemoved
 	}
+	if cmd == "--version" || cmd == "-version" || cmd == "-v" {
+		cmd = "version"
+	}
 	// -o/--output is documented before the command (schema global_args): after it,
 	// name the global flag instead of calling it unknown. A command token that is
 	// no command at all (a leading "--") stays an unknown command.
@@ -538,47 +552,46 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	if fn, ok := extraHandlers[cmd]; ok {
-		if isHelpArg(rest) {
-			a.cmdHelp(cmd)
-			return nil
+	if cmd == "help" && anyHelpArg(rest) { // help CMD --help is help CMD
+		rest = slices.DeleteFunc(slices.Clone(rest), isHelpToken)
+	}
+	fn, extra := extraHandlers[cmd]
+	flagless := takesNoFlags(cmd)
+	// batch's COMMAND may carry its own --help, and some compose actions have their own.
+	if (extra || flagless) && (isHelpArg(rest) || cmd != "batch" && cmd != "compose" && anyHelpArg(rest)) {
+		a.cmdHelp(cmd)
+		return nil
+	}
+	if flagless {
+		operands, err := a.noFlags(cmd, rest)
+		if err != nil {
+			return err
 		}
+		if cmd != "completion" || first(operands) != "candidates" { // candidates takes the "--" itself
+			rest = operands
+		}
+	}
+	if extra {
 		return fn(a, ctx, rest)
 	}
 	switch cmd {
 	case "logs":
 		return a.logs(ctx, rest)
-	case "attach", "status", "inspect", "pull":
-		if isHelpArg(rest) {
-			a.cmdHelp(cmd)
-			return nil
-		}
-		if !hasDoubleDash(rest) && isFlagArg(first(rest)) {
-			return usageErrf("%s: unknown flag (see sortie %s --help)", cmd, cmd)
-		}
-		rest = stripDoubleDash(rest)
+	case "attach", "status", "pull":
 		if len(rest) > 1 {
 			return usageErrf("%s: expected at most one session ID", cmd)
 		}
 		switch cmd {
 		case "attach":
 			return a.withSession(ctx, rest, func(s *session.Session) error { return a.attach(ctx, s) })
-		case "status", "inspect":
-			return a.withSession(ctx, rest, func(s *session.Session) error { return a.status(ctx, s, cmd == "status") })
+		case "status":
+			return a.withSession(ctx, rest, func(s *session.Session) error { return a.status(ctx, s, true) })
 		default:
 			return a.withSession(ctx, rest, func(s *session.Session) error { return a.pull(ctx, s) })
 		}
 	case "ssh":
-		if isHelpArg(rest) {
-			a.cmdHelp("ssh")
-			return nil
-		}
 		return a.ssh(ctx, rest, false)
 	case "exec":
-		if isHelpArg(rest) {
-			a.cmdHelp("exec")
-			return nil
-		}
 		return a.ssh(ctx, rest, true)
 	case "wait":
 		return a.wait(ctx, rest)
@@ -587,43 +600,36 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			a.cmdHelp(cmd)
 			return nil
 		}
-		return a.list(ctx, rest...)
-	case "profiles", "prune":
-		if cmd == "prune" && slices.Equal(rest, []string{"--dry-run"}) {
-			return a.prune(ctx, true)
+		return a.list(ctx, cmd, rest...)
+	case "profiles":
+		if len(rest) > 0 {
+			return usageErrf("profiles takes no arguments")
 		}
-		if isHelpArg(rest) {
-			a.cmdHelp(cmd)
+		return a.profiles()
+	case "prune":
+		fs := flag.NewFlagSet("prune", flag.ContinueOnError)
+		dry := fs.Bool("dry-run", false, "preview")
+		if anyHelpArg(rest) {
+			a.cmdHelp("prune")
 			return nil
 		}
-		if !hasDoubleDash(rest) && len(rest) > 0 && isFlagArg(rest[0]) {
-			return usageErrf("%s: unknown flag (see sortie %s --help)", cmd, cmd)
+		operands, _, err := a.parseMixed(fs, rest)
+		if err != nil {
+			return err
 		}
-		rest = stripDoubleDash(rest)
-		if len(rest) > 0 {
-			return usageErrf("%s takes no arguments", cmd)
+		if len(operands) > 0 {
+			return usageErrf("prune takes no arguments")
 		}
-		if cmd == "profiles" {
-			return a.profiles()
-		}
-		return a.prune(ctx, false)
+		return a.prune(ctx, *dry)
 	case "rm":
 		return a.remove(ctx, rest)
 	case "doctor":
 		return a.doctor(ctx, rest)
 	case "update":
 		return a.update(ctx, rest)
-	case "version", "--version", "-version", "-v":
-		if isHelpArg(rest) {
-			a.cmdHelp("version")
-			return nil
-		}
-		if !hasDoubleDash(rest) && len(rest) > 0 && isFlagArg(rest[0]) {
-			return usageErrf("%s: unknown flag (see sortie version --help)", cmd)
-		}
-		rest = stripDoubleDash(rest)
+	case "version":
 		if len(rest) > 0 {
-			return usageErrf("%s takes no arguments", cmd)
+			return usageErrf("version takes no arguments")
 		}
 		if a.json {
 			return a.emit(struct {
@@ -634,30 +640,17 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		fmt.Fprintln(a.Out, "sortie", a.Version)
 		return nil
 	case "schema":
-		if isHelpArg(rest) {
-			a.cmdHelp("schema")
-			return nil
-		}
-		if !hasDoubleDash(rest) && len(rest) > 0 && isFlagArg(rest[0]) {
-			return usageErrf("schema: unknown flag (see sortie schema --help)")
-		}
 		return a.schema(rest)
 	case "help":
-		if len(rest) == 2 && (rest[0] == "profile" || rest[0] == "backend" || rest[0] == "rendezvous") {
+		if len(rest) == 2 && topicNames(rest[0]) != nil {
 			return a.topicHelp(rest[0], rest[1])
 		}
-		if isHelpArg(rest) {
-			a.help()
-			return nil
-		}
-		afterDashDash := hasDoubleDash(rest)
-		rest = stripDoubleDash(rest)
 		if len(rest) > 1 {
 			return usageErrf("help expects at most one command")
 		}
 		if len(rest) == 1 {
-			if !afterDashDash && isFlagArg(rest[0]) {
-				return usageErrf("help: unknown flag (see sortie --help)")
+			if names := topicNames(rest[0]); names != nil {
+				return usageErrf("help %s needs a NAME: %s", rest[0], strings.Join(names, ", "))
 			}
 			if rest[0] == "help" {
 				a.help()
@@ -695,18 +688,31 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	if name, _, _ := strings.Cut(cmd, "="); isHelpToken(cmd) || name == "--version" || name == "-version" {
 		return usageErrf("%s takes no value (see sortie --help)", name) // the bare spellings are dispatched above
 	}
+	if isFlagArg(cmd) && cmd != "--" {
+		// Not echoed: the name may be free-form text.
+		return usageErrf("unknown flag before the command (see sortie --help)")
+	}
 	return unknownCommandErr(cmd)
 }
 
-// setUsage gives fs a Usage printing the usage line, flag defaults and an
-// optional note. parseFlagsErr captures and replays it (with the global
-// header for help, not for errors).
+// takesNoFlags reports whether cmd declares no flags in the schema, so any flag before "--" is an
+// error. ssh is left out: its operands include a remote command line.
+func takesNoFlags(cmd string) bool {
+	return cmd != "ssh" && slices.ContainsFunc(schemaCommands, func(c schemaCommand) bool {
+		return c.Name == cmd && !slices.ContainsFunc(c.Args, func(arg schemaArg) bool { return isFlagArg(arg.Name) })
+	})
+}
+
+// setUsage gives fs a Usage printing the usage line, the note's description, the flag defaults and
+// the note's optional example, which follows a blank line. parseFlagsErr captures and prints it for
+// help, with the global header.
 func (a *App) setUsage(fs *flag.FlagSet, line, note string) {
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "Usage: %s\n\n", line)
+		about, example, _ := strings.Cut(note, "\n\n")
+		fmt.Fprintf(fs.Output(), "Usage: %s\n\n%s\n\n", line, about)
 		printFlagDefaults(fs)
-		if note != "" {
-			fmt.Fprintf(fs.Output(), "\n%s\n", note)
+		if example != "" {
+			fmt.Fprintf(fs.Output(), "\n%s\n", example)
 		}
 	}
 }
@@ -739,12 +745,15 @@ func printFlagDefaults(fs *flag.FlagSet) {
 		value, desc := flag.UnquoteUsage(f)
 		left := "--" + f.Name
 		if value != "" {
+			if value == "duration" {
+				value = "dur"
+			}
 			left += "=" + strings.ToUpper(value)
 		}
 		if s := shorts[f.Name]; s != "" {
 			left = "-" + s + ", " + left
 		}
-		if value != "" && f.DefValue != "" && f.DefValue != "0" {
+		if value != "" && f.DefValue != "" && f.DefValue != "0" && f.DefValue != "0s" {
 			desc += " (default " + f.DefValue + ")"
 		}
 		line(left, desc)
@@ -783,10 +792,8 @@ func isHelpToken(arg string) bool {
 }
 
 // anyHelpArg reports whether any argument before a "--" terminator is a help
-// token. The FlagSet commands (wait, rm, update) honor help anywhere flags may
-// appear; doctor matches, so `doctor --backend=ssh --help` shows help, not a
-// "doctor takes only ..." error. Commands with operands (status ID, ssh COMMAND)
-// check only the first argument, so a later -h stays data.
+// token. Every command honors help anywhere flags may appear, except those that take a command line:
+// ssh and exec parse options only before the first word, so a remote command's -h stays data.
 func anyHelpArg(args []string) bool {
 	for _, arg := range args {
 		if arg == "--" {
@@ -816,33 +823,96 @@ func stripDoubleDash(args []string) []string {
 	return args
 }
 
-// parseFlagsErr parses fs with output captured so help prints once to stdout
-// (help=true, exit 0) and a parse error once to stderr as a usage error (exit 2).
-// The flag package already wrote the error and usage into buf, so the returned
-// usageError has empty text and Main prints nothing more in text mode. Under -o
-// json stderr carries only the error envelope, whose message is the flag
-// package's error line: a script parsing it gets one JSON object, not prose.
+// parseFlagsErr parses fs with output captured so help prints once to stdout (help=true, exit 0). A
+// parse error is a usage error (exit 2) naming the flag and the command's help.
 func (a *App) parseFlagsErr(fs *flag.FlagSet, args []string) (bool, error) {
 	var buf bytes.Buffer
 	fs.SetOutput(&buf)
-	if err := fs.Parse(splitShortFlags(fs, args)); err != nil {
+	if text, ok := cmdUsage[fs.Name()]; ok {
+		fs.Usage = func() { fmt.Fprint(fs.Output(), text) }
+	}
+	args = splitShortFlags(fs, args)
+	err := fs.Parse(args)
+	if err == nil {
+		err = emptyManifestFlag(fs)
+	}
+	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Fprint(a.Out, usageHeader)
 			fmt.Fprint(a.Out, buf.String())
 			return true, nil
 		}
-		if a.json {
-			return false, usageErrf("%s", err.Error())
-		}
-		// "sortie: " prefixes the error line only; usage lines stay bare.
-		fmt.Fprintf(a.Err, "sortie: %s", textbound.RedactHome(buf.String()))
-		return false, usageError{""}
+		return false, usageErrf("%s (see sortie %s --help)", flagErrorText(fs, args, err), fs.Name())
 	}
 	return false, nil
 }
 
-// splitShortFlags splits combined one-letter flags (-aq into -a -q), which the flag package does not
-// accept. Only the last letter may take a value. It stops where flag parsing stops.
+// emptyManifestFlag refuses an explicit empty --file or --template, such as a script's unset variable, which
+// must not select sortie.yaml. The error reads as for a missing value.
+func emptyManifestFlag(fs *flag.FlagSet) (err error) {
+	file, template := fs.Lookup("file"), fs.Lookup("template")
+	fs.Visit(func(f *flag.Flag) {
+		manifest := f == file || f == template || f.Name == "f" && file != nil // -f is short for --file
+		if manifest && f.Value.String() == "" {
+			err = errors.New("flag needs an argument: -" + f.Name)
+		}
+	})
+	return err
+}
+
+const durationUnits = "use units such as 30m or 168h"
+
+// flagErrorText is the flag package's message with each flag spelled as in args and a near match for
+// an unknown one.
+func flagErrorText(fs *flag.FlagSet, args []string, err error) string {
+	dashes := func(name string) string {
+		for _, arg := range args {
+			if arg, _, _ = strings.Cut(arg, "="); arg == "-"+name || arg == "--"+name {
+				return arg
+			}
+		}
+		return "--" + name
+	}
+	msg := err.Error()
+	if name, ok := strings.CutPrefix(msg, "flag provided but not defined: -"); ok {
+		var names []string
+		fs.VisitAll(func(f *flag.Flag) {
+			if len(f.Name) > 1 {
+				names = append(names, f.Name)
+			}
+		})
+		msg = "unknown flag " + dashes(name)
+		if near := closest(name, names); near != "" && len(name) > 2 {
+			msg += "; did you mean --" + near + "?"
+		}
+		return msg
+	}
+	if name, ok := strings.CutPrefix(msg, "flag needs an argument: -"); ok {
+		return dashes(name) + " needs a value"
+	}
+	if strings.HasPrefix(msg, "bad flag syntax: ") {
+		return "bad flag syntax" // the rest is the whole argument, value included
+	}
+	for _, sep := range []string{" for flag -", " for -"} { // the second is for booleans
+		head, tail, ok := strings.Cut(msg, sep)
+		if !ok {
+			continue
+		}
+		name, rest, _ := strings.Cut(tail, ":")
+		if f := fs.Lookup(name); f != nil {
+			if g, ok := f.Value.(flag.Getter); ok {
+				if _, ok := g.Get().(time.Duration); ok {
+					rest = " " + durationUnits
+				}
+			}
+		}
+		return head + " for " + dashes(name) + ":" + rest
+	}
+	return msg
+}
+
+// splitShortFlags splits combined one-letter flags (-aq into -a -q) and attached values (-n3 into
+// -n 3), which the flag package does not accept. It stops where flag parsing stops.
 func splitShortFlags(fs *flag.FlagSet, args []string) []string {
 	isBool := func(f *flag.Flag) bool {
 		b, ok := f.Value.(interface{ IsBoolFlag() bool })
@@ -857,15 +927,20 @@ func splitShortFlags(fs *flag.FlagSet, args []string) []string {
 		name, _, inline := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
 		last := fs.Lookup(name)
 		split := []string{arg}
-		if last == nil && !inline && !strings.HasPrefix(arg, "--") && !isHelpToken(arg) {
+		if last == nil && !strings.HasPrefix(arg, "--") && !isHelpToken(arg) {
 			split = nil
-			for j, c := range name {
+			for j, c := range arg[1:] {
 				last = fs.Lookup(string(c))
-				if last == nil || !isBool(last) && j < len(name)-1 {
-					last, split = nil, []string{arg}
+				if last == nil {
+					split = []string{arg}
 					break
 				}
 				split = append(split, "-"+string(c))
+				if value := arg[1+j+len(string(c)):]; value != "" && !isBool(last) {
+					split = append(split, strings.TrimPrefix(value, "="))
+					last = nil // it has its value
+					break
+				}
 			}
 		}
 		out = append(out, split...)
@@ -877,8 +952,8 @@ func splitShortFlags(fs *flag.FlagSet, args []string) []string {
 	return out
 }
 
-// parseMixed is parseFlagsErr for commands whose operands are IDs: options may also follow them. It
-// returns the operands. "--" ends the options.
+// parseMixed is parseFlagsErr for commands whose options may also follow their operands, which it
+// returns. "--" ends the options.
 func (a *App) parseMixed(fs *flag.FlagSet, args []string) (operands []string, help bool, err error) {
 	for {
 		if help, err = a.parseFlagsErr(fs, args); help || err != nil {
@@ -895,6 +970,12 @@ func (a *App) parseMixed(fs *flag.FlagSet, args []string) (operands []string, he
 	}
 }
 
+// noFlags returns the operands of a command or action that takes no flags. "--" ends the options.
+func (a *App) noFlags(cmd string, args []string) ([]string, error) {
+	operands, _, err := a.parseMixed(flag.NewFlagSet(cmd, flag.ContinueOnError), args)
+	return operands, err
+}
+
 // launchProfiles are the names run's PROFILE and doctor's --profile take: every profile but custom,
 // which a script path selects.
 func launchProfiles() []string {
@@ -909,6 +990,9 @@ func (a *App) help() {
 // refuses a second one.
 func (a *App) withSession(ctx context.Context, args []string, fn func(*session.Session) error) error {
 	id := first(args)
+	if len(args) > 0 && id == "" {
+		return errEmptyID
+	}
 	if id != "" && !session.ValidID(id) && !session.ValidName(id) {
 		return usageErrf("invalid session id")
 	}
@@ -983,12 +1067,24 @@ type runFlags struct {
 // runShortFlags are run's docker-style one-letter spellings of its long flags.
 var runShortFlags = map[string]string{"-w": "workdir", "-p": "publish", "-l": "label", "-d": "detach", "-e": "env"}
 
+func runFlagNames() []string {
+	var names []string
+	for _, c := range schemaCommands {
+		for _, arg := range c.Args {
+			if long, ok := strings.CutPrefix(arg.Name, "--"); ok && c.Name == "run" {
+				names = append(names, long)
+			}
+		}
+	}
+	return names
+}
+
 // parseRunFlags parses run's OPTIONS PROFILE [ARGS...]. Options are --NAME, --NAME=VALUE (or --NAME
-// VALUE for valued flags), -d, -e NAME (or -e=NAME) and help tokens, in any order; a "--" ends them.
-// The next argument is PROFILE: a launch profile, or the operator's own script when it contains a
-// path separator. Everything after PROFILE goes to the profile untouched, flags included. The
-// backend name (env or flag) is trimmed and case-folded, so "SSH" and "ssh" are one backend and the
-// session records the canonical spelling.
+// VALUE for valued flags), the short forms in runShortFlags, any mix of the letters d, i and t (-dit)
+// and help tokens, in any order; a "--" ends them. The next argument is PROFILE: a launch profile, or
+// the operator's own script when it contains a path separator. Everything after PROFILE goes to the
+// profile untouched, flags included. The backend name (env or flag) is trimmed and case-folded, so
+// "SSH" and "ssh" are one backend and the session records the canonical spelling.
 func parseRunFlags(args []string) (runFlags, error) {
 	var f runFlags
 	var rawProviderOpts, setup []string
@@ -1009,8 +1105,9 @@ func parseRunFlags(args []string) (runFlags, error) {
 			f.help = true
 			continue
 		}
-		if slices.Contains([]string{"-i", "-t", "-it", "-ti"}, arg) {
-			continue // docker run habit: a foreground run attaches a terminal without them
+		if letters := arg[1:]; strings.Trim(letters, "dit") == "" { // booleans, combined as in docker run -dit
+			f.detach = f.detach || strings.Contains(letters, "d")
+			continue // a foreground run attaches a terminal without -i and -t
 		}
 		if long, ok := runShortFlags[arg[:2]]; ok && (len(arg) == 2 || arg[2] == '=') {
 			arg = "--" + long + arg[2:]
@@ -1111,7 +1208,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 			}
 			dur, e := time.ParseDuration(v)
 			if e != nil || dur <= 0 {
-				return f, usageErrf("--%s needs a positive duration", name)
+				return f, usageErrf("--%s needs a positive duration, such as 30m or 168h", name)
 			}
 			if name == "ttl" {
 				f.ttl = dur
@@ -1167,10 +1264,10 @@ func parseRunFlags(args []string) (runFlags, error) {
 				switch v {
 				case backend.RendezvousNtfy:
 					f.rendezvous = ""
-				case backend.RendezvousGitRef, backend.RendezvousTailnet:
+				case backend.RendezvousGitRef, backend.RendezvousTailnet, backend.RendezvousBoot:
 					f.rendezvous = v
 				default:
-					err = usageErrf("--rendezvous: %q is not ntfy, gitref or tailnet", v)
+					err = usageErrf("--rendezvous: %q is not ntfy, gitref, tailnet or boot", v)
 				}
 			}
 		case "detach":
@@ -1193,8 +1290,14 @@ func parseRunFlags(args []string) (runFlags, error) {
 			}
 		case "keep":
 			err = boolean(&f.keep)
+		case "interactive", "tty":
+			err = boolean(new(bool)) // accepted like -i and -t
 		default:
-			err = usageErrf("unknown flag; options go before PROFILE (see sortie run --help)") // not echoed: the name may be free-form text
+			// Not echoed: the name may be free-form text.
+			err = usageErrf("unknown flag; options go before PROFILE (see sortie run --help)")
+			if near := closest(name, runFlagNames()); near != "" && len(name) > 2 {
+				err = usageErrf("unknown flag; did you mean --%s? (see sortie run --help)", near)
+			}
 		}
 		if err != nil {
 			return f, err
@@ -1295,8 +1398,8 @@ func parseRunFlags(args []string) (runFlags, error) {
 	if f.rendezvous != "" && (f.backend == "ssh" || f.backend == "provider") {
 		return f, usageErrf("--rendezvous is for cloud backends; the %s backend reports its address directly", f.backend)
 	}
-	if f.rendezvous == backend.RendezvousTailnet && f.backend == "agy" {
-		return f, usageErrf("--rendezvous=tailnet requires Grok; use ntfy or gitref with agy")
+	if (f.rendezvous == backend.RendezvousTailnet || f.rendezvous == backend.RendezvousBoot) && f.backend == "agy" {
+		return f, usageErrf("--rendezvous=%s requires Grok; use ntfy or gitref with agy", f.rendezvous)
 	}
 	return f, f.loadSetup(setup)
 }

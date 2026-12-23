@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/maci0/sortie/internal/backend"
+	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/session"
 )
 
@@ -15,11 +16,13 @@ var completionKinds = []string{"bash", "zsh", "fish", "powershell", "sessions", 
 
 func init() {
 	addCommand((*App).completion, "completion SHELL | completion SOURCE | completion candidates -- :PREFIX [WORD...]",
-		"Print a shell completion script or live local candidates.", "completion zsh", "read_only", []schemaArg{
-			{Name: "SHELL_OR_SOURCE", Type: "string", Enum: completionKinds, Description: "shell, candidate source or completion query"},
+		"Print a completion script for bash, zsh, fish or powershell, or list live local candidates. SOURCE is sessions, profiles, contexts or backends.", "completion zsh", "read_only", []schemaArg{
+			{Name: "SHELL_OR_SOURCE", Type: "string", Required: true, Enum: completionKinds, Description: "shell, candidate source or completion query"},
 			{Name: "QUERY", Type: "string[]", Description: "for candidates, pass -- followed by a colon-prefixed current word and the preceding words"},
 		})
 }
+
+var errCompletionSource = usageError{"expected bash, zsh, fish or powershell, or a candidate source: sessions, profiles, contexts or backends (see sortie completion --help)"}
 
 func (a *App) completion(_ context.Context, args []string) error {
 	var choices []string
@@ -38,7 +41,7 @@ func (a *App) completion(_ context.Context, args []string) error {
 		}
 		choices, err = a.completionSource(args[0])
 	default:
-		return usageErrf("expected a shell or candidate source (see sortie completion --help)")
+		return errCompletionSource
 	}
 	if err != nil {
 		return err
@@ -83,11 +86,12 @@ func (a *App) completionSource(source string) ([]string, error) {
 		}
 		return choices, nil
 	default:
-		return nil, usageErrf("expected a shell or candidate source (see sortie completion --help)")
+		return nil, errCompletionSource
 	}
 }
 
 func (a *App) completionCandidates(prefix string, words []string) ([]string, error) {
+	outputs := []string{outputAuto, outputText, outputJSON}
 	for len(words) > 0 {
 		name, _, inline := strings.Cut(words[0], "=")
 		if name != "-o" && name != "--output" {
@@ -96,20 +100,26 @@ func (a *App) completionCandidates(prefix string, words []string) ([]string, err
 		words = words[1:]
 		if !inline {
 			if len(words) == 0 {
-				return filterCandidates([]string{"auto", "text", "json"}, "", prefix), nil
+				return filterCandidates(outputs, "", prefix), nil
 			}
 			words = words[1:]
 		}
 	}
 	if len(words) == 0 {
 		if name, value, ok := strings.Cut(prefix, "="); ok && (name == "-o" || name == "--output") {
-			return filterCandidates([]string{"auto", "text", "json"}, name+"=", value), nil
+			return filterCandidates(outputs, name+"=", value), nil
+		}
+		if strings.HasPrefix(prefix, "-") {
+			return filterCandidates([]string{"-o", "--output"}, "", prefix), nil
 		}
 		return filterCandidates(commandNames, "", prefix), nil
 	}
 
 	command := words[0]
-	idx := slices.IndexFunc(schemaCommands, func(c schemaCommand) bool { return c.Name == command })
+	idx := slices.IndexFunc(schemaCommands, func(c schemaCommand) bool {
+		aliases, _ := c.Extensions["x-aliases"].([]string)
+		return c.Name == command || slices.Contains(aliases, command)
+	})
 	if idx == -1 {
 		return nil, nil
 	}
@@ -143,19 +153,25 @@ func (a *App) completionCandidates(prefix string, words []string) ([]string, err
 			continue
 		}
 		positional = append(positional, word)
-		parseOptions = false
+		parseOptions = parseOptions && !operandsEndOptions(command, positional)
 	}
 
+	if !parseOptions && len(positional) == 0 && (command == "ssh" || command == "exec") {
+		return nil, nil // a command for the default session
+	}
 	lead := ""
 	if parseOptions && flag == "" && strings.HasPrefix(prefix, "-") {
 		name, value, inline := strings.Cut(prefix, "=")
+		options := slices.DeleteFunc(slices.Collect(maps.Keys(flags)), func(option string) bool {
+			return !takesOption(command, first(positional), flags[option].Name)
+		})
 		if !inline {
-			return filterCandidates(slices.Sorted(maps.Keys(flags)), "", prefix), nil
+			return filterCandidates(options, "", prefix), nil
 		}
-		flag, lead, prefix = flags[name].Name, name+"=", value
-		if flag == "" {
+		if !slices.Contains(options, name) {
 			return nil, nil
 		}
+		flag, lead, prefix = flags[name].Name, name+"=", value
 	}
 	var source string
 	var choices []string
@@ -176,25 +192,99 @@ func (a *App) completionCandidates(prefix string, words []string) ([]string, err
 			return nil, err
 		}
 	}
+	// cp takes one NAME:PATH, so a second is not offered.
+	if command == "cp" && flag == "" && (len(positional) == 0 || len(positional) == 1 && !strings.Contains(positional[0], ":")) {
+		sessions, err := a.completionSource("sessions")
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range sessions {
+			choices = append(choices, id+":")
+		}
+	}
 	return filterCandidates(choices, lead, prefix), nil
+}
+
+// operandsEndOptions reports whether words after these operands belong to a profile or remote command.
+func operandsEndOptions(command string, positional []string) bool {
+	switch command {
+	case "run", "ssh", "exec":
+		return true
+	case "batch":
+		return positional[0] == "exec"
+	}
+	return false
+}
+
+// takesOption reports whether command accepts option after action, which is empty before the action.
+func takesOption(command, action, option string) bool {
+	switch command {
+	case "archive", "cache", "system":
+		return action == "prune"
+	case "job":
+		return action == "logs"
+	case "config": // --file replaces the action
+		return action == ""
+	case "compose":
+		var options []string
+		switch action {
+		case "init":
+			options = []string{"--file", "--non-interactive", "--service", "--backend", "--profile", "--host"}
+		case "watch":
+			options = []string{"--file", "--template", "--interval", "--once"}
+		case "rolling-update":
+			options = []string{"--file", "--template", "--dry-run", "--yes"}
+		case "template":
+			options = []string{"--file", "--dry-run"}
+		default:
+			options = []string{"--file", "--template", "--parallel", "--dry-run", "--yes"}
+			if action == "" || action == "events" {
+				options = append(options, "--follow")
+			}
+			if action == "" || action == "up" {
+				options = append(options, "-d")
+			}
+		}
+		return slices.Contains(options, option)
+	}
+	return true
 }
 
 func completionPosition(command string, positional []string, args []schemaArg) (string, []string) {
 	switch command {
 	case "keepalive", "rm", "start", "stop", "restart", "resume": // any number of IDs
 		return "sessions", nil
+	case "archive", "session":
+		if len(positional) == 1 {
+			if positional[0] == "save" || positional[0] == "export" {
+				return "sessions", nil
+			}
+			return "", nil
+		}
+	case "job": // its ID is a Nomad job, not a session
+		if len(positional) > 0 {
+			return "", nil
+		}
 	case "context":
 		if len(positional) == 1 && (positional[0] == "use" || positional[0] == "show") {
 			return "contexts", nil
 		}
+	case "compose":
+		if len(positional) == 1 && positional[0] == "template" {
+			return "", []string{"save", "ls"}
+		}
+	case "lock":
+		if len(positional) == 0 {
+			return "", slices.DeleteFunc(launchProfiles(), func(p string) bool {
+				return p == remote.ProfileGauntlet || p == remote.ProfileShell
+			})
+		}
 	case "help":
-		switch {
-		case len(positional) == 0:
+		switch len(positional) {
+		case 0:
 			return "", append(slices.Clone(commandNames), "backend", "profile", "rendezvous")
-		case len(positional) == 1 && positional[0] == "backend":
-			return "backends", nil
-		case len(positional) == 1 && positional[0] == "profile":
-			return "profiles", nil
+		case 1:
+			return "", topicNames(positional[0])
 		}
 	case "schema":
 		if len(positional) == 0 {
@@ -233,31 +323,64 @@ func filterCandidates(choices []string, lead, prefix string) []string {
 }
 
 var completionScripts = map[string]string{
+	// Bash splits words at "=", ":" and "@". Options accept a separate value, so "=" is dropped;
+	// ":" and "@" are joined to their neighbors again.
 	"bash": `_sortie() {
- local cur="$2" word
+ local cur="$2" word stem='' join=''
  local -a before=()
  for word in "${COMP_WORDS[@]:1:COMP_CWORD-1}"; do
-   if [[ $word == = ]]; then continue; fi
-   before+=("$word")
+   case $word in
+     =) join=''; continue ;;
+     [:@]) if (( ${#before[@]} )); then before[${#before[@]}-1]+=$word; join=1; continue; fi ;;
+   esac
+   if [[ $join ]]; then before[${#before[@]}-1]+=$word; else before+=("$word"); fi
+   join=''
  done
- [[ $cur == = ]] && cur=''
+ case $cur in
+   =) cur='' ;;
+   [:@]) if (( ${#before[@]} )); then before[${#before[@]}-1]+=$cur; join=1; cur=''; fi ;;
+ esac
+ if [[ $join ]]; then stem=${before[${#before[@]}-1]}; before=("${before[@]:0:${#before[@]}-1}"); fi
  COMPREPLY=()
- while IFS= read -r word; do COMPREPLY+=("$word"); done < <(
-   command sortie completion candidates -- ":$cur" "${before[@]}" 2>/dev/null
- )
+ while IFS= read -r word; do
+   word=${word#"$stem"}
+   if [[ $word ]]; then COMPREPLY+=("$word"); fi
+ done < <(command sortie completion candidates -- ":$stem$cur" "${before[@]}" 2>/dev/null)
+ if [[ ${COMPREPLY[0]-} == *: ]]; then
+   while IFS= read -r word; do COMPREPLY+=("$word"); done < <(compgen -f -- "$cur")
+   if (( ${#COMPREPLY[@]} == 1 )); then compopt -o nospace; else compopt -o filenames; fi
+ fi
 }
-complete -F _sortie sortie`,
+complete -o bashdefault -o default -F _sortie sortie`,
 	"zsh": `#compdef sortie
 _sortie() {
  local -a candidates preceding
+ local ret=1
  preceding=("${(@)words[2,CURRENT-1]}")
  candidates=(${(f)"$(command sortie completion candidates -- ":$PREFIX" "${preceding[@]}" 2>/dev/null)"})
- (( ${#candidates} )) && compadd -- "${candidates[@]}"
+ if [[ ${candidates[1]-} == *: ]]; then
+   compadd -S '' -- "${candidates[@]}" && ret=0
+ elif (( ${#candidates} )); then
+   compadd -- "${candidates[@]}"
+   return
+ fi
+ [[ $PREFIX == -*=* ]] && compset -P '*='
+ _files && ret=0
+ return ret
 }
 compdef _sortie sortie`,
 	"fish": `function __sortie_complete
     set -l preceding (commandline -opc)
-    command sortie completion candidates -- ":$(commandline -ct)" $preceding[2..-1] 2>/dev/null
+    set -l token (commandline -ct)
+    set -l candidates (command sortie completion candidates -- ":$token" $preceding[2..-1] 2>/dev/null)
+    if set -q candidates[1]
+        printf '%s\n' $candidates
+        string match -q '*:' -- $candidates[1]; or return
+    end
+    set -l lead (string match -r '^-[^=]*=' -- $token)
+    for file in (__fish_complete_path (string replace -r '^-[^=]*=' '' -- $token))
+        printf '%s\n' "$lead$file"
+    end
 end
 complete -c sortie -f -a '(__sortie_complete)'`,
 	"powershell": `Register-ArgumentCompleter -Native -CommandName sortie -ScriptBlock {
@@ -268,6 +391,14 @@ complete -c sortie -f -a '(__sortie_complete)'`,
  } | ForEach-Object {
    if ($_ -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $_.Value } else { $_.Extent.Text }
  })
- & sortie completion candidates '--' (':' + $wordToComplete) @preceding 2>$null
+ $candidates = @(& sortie completion candidates '--' (':' + $wordToComplete) @preceding 2>$null)
+ $candidates
+ # PowerShell completes file names itself when this block returns nothing, except after "--option=".
+ $lead = if ($wordToComplete -match '^-[^=]*=') { $Matches[0] } else { '' }
+ if (($lead -and -not $candidates) -or ($candidates -and $candidates[0].EndsWith(':'))) {
+   [System.Management.Automation.CompletionCompleters]::CompleteFilename($wordToComplete.Substring($lead.Length)) | ForEach-Object {
+     [System.Management.Automation.CompletionResult]::new($lead + $_.CompletionText, $_.ListItemText, $_.ResultType, $_.ToolTip)
+   }
+ }
 }`,
 }

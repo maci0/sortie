@@ -24,8 +24,8 @@ func init() {
 	addCommand((*App).sessionTransfer, "session export ID | session import FILE | session recover FILE",
 		"Export session metadata as JSON, import an SSH export, or restore a trusted private session record.",
 		"session export worker", "idempotent", []schemaArg{
-			{Name: "ACTION", Type: "string", Enum: []string{"export", "import", "recover"}, Description: "export metadata, import an SSH export, or recover a private record"},
-			{Name: "ID_OR_FILE", Type: "string", Description: "session ID or name to export, or file to import or recover"},
+			{Name: "ACTION", Type: "string", Required: true, Enum: []string{"export", "import", "recover"}, Description: "export metadata, import an SSH export, or recover a private record"},
+			{Name: "ID_OR_FILE", Type: "string", Required: true, Description: "session ID or name to export, or file to import or recover"},
 		}, str("action"), str("id"), schemaField{Name: "record", Type: "object", Nullable: true, Fields: []schemaField{
 			integer("version"), str("id"), str("name"), str("backend"), str("profile"), str("created"), str("ssh_host"),
 			str("repo"), str("branch"), str("base"), str("workdir"), str("image"), boolean("importable"),
@@ -55,10 +55,6 @@ type sessionExport struct {
 }
 
 func (a *App) sessionTransfer(ctx context.Context, args []string) error {
-	if anyHelpArg(args) {
-		a.cmdHelp("session")
-		return nil
-	}
 	if len(args) != 2 || args[1] == "" {
 		return usageErrf("expected session export ID, session import FILE or session recover FILE")
 	}

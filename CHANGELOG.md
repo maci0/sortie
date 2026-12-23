@@ -2,6 +2,47 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Breaking
+
+- Print one line for a bad flag, with the flag, a near match and the command's help, instead of the full usage text. Commands without flags now name an unknown flag instead of calling it an invalid session ID.
+- An operand that starts with `-` needs `--` before it, for example `export -- ID -out`. `run` and `batch exec` command lines are unchanged.
+- An empty session ID, such as a script's unset `"$ID"`, is a usage error for every command. Most used the default session.
+- The first word after `exec` or `ssh` must name a session. A word that matched none, such as a mistyped name, ran as a command on the default session. For that session use `sortie exec -- COMMAND` or `sortie ssh -- COMMAND`.
+- An empty destination or value is a usage error for `skill install`, `export`, `artifacts pull`, and `--file` and `--template` of `compose`, `config` and `reconcile`. `skill install` and `--template` fell back to a default. The others failed later.
+- `wait --timeout` exits 124 with the error kind `timeout` when the time runs out. It exited 1 as `internal`.
+- `ls`, `prune`, `supervisor status` and the cache and system prunes print their empty message on stderr.
+- `batch --label` can be repeated and every label must match. Only the last one counted.
+- `run --dry-run` refuses what the real run refuses: a name in use, replicas without `-d`, an unusable SSH key, failed repository checks.
+- `pull` on a session without Gauntlet, and `inspect --format json`, are usage errors.
+- `ls` prints "no matching sessions" when its filters exclude every session. `compose template ls` prints one name per line. `system df` aligns its columns with spaces.
+
+### Added
+
+- `run --rendezvous=boot` starts SSH from the repository's Grok environment before the agent acts. Nine trials were ready in 19 to 25 s, against a median of 43 s. Opt-in, Grok only. See [boot](docs/rendezvous/boot.md).
+- `history`, `events`, `journal` and `logs --saved` accept session names. They took only numeric IDs.
+- `health`, `snapshot` and `diagnose` default to the current session, as `status` and `logs` do.
+- `compose`, `batch`, `cp` and `keepalive` accept options after their operands. `batch exec` still needs them first and refuses a misplaced one. `-f` selects the manifest for `compose`, `config` and `reconcile`.
+- `-y` for every `--yes`, `--dry-run` for `cache`, `system` and `archive prune`, `events -f`, `job logs --follow` and `cp --recursive`.
+- `run -dit`, `run --tty` and `run --interactive`, and attached values such as `logs -n3`.
+- `--help` works after other arguments. Generated help shows which flags take a value and which session a command uses without an ID.
+- `dry_run` in the JSON of `batch`, `compose`, `reconcile`, `run --replicas`, `run --dry-run`, `rm --dry-run` and `prune --dry-run`. `required` on schema arguments.
+- `help profile`, `help backend` and `help rendezvous` list the names they take.
+- Say when a listing is empty and when every service already has a session on `compose up`. Suggest a near match for a mistyped `run` flag.
+- Shell completion for `ps` and `list` flags, flags after operands, `compose`, `batch` and `skill` actions, and `NAME:` operands of `cp`. After an action it offers only that action's flags, and `lock` only script profiles.
+
+### Fixed
+
+- Never ask a Grok agent to hold its VM again after it declined, or when its reply cannot be read. `status`, `wait` and an attached session warn instead, once per command for a decline.
+- Shell completion in Bash, Zsh and Fish falls back to file names. Loading it had turned them off for `cp`, `compose -f` and `run ./script`. Bash also completes after words containing `:` or `@`, such as `--host user@host:22`. PowerShell also completes files after `--option=` and beside `NAME:`.
+- `compose down`, `scale` and `restart` report a bad operand or manifest before asking for `--yes`. A bad profile or option in a manifest names its service.
+- `compose logs -f SERVICE` explains that it prints a snapshot.
+- The schema and reference no longer call required session IDs optional.
+- Group the command overview by task. Its first section mixed unrelated commands.
+- `sortie pause` suggests `stop` instead of `prune`.
+- Missing saved and Nomad logs name the command to run. Invalid Compose and configuration files name the line. Durations given in days name the accepted units.
+
 ## 0.30.0
 
 ### Breaking

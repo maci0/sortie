@@ -39,7 +39,7 @@ func TestSessionAgeClampsFuture(t *testing.T) {
 		t.Fatal(err)
 	}
 	zeroApp.Store = zeroStore
-	if err := zeroApp.list(context.Background()); err != nil {
+	if err := zeroApp.list(context.Background(), "ls"); err != nil {
 		t.Fatal(err)
 	}
 	if out := zeroApp.Out.(*bytes.Buffer).String(); !strings.Contains(out, "1207-150000") || !strings.Contains(out, " 0s") {

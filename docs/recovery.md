@@ -5,7 +5,7 @@ Sortie stores session metadata locally. Managed Nomad also persists scheduler st
 ## First steps
 
 1. Run `sortie ps` and `sortie inspect ID` before relaunching. Use `sortie history --since 24h` for recorded events.
-2. Save reachable workload logs with `sortie recover ID`. Read it with `sortie logs --saved ID` using the numeric ID. For an interrupted Grok launch, `sortie recover --scan` lists untracked agents without changing them.
+2. Save reachable workload logs with `sortie recover ID`. Read it with `sortie logs --saved ID` using the name or ID, or only the numeric ID after removal. For an interrupted Grok launch, `sortie recover --scan` lists untracked agents without changing them.
 3. Use `sortie pull ID` for Gauntlet or `sortie artifacts pull ID ./recovered` for a script that wrote `artifacts/`. Use a new destination. Check collected files before `sortie rm --dry-run ID`.
 4. If a [managed Nomad server](profiles/nomad.md) stopped, restore the same state directory and private address, then run `sortie nomad start`. Check existing jobs before submitting again. A [Paseo](profiles/paseo.md) restart resolves the latest release and reuses its session home. Preserve required history before removing the session.
 

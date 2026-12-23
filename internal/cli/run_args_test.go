@@ -140,10 +140,11 @@ func TestRunRendezvousFlag(t *testing.T) {
 	}{
 		{[]string{"--rendezvous=gitref", "shell"}, "gitref", ""},
 		{[]string{"--rendezvous=tailnet", "shell"}, "tailnet", ""},
+		{[]string{"--rendezvous=boot", "shell"}, "boot", ""},
 		{[]string{"--backend=agy", "--rendezvous=tailnet", "shell"}, "", "requires Grok"},
 		{[]string{"--backend=agy", "--rendezvous=gitref", "shell"}, "gitref", ""},
 		{[]string{"--rendezvous", "ntfy", "shell"}, "", ""},
-		{[]string{"--rendezvous=carrier-pigeon", "shell"}, "", "not ntfy, gitref or tailnet"},
+		{[]string{"--rendezvous=carrier-pigeon", "shell"}, "", "not ntfy, gitref, tailnet or boot"},
 		{[]string{"--backend=ssh", "--host=h", "--rendezvous=gitref", "shell"}, "", "for cloud backends"},
 	} {
 		f, err := parseRunFlags(tc.args)

@@ -14,6 +14,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -70,10 +72,15 @@ func markLine(n uint64, b [8]byte) string {
 }
 
 const (
-	// Older versions wrote these into the shared environment.
+	// Older versions wrote a boot terminal with this name for one launch. BootRendezvous adds a suffix
+	// (bootTerminalName).
 	bootTerminal = "sortie-tailcat"
 	bootStart    = "true # sortie"
+	// maxBootTerminals bounds what retired keys and versions leave behind: every VM runs each terminal.
+	maxBootTerminals = 4
 )
+
+var bootTerminalPattern = regexp.MustCompile("^" + bootTerminal + "(-[0-9a-f]{8})?$")
 
 // grokEnvLockTarget names the per-repo trust-lock target serializing a Grok
 // personal environment read-modify-write across concurrent launches, in the
@@ -105,26 +112,51 @@ func acquireGrokEnvLock(ctx context.Context, repo string) (*trustLock, error) {
 
 // Grok boots the last successful build, even after a newer environment reads back.
 // Keep only reusable setup in snapshots. Session topics belong in the launch prompt.
-func prepareGrokEnv(ctx context.Context, repo string, install bool) error {
+//
+// bootCommand, when set, builds the boot terminal's command from a seed (BootRendezvous). Each key and script
+// has its own terminal, so launches from several computers or beside each other share the environment. A
+// terminal that fits is left alone, since each write costs a build. The returned seed is the one in this
+// launch's terminal. Without bootCommand every boot terminal is removed.
+func prepareGrokEnv(ctx context.Context, repo string, install bool, bootCommand func(seed string) (string, error)) (seed string, err error) {
 	lock, err := acquireGrokEnvLock(ctx, repo)
 	if err != nil {
-		return fmt.Errorf("lock the Grok environment of %s: %w", repo, err)
+		return "", fmt.Errorf("lock the Grok environment of %s: %w", repo, err)
 	}
 	defer lock.release()
 	ctx, cancel := lock.bound(ctx)
 	defer cancel()
 	current, err := grokEnvJSON(ctx, repo)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if !install && bootEnvCommand(current) == "" {
-		return nil
+	name, boot := "", ""
+	if bootCommand != nil {
+		if name, err = bootTerminalName(bootCommand); err != nil {
+			return "", err
+		}
+		seed = bootSeed(current, name)
+		if seed != "" {
+			if boot, err = bootCommand(seed); err != nil {
+				return "", err
+			}
+		}
+		if seed == "" || boot != bootTerminals(current)[name] {
+			seed = newBootSeed()
+			if boot, err = bootCommand(seed); err != nil {
+				return "", err
+			}
+		}
+	} else if !install && len(bootTerminals(current)) == 0 {
+		return "", nil
 	}
-	next, err := launchEnvironment(current, install)
+	next, err := launchEnvironment(current, install, name, boot)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return deployGrokEnvFrom(ctx, repo, next, current)
+	if err := deployGrokEnvFrom(ctx, repo, next, current); err != nil {
+		return "", err
+	}
+	return seed, nil
 }
 
 // toolchainsMark ends the install command sortie writes, so a later write replaces only its own.
@@ -136,22 +168,28 @@ func toolchainsInstall() string {
 	return prefetchCmd() + "; echo " + base64.StdEncoding.EncodeToString(remote.Toolchains()) + " | base64 -d | bash" + toolchainsMark
 }
 
-func bootEnvCommand(envJSON string) string {
+// bootTerminals returns the commands of the boot terminals in envJSON by name.
+func bootTerminals(envJSON string) map[string]string {
 	var obj struct {
-		Terminals []map[string]string `json:"terminals"`
+		Terminals []map[string]json.RawMessage `json:"terminals"`
 	}
 	if err := json.Unmarshal([]byte(envJSON), &obj); err != nil {
-		return ""
+		return nil
 	}
+	found := map[string]string{}
 	for _, term := range obj.Terminals {
-		if term["name"] == bootTerminal {
-			return term["command"]
+		var name, command string
+		if json.Unmarshal(term["name"], &name) == nil && bootTerminalPattern.MatchString(name) {
+			_ = json.Unmarshal(term["command"], &command)
+			found[name] = command
 		}
 	}
-	return ""
+	return found
 }
 
-func launchEnvironment(envJSON string, installTools bool) (string, error) {
+// launchEnvironment replaces sortie's own entries in envJSON. boot is the command of the boot terminal
+// bootName, "" to remove every boot terminal.
+func launchEnvironment(envJSON string, installTools bool, bootName, boot string) (string, error) {
 	var obj map[string]json.RawMessage
 	if strings.TrimSpace(envJSON) != "" {
 		if err := json.Unmarshal([]byte(envJSON), &obj); err != nil {
@@ -167,13 +205,34 @@ func launchEnvironment(envJSON string, installTools bool) (string, error) {
 			return "", fmt.Errorf("environment.json terminals is not a list of objects: %w", err)
 		}
 	}
-	kept := make([]map[string]json.RawMessage, 0, len(terms))
+	command, _ := json.Marshal(boot)
+	kept := make([]map[string]json.RawMessage, 0, len(terms)+1)
+	present := false
+	boots := 0
 	for _, t := range terms {
 		var name string
-		if json.Unmarshal(t["name"], &name) == nil && name == bootTerminal {
-			continue
+		if json.Unmarshal(t["name"], &name) == nil && bootTerminalPattern.MatchString(name) {
+			if boot == "" || name == bootTerminal {
+				continue
+			}
+			boots++
+			if name == bootName {
+				present = true
+				t["command"] = command
+			}
 		}
 		kept = append(kept, t)
+	}
+	if boot != "" && !present {
+		if boots >= maxBootTerminals { // the first is the oldest
+			i := slices.IndexFunc(kept, func(t map[string]json.RawMessage) bool {
+				var name string
+				return json.Unmarshal(t["name"], &name) == nil && bootTerminalPattern.MatchString(name)
+			})
+			kept = slices.Delete(kept, i, i+1)
+		}
+		name, _ := json.Marshal(bootName)
+		kept = append(kept, map[string]json.RawMessage{"name": name, "command": command})
 	}
 	if installTools {
 		var install string
@@ -181,7 +240,9 @@ func launchEnvironment(envJSON string, installTools bool) (string, error) {
 			obj["install"], _ = json.Marshal(toolchainsInstall())
 		}
 	}
-	if start, ok := obj["start"]; ok {
+	if start, ok := obj["start"]; !ok && boot != "" { // terminals run only beside a start command
+		obj["start"], _ = json.Marshal(bootStart)
+	} else if ok && boot == "" {
 		var s string
 		if json.Unmarshal(start, &s) == nil && s == bootStart {
 			delete(obj, "start")

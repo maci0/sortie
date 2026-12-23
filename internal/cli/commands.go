@@ -29,6 +29,9 @@ type handler func(*App, context.Context, []string) error
 
 var extraHandlers = map[string]handler{}
 
+// idDefaultHelp says which session a command uses when its optional ID is absent.
+const idDefaultHelp = "ID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one."
+
 func addCommand(fn handler, usage, summary, example, effects string, args []schemaArg, fields ...schemaField) {
 	name, _, _ := strings.Cut(usage, " ")
 	extraHandlers[name] = fn
@@ -37,13 +40,26 @@ func addCommand(fn handler, usage, summary, example, effects string, args []sche
 	}
 	var help strings.Builder
 	help.WriteString("Usage: sortie " + usage + "\n\n" + summary + "\n")
+	if strings.Contains(usage, "[ID") && slices.ContainsFunc(args, func(arg schemaArg) bool {
+		return strings.HasPrefix(arg.Description, idArg.Description) || arg.Description == idsArg.Description
+	}) {
+		help.WriteString(idDefaultHelp + "\n")
+	}
 	for _, arg := range args {
 		if strings.HasPrefix(arg.Name, "-") {
 			name := arg.Name
 			if arg.Short != "" {
 				name = arg.Short + ", " + name
 			}
-			fmt.Fprintf(&help, "\n  %-20s %s", name, arg.Description)
+			if arg.Type != "boolean" {
+				name += "=" + flagValueName(arg)
+			}
+			if name = "  " + name; len(name)+2 > flagDescCol {
+				name += "\n"
+				fmt.Fprintf(&help, "\n%s%*s%s", name, flagDescCol, "", arg.Description)
+			} else {
+				fmt.Fprintf(&help, "\n%-*s%s", flagDescCol, name, arg.Description)
+			}
 		}
 	}
 	cmdUsage[name] = help.String() + "\n  -h, --help           show this help\n\nExample: sortie " + example + "\n"
@@ -63,8 +79,20 @@ func addCommand(fn handler, usage, summary, example, effects string, args []sche
 	schemaCommands = append(schemaCommands, c)
 }
 
+func flagValueName(arg schemaArg) string {
+	switch arg.Type {
+	case "duration":
+		return "DUR"
+	case "integer":
+		return "N"
+	case "path":
+		return "PATH"
+	}
+	return "VALUE"
+}
+
 func init() {
-	addCommand((*App).rename, "rename ID NAME", "Change a local session name without changing the machine ID.", "rename worker renderer", "idempotent", []schemaArg{idArg, {Name: "NAME", Type: "string", Description: "new unique name"}}, str("id"), str("name"))
+	addCommand((*App).rename, "rename ID NAME", "Change a local session name without changing the machine ID.", "rename worker renderer", "idempotent", []schemaArg{requiredIDArg, {Name: "NAME", Type: "string", Required: true, Description: "new unique name"}}, str("id"), str("name"))
 	const read = "read_only"
 	const write = "non_idempotent"
 	id := []schemaArg{idArg}
@@ -93,18 +121,20 @@ func init() {
 		}, op+" [ID...]", action.description, op+" worker", write, ids, str("id"), str("action"))
 		schemaCommands[len(schemaCommands)-1].Extensions["x-multiple-output"] = []schemaField{{Name: "results", Type: "array", Items: &schemaItems{Type: "object", Fields: []schemaField{str("id"), str("action")}}}}
 	}
-	addCommand((*App).keepalive, "keepalive [--interval DUR] ID...", "Poll cloud agents and resume ended turns until interrupted.", "keepalive worker", "idempotent", []schemaArg{{Name: "--interval", Type: "duration", Description: "poll interval (default 10m)"}, {Name: "ID", Type: "string[]", Description: "session IDs or names"}})
+	addCommand((*App).keepalive, "keepalive [--interval DUR] ID...", "Poll cloud agents and resume ended turns until interrupted.", "keepalive worker", "idempotent", []schemaArg{{Name: "--interval", Type: "duration", Description: "poll interval (default 10m)"}, {Name: "ID", Type: "string[]", Required: true, Description: "session IDs or names"}})
 	addCommand((*App).info, "info", "Show the local version, backends, profiles and session count.", "-o json info", read, nil, str("version"), integer("sessions"), stringsField("backends"), stringsField("profiles"))
 	work := func(op string) handler {
 		return func(a *App, ctx context.Context, args []string) error { return a.workFiles(ctx, op, args) }
 	}
 	addCommand(work("top"), "top [ID]", "Show processes by CPU use without command arguments.", "top worker", read, id)
 	addCommand(work("diff"), "diff [ID]", "Show tracked changes in the Gauntlet checkout since launch.", "diff review", read, id)
-	dest := schemaArg{Name: "DEST", Type: "path", Description: "new local directory"}
-	addCommand(work("artifacts"), "artifacts ls ID | artifacts pull ID DEST", "List or copy the script's artifacts/ directory.", "artifacts ls worker", write, []schemaArg{
-		{Name: "ACTION", Type: "string", Enum: []string{"ls", "pull"}, Description: "list or retrieve"}, idArg, dest,
+	dest := schemaArg{Name: "DEST", Type: "path", Description: "new local directory, required for pull"}
+	artifactsID := idArg
+	artifactsID.Description += "; required for pull"
+	addCommand(work("artifacts"), "artifacts ls [ID] | artifacts pull ID DEST", "List or copy the script's artifacts/ directory.", "artifacts ls worker", write, []schemaArg{
+		{Name: "ACTION", Type: "string", Required: true, Enum: []string{"ls", "pull"}, Description: "list or retrieve"}, artifactsID, dest,
 	})
-	addCommand(work("export"), "export ID DEST", "Copy the script's artifacts/ directory to a new local directory.", "export worker ./results", write, []schemaArg{idArg, dest}, str("id"))
+	addCommand(work("export"), "export ID DEST", "Copy the script's artifacts/ directory to a new local directory.", "export worker ./results", write, []schemaArg{requiredIDArg, {Name: "DEST", Type: "path", Required: true, Description: "new local directory"}}, str("id"))
 }
 
 func stringsField(name string) schemaField {
@@ -118,13 +148,32 @@ func (a *App) withTarget(ctx context.Context, args []string, fn func(*session.Se
 	return a.withSession(ctx, args, fn)
 }
 
+// localID turns a name into its session's ID for commands that read local records. An ID passes
+// unchecked: its records outlive the session.
+func (a *App) localID(ctx context.Context, id string) (string, error) {
+	if id == "" {
+		return "", errEmptyID
+	}
+	if session.ValidID(id) {
+		return id, nil
+	}
+	s, err := a.resolve(ctx, id)
+	if err != nil {
+		if errors.As(err, new(session.NotFoundError)) {
+			err = fmt.Errorf("%w; after removal use the numeric ID", err)
+		}
+		return "", err
+	}
+	return s.ID, nil
+}
+
 // resolveAll resolves explicit IDs or names once each. A malformed one is a usage error before any
 // work. One that names no session goes to missing, and the rest still resolve, like docker rm.
 func (a *App) resolveAll(ctx context.Context, ids []string) (targets []*session.Session, missing []error, err error) {
 	seen := map[string]bool{}
 	for _, id := range ids {
 		if id == "" {
-			return nil, nil, usageErrf("empty session ID or name")
+			return nil, nil, errEmptyID
 		}
 		s, err := a.resolve(ctx, id)
 		if errors.As(err, new(usageError)) {
@@ -179,6 +228,13 @@ func (a *App) controlAll(ctx context.Context, ids []string, op string) error {
 	return errors.Join(failed...)
 }
 
+// note tells a person that a listing is empty. It goes to stderr, so scripts still read nothing.
+func (a *App) note(text string) {
+	if !a.json {
+		a.writeErrLocked(text + "\n")
+	}
+}
+
 func (a *App) info(_ context.Context, args []string) error {
 	if len(args) > 0 {
 		return usageErrf("info takes no arguments")
@@ -214,10 +270,23 @@ func (a *App) rename(ctx context.Context, args []string) error {
 
 func (a *App) removalPlan(ids []string) error {
 	if a.json {
-		return a.emit(map[string]any{"targets": ids})
+		return a.emit(map[string]any{"targets": ids, "dry_run": true})
 	}
 	for _, id := range ids {
 		fmt.Fprintln(a.Out, id)
+	}
+	return nil
+}
+
+// topicNames lists what help TYPE describes, or nil when kind is no topic type.
+func topicNames(kind string) []string {
+	switch kind {
+	case "profile":
+		return launchProfiles()
+	case "backend":
+		return backend.Names()
+	case "rendezvous":
+		return []string{backend.RendezvousNtfy, backend.RendezvousGitRef, backend.RendezvousTailnet, backend.RendezvousBoot}
 	}
 	return nil
 }
@@ -259,7 +328,7 @@ func (a *App) topicHelp(kind, name string) error {
 		opts := map[string]string{"ssh": " --host=user@server", "provider": " --provider=NAME"}[name]
 		fmt.Fprintf(a.Out, "Usage: sortie run --backend=%s%s PROFILE [ARGS...]\nCheck with sortie doctor --backend=%s%s\nSee docs/backend/%s.md\n", name, opts, name, opts, name)
 	case "rendezvous":
-		desc := map[string]string{"ntfy": "post the address to a temporary topic", "gitref": "use a hidden ref in the private repository", "tailnet": "use a Grok TS_AUTHKEY secret and MagicDNS"}[name]
+		desc := map[string]string{"ntfy": "post the address to a temporary topic", "gitref": "use a hidden ref in the private repository", "tailnet": "use a Grok TS_AUTHKEY secret and MagicDNS", "boot": "start SSH from the Grok environment and post to a temporary topic"}[name]
 		if desc == "" {
 			return usageErrf("unknown rendezvous (see sortie run --help)")
 		}

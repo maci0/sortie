@@ -29,7 +29,7 @@ const (
 
 func init() {
 	addCommand((*App).cacheSave, "cache-save ID [REMOTE...]", "Save build cache directories from a session. By default use the session's configured cache paths.", "cache-save worker", "non_idempotent", []schemaArg{
-		idArg, {Name: "REMOTE", Type: "string[]", Description: "override the configured remote directories"},
+		requiredIDArg, {Name: "REMOTE", Type: "string[]", Description: "override the configured remote directories"},
 	}, str("id"), stringsField("saved"))
 }
 
@@ -160,7 +160,6 @@ func cacheDirectory(ctx context.Context, v *vm.VM, p string) (bool, error) {
 }
 
 func (a *App) cacheSave(ctx context.Context, args []string) error {
-	args = stripDoubleDash(args)
 	if len(args) == 0 || args[0] == "" {
 		return usageErrf("cache-save expects a session ID or name")
 	}

@@ -125,7 +125,7 @@ func TestComposeLifecycleSetupHealthRestartAndIdle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.app.composeEvents(t.Context(), cfg, true); !errors.Is(err, context.Canceled) ||
+	if err := f.app.composeEvents(t.Context(), cfg, true, false); !errors.Is(err, context.Canceled) ||
 		strings.Count(f.out.String(), "follow-test") != 1 || strings.Count(f.out.String(), " restart") != 1 {
 		t.Fatalf("follow: %v %q", err, f.out.String())
 	}

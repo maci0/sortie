@@ -34,16 +34,16 @@ func init() {
 		if cmd == "history" {
 			fields = []schemaField{{Name: "items", Type: "array", Items: &schemaItems{Type: "object", Fields: fields}}}
 		}
-		args := []schemaArg{{Name: "--since", Type: "duration", Description: "include records from the last DUR"}, {Name: "ID", Type: "string", Description: "optional numeric ID"}}
-		usage, summary := cmd+" [--since DUR] [ID]", "Read local lifecycle records by numeric ID."
+		args := []schemaArg{{Name: "--since", Type: "duration", Description: "include records from the last DUR"}, {Name: "ID", Type: "string", Description: "optional session ID or name; after removal, only the numeric ID"}}
+		usage, summary := cmd+" [--since DUR] [ID]", "Read local lifecycle records, optionally for one session ID or name. After removal use the numeric ID."
 		if cmd == "events" {
-			usage = "events [--follow] [--since DUR] [ID]"
-			summary = "Stream lifecycle records as JSON Lines with -o json. Use --follow=false for one pass."
-			args = append(args, schemaArg{Name: "--follow", Type: "boolean", Default: true, Description: "keep reading new events"})
+			usage = "events [--follow=false] [--since DUR] [ID]"
+			summary = "Print lifecycle records and follow new ones. Use --follow=false for one pass. With -o json, print JSON Lines."
+			args = append(args, schemaArg{Name: "--follow", Short: "-f", Type: "boolean", Default: true, Description: "keep reading new events (default true)"})
 		}
 		addCommand(func(a *App, ctx context.Context, args []string) error { return a.history(ctx, args, cmd == "events") }, usage, summary, cmd+" --since 1h", "read_only", args, fields...)
 	}
-	addCommand((*App).recoverRun, "recover --scan | recover ID", "Find untracked Grok agents or save a reachable workload log without removing the session.", "recover --scan", "idempotent", []schemaArg{{Name: "--scan", Type: "boolean", Description: "list untracked Grok agent IDs"}, idArg}, stringsField("agents"), optStr("saved"))
+	addCommand((*App).recoverRun, "recover --scan | recover ID", "Find untracked Grok agents or save a reachable workload log without removing the session.", "recover --scan", "idempotent", []schemaArg{{Name: "--scan", Type: "boolean", Description: "list untracked Grok agent IDs"}, {Name: "ID", Type: "string", Description: "session ID or name; required without --scan"}}, stringsField("agents"), optStr("saved"))
 }
 
 func (a *App) record(s *session.Session, action string, code *int) {
@@ -70,17 +70,29 @@ func (a *App) record(s *session.Session, action string, code *int) {
 }
 
 func (a *App) history(ctx context.Context, args []string, follow bool) error {
-	fs := flag.NewFlagSet("history", flag.ContinueOnError)
+	name := "history"
+	if follow {
+		name = "events"
+	}
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	stream := follow
 	if stream {
 		fs.BoolVar(&follow, "follow", true, "continue reading events")
+		fs.BoolVar(&follow, "f", true, "short for --follow")
 	}
 	since := fs.Duration("since", 0, "lookback")
-	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
+	ids, help, err := a.parseMixed(fs, args)
+	if help || err != nil {
 		return err
 	}
-	if fs.NArg() > 1 || fs.NArg() == 1 && !session.ValidID(fs.Arg(0)) || *since < 0 {
-		return usageErrf("expected a nonnegative duration and optional numeric ID")
+	if len(ids) > 1 || *since < 0 {
+		return usageErrf("%s takes at most one ID or name and a nonnegative --since", name)
+	}
+	id := ""
+	if len(ids) == 1 {
+		if id, err = a.localID(ctx, ids[0]); err != nil {
+			return err
+		}
 	}
 	dir := filepath.Join(a.Store.Dir, "events")
 	cutoff := time.Time{}
@@ -89,6 +101,7 @@ func (a *App) history(ctx context.Context, args []string, follow bool) error {
 	}
 	seen := map[string]bool{}
 	items := []event{}
+	shown := 0
 	for {
 		files, err := os.ReadDir(dir)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -111,9 +124,10 @@ func (a *App) history(ctx context.Context, args []string, follow bool) error {
 				a.writeErrLocked(fmt.Sprintf("warning: skipped invalid event record %s\n", textbound.SingleLine(entry.Name())))
 				continue
 			}
-			if t.Before(cutoff) || fs.NArg() > 0 && fs.Arg(0) != e.ID {
+			if t.Before(cutoff) || id != "" && id != e.ID {
 				continue
 			}
+			shown++
 			if a.json {
 				if stream {
 					if err = a.emit(e); err != nil {
@@ -136,6 +150,9 @@ func (a *App) history(ctx context.Context, args []string, follow bool) error {
 			if a.json && !stream {
 				return a.emit(map[string]any{"items": items})
 			}
+			if shown == 0 {
+				a.note("no recorded events")
+			}
 			return nil
 		}
 		if err = a.sleep(ctx, 2*time.Second); err != nil {
@@ -145,12 +162,18 @@ func (a *App) history(ctx context.Context, args []string, follow bool) error {
 }
 
 func (a *App) recoverRun(ctx context.Context, args []string) error {
-	if len(args) != 1 || args[0] == "" {
+	fs := flag.NewFlagSet("recover", flag.ContinueOnError)
+	scan := fs.Bool("scan", false, "list untracked Grok agents")
+	ids, help, err := a.parseMixed(fs, args)
+	if help || err != nil {
+		return err
+	}
+	if *scan != (len(ids) == 0) || len(ids) > 1 || !*scan && ids[0] == "" {
 		return usageErrf("recover expects --scan or ID")
 	}
 	agents := []string{}
 	saved := ""
-	if args[0] == "--scan" {
+	if *scan {
 		all, err := a.Store.List()
 		if err != nil {
 			return err
@@ -174,7 +197,7 @@ func (a *App) recoverRun(ctx context.Context, args []string) error {
 			}
 		}
 	} else {
-		s, err := a.resolve(ctx, args[0])
+		s, err := a.resolve(ctx, ids[0])
 		if err != nil {
 			return err
 		}

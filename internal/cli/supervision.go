@@ -31,7 +31,7 @@ type monitorPlan struct {
 }
 
 func init() {
-	addCommand((*App).supervision, "supervisor ACTION", "Inspect or resume detached workload monitors, or opt in to restoring pending monitors at startup.", "supervisor status", "idempotent", []schemaArg{{Name: "ACTION", Type: "string", Enum: []string{"status", "start", "enable", "disable"}, Description: "list, resume, or configure startup for pending monitors"}}, stringsField("running"), stringsField("pending"), optStr("startup"))
+	addCommand((*App).supervision, "supervisor status|start|enable|disable", "Inspect or resume detached workload monitors, or opt in to restoring pending monitors at startup.", "supervisor status", "idempotent", []schemaArg{{Name: "ACTION", Type: "string", Required: true, Enum: []string{"status", "start", "enable", "disable"}, Description: "list, resume, or configure startup for pending monitors"}}, stringsField("running"), stringsField("pending"), optStr("startup"))
 }
 
 func (a *App) schedule(ctx context.Context, s *session.Session, f runFlags) error {
@@ -100,10 +100,6 @@ func writeMonitorJSON(path string, value any) error {
 }
 
 func (a *App) supervision(ctx context.Context, args []string) error {
-	if anyHelpArg(args) {
-		a.cmdHelp("supervisor")
-		return nil
-	}
 	if len(args) != 1 {
 		return usageErrf("expected supervisor status, start, enable or disable")
 	}
@@ -159,7 +155,7 @@ func (a *App) supervision(ctx context.Context, args []string) error {
 		return a.emit(result)
 	}
 	if len(result.Pending)+len(result.Running) == 0 {
-		fmt.Fprintln(a.Out, "No monitored workloads")
+		a.note("no monitored workloads")
 	}
 	return nil
 }

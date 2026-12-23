@@ -48,7 +48,7 @@ func TestConcurrentGrokPreparation(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, sole := range []bool{true, false} {
 		wg.Go(func() {
-			if err := prepareGrokEnv(context.Background(), repo, sole); err != nil {
+			if _, err := prepareGrokEnv(context.Background(), repo, sole, nil); err != nil {
 				t.Error(err)
 			}
 		})

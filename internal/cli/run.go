@@ -182,33 +182,10 @@ func (a *App) prepare(ctx context.Context, f runFlags) (prepared *launch, err er
 		}
 	}()
 	l := &launch{flags: f}
-	if l.backend, err = backend.New(f.backend, f.options()); err != nil {
+	if err := l.checkLocal(ctx); err != nil {
 		return nil, err
 	}
-	gitRef := f.rendezvous == backend.RendezvousGitRef
-	if gitRef && !l.backend.Cloud() {
-		return nil, usageErrf("--rendezvous=gitref requires a cloud backend")
-	}
-	if f.profile == "" || f.backend == "grok" {
-		if l.info, err = gitrepo.CheckCtx(ctx); err != nil {
-			return nil, err
-		}
-	} else if gitRef {
-		if l.info.Repo, err = gitRefRepo(ctx); err != nil {
-			return nil, err
-		}
-	}
-	switch {
-	case f.profile == "":
-		if l.base, err = gitrepo.GitCtx(ctx, "-C", l.info.Top, "rev-parse", "HEAD"); err != nil {
-			return nil, err
-		}
-	case f.backend == "agy":
-		if l.info.Top, err = os.Getwd(); err != nil {
-			return nil, err
-		}
-	}
-	if gitRef {
+	if f.rendezvous == backend.RendezvousGitRef {
 		token, err := github.TokenCtx(ctx)
 		if err != nil {
 			return nil, err
@@ -221,58 +198,8 @@ func (a *App) prepare(ctx context.Context, f runFlags) (prepared *launch, err er
 			return nil, fmt.Errorf("--rendezvous=gitref needs a private repo; %s is public", l.info.Repo)
 		}
 	}
-	if err := vm.KeyPathErr(); err != nil {
-		return nil, err
-	}
-	if !l.backend.Cloud() {
-		if err := vm.AgentSockErr(); err != nil {
-			return nil, err
-		}
-	}
-	if l.backend.Cloud() {
-		// The VM authorizes only this key's public half. Derive it from the
-		// private key (vm.FileKeyPubAndErr), not the sibling .pub: a mismatched .pub
-		// would provision a VM no dial can authenticate to, failing only after agent
-		// launch and VM boot. ValidatePubKey gates the line for prompt embedding.
-		if l.pubKey, err = authorizedPubKey(vm.FileKeyPubAndErr); err != nil {
-			return nil, err
-		}
-	} else if f.backend == "provider" {
-		if l.pubKey, err = authorizedPubKey(vm.UsablePubKey); err != nil {
-			return nil, err
-		}
-	} else if err := vm.HasUsableKey(); err != nil {
-		// The ssh backend offers the key file plus ssh-agent keys: require at least one before
-		// downloads and machine work, not at the first dial.
-		return nil, err
-	}
 	if f.profile != "" {
-		return l, l.readProfile()
-	}
-	if err := l.readEnvFile(); err != nil {
-		return nil, err
-	}
-	if l.microagentConfig, err = microagentConfig(); err != nil {
-		return nil, err
-	}
-	if err := checkMicroagentConfig(l.microagentConfig); err != nil {
-		return nil, err
-	}
-	// One git process reads both identity values; missing keys are named
-	// individually below. -z frames entries as key\nvalue\0: without it a value
-	// containing a newline (legal, e.g. user.name "a\nb") is cut at the line
-	// break, and the machine commits under a different identity than the local
-	// repo resolves.
-	cfg, cerr := gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "--get-regexp", "-z", `^user\.(name|email)$`)
-	if cerr != nil && !gitConfigNoMatch(cerr) {
-		return nil, fmt.Errorf("read git identity: %w", cerr)
-	}
-	l.gitName, l.gitEmail = parseGitIdentity(cfg)
-	if l.gitName == "" {
-		return nil, errors.New("git user.name is not set; commits on the machine need it")
-	}
-	if l.gitEmail == "" {
-		return nil, errors.New("git user.email is not set; commits on the machine need it")
+		return l, nil
 	}
 	if l.gh == nil {
 		token, err := github.TokenCtx(ctx)
@@ -300,6 +227,92 @@ func (a *App) prepare(ctx context.Context, f runFlags) (prepared *launch, err er
 		return nil, err
 	}
 	return l, nil
+}
+
+// checkLocal applies the launch checks that need neither the network nor a write. run --dry-run
+// applies them too.
+func (l *launch) checkLocal(ctx context.Context) (err error) {
+	f := l.flags
+	if l.backend, err = backend.New(f.backend, f.options()); err != nil {
+		return err
+	}
+	gitRef := f.rendezvous == backend.RendezvousGitRef
+	if gitRef && !l.backend.Cloud() {
+		return usageErrf("--rendezvous=gitref requires a cloud backend")
+	}
+	if f.profile == "" || f.backend == "grok" {
+		if l.info, err = gitrepo.CheckCtx(ctx); err != nil {
+			return err
+		}
+	} else if gitRef {
+		if l.info.Repo, err = gitRefRepo(ctx); err != nil {
+			return err
+		}
+	}
+	switch {
+	case f.profile == "":
+		if l.base, err = gitrepo.GitCtx(ctx, "-C", l.info.Top, "rev-parse", "HEAD"); err != nil {
+			return err
+		}
+	case f.backend == "agy":
+		if l.info.Top, err = os.Getwd(); err != nil {
+			return err
+		}
+	}
+	if err := vm.KeyPathErr(); err != nil {
+		return err
+	}
+	if !l.backend.Cloud() {
+		if err := vm.AgentSockErr(); err != nil {
+			return err
+		}
+	}
+	if l.backend.Cloud() {
+		// The VM authorizes only this key's public half. Derive it from the
+		// private key (vm.FileKeyPubAndErr), not the sibling .pub: a mismatched .pub
+		// would provision a VM no dial can authenticate to, failing only after agent
+		// launch and VM boot. ValidatePubKey gates the line for prompt embedding.
+		if l.pubKey, err = authorizedPubKey(vm.FileKeyPubAndErr); err != nil {
+			return err
+		}
+	} else if f.backend == "provider" {
+		if l.pubKey, err = authorizedPubKey(vm.UsablePubKey); err != nil {
+			return err
+		}
+	} else if err := vm.HasUsableKey(); err != nil {
+		// The ssh backend offers the key file plus ssh-agent keys: require at least one before
+		// downloads and machine work, not at the first dial.
+		return err
+	}
+	if f.profile != "" {
+		return l.readProfile()
+	}
+	if err := l.readEnvFile(); err != nil {
+		return err
+	}
+	if l.microagentConfig, err = microagentConfig(); err != nil {
+		return err
+	}
+	if err := checkMicroagentConfig(l.microagentConfig); err != nil {
+		return err
+	}
+	// One git process reads both identity values; missing keys are named
+	// individually below. -z frames entries as key\nvalue\0: without it a value
+	// containing a newline (legal, e.g. user.name "a\nb") is cut at the line
+	// break, and the machine commits under a different identity than the local
+	// repo resolves.
+	cfg, cerr := gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "--get-regexp", "-z", `^user\.(name|email)$`)
+	if cerr != nil && !gitConfigNoMatch(cerr) {
+		return fmt.Errorf("read git identity: %w", cerr)
+	}
+	l.gitName, l.gitEmail = parseGitIdentity(cfg)
+	if l.gitName == "" {
+		return errors.New("git user.name is not set; commits on the machine need it")
+	}
+	if l.gitEmail == "" {
+		return errors.New("git user.email is not set; commits on the machine need it")
+	}
+	return nil
 }
 
 // authorizedPubKey returns pub's public half, checked by ValidatePubKey, for the machine to
@@ -811,6 +824,9 @@ func (a *App) rendezvous(s *session.Session, gh *github.Client) backend.Rendezvo
 	}
 	if s.Rendezvous == backend.RendezvousTailnet {
 		return backend.TailnetRendezvous{Timing: timing}
+	}
+	if s.Rendezvous == backend.RendezvousBoot {
+		return backend.BootRendezvous{Client: timing}
 	}
 	return backend.NtfyRendezvous{Client: timing}
 }

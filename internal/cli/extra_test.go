@@ -42,7 +42,7 @@ func TestParseRunFlagsEdges(t *testing.T) {
 
 func TestDoctorRejectsGauntletFlagsAndUnknownBackend(t *testing.T) {
 	app := &App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
-	if err := app.doctor(context.Background(), []string{"-j", "2"}); err == nil || !strings.Contains(err.Error(), "only --backend") {
+	if err := app.doctor(context.Background(), []string{"-j", "2"}); err == nil || !strings.Contains(err.Error(), "unknown flag -j (see sortie doctor --help)") {
 		t.Errorf("doctor with gauntlet flag = %v", err)
 	}
 	if err := app.doctor(context.Background(), []string{"--bogus"}); err == nil {
@@ -147,7 +147,7 @@ func TestDispatchVersionHelpAndListEmpty(t *testing.T) {
 	}
 	out.Reset()
 	errb.Reset()
-	if err := app.dispatch(context.Background(), []string{"ls"}); err != nil || !strings.Contains(out.String(), "no sessions") || errb.Len() != 0 {
+	if err := app.dispatch(context.Background(), []string{"ls"}); err != nil || out.Len() != 0 || errb.String() != "no sessions\n" {
 		t.Errorf("ls empty = %v err=%q out=%q", err, errb.String(), out.String())
 	}
 	// withSession rejects two IDs

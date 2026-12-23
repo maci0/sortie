@@ -10,7 +10,7 @@ sortie inspect desk
 sortie ssh desk
 ```
 
-Use a clean, pushed GitHub branch and an unencrypted SSH file key. Sortie uses your local Grok login to start a Cloud Agent for the repo and branch. The VM starts tailcat with the launcher's public key and posts its WireGuard address to a random ntfy topic, a hidden ref in your private GitHub repository (`--rendezvous=gitref`), or your tailnet (`--rendezvous=tailnet`, needs a `TS_AUTHKEY` runtime secret in the Grok dashboard); see [rendezvous](../rendezvous/README.md). Git ref preflight checks the repository’s visibility for every profile. Sortie reads the address and connects over SSH. Keep secrets out of `--message`, which Grok receives as prompt text.
+Use a clean, pushed GitHub branch and an unencrypted SSH file key. Sortie uses your local Grok login to start a Cloud Agent for the repo and branch. The VM starts tailcat with the launcher's public key and posts its WireGuard address to a random ntfy topic, a hidden ref in your private GitHub repository (`--rendezvous=gitref`), or your tailnet (`--rendezvous=tailnet`, needs a `TS_AUTHKEY` runtime secret in the Grok dashboard). `--rendezvous=boot` starts SSH from the Grok environment before the agent acts; see [rendezvous](../rendezvous/README.md). Git ref preflight checks the repository’s visibility for every profile. Sortie reads the address and connects over SSH. Keep secrets out of `--message`, which Grok receives as prompt text.
 
 ## If SSH setup stops
 
@@ -44,6 +44,6 @@ Explicit `sortie rm` releases the VM and permanently deletes its conversation; c
 
 Cloud setup honors an exact `X.Y.Z` in `.bun-version` before installing locked dependencies.
 
-Sortie writes the repo's personal environment (`SetPersonalEnvironmentJson`): an `install` command that caches the pinned tailcat and Tailscale tarballs and runs `toolchains.sh`, so Builds snapshot them. Each launch sends its SSH bootstrap in the initial prompt. Grok can boot a snapshot built before the latest environment change. Grok runtime secrets reach the VM as environment variables, redacted from the transcript; sortie does not set them. The dashboard's other calls, including secrets CRUD, are mapped in the [dashboard API lab](../labs/grok-dashboard-api.md).
+Sortie writes the repo's personal environment (`SetPersonalEnvironmentJson`): an `install` command that caches the pinned tailcat and Tailscale tarballs and runs `toolchains.sh`, so Builds snapshot them. [`--rendezvous=boot`](../rendezvous/boot.md) adds a terminal and, if there is none, a `start` command. Each launch sends its SSH bootstrap in the initial prompt. Grok can boot a snapshot built before the latest environment change. Grok runtime secrets reach the VM as environment variables, redacted from the transcript; sortie does not set them. The dashboard's other calls, including secrets CRUD, are mapped in the [dashboard API lab](../labs/grok-dashboard-api.md).
 
 [Observed capacity](../labs/vm-benchmarks.md) · [Keepalive service](../labs/grok-tailscale-kubernetes.md#keep-grok-sessions-active)

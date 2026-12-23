@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -26,7 +27,16 @@ func (a *App) composeSource(file *string, template string, fileSet bool) error {
 	return nil
 }
 
-func (a *App) composeTemplate(ctx context.Context, file string, args []string, dry bool) error {
+func (a *App) composeTemplate(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("compose template", flag.ContinueOnError)
+	file := fs.String("file", "sortie.yaml", "manifest to save")
+	fs.StringVar(file, "f", "sortie.yaml", "short for --file")
+	dry := fs.Bool("dry-run", false, "validate without saving")
+	a.setUsage(fs, "sortie compose template [OPTIONS] save NAME | ls", "Save a manifest under a name for --template, or list saved names.\n\nExample: sortie compose template save workers")
+	args, help, err := a.parseMixed(fs, args)
+	if help || err != nil {
+		return err
+	}
 	dir := filepath.Join(a.Store.Dir, "templates")
 	switch {
 	case slices.Equal(args, []string{"ls"}):
@@ -40,9 +50,15 @@ func (a *App) composeTemplate(ctx context.Context, file string, args []string, d
 				results = append(results, outcome{Target: name})
 			}
 		}
-		return a.fleetResults(ctx, results)
+		if !a.json && len(results) > 0 {
+			for _, r := range results {
+				fmt.Fprintln(a.Out, r.Target)
+			}
+			return ctx.Err()
+		}
+		return a.fleetResults(ctx, results, *dry, "no saved templates")
 	case len(args) == 2 && args[0] == "save" && session.ValidName(args[1]):
-		cfg, err := readCompose(file)
+		cfg, err := readCompose(*file)
 		if err != nil {
 			return err
 		}
@@ -61,19 +77,19 @@ func (a *App) composeTemplate(ctx context.Context, file string, args []string, d
 			return err
 		}
 		action := "save template"
-		if !dry {
+		if !*dry {
 			if err := publishFleetFile(path, cfg.source, true); err != nil {
 				return err
 			}
 			action = "saved template"
 		}
-		return a.fleetResults(ctx, []outcome{{Target: args[1], Output: action}})
+		return a.fleetResults(ctx, []outcome{{Target: args[1], Output: action}}, *dry, "")
 	default:
 		return usageErrf("template expects save NAME or ls")
 	}
 }
 
-func (a *App) composeEvents(ctx context.Context, cfg composeSpec, follow bool) error {
+func (a *App) composeEvents(ctx context.Context, cfg composeSpec, follow, dry bool) error {
 	seen := map[string]bool{}
 	for {
 		st, err := a.readFleetState(cfg)
@@ -89,7 +105,7 @@ func (a *App) composeEvents(ctx context.Context, cfg composeSpec, follow bool) e
 			return err
 		}
 		if !follow || len(results) > 0 {
-			if err := a.fleetResults(ctx, results); err != nil || !follow {
+			if err := a.fleetResults(ctx, results, dry, "no recorded events"); err != nil || !follow {
 				return err
 			}
 		}

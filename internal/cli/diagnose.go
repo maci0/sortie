@@ -9,13 +9,14 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/version"
 )
 
 func init() {
-	addCommand((*App).diagnose, "diagnose ID", "Write a private local support bundle for a saved session.",
+	addCommand((*App).diagnose, "diagnose [ID]", "Write a private local support bundle for a saved session.",
 		"diagnose worker", "non_idempotent",
-		[]schemaArg{{Name: "ID", Type: "string", Description: "required session ID or name"}}, str("path"))
+		[]schemaArg{idArg}, str("path"))
 }
 
 type diagnosticBundle struct {
@@ -33,13 +34,10 @@ type diagnosticBundle struct {
 }
 
 func (a *App) diagnose(ctx context.Context, args []string) error {
-	if len(args) != 1 || args[0] == "" {
-		return usageErrf("diagnose needs one session ID or name")
-	}
-	s, err := a.resolve(ctx, args[0])
-	if err != nil {
-		return err
-	}
+	return a.withTarget(ctx, args, a.writeDiagnostics)
+}
+
+func (a *App) writeDiagnostics(s *session.Session) error {
 	bundle := diagnosticBundle{
 		BundleVersion: 1, OS: runtime.GOOS, Arch: runtime.GOARCH,
 		Backend: s.Backend, Profile: s.ProfileName(), Transport: s.Transport, Rendezvous: s.Rendezvous,

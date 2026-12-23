@@ -273,6 +273,29 @@ func (c *Client) WaitWith(ctx context.Context, poll func(context.Context) (strin
 	}
 }
 
+// Post publishes message to topic. Errors omit the URL, which holds the topic.
+func (c *Client) Post(ctx context.Context, topic, message string) error {
+	ctx, cancel := context.WithTimeout(ctx, pollTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Base+neturl.PathEscape(topic), strings.NewReader(message))
+	if err != nil {
+		return errors.New("ntfy: invalid server URL")
+	}
+	resp, err := pollClient(c.HTTP).Do(req)
+	if err != nil {
+		if uerr, ok := errors.AsType[*neturl.Error](err); ok {
+			err = uerr.Err
+		}
+		return fmt.Errorf("ntfy: %w", err)
+	}
+	defer resp.Body.Close()
+	textbound.DrainBody(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("ntfy: %s", resp.Status)
+	}
+	return nil
+}
+
 func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 	// PathEscape: a topic with '/', '?' or '#' (only from a direct caller,
 	// never NewTopicFrom) must stay one path segment.

@@ -25,7 +25,7 @@ sortie compose rolling-update --file sortie.yaml worker
 sortie compose rolling-update --file sortie.yaml --yes worker
 ```
 
-Preview is the default and uses local records. `--yes` applies the plan, and `--dry-run` forces preview. Use `--template NAME` to select a saved manifest instead of `--file`. Pass the options before the service name.
+Preview is the default and uses local records. `--yes` applies the plan, and `--dry-run` forces preview. Use `--template NAME` to select a saved manifest instead of `--file`. Options may come before or after the service name.
 
 Sortie locks the project during apply and handles one replica at a time. Every desired slot must have an unambiguous script session. The service's replica count must fit within `max_per_pass` and the project must have room for one extra session under `max_sessions`, including retained sessions. Sortie launches each replacement from the current manifest and waits for its healthcheck before ordinary removal of the predecessor. Removal checks declared download receipts and uses the same safeguards as Compose scale-down. Each launch, including its readiness check, has the ordinary startup limit.
 

@@ -41,7 +41,7 @@ func TestAppClockInjection(t *testing.T) {
 	}
 	app.Store = st
 	// list() probes backends (ssh is offline here); age still renders from `fixed`.
-	if err := app.list(t.Context()); err != nil {
+	if err := app.list(t.Context(), "ls"); err != nil {
 		t.Fatal(err)
 	}
 	// sessionAgeAt rounds to the minute, so 3h renders exactly "3h0m";

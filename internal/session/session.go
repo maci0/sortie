@@ -39,7 +39,7 @@ type Session struct {
 	Addr        string    `json:"addr,omitempty"`       // tailcat address, or host:port for TransportSSH
 	HostKey     string    `json:"host_key,omitempty"`   // provider only: pinned SSH host public key ("<type> <base64>") replacing known_hosts
 	Topic       string    `json:"topic,omitempty"`      // cloud: rendezvous topic awaiting Addr; cleared once Addr is recorded
-	Rendezvous  string    `json:"rendezvous,omitempty"` // cloud: "gitref", "tailnet", or "" for ntfy; how Addr reaches the launcher
+	Rendezvous  string    `json:"rendezvous,omitempty"` // cloud: "gitref", "tailnet", "boot", or "" for ntfy; how Addr reaches the launcher
 	User        string    `json:"user,omitempty"`       // SSH user; empty means the local user name
 	Branch      string    `json:"branch"`
 	Base        string    `json:"base"`    // commit the run started from; pull bundles what came after it
@@ -230,7 +230,7 @@ func (s *Session) validate() error {
 	if s.Topic != "" && !ntfy.ValidTopic(s.Topic) {
 		return fmt.Errorf("bad topic")
 	}
-	if s.Rendezvous != "" && s.Rendezvous != "gitref" && s.Rendezvous != "tailnet" {
+	if s.Rendezvous != "" && s.Rendezvous != "gitref" && s.Rendezvous != "tailnet" && s.Rendezvous != "boot" {
 		return fmt.Errorf("bad rendezvous")
 	}
 	if s.Repo != "" {

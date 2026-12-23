@@ -5,10 +5,12 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -31,10 +33,20 @@ type sortieConfig struct {
 }
 
 func (a *App) configCommand(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("config", flag.ContinueOnError)
+	file := fs.String("file", "", "Compose manifest path for the preview")
+	fs.StringVar(file, "f", "", "short for --file")
+	args, help, err := a.parseMixed(fs, args)
+	if help || err != nil {
+		return err
+	}
+	fileSet := fs.NFlag() > 0
 	switch {
-	case len(args) == 0, len(args) == 2 && args[0] == "--file":
-		return a.compose(ctx, append(slices.Clone(args), "config"))
-	case len(args) != 1 || (args[0] != "validate" && args[0] != "view"):
+	case len(args) == 0 && fileSet:
+		return a.compose(ctx, []string{"--file", *file, "config"})
+	case len(args) == 0:
+		return a.compose(ctx, []string{"config"})
+	case len(args) != 1 || fileSet || (args[0] != "validate" && args[0] != "view"):
 		return usageErrf("expected config validate, config view or config [--file PATH]")
 	}
 	path, err := configPath()
@@ -110,10 +122,15 @@ func loadSortieConfig(path string) (sortieConfig, []byte, error) {
 	d := yaml.NewDecoder(bytes.NewReader(data))
 	d.KnownFields(true)
 	decoded := &cfg
-	if err := d.Decode(&decoded); err == io.EOF {
+	err = d.Decode(&decoded)
+	if err == io.EOF {
 		return cfg, data, nil
-	} else if err != nil || decoded == nil || d.Decode(new(any)) != io.EOF {
-		return cfg, nil, usageErrf("invalid config.yaml: expected one YAML mapping with known fields")
+	}
+	if err == nil && decoded != nil {
+		err = d.Decode(new(any)) // io.EOF unless a second document follows
+	}
+	if err != io.EOF {
+		return cfg, nil, usageErrf("invalid config.yaml: expected one YAML mapping with known fields%s", yamlErrorLines(err))
 	}
 	if err := cfg.Defaults.normalize(); err != nil {
 		return cfg, nil, err
@@ -131,6 +148,45 @@ func loadSortieConfig(path string) (sortieConfig, []byte, error) {
 		return cfg, nil, usageErrf("current_context in config.yaml must name a defined context")
 	}
 	return cfg, data, nil
+}
+
+var yamlErrorLine = regexp.MustCompile(`^(?:yaml: )?line (\d+):`)
+
+// yamlErrorLines returns the line numbers in a YAML decoder error as " (line 3)" or " (lines 3, 5)",
+// at most five, or "" when it names none. The rest of the error quotes the file, so it is left out.
+func yamlErrorLines(err error) string {
+	if err == nil {
+		return ""
+	}
+	msgs := []string{err.Error()}
+	if typeErr, ok := errors.AsType[*yaml.TypeError](err); ok {
+		msgs = typeErr.Errors
+	}
+	var lines []string
+	for _, msg := range msgs {
+		if m := yamlErrorLine.FindStringSubmatch(msg); m != nil && len(lines) < 5 && !slices.Contains(lines, m[1]) {
+			lines = append(lines, m[1])
+		}
+	}
+	switch len(lines) {
+	case 0:
+		return ""
+	case 1:
+		return " (line " + lines[0] + ")"
+	default:
+		return " (lines " + strings.Join(lines, ", ") + ")"
+	}
+}
+
+// yamlDurationLines is yamlErrorLines for the values that are not durations.
+func yamlDurationLines(err error) string {
+	typeErr, ok := errors.AsType[*yaml.TypeError](err)
+	if !ok {
+		return ""
+	}
+	return yamlErrorLines(&yaml.TypeError{Errors: slices.DeleteFunc(slices.Clone(typeErr.Errors), func(msg string) bool {
+		return !strings.HasSuffix(msg, " into time.Duration")
+	})})
 }
 
 func (d *backendDefaults) normalize() error {

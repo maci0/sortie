@@ -23,13 +23,13 @@ import (
 const archiveMarker = ".sortie-archive-v1.json"
 
 func init() {
-	addCommand((*App).archive, "archive save ID | archive ls | archive prune --older-than DUR [--yes]",
+	addCommand((*App).archive, "archive save ID | archive ls | archive prune --older-than DUR [--dry-run | --yes]",
 		"Save local artifact snapshots, list them, or prune old snapshots.", "archive save worker", "non_idempotent",
 		[]schemaArg{
-			{Name: "ACTION", Type: "string", Enum: []string{"save", "ls", "prune"}, Description: "archive operation"},
-			{Name: "ID", Type: "string", Description: "session ID or name for save"},
+			{Name: "ACTION", Type: "string", Required: true, Enum: []string{"save", "ls", "prune"}, Description: "archive operation"},
+			{Name: "ID", Type: "string", Description: "session ID or name; required for save"},
 			{Name: "--older-than", Type: "duration", Description: "positive age threshold for prune"},
-			{Name: "--yes", Type: "boolean", Description: "delete eligible snapshots; otherwise preview"},
+			pruneDryArg, {Name: "--yes", Short: "-y", Type: "boolean", Description: "delete eligible snapshots; otherwise preview"},
 		}, str("action"), boolean("dry_run"), schemaField{Name: "items", Type: "array", Items: &schemaItems{
 			Type: "object", Fields: []schemaField{str("id"), str("path"), str("saved_at"), integer("bytes")},
 		}})
@@ -48,33 +48,38 @@ type archiveItem struct {
 }
 
 func (a *App) archive(ctx context.Context, args []string) error {
-	if anyHelpArg(args) {
-		a.cmdHelp("archive")
-		return nil
-	}
 	action := first(args)
+	var operands []string
+	if action == "save" || action == "ls" {
+		var err error
+		if operands, err = a.noFlags("archive", args[1:]); err != nil {
+			return err
+		}
+	}
 	var olderThan time.Duration
 	var confirmed bool
 	switch action {
 	case "save":
-		if len(args) != 2 || args[1] == "" {
+		if len(operands) != 1 || operands[0] == "" {
 			return usageErrf("archive save needs one session ID or name")
 		}
 	case "ls":
-		if len(args) != 1 {
+		if len(operands) != 0 {
 			return usageErrf("archive ls takes no arguments")
 		}
 	case "prune":
-		flags := flag.NewFlagSet("archive prune", flag.ContinueOnError)
-		flags.Usage = func() { fmt.Fprint(flags.Output(), cmdUsage["archive"]) }
+		flags := flag.NewFlagSet("archive", flag.ContinueOnError)
 		flags.DurationVar(&olderThan, "older-than", 0, "prune snapshots older than this duration")
 		flags.BoolVar(&confirmed, "yes", false, "delete eligible snapshots")
+		flags.BoolVar(&confirmed, "y", false, "short for --yes")
+		dry := flags.Bool("dry-run", false, "preview")
 		if help, err := a.parseFlagsErr(flags, args[1:]); help || err != nil {
 			return err
 		}
 		if flags.NArg() != 0 || olderThan <= 0 {
 			return usageErrf("archive prune needs a positive --older-than duration")
 		}
+		confirmed = confirmed && !*dry
 	default:
 		return usageErrf("expected archive save, ls or prune")
 	}
@@ -82,7 +87,7 @@ func (a *App) archive(ctx context.Context, args []string) error {
 	var s *session.Session
 	if action == "save" {
 		var err error
-		s, err = a.resolve(ctx, args[1])
+		s, err = a.resolve(ctx, operands[0])
 		if err != nil {
 			return err
 		}
@@ -123,6 +128,9 @@ func (a *App) archive(ctx context.Context, args []string) error {
 			DryRun bool          `json:"dry_run"`
 			Items  []archiveItem `json:"items"`
 		}{action, dryRun, items})
+	}
+	if len(items) == 0 {
+		a.note("no matching archives")
 	}
 	prefix := ""
 	if action == "prune" {

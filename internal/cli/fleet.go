@@ -41,30 +41,35 @@ type outcome struct {
 }
 
 var resultsField = schemaField{Name: "results", Type: "array", Items: &schemaItems{Type: "object", Fields: []schemaField{str("target"), str("id"), integer("exit_code"), str("output")}}}
+
+// fleetFields is what fleetResults prints.
+var fleetFields = []schemaField{resultsField, boolean("dry_run")}
 var parallelArg = schemaArg{Name: "--parallel", Type: "integer", Default: 4, Description: "concurrent workers, 1-32"}
 var dryArg = schemaArg{Name: "--dry-run", Type: "boolean", Description: "preview targets without running"}
+
+var batchActions = []string{"exec", "stats", "wait", "logs", "stop", "start", "restart", "rm"}
 
 func init() {
 	addCommand((*App).configCommand, "config validate | config view | config [--file PATH]",
 		"Validate or view saved backend configuration. With no action, preview a Compose manifest.",
 		"config view", "read_only", []schemaArg{
 			{Name: "ACTION", Type: "string", Enum: []string{"validate", "view"}, Description: "saved backend configuration action"},
-			{Name: "--file", Type: "path", Description: "Compose manifest path for the preview"},
+			{Name: "--file", Short: "-f", Type: "path", Description: "Compose manifest path for the preview"},
 		}, str("path"), boolean("exists"), boolean("valid"), schemaField{Name: "config", Type: "object", Nullable: true})
-	schemaCommands[len(schemaCommands)-1].Extensions = map[string]any{"x-compose-output": []schemaField{resultsField}}
-	addCommand((*App).batch, "batch --label KEY=VALUE [OPTIONS] ACTION [COMMAND...]", "Run exec, stats, wait, logs, stop, start, restart or rm on matching sessions. Logs and stats are snapshots. Removal requires --yes.", "batch --label role=worker --parallel 4 exec -- uptime", "non_idempotent", []schemaArg{{Name: "--label", Type: "string", Description: "required exact label"}, parallelArg, dryArg, {Name: "--yes", Type: "boolean", Description: "confirm removal"}, {Name: "ACTION", Type: "string", Description: "operation"}, {Name: "COMMAND", Type: "string[]", Description: "exec arguments"}}, resultsField)
-	addCommand((*App).compose, "compose [OPTIONS] ACTION [ARGUMENT...]", "Manage Compose services. Use init to create a manifest or config to preview it. Up detaches. Wait downloads results. Other actions include ps, logs, down, scale, restart, events and template. Use watch SERVICE LOCAL REMOTE to sync changes. Use rolling-update [OPTIONS] SERVICE to preview replacements. Put rolling-update options after the action.", "compose --yes scale worker=3", "non_idempotent", []schemaArg{{Name: "--file", Type: "path", Description: "manifest path (default sortie.yaml)"}, templateArg, parallelArg, dryArg, {Name: "--yes", Type: "boolean", Description: "confirm down, scale, restart or rolling-update"}, {Name: "--follow", Type: "boolean", Description: "follow new Compose events"},
-		{Name: "--non-interactive", Type: "boolean", Description: "init without prompts"},
-		{Name: "--service", Type: "string", Description: "init service name (default worker)"},
-		{Name: "--backend", Type: "string", Description: "init backend (default grok)"},
-		{Name: "--profile", Type: "string", Description: "init profile (default shell)"},
-		{Name: "--host", Type: "string", Description: "init SSH host"},
-		{Name: "--once", Type: "boolean", Description: "watch for one sync pass"},
-		{Name: "--interval", Type: "duration", Description: "watch delay between passes (default 2s)"}, {Name: "ACTION", Type: "string", Description: "operation"}, {Name: "ARGUMENT", Type: "string[]", Description: "scale SERVICE=N, restart [SERVICE], template save NAME or template ls"}, {Name: "-d", Type: "boolean", Description: "detach on up (default)"}}, resultsField)
+	schemaCommands[len(schemaCommands)-1].Extensions = map[string]any{"x-compose-output": fleetFields}
+	addCommand((*App).batch, "batch --label KEY=VALUE [OPTIONS] ACTION [COMMAND...]", "Run exec, stats, wait, logs, stop, start, restart or rm on matching sessions. Logs and stats are snapshots. Put options before exec: everything after it is the command. Removal requires --yes.", "batch --label role=worker --parallel 4 exec -- uptime", "non_idempotent", []schemaArg{{Name: "--label", Type: "string[]", Required: true, Description: "KEY=VALUE label, repeatable (all must match)"}, parallelArg, dryArg, {Name: "--yes", Short: "-y", Type: "boolean", Description: "confirm removal"}, {Name: "ACTION", Type: "string", Required: true, Enum: batchActions, Description: "operation"}, {Name: "COMMAND", Type: "string[]", Description: "exec arguments"}}, fleetFields...)
+	addCommand((*App).compose, "compose [OPTIONS] ACTION [ARGUMENT...]", "Manage Compose services. Use init to create a manifest or config to preview it. Up detaches. Wait downloads results. Other actions include ps, logs, down, scale, restart, events and template. Use watch SERVICE LOCAL REMOTE to sync changes. Use rolling-update SERVICE to preview replacements. Options may precede or follow the action, except those marked after init or after watch.", "compose --yes scale worker=3", "non_idempotent", []schemaArg{{Name: "--file", Short: "-f", Type: "path", Description: "manifest path (default sortie.yaml)"}, templateArg, parallelArg, dryArg, {Name: "--yes", Short: "-y", Type: "boolean", Description: "confirm down, scale, restart or rolling-update"}, {Name: "--follow", Type: "boolean", Description: "with events: follow new Compose events (default false: print recorded events and exit)"},
+		{Name: "--non-interactive", Type: "boolean", Description: "after init: create the manifest without prompts"},
+		{Name: "--service", Type: "string", Description: "after init: service name (default worker)"},
+		{Name: "--backend", Type: "string", Description: "after init: backend (default grok)"},
+		{Name: "--profile", Type: "string", Description: "after init: profile (default shell)"},
+		{Name: "--host", Type: "string", Description: "after init: SSH host"},
+		{Name: "--once", Type: "boolean", Description: "after watch: run one sync pass and exit"},
+		{Name: "--interval", Type: "duration", Description: "after watch: delay between passes (default 2s)"}, {Name: "ACTION", Type: "string", Required: true, Enum: composeActions, Description: "operation"}, {Name: "ARGUMENT", Type: "string[]", Description: "scale SERVICE=N, restart [SERVICE], template save NAME or template ls"}, {Name: "-d", Type: "boolean", Description: "detach on up (default)"}}, fleetFields...)
 }
 
 func (a *App) replicate(ctx context.Context, f runFlags) error {
-	if !f.dry && !f.detach {
+	if (!f.dry || f.replicas > 1) && !f.detach {
 		return usageErrf("replicas require -d and no foreground options")
 	}
 	var jobs []job
@@ -78,14 +83,29 @@ func (a *App) replicate(ctx context.Context, f runFlags) error {
 		}
 		jobs = append(jobs, j)
 	}
-	return a.fleet(ctx, jobs, "run", nil, cmp.Or(f.parallel, 4), f.dry)
+	limit := cmp.Or(f.parallel, 4)
+	if f.dry {
+		if err := a.preflightFleet(ctx, jobs, false); err != nil {
+			return err
+		}
+		if err := (&launch{flags: f}).checkLocal(ctx); err != nil {
+			return err
+		}
+		return a.fleetResults(ctx, a.runFleet(ctx, jobs, "run", nil, limit, true, nil), true, "")
+	}
+	return a.fleet(ctx, jobs, "run", nil, limit, false)
 }
 
 func (a *App) batch(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("batch", flag.ContinueOnError)
-	label := fs.String("label", "", "selector")
+	var labels []string
+	fs.Func("label", "selector", func(v string) error {
+		labels = append(labels, v)
+		return nil
+	})
 	limit := fs.Int("parallel", 4, "concurrency")
 	yes := fs.Bool("yes", false, "confirm")
+	fs.BoolVar(yes, "y", false, "short for --yes")
 	dry := fs.Bool("dry-run", false, "preview")
 	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
 		return err
@@ -95,11 +115,27 @@ func (a *App) batch(ctx context.Context, args []string) error {
 	}
 	op := fs.Arg(0)
 	rest := fs.Args()[1:]
+	if op == "exec" && len(rest) > 0 && isFlagArg(rest[0]) {
+		name, _, _ := strings.Cut(strings.TrimLeft(rest[0], "-"), "=")
+		if fs.Lookup(name) != nil {
+			return usageErrf("put batch options before exec; everything after exec is the command")
+		}
+	}
+	if op != "exec" { // exec's operands are a command with its own flags
+		var help bool
+		var err error
+		if rest, help, err = a.parseMixed(fs, rest); help || err != nil {
+			return err
+		}
+		if *limit < 1 || *limit > 32 {
+			return usageErrf("--parallel expects 1-32")
+		}
+	}
 	var jobs []job
-	if !session.ValidLabel(*label) {
+	if len(labels) == 0 || slices.ContainsFunc(labels, func(l string) bool { return !session.ValidLabel(l) }) {
 		return usageErrf("batch requires --label KEY=VALUE")
 	}
-	if !slices.Contains([]string{"exec", "stats", "wait", "logs", "stop", "start", "restart", "rm"}, op) {
+	if !slices.Contains(batchActions, op) {
 		return usageErrf("unknown batch action")
 	}
 	rest = stripDoubleDash(rest)
@@ -111,7 +147,7 @@ func (a *App) batch(ctx context.Context, args []string) error {
 		return err
 	}
 	for _, s := range sessions {
-		if slices.Contains(s.Labels, *label) {
+		if !slices.ContainsFunc(labels, func(l string) bool { return !slices.Contains(s.Labels, l) }) {
 			jobs = append(jobs, job{id: s.ID})
 		}
 	}
@@ -180,7 +216,7 @@ func (cfg composeSpec) jobs(state fleetState) ([]job, error) {
 		}
 		f, err := parseRunFlags(append(append(args, "--", s.Profile), s.Args...))
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%s: %w", name, err)
 		}
 		if err = s.prepareEnvironment(&f); err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
@@ -225,7 +261,7 @@ func (a *App) fleet(ctx context.Context, jobs []job, op string, argv []string, l
 	if err != nil {
 		return err
 	}
-	return a.fleetResults(ctx, results)
+	return a.fleetResults(ctx, results, dry, "no matching sessions")
 }
 
 func (a *App) fleetOutcomes(ctx context.Context, jobs []job, op string, argv []string, limit int, dry bool) ([]outcome, error) {
@@ -333,8 +369,12 @@ func fleetTarget(j job, i int) string {
 	return cmp.Or(j.run.name, j.id, fmt.Sprintf("replica-%d", i+1))
 }
 
-func (a *App) fleetResults(ctx context.Context, results []outcome) error {
+// fleetResults prints one row per target, or the note empty when there are none.
+func (a *App) fleetResults(ctx context.Context, results []outcome, dry bool, empty string) error {
 	failed := 0
+	if len(results) == 0 {
+		a.note(empty)
+	}
 	for _, r := range results {
 		if r.Code != 0 {
 			failed++
@@ -346,7 +386,7 @@ func (a *App) fleetResults(ctx context.Context, results []outcome) error {
 		}
 	}
 	if a.json {
-		if err := a.emit(map[string]any{"results": results}); err != nil {
+		if err := a.emit(map[string]any{"results": results, "dry_run": dry}); err != nil {
 			return err
 		}
 	}

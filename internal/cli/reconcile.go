@@ -20,12 +20,12 @@ import (
 func init() {
 	addCommand((*App).reconcile, "reconcile [OPTIONS]", "Preview replacement of workers opted in through Compose. Use --yes to launch and --watch to repeat.", "reconcile --file sortie.yaml --yes --watch", "non_idempotent",
 		[]schemaArg{
-			{Name: "--file", Type: "path", Description: "manifest path (default sortie.yaml)"},
+			{Name: "--file", Short: "-f", Type: "path", Description: "manifest path (default sortie.yaml)"},
 			templateArg, parallelArg, dryArg,
-			{Name: "--yes", Type: "boolean", Description: "launch missing or replacement workers"},
+			{Name: "--yes", Short: "-y", Type: "boolean", Description: "launch missing or replacement workers"},
 			{Name: "--watch", Type: "boolean", Description: "repeat until interrupted, requires --yes"},
 			{Name: "--interval", Type: "duration", Description: "time between passes (default 1m)"},
-		}, resultsField)
+		}, fleetFields...)
 }
 
 func (a *App) reconcile(ctx context.Context, args []string) error {
@@ -34,6 +34,8 @@ func (a *App) reconcile(ctx context.Context, args []string) error {
 	template := fs.String("template", "", "saved manifest")
 	limit := fs.Int("parallel", 4, "concurrency")
 	yes := fs.Bool("yes", false, "confirm")
+	fs.BoolVar(yes, "y", false, "short for --yes")
+	fs.StringVar(file, "f", "sortie.yaml", "short for --file")
 	dry := fs.Bool("dry-run", false, "preview")
 	watch := fs.Bool("watch", false, "repeat")
 	interval := fs.Duration("interval", time.Minute, "time between passes")
@@ -45,7 +47,7 @@ func (a *App) reconcile(ctx context.Context, args []string) error {
 		return usageErrf("reconcile needs 1-32 workers, a positive interval and --yes for --watch")
 	}
 	fileSet := false
-	fs.Visit(func(f *flag.Flag) { fileSet = fileSet || f.Name == "file" })
+	fs.Visit(func(f *flag.Flag) { fileSet = fileSet || f.Name == "file" || f.Name == "f" })
 	if err := a.composeSource(file, *template, fileSet); err != nil {
 		return err
 	}
@@ -423,5 +425,5 @@ func (a *App) reconcilePass(ctx context.Context, cfg composeSpec, st fleetState,
 		}
 	}
 	results = append(results, a.runFleet(ctx, remove, "idle-rm", nil, parallel, preview, nil)...)
-	return a.fleetResults(ctx, results)
+	return a.fleetResults(ctx, results, preview, "no active replicas to reconcile")
 }

@@ -9,16 +9,17 @@ import (
 	"os"
 	"path"
 	"strings"
+	"text/tabwriter"
 
 	"github.com/maci0/sortie/internal/session"
 )
 
 func init() {
-	addCommand((*App).system, "system df | system orphans | system prune [--yes]",
+	addCommand((*App).system, "system df | system orphans | system prune [--dry-run | --yes]",
 		"Measure local Sortie storage, find artifacts without a session, or preview removal of cached release binaries.",
 		"system prune", "idempotent", []schemaArg{
-			{Name: "ACTION", Type: "string", Enum: []string{"df", "orphans", "prune"}, Description: "show disk usage, find local orphans, or prune disposable cache"},
-			{Name: "--yes", Type: "boolean", Description: "confirm pruning of cached release binaries"},
+			{Name: "ACTION", Type: "string", Required: true, Enum: []string{"df", "orphans", "prune"}, Description: "show disk usage, find local orphans, or prune disposable cache"},
+			pruneDryArg, {Name: "--yes", Short: "-y", Type: "boolean", Description: "confirm pruning of cached release binaries"},
 		}, str("action"), boolean("dry_run"),
 		schemaField{Name: "usage", Type: "array", Items: &schemaItems{Type: "object", Fields: []schemaField{str("category"), integer("files"), integer("bytes"), integer("reclaimable_bytes")}}},
 		stringsField("orphans"), stringsField("entries"), stringsField("removed"))
@@ -41,14 +42,24 @@ type systemResult struct {
 }
 
 func (a *App) system(ctx context.Context, args []string) error {
-	if anyHelpArg(args) {
-		a.cmdHelp("system")
-		return nil
-	}
 	action := first(args)
-	confirmed := action == "prune" && len(args) == 2 && args[1] == "--yes"
-	if (action != "df" && action != "orphans" && action != "prune") || (len(args) != 1 && !confirmed) {
-		return usageErrf("expected system df, system orphans or system prune [--yes]")
+	confirmed := false
+	switch {
+	case action == "prune":
+		var err error
+		if confirmed, err = a.pruneConfirmed("system", args[1:]); err != nil {
+			return err
+		}
+	case action == "df" || action == "orphans":
+		operands, err := a.noFlags("system", args[1:])
+		if err != nil {
+			return err
+		}
+		if len(operands) != 0 {
+			return usageErrf("system %s takes no arguments", action)
+		}
+	default:
+		return usageErrf("expected system df, system orphans or system prune [--dry-run | --yes] (see sortie system --help)")
 	}
 	cache, err := cacheDir()
 	if err != nil {
@@ -63,6 +74,12 @@ func (a *App) system(ctx context.Context, args []string) error {
 	}
 	if a.json {
 		return errors.Join(err, a.emit(result))
+	}
+	if action == "orphans" && len(result.Orphans) == 0 && err == nil {
+		a.note("no orphaned artifacts")
+	}
+	if action == "prune" && len(result.Entries) == 0 && err == nil {
+		a.note("no cached releases")
 	}
 	return errors.Join(err, result.print(a.Out))
 }
@@ -256,20 +273,17 @@ func scanSystemDir(ctx context.Context, root *os.Root, name string, recurse bool
 func (r *systemResult) print(out io.Writer) error {
 	switch r.Action {
 	case "df":
-		if _, err := fmt.Fprintln(out, "CATEGORY FILES BYTES RECLAIMABLE_BYTES"); err != nil {
-			return err
-		}
+		w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(w, "CATEGORY\tFILES\tBYTES\tRECLAIMABLE_BYTES")
 		for _, u := range r.Usage {
-			if _, err := fmt.Fprintln(out, u.Category, u.Files, u.Bytes, u.Reclaimable); err != nil {
-				return err
-			}
+			fmt.Fprintf(w, "%s\t%d\t%d\t%d\n", u.Category, u.Files, u.Bytes, u.Reclaimable)
 		}
-		return nil
+		return w.Flush()
 	case "orphans":
 		_, err := fmt.Fprint(out, systemListing(r.Orphans))
 		return err
 	default:
-		if r.DryRun {
+		if r.DryRun && len(r.Entries) > 0 {
 			_, err := fmt.Fprint(out, "Dry run. Use sortie system prune --yes to remove these cached releases.\n", systemListing(r.Entries))
 			return err
 		}

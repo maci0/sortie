@@ -15,7 +15,7 @@ import (
 )
 
 func init() {
-	addCommand((*App).port, "port ID LOCAL:REMOTE", "Forward a local loopback TCP port to the machine's loopback through SSH, reconnecting with backoff until interrupted. Requires SSH direct-tcpip.", "port worker 8080:80", "read_only", []schemaArg{idArg, {Name: "LOCAL:REMOTE", Type: "string", Description: "two port numbers from 1 to 65535"}})
+	addCommand((*App).port, "port ID LOCAL:REMOTE", "Forward a local loopback TCP port to the machine's loopback through SSH, reconnecting with backoff until interrupted. Requires SSH direct-tcpip.", "port worker 8080:80", "read_only", []schemaArg{requiredIDArg, {Name: "LOCAL:REMOTE", Type: "string", Required: true, Description: "two port numbers from 1 to 65535"}})
 }
 
 func ports(spec string) (string, string, error) {

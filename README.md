@@ -95,66 +95,80 @@ The installer writes `~/.agents/skills/sortie/SKILL.md` and prints its path. For
 See the [generated command reference](docs/cli.md), [example manifests](examples/README.md), [reproducible workers](docs/fleet/environments.md), [Nomad jobs](docs/nomad/README.md) and [supervisor setup](docs/sessions/supervision.md).
 
 ```
+RUN AND FOLLOW
 sortie run [OPTIONS] PROFILE [ARGS...]
                                      start a machine, run a profile, attach (see run --help)
-sortie nomad start|status|logs|stop  manage the local Nomad server
-sortie drain ID                      drain a managed Nomad worker
-sortie job ACTION                    submit, follow or stop Nomad jobs
-sortie node ACTION                   list, drain or sample Nomad workers
-sortie session ACTION                export, import or recover sessions
-sortie snapshot ID                   show recorded environment versions
-sortie system df|orphans|prune       inspect state or prune release caches
-sortie sync ID LOCAL REMOTE          upload changed files incrementally
-sortie cache-save ID [REMOTE...]     save build caches for another run
-sortie archive ACTION                save, list or prune local artifacts
-sortie health ID                     check profile readiness
-sortie context ls|show|use           manage backend defaults
-sortie cache ls|prune                list or prune release binaries
-sortie reconcile [OPTIONS]           preview or replace opted-in workers
-sortie supervisor ACTION             inspect, restart or enable monitors
-sortie profiles                      list built-in profiles and environment keys
+sortie ls|list|ps [OPTIONS]          list sessions, machine state and installed versions
 sortie attach [ID]                   reattach to the run (detach: Ctrl-b d)
-sortie exec [-it] [ID] [--] COMMAND...
-                                     run one command on the machine, exit with its status
 sortie logs [OPTIONS] [ID]           show or follow the run log
 sortie wait [OPTIONS] [ID]           block until the profile exits; exit with its status
-sortie ls|list|ps [OPTIONS]          list sessions, machine state and installed versions
-sortie status|inspect [ID]           status may resume Grok, inspect only reads state
-sortie ssh [ID] [COMMAND...]         shell, or one command, on the machine
-sortie port ID LOCAL:REMOTE          forward a loopback port through SSH
-sortie stats [OPTIONS] [ID|--all]    sample resources or use --watch for a dashboard
-sortie lock PROFILE                  print a Compose profile script digest
-sortie journal [ID]                  inspect local operation records
-sortie budget [OPTIONS]              report machine hours or set launch limits
-sortie diagnose ID                   write a private support bundle
-sortie top [ID]                      list processes by CPU use
-sortie rename ID NAME                change a local session name
+sortie exec [-it] ID|-- COMMAND...
+                                     run one command on the machine, exit with its status
+sortie ssh [ID|--] [COMMAND...]      shell, or one command, on the machine
 sortie start|stop|restart [ID...]    control workloads on their existing machines
-sortie resume [ID...]                ask cloud agents to resume their turns
-sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
 sortie rm [-f] [--dry-run] [ID... | AGENT... | --all]
                                      stop the run, release the machine, delete its deploy key
+sortie profiles                      list built-in profiles and environment keys
+
+INSPECT
+sortie status|inspect [ID]           status may resume Grok, inspect only reads state
+sortie health [ID]                   check profile readiness
+sortie top [ID]                      list processes by CPU use
+sortie stats [OPTIONS] [ID | --all]  sample resources or use --watch for a dashboard
+sortie snapshot [ID]                 show recorded environment versions
+sortie history [--since DUR] [ID]    list recorded lifecycle events
+sortie events [--follow=false] [ID]  follow local lifecycle events
+sortie journal [ID]                  inspect local operation records
+sortie diagnose [ID]                 write a private support bundle
+
+FILES AND GIT
+sortie cp [-r|--resume] SOURCE DEST  copy files between this host and a session
+sortie sync ID LOCAL REMOTE          upload changed files incrementally
+sortie artifacts ls [ID] | pull ID DEST
+                                     list or collect script artifacts
+sortie export ID DEST                download the artifacts directory
+sortie archive save|ls|prune         save, list or prune local artifacts
+sortie cache-save ID [REMOTE...]     save build caches for another run
+sortie pull [ID]                     fetch a gauntlet run's commits and uncommitted work (sortie-ID/wip)
+sortie diff [ID]                     show tracked changes since Gauntlet launched
+
+MACHINES
+sortie port ID LOCAL:REMOTE          forward a loopback port through SSH
+sortie rename ID NAME                change a local session name
+sortie resume [ID...]                ask cloud agents to resume their turns
+sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
 sortie prune [--dry-run]             forget archived or cancelled Grok sessions, delete their deploy keys
 sortie recover --scan | ID           find untracked Grok agents or save a run log
-sortie history [--since DUR] [ID]    list recorded lifecycle events
-sortie events [--follow] [ID]        follow local lifecycle events
-sortie cp [-r|--resume] SOURCE DEST  copy files between this host and a session
-sortie artifacts ls|pull ID [DEST]   list or collect script artifacts
-sortie export ID DEST                download the artifacts directory
-sortie diff [ID]                     show tracked changes since Gauntlet launched
-sortie pull [ID]                     fetch a gauntlet run's commits and uncommitted work (sortie-ID/wip)
-sortie batch [OPTIONS] ACTION        run an action on matching sessions
+sortie session export|import|recover export, import or recover sessions
+
+FLEETS
 sortie compose [OPTIONS] ACTION      manage a sortie.yaml project
+sortie batch [OPTIONS] ACTION        run an action on matching sessions
+sortie reconcile [OPTIONS]           preview or replace opted-in workers
+sortie supervisor status|start|enable|disable
+                                     inspect, restart or enable monitors
+sortie lock PROFILE                  print a Compose profile script digest
+
+NOMAD
+sortie nomad start|status|logs|stop  manage the local Nomad server
+sortie job ACTION                    submit, follow or stop Nomad jobs
+sortie node ACTION                   list, drain or sample Nomad workers
+sortie drain ID                      drain a managed Nomad worker
+
+SETUP AND LOCAL STATE
+sortie doctor [OPTIONS]              check local prerequisites for a backend and profile
+sortie context ls|show|use           manage backend defaults
 sortie config [validate|view]        check defaults or preview Compose
+sortie budget [OPTIONS]              report machine hours or set launch limits
+sortie cache ls|prune                list or prune release binaries
+sortie system df|orphans|prune       inspect state or prune release caches
 sortie info                          show local capabilities and session count
-sortie doctor [--all] [--backend=NAME] [--host=HOST] [--provider=NAME] [--profile=NAME]
-                                     check local prerequisites for a backend and profile
+sortie update [--check]              replace this binary with the latest checksum-verified release
 sortie skill install [DIRECTORY]     install the bundled agent guide
 sortie completion SHELL              print a shell completion script
 sortie manager                       run the latest Sortie Manager and open the browser
-sortie update [--check]              replace this binary with the latest checksum-verified release
-sortie version|--version|-version    print the version
 sortie schema [COMMAND]              print the capability document (clispec.dev, JSON)
+sortie version|--version|-v          print the version
 sortie help [COMMAND]                show help for the whole CLI or one command
 sortie help TYPE NAME                describe a profile, backend or rendezvous
 ```
@@ -200,7 +214,7 @@ PROFILE              see sortie profiles for built-ins and required environment 
 -d, --detach         start the run, print its ID and do not attach
 --keep               keep a cloud VM alive after the profile exits
 --message=TEXT       extra instructions for a cloud agent (no secrets: it is part of the prompt)
---rendezvous=NAME    how a cloud VM reports its address: ntfy (default), gitref or tailnet (Grok only); see docs/rendezvous/README.md
+--rendezvous=NAME    how a cloud VM reports its address: ntfy (default), gitref, tailnet or boot (both Grok only); see docs/rendezvous/README.md
 -h, --help           show help
 ```
 
@@ -210,7 +224,7 @@ Run `sortie profiles` to see required and paired environment keys before launch.
 
 `sortie logs` follows from the beginning by default. Use `-f` or `--follow` to follow explicitly, `--follow=false` for a snapshot and `--tail N` for the last N lines (default `all`). After a benchmark finishes, `sortie logs --tail 1 --follow=false ID` prints the final line.
 
-An ID defaults to the newest session for the current repo, or the only session outside a repo. Sessions live in `$XDG_STATE_HOME/sortie` (default `~/.local/state/sortie`), and `rm` keeps each run log as `logs/ID.log` there. Exit codes: 0 success, 1 error, 2 usage error, 3 update available (`update --check`), 130 interrupted; `wait`, `exec` and `ssh` pass the remote exit code through.
+An ID defaults to the newest session for the current repo, or the only session outside a repo. `exec` and `ssh` run a command there only after `--`, as in `sortie exec -- COMMAND`. Sessions live in `$XDG_STATE_HOME/sortie` (default `~/.local/state/sortie`), and `rm` keeps each run log as `logs/ID.log` there. Exit codes: 0 success, 1 error, 2 usage error, 3 update available (`update --check`), 124 `wait --timeout` expired, 130 interrupted; `wait`, `exec` and `ssh` pass the remote exit code through.
 
 See `sortie inspect --format '{{.Machine}}' ID` for one field, `sortie ps --format '{{.ID}} {{.Profile}}'` for one line per session, `sortie events --follow=false` for a finite event stream and `sortie system orphans` for untracked local artifacts. See [local state](docs/sessions/local-state.md) before importing or recovering sessions.
 
@@ -227,11 +241,11 @@ sortie rm --dry-run render
 sortie logs --saved 20261212-120000
 ```
 
-`ps`, `ls` and `list` take `-a, --all` (default true), `-q, --quiet` (IDs only), repeated `-f, --filter` for backend, name, profile, label or status, `--sort` for created, name, backend or profile, and `--watch`. `batch` takes `--label`, `--parallel`, `--dry-run` and `--yes`. `compose` takes the same options with `--file` in place of `--label`, plus `--template`. Put options before the action. Use `sortie COMMAND --help` for examples.
+`ps`, `ls` and `list` take `-a, --all` (default true), `-q, --quiet` (IDs only), repeated `-f, --filter` for backend, name, profile, label or status, `--sort` for created, name, backend or profile, and `--watch`. `batch` takes `--label` (repeatable, all must match), `--parallel`, `--dry-run` and `-y, --yes`. `compose` takes the same options with `-f, --file` in place of `--label`, plus `--template`. Options work before or after the action, except that `batch exec` needs them before it, and options specific to `compose init` or `compose watch` go after it. Use `sortie COMMAND --help` for examples.
 
 ### Scripting
 
-With `-o json` before the command, data commands print one JSON document (JSON Lines for `events`, streaming `stats` and `ps --watch`); a failure prints `{"error":{"kind":...,"message":...}}` as the last line of stderr. `sortie schema` describes every command, its arguments, output fields, error kinds and exit codes in the [clispec](https://clispec.dev) 0.3 format, without network or credentials.
+With `-o json` before the command, data commands print one JSON document (JSON Lines for `events`, streaming `stats` and `ps --watch`); a failure prints `{"error":{"kind":...,"message":...}}` as the last line of stderr. In text mode, empty listings print a message to stderr and nothing to stdout. `sortie schema` describes every command, its arguments, output fields, error kinds and exit codes in the [clispec](https://clispec.dev) 0.3 format, without network or credentials.
 
 ```sh
 sortie -o json run -d shell   # prints {"id":…,"backend":…,"profile":…}
@@ -284,7 +298,7 @@ Detached cloud workloads request release on exit unless launched with `--keep`; 
 
 ## Rendezvous
 
-Grok and Antigravity need a channel to return the VM’s tailcat address. [ntfy](docs/rendezvous/ntfy.md) is the default. [Git ref](docs/rendezvous/gitref.md) needs a private GitHub repository for any cloud profile. [Tailnet](docs/rendezvous/tailnet.md) needs Grok runtime configuration and MagicDNS. SSH and external providers supply the endpoint directly. [Compare trust and setup](docs/rendezvous/README.md).
+Grok and Antigravity need a channel to return the VM’s tailcat address. [ntfy](docs/rendezvous/ntfy.md) is the default. [Git ref](docs/rendezvous/gitref.md) needs a private GitHub repository for any cloud profile. [Tailnet](docs/rendezvous/tailnet.md) needs Grok runtime configuration and MagicDNS. [Boot](docs/rendezvous/boot.md) starts SSH from the Grok environment instead of waiting for the agent. SSH and external providers supply the endpoint directly. [Compare trust and setup](docs/rendezvous/README.md).
 
 ## Status
 

@@ -29,6 +29,7 @@ const (
 	kindCheckFailed = "check_failed"
 	kindIO          = "io"
 	kindInterrupted = "interrupted"
+	kindTimeout     = "timeout"
 	kindInternal    = "internal"
 )
 
@@ -40,6 +41,7 @@ var errorKinds = []schemaError{
 	{Kind: kindCheckFailed, ExitCode: 1, Description: "a doctor check failed; stdout lists the checks"},
 	{Kind: kindIO, ExitCode: 1, Description: "writing stdout failed"},
 	{Kind: kindInterrupted, ExitCode: 130, Description: "Ctrl-C or SIGTERM"},
+	{Kind: kindTimeout, ExitCode: 124, Description: "wait --timeout expired; the workload was not stopped"},
 	{Kind: kindInternal, ExitCode: 1, Description: "any other failure; the message names it"},
 }
 

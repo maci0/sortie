@@ -21,9 +21,10 @@ const (
 	RendezvousNtfy    = "ntfy"
 	RendezvousGitRef  = "gitref"
 	RendezvousTailnet = "tailnet"
+	RendezvousBoot    = "boot"
 )
 
-// Rendezvous carries a cloud VM's tailcat address to the launcher under the session's random topic:
+// Rendezvous carries a cloud VM's tailcat address to the launcher under the session's topic:
 // the VM's bootstrap runs postCmd, and the launcher runs WaitAddress. docs/rendezvous/ compares them.
 type Rendezvous interface {
 	// describe ends the prompt sentence "It ... accepts only my public key, and ...".

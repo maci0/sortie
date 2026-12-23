@@ -1,6 +1,6 @@
 # Operation journal
 
-Run `sortie journal` to list pending operations in the current state directory, or `sortie -o json journal ID` to inspect an exact session ID. A listed operation may still be running. Use `sortie history ID` for lifecycle events and `sortie inspect ID` for the saved session.
+Run `sortie journal` to list pending operations in the current state directory, or `sortie -o json journal ID` to inspect one session. `ID` can be a name until the session is removed, then it must be the numeric ID. A listed operation may still be running. Use `sortie history ID` for lifecycle events and `sortie inspect ID` for the saved session.
 
 ## Interrupted provisioning
 

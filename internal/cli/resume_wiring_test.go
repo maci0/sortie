@@ -3,9 +3,12 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/session"
 )
 
@@ -81,5 +84,28 @@ func TestCanResumeAndResumeAgentWiring(t *testing.T) {
 	}
 	if errb.Len() != 0 {
 		t.Errorf("resumeAgent(cancelled) wrote %q, want silence", errb.String())
+	}
+}
+
+type failingResumer struct{ err error }
+
+func (r failingResumer) Resume(context.Context, *session.Session) (bool, error) { return false, r.err }
+
+// wait and attach poll, so a declined agent is reported once each. Other failures repeat.
+func TestResumeWarnsDeclinedOnce(t *testing.T) {
+	errb := &bytes.Buffer{}
+	app := &App{Err: errb}
+	declined := failingResumer{fmt.Errorf("agent %w", backend.ErrDeclined)}
+	for range 3 {
+		for _, agent := range []string{"bc-1", "bc-2"} {
+			app.resumeWith(t.Context(), declined, &session.Session{Agent: agent}, false)
+		}
+		app.resumeWith(t.Context(), failingResumer{errors.New("unreadable")}, &session.Session{Agent: "bc-1"}, false)
+	}
+	if n := strings.Count(errb.String(), "declined"); n != 2 {
+		t.Errorf("%d decline warnings for two agents:\n%s", n, errb)
+	}
+	if n := strings.Count(errb.String(), "unreadable"); n != 3 {
+		t.Errorf("%d other warnings, want 3", n)
 	}
 }

@@ -33,6 +33,7 @@ type schemaArg struct {
 	Type        string   `json:"type"`
 	Default     any      `json:"default,omitempty"`
 	Enum        []string `json:"enum,omitempty"`
+	Required    bool     `json:"required,omitempty"` // refused as a usage error when absent, whatever the action
 	Description string   `json:"description"`
 }
 
@@ -85,6 +86,12 @@ func integer(name string) schemaField { return schemaField{Name: name, Type: "in
 // idArg is the optional session ID most commands take.
 var idArg = schemaArg{Name: "ID", Type: "string", Description: "session ID or name; defaults to the newest session for this repo, or the only session"}
 
+// firstWordIDArg is the session ID of ssh and exec.
+var firstWordIDArg = schemaArg{Name: "ID", Type: "string", Description: "session ID or name; defaults to the newest session for this repo, or the only session; without an ID, put -- before COMMAND"}
+
+// requiredIDArg is the session ID of commands that never pick a default.
+var requiredIDArg = schemaArg{Name: "ID", Type: "string", Required: true, Description: "session ID or name"}
+
 // idsArg is idArg for commands that accept several.
 var idsArg = schemaArg{Name: "ID", Type: "string[]", Description: "session IDs or names; without one, the newest session for this repo, or the only session"}
 
@@ -114,18 +121,20 @@ var schemaCommands = []schemaCommand{
 			{Name: "--env", Short: "-e", Type: "string[]", Description: "NAME whose value, from sortie's environment, joins the env file (repeatable; wins over --env-file); NAME=VALUE is a usage error"},
 			{Name: "--image", Type: "string", Description: "container image to run the script profile in"},
 			{Name: "--detach", Short: "-d", Type: "boolean", Description: "start the run but do not attach"},
+			{Name: "--interactive", Short: "-i", Type: "boolean", Description: "accepted for docker run compatibility"},
+			{Name: "--tty", Short: "-t", Type: "boolean", Description: "accepted for docker run compatibility"},
 			{Name: "--keep", Type: "boolean", Description: "keep a cloud VM after the profile exits"},
 			{Name: "--message", Type: "string", Description: "extra instructions for a cloud agent (no secrets)"},
-			{Name: "--rendezvous", Type: "string", Enum: []string{"ntfy", "gitref", "tailnet"}, Description: "how a cloud VM reports its address (default ntfy; gitref needs a private repo; tailnet needs TS_AUTHKEY on the VM and this host on the tailnet)"},
-			{Name: "PROFILE", Type: "string", Description: "required, after the flags: a launch profile (" + strings.Join(launchProfiles(), ", ") + "), or a path containing / to your own #! script"},
+			{Name: "--rendezvous", Type: "string", Enum: []string{"ntfy", "gitref", "tailnet", "boot"}, Description: "how a cloud VM reports its address (default ntfy; gitref needs a private repo; tailnet needs TS_AUTHKEY on the VM and this host on the tailnet; boot starts SSH from the Grok environment)"},
+			{Name: "PROFILE", Type: "string", Required: true, Description: "after the flags: a launch profile (" + strings.Join(launchProfiles(), ", ") + "), or a path containing / to your own #! script"},
 			{Name: "ARGS", Type: "string[]", Description: "after PROFILE, verbatim: arguments for the profile"},
 		},
 		OutputFields: []schemaField{str("id"), str("backend"), str("profile")},
 		Errors:       errorsOf(kindTTYRequired),
 		Extensions: map[string]any{
 			"x-idempotency":     "each run starts a new machine; no request key exists because the provider APIs take none",
-			"x-replicas-output": []schemaField{resultsField},
-			"x-dry-run-output":  []schemaField{resultsField},
+			"x-replicas-output": fleetFields,
+			"x-dry-run-output":  fleetFields,
 			"x-managed-output":  []schemaField{str("id"), str("backend"), str("profile"), integer("exit_code")},
 			"x-attached":        "without --detach, run needs a terminal and attaches it instead of printing JSON",
 		},
@@ -138,19 +147,19 @@ var schemaCommands = []schemaCommand{
 	{
 		Name: "logs", Description: "Show or follow the run log.",
 		Effects: "read_only", OutputKind: "opaque", MediaType: "text/plain",
-		Args: []schemaArg{idArg, {Name: "--saved", Type: "boolean", Description: "read saved local log by numeric ID"}, {Name: "--follow", Short: "-f", Type: "boolean", Default: "true", Description: "follow new lines, use --follow=false for a snapshot"}, {Name: "--tail", Short: "-n", Type: "string", Default: "all", Description: "all or a nonnegative line count"}}, Errors: sessionErrors,
+		Args: []schemaArg{idArg, {Name: "--saved", Type: "boolean", Description: "read the saved local log by ID or name; after removal, only by numeric ID"}, {Name: "--follow", Short: "-f", Type: "boolean", Default: "true", Description: "follow new lines, use --follow=false for a snapshot"}, {Name: "--tail", Short: "-n", Type: "string", Default: "all", Description: "all or a nonnegative line count"}}, Errors: sessionErrors,
 	},
 	{
 		Name: "ssh", Description: "Open a shell on the machine, or run one command and exit with its status.",
 		Effects: "non_idempotent", OutputKind: "opaque", MediaType: "application/octet-stream",
-		Args:       []schemaArg{idArg, {Name: "COMMAND", Type: "string[]", Description: "command to run; without it, a shell that needs a terminal"}},
+		Args:       []schemaArg{firstWordIDArg, {Name: "COMMAND", Type: "string[]", Description: "command to run; without it, a shell that needs a terminal"}},
 		Errors:     errorsOf(kindTTYRequired, kindNotFound),
 		Extensions: map[string]any{"x-idempotency": "runs an arbitrary command", "x-remote-exit-status": true},
 	},
 	{
 		Name: "exec", Description: "Run one command on the machine and exit with its status.",
 		Effects: "non_idempotent", OutputKind: "opaque", MediaType: "application/octet-stream",
-		Args:       []schemaArg{{Name: "--interactive", Short: "-i", Type: "boolean", Description: "accepted for docker exec compatibility; stdin is always forwarded"}, {Name: "--tty", Short: "-t", Type: "boolean", Description: "fail without a terminal"}, idArg, {Name: "COMMAND", Type: "string[]", Description: "command to run (required)"}},
+		Args:       []schemaArg{{Name: "--interactive", Short: "-i", Type: "boolean", Description: "accepted for docker exec compatibility; stdin is always forwarded"}, {Name: "--tty", Short: "-t", Type: "boolean", Description: "fail without a terminal"}, firstWordIDArg, {Name: "COMMAND", Type: "string[]", Required: true, Description: "command to run"}},
 		Errors:     errorsOf(kindTTYRequired, kindNotFound),
 		Extensions: map[string]any{"x-idempotency": "runs an arbitrary command", "x-remote-exit-status": true},
 	},
@@ -166,9 +175,9 @@ var schemaCommands = []schemaCommand{
 	{
 		Name: "wait", Description: "Block until the profile exits, then exit with its status.",
 		Effects: "read_only", OutputKind: "data", Cardinality: "single",
-		Args:         []schemaArg{idArg, {Name: "--timeout", Type: "duration", Description: "give up waiting without stopping the workload"}, {Name: "--interval", Type: "duration", Default: "1m0s", Description: "poll period"}},
+		Args:         []schemaArg{idArg, {Name: "--timeout", Type: "duration", Description: "give up waiting with exit status 124, without stopping the workload"}, {Name: "--interval", Type: "duration", Default: "1m0s", Description: "poll period"}},
 		OutputFields: []schemaField{str("id"), integer("exit_code")},
-		Errors:       sessionErrors,
+		Errors:       errorsOf(kindNotFound, kindTimeout),
 		Extensions:   map[string]any{"x-remote-exit-status": true},
 	},
 	{
@@ -200,10 +209,10 @@ var schemaCommands = []schemaCommand{
 			{Name: "--force", Short: "-f", Type: "boolean", Description: "remove despite unpushed work, a cloud shell session, or no connection"}},
 		OutputFields: []schemaField{{Name: "removed", Type: "array", Items: &schemaItems{Type: "string"}}},
 		Errors:       sessionErrors,
-		Extensions:   map[string]any{"x-dry-run-output": []schemaField{stringsField("targets")}, "x-idempotency": "a removed session ID no longer resolves, so a repeat reports not_found"},
+		Extensions:   map[string]any{"x-dry-run-output": []schemaField{stringsField("targets"), boolean("dry_run")}, "x-idempotency": "a removed session ID no longer resolves, so a repeat reports not_found"},
 	},
 	{
-		Name: "prune", Args: []schemaArg{dryArg}, Extensions: map[string]any{"x-dry-run-output": []schemaField{stringsField("targets")}}, Description: "Forget archived or cancelled Grok sessions, preserving saved logs.",
+		Name: "prune", Args: []schemaArg{dryArg}, Extensions: map[string]any{"x-dry-run-output": []schemaField{stringsField("targets"), boolean("dry_run")}}, Description: "Forget archived or cancelled Grok sessions, preserving saved logs.",
 		Effects: "idempotent", OutputKind: "data", Cardinality: "single",
 		OutputFields: []schemaField{{Name: "removed", Type: "array", Items: &schemaItems{Type: "string"}}},
 		Errors:       errorsOf(),
@@ -266,10 +275,12 @@ var schemaCommands = []schemaCommand{
 // schema prints the capability document, narrowed to one command when args name it. It needs no
 // network, credentials, or session store.
 func (a *App) schema(args []string) error {
-	args = stripDoubleDash(args)
+	if len(args) > 1 {
+		return usageErrf("schema takes at most one command")
+	}
 	cmds := schemaCommands
 	if len(args) > 0 {
-		name := strings.Join(args, " ")
+		name := args[0]
 		cmds = nil
 		for _, c := range schemaCommands {
 			aliases, _ := c.Extensions["x-aliases"].([]string)

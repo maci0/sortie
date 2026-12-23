@@ -14,7 +14,7 @@ func init() {
 	addCommand((*App).contextCommand, "context ls | context show [NAME] | context use NAME",
 		"List, show or select a backend context from config.yaml.", "context use lab", "idempotent",
 		[]schemaArg{
-			{Name: "ACTION", Type: "string", Enum: []string{"ls", "show", "use"}, Description: "list, show or select a backend context"},
+			{Name: "ACTION", Type: "string", Required: true, Enum: []string{"ls", "show", "use"}, Description: "list, show or select a backend context"},
 			{Name: "NAME", Type: "string", Description: "required for use, optional for show"},
 		}, str("current_context"), stringsField("contexts"), str("name"), str("backend"), str("host"), str("provider"))
 }
@@ -83,6 +83,9 @@ func (a *App) contextCommand(_ context.Context, args []string) error {
 	}
 	switch action {
 	case "ls":
+		if len(out.Contexts) == 0 {
+			a.note("no contexts in config.yaml")
+		}
 		for _, name := range out.Contexts {
 			mark := " "
 			if name == cfg.CurrentContext {
