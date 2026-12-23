@@ -153,7 +153,7 @@ func FileKeyPubAndErr() (pub string, err error) {
 // UsablePubKey returns one authorized_keys line ("<type> <base64>", no comment)
 // for a direct-SSH provider to install on a new machine: the unencrypted key
 // file's (derived from the private key, never the sibling .pub), else the first
-// ssh-agent key's.
+// ssh-agent key's that is no certificate.
 func UsablePubKey() (string, error) {
 	if s, err := fileKeySigner(); err == nil {
 		return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey()))), nil
@@ -167,13 +167,20 @@ func UsablePubKey() (string, error) {
 		if conn, err := d.Dial("unix", sock); err == nil {
 			defer conn.Close()
 			if err := conn.SetDeadline(time.Now().Add(dialTimeout)); err == nil {
-				if signers, err := agent.NewClient(conn).Signers(); err == nil && len(signers) > 0 {
-					return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signers[0].PublicKey()))), nil
+				signers, _ := agent.NewClient(conn).Signers() // HasUsableKey below names a failure
+				for _, s := range signers {
+					pub, err := ssh.ParsePublicKey(s.PublicKey().Marshal())
+					if _, cert := pub.(*ssh.Certificate); err == nil && !cert {
+						return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub))), nil
+					}
 				}
 			}
 		}
 	}
-	return "", HasUsableKey()
+	if err := HasUsableKey(); err != nil {
+		return "", err
+	}
+	return "", errors.New("the ssh-agent offers only certificates, which a new machine cannot authorize (set SORTIE_SSH_KEY, or add a key to the agent)")
 }
 
 // fileKeySigner loads only the key file (no agent). Cloud tailcat servers

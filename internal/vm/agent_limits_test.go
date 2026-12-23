@@ -157,3 +157,32 @@ func TestDialCancelsHungAgent(t *testing.T) {
 		t.Fatal("Probe waited for the agent")
 	}
 }
+
+// A certificate is no authorized_keys entry, so a new machine gets the first plain key of the agent.
+func TestUsablePubKeySkipsAgentCertificates(t *testing.T) {
+	setup(t)
+	key := clientKey(t)
+	signer, err := ssh.NewSignerFromKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := &ssh.Certificate{Key: signer.PublicKey(), CertType: ssh.UserCert, ValidPrincipals: []string{"tester"}, ValidBefore: ssh.CertTimeInfinity}
+	if err := cert.SignCert(rand.Reader, testSigner(t)); err != nil {
+		t.Fatal(err)
+	}
+	keys := agent.NewKeyring()
+	if err := keys.Add(agent.AddedKey{PrivateKey: key, Certificate: cert}); err != nil {
+		t.Fatal(err)
+	}
+	useAgent(t, func(c net.Conn) { _ = agent.ServeAgent(keys, c) })
+	if pub, err := UsablePubKey(); err == nil || !strings.Contains(err.Error(), "certificates") {
+		t.Errorf("only a certificate: %q, %v", pub, err)
+	}
+	if err := keys.Add(agent.AddedKey{PrivateKey: key}); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
+	if pub, err := UsablePubKey(); err != nil || pub != want {
+		t.Errorf("UsablePubKey = %q, %v, want %q", pub, err, want)
+	}
+}
