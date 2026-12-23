@@ -54,7 +54,14 @@ func inspectManagedNomad(dir string) (nomadResult, error) {
 		return nomadResult{}, err
 	}
 	defer client.CloseIdleConnections()
-	rpc := nomadLeader(string(name), nomadReader(client))
+	var failed error
+	rpc := nomadLeader(string(name), func(path string, v any) bool {
+		failed = nomadReadAPI(context.Background(), client, path, v)
+		return failed == nil
+	})
+	if failed != nil {
+		return nomadResult{}, fmt.Errorf("could not verify ownership of the local Nomad server: %w", failed)
+	}
 	if rpc == "" {
 		return nomadResult{}, errors.New("could not verify ownership of the local Nomad server")
 	}

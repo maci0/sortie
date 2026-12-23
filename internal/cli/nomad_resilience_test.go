@@ -9,10 +9,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/maci0/sortie/internal/session"
 )
 
 func jobLogServer(t *testing.T, allocs string, log http.HandlerFunc) *httptest.Server {
@@ -113,5 +117,70 @@ func TestLockInstallDirStopsWaitingOnCancel(t *testing.T) {
 	defer cancel()
 	if _, err := lockInstallDir(ctx, dir); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("waiting lock = %v", err)
+	}
+}
+
+func TestJobWaitRidesOutLeaderOutage(t *testing.T) {
+	const name = "sortie-XXXXXXXXXXXX"
+	a := App{Out: io.Discard, Err: io.Discard, Store: session.Store{Dir: t.TempDir()}}
+	dir := filepath.Join(a.Store.Dir, "nomad")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	lease, err := os.OpenFile(filepath.Join(dir, "lease"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Close()
+	if _, err := lease.WriteString(name); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(lease.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	old := localNomad
+	t.Cleanup(func() { localNomad = old })
+	var now time.Time
+	var outage time.Duration
+	var failure error
+	a.Now = func() time.Time { return now }
+	a.Sleep = func(ctx context.Context, d time.Duration) error { now = now.Add(d); return ctx.Err() }
+	localNomad = &http.Client{Transport: nomadTestTransport(func(r *http.Request) (string, error) {
+		since := now.Sub(time.Time{})
+		status := "running"
+		if since > outage {
+			status = "dead"
+		}
+		switch r.URL.Path {
+		case "/v1/agent/self":
+			return fmt.Sprintf(`{"Config":{"NodeName":%q}}`, name), nil
+		case "/v1/status/leader":
+			if since > 0 && since <= outage {
+				return "", failure
+			}
+			return `"127.0.0.1:4647"`, nil
+		case "/v1/job/render":
+			return fmt.Sprintf(`{"ID":"render","Type":"batch","Status":%q,"TaskGroups":[{"Name":"g","Count":1}]}`, status), nil
+		case "/v1/job/render/allocations":
+			return `[{"Name":"render.g[0]","TaskGroup":"g","ClientStatus":"complete"}]`, nil
+		}
+		return "", fmt.Errorf("unexpected Nomad endpoint %s", r.URL.Path)
+	})}
+	for _, tc := range []struct {
+		name    string
+		outage  time.Duration
+		failure error // nil: an unreadable reply, which waiting cannot fix
+		waited  time.Duration
+		ok      bool
+	}{
+		{"short outage", time.Minute, syscall.ECONNRESET, time.Minute + time.Second, true},
+		{"long outage", 2 * waitOutage, syscall.ECONNRESET, waitOutage + time.Second, false},
+		{"permanent failure", time.Minute, nil, time.Second, false},
+	} {
+		now, outage, failure = time.Time{}, tc.outage, tc.failure
+		err := a.managedJob(t.Context(), "wait", []string{"render"})
+		if waited := now.Sub(time.Time{}); (err == nil) != tc.ok || waited != tc.waited {
+			t.Errorf("%s: %v after %s, want %s", tc.name, err, waited, tc.waited)
+		}
 	}
 }
