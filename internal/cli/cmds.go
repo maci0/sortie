@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -102,9 +103,15 @@ func (a *App) reconnecting(err error) {
 	a.writeErrLocked(fmt.Sprintf("\r\n==> %s; reconnecting\r\n", textbound.SingleLine(textbound.RedactHome(err.Error()))))
 }
 
-// streamCmd runs cmd until it ends or ctx is cancelled (Ctrl-C). On cancellation Close terminates
-// the session, then the goroutine is joined: it must not write to a.Out/a.Err after returning.
+// streamCmd runs cmd without input: this process's stdin may be a list the caller still reads, or a
+// terminal, which stops a background job that reads it.
 func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) error {
+	return a.streamInput(ctx, s, cmd, nil)
+}
+
+// streamInput runs cmd until it ends or ctx is cancelled (Ctrl-C). On cancellation Close terminates
+// the session, then the goroutine is joined: it must not write to a.Out/a.Err after returning.
+func (a *App) streamInput(ctx context.Context, s *session.Session, cmd string, stdin io.Reader) error {
 	v, err := vm.Dial(ctx, connOf(s))
 	if err != nil {
 		return err
@@ -119,7 +126,7 @@ func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) err
 	errW := textbound.NewOnceWriter(a.errWriter())
 	// Cancelling the caller's ctx closes the SSH connection (RunCtx's AfterFunc),
 	// so the stream ends promptly; the cancel branch joins it.
-	go func() { done <- v.RunCtx(ctx, cmd, os.Stdin, outW, errW) }()
+	go func() { done <- v.RunCtx(ctx, cmd, stdin, outW, errW) }()
 	select {
 	case err = <-done:
 	case <-ctx.Done():
@@ -269,7 +276,7 @@ func (a *App) ssh(ctx context.Context, args []string, requireCommand bool) error
 		err = v.Interactive(ctx, cmd)
 		return exitCodeForRemote(err)
 	}
-	err = a.streamCmd(ctx, s, cmd)
+	err = a.streamInput(ctx, s, cmd, os.Stdin)
 	return exitCodeForRemote(err)
 }
 
