@@ -300,8 +300,8 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		checks = append(checks, check{name: "public key (derived from " + textbound.DisplayPath(keyPath) + ")", err: pubErr})
 		// A mismatched sibling .pub warns, never fails: prepare ignores it, but
 		// other tools (ssh-agent, installers) read it and a stale one misleads
-		// hand checks.
-		if pubErr == nil {
+		// hand checks. Only a regular file is opened: a FIFO would wait for a writer.
+		if fi, err := os.Stat(keyPath + ".pub"); pubErr == nil && err == nil && fi.Mode().IsRegular() {
 			if b2, sibErr := textbound.ReadCappedFile(keyPath+".pub", maxPubKeyBytes); sibErr == nil {
 				if sibling, serr := backend.ValidatePubKey(string(b2), keyPath); serr == nil && sibling != derived {
 					checks = append(checks, check{name: "public key " + textbound.DisplayPath(keyPath+".pub") + " does not match the private key (ignored; regenerate it with ssh-keygen -y -f " + textbound.DisplayPath(keyPath) + " > " + textbound.DisplayPath(keyPath) + ".pub)", err: errors.New("ignored: the public half is derived from the private key"), warn: true})
