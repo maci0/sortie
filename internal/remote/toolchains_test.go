@@ -232,3 +232,28 @@ esac
 		}
 	}
 }
+
+// A repository can pin Rust at its root and keep its crates in subdirectories. cargo fetch finds no manifest
+// there, and its failure failed every Build of that repository. The pin still installs.
+func TestToolchainsRustPinWithoutManifest(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("toolchains.sh runs only on Linux x86_64")
+	}
+	t.Parallel()
+	for _, pin := range []string{"rust-toolchain", "rust-toolchain.toml"} {
+		home, dir, path := toolchainsEnv(t, map[string]string{
+			pin:               "[toolchain]\nchannel = \"1.90.0\"\n",
+			"core/Cargo.toml": "[package]\n",
+		}, map[string]string{
+			"rustup": "#!/bin/sh\n",
+			// Like rustup's proxy: any call installs the pin first.
+			"cargo": "#!/bin/sh\n: > \"$HOME/pin-installed\"\n[ \"$1\" != fetch ] || [ -f Cargo.toml ] || { echo 'could not find Cargo.toml' >&2; exit 101; }\n",
+		})
+		if out, err := runToolchains(t, home, dir, path); err != nil {
+			t.Errorf("%s: %v\n%s", pin, err, out)
+		}
+		if _, err := os.Stat(filepath.Join(home, "pin-installed")); err != nil {
+			t.Errorf("%s: the pinned toolchain was not installed: %v", pin, err)
+		}
+	}
+}
