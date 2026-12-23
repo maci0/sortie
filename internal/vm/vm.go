@@ -609,7 +609,8 @@ func handshake(ctx context.Context, conn net.Conn, addr string, tc io.Closer, cf
 		if errors.Is(err, errHostKey) || strings.Contains(err.Error(), errHostKey.Error()) {
 			return nil, retry.Permanent(err)
 		}
-		if strings.Contains(err.Error(), "unable to authenticate") {
+		// The second is the server's own text, sshd's "Too many authentication failures".
+		if strings.Contains(err.Error(), "unable to authenticate") || strings.Contains(err.Error(), "oo many authentication failures") {
 			// the server does not accept these keys; retrying will not change that
 			return nil, retry.Permanent(fmt.Errorf("SSH keys rejected (%s, ssh-agent): %w", textbound.DisplayPath(KeyPath()), err))
 		}

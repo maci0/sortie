@@ -1,14 +1,19 @@
 package vm
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
+
+	"github.com/maci0/sortie/internal/retry"
 )
 
 // useAgent serves handle as the only source of keys: SSH_AUTH_SOCK names it and there is no key file.
@@ -75,4 +80,27 @@ func TestAgentSignsAfterIdling(t *testing.T) {
 		t.Fatalf("login after the agent idled: %v", err)
 	}
 	v.Close()
+}
+
+// More agent keys than the server lets a client try is a rejection, which no retry changes.
+func TestTooManyAgentKeysFailsFast(t *testing.T) {
+	srv, s := setup(t)
+	keys := agent.NewKeyring()
+	for range 20 {
+		_, key, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := keys.Add(agent.AddedKey{PrivateKey: key}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	useAgent(t, func(c net.Conn) { _ = agent.ServeAgent(keys, c) })
+	setVar(t, &DialRetry, retry.Policy{Attempts: 3, Base: time.Millisecond})
+	if _, err := Dial(t.Context(), s); err == nil || !strings.Contains(err.Error(), "SSH keys rejected") {
+		t.Errorf("Dial = %v, want keys rejected", err)
+	}
+	if n := srv.Conns(); n != 1 {
+		t.Errorf("%d attempts, want 1", n)
+	}
 }
