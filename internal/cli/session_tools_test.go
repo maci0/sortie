@@ -3,7 +3,9 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"runtime"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -72,9 +74,6 @@ printf 'ignored\n' > untracked`
 }
 
 func TestTopSession(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("requires Linux ps")
-	}
 	a, s, out := streamCmdFixture(t)
 	if err := a.Store.SaveNew(s); err != nil {
 		t.Fatal(err)
@@ -83,7 +82,40 @@ func TestTopSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	header, _, _ := strings.Cut(out.String(), "\n")
-	if got := strings.Fields(header); !slices.Equal(got, []string{"PID", "USER", "%CPU", "%MEM", "COMMAND"}) {
+	if got := strings.Join(strings.Fields(header), " "); got != "PID USER %CPU %MEM COMMAND" && got != "PID USER %CPU %MEM COMM" { // macOS
 		t.Fatalf("top header = %q", header)
+	}
+}
+
+// Only the Linux ps has --sort. The BusyBox ps has neither -r nor percentages.
+func TestTopWithOtherPS(t *testing.T) {
+	busybox, _ := exec.LookPath("busybox")
+	for _, tc := range []struct{ name, ps, want string }{
+		{"BSD", `case "$*" in *--*) echo "ps: illegal option -- -" >&2; exit 1 ;; esac; echo "$@"`, "-Aro pid,user,pcpu,pmem,comm"},
+		{"BusyBox", "exec " + busybox + ` ps "$@"`, "PID USER TIME VSZ COMMAND"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "BusyBox" && busybox == "" {
+				t.Skip("needs busybox")
+			}
+			a, s, out := streamCmdFixture(t)
+			if err := a.Store.SaveNew(s); err != nil {
+				t.Fatal(err)
+			}
+			bin := t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "ps"), []byte("#!/bin/sh\n"+tc.ps+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			errOut := &bytes.Buffer{}
+			a.Err = errOut
+			if err := a.dispatch(t.Context(), []string{"top", s.ID}); err != nil {
+				t.Errorf("top: %v", err)
+			}
+			header, _, _ := strings.Cut(out.String(), "\n")
+			if got := strings.Join(strings.Fields(header), " "); got != tc.want || errOut.Len() != 0 {
+				t.Errorf("top printed %q and the error %q, want %q", header, errOut, tc.want)
+			}
+		})
 	}
 }
