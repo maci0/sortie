@@ -2,6 +2,7 @@ package cli
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -96,5 +97,32 @@ func TestPullDropsMultiRefNamespace(t *testing.T) {
 	}
 	if refs := git(t, f.local, "for-each-ref", "--format=%(refname)", ns); refs != "" {
 		t.Errorf("refs survived several branches reset to the base: %s", refs)
+	}
+}
+
+// A machine that adds tags to its bundle plants none in the local repo, where a tag "main" or
+// "origin/main" would win over the branch of that name in every later git command.
+func TestPullIgnoresTagsFromMachine(t *testing.T) {
+	f := newFixture(t)
+	repo := filepath.Join(f.remoteD, "repo")
+	git(t, repo, "tag", "v1.0.0")
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub := t.TempDir()
+	script := "#!/bin/sh\ncase \" $* \" in *' bundle create '*) set -- \"$@\" --tags ;; esac\nexec '" + real + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(stub, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := f.run("pull", f.s.ID); err != nil {
+		t.Fatalf("pull: %v\n%s", err, f.err)
+	}
+	if refs := git(t, f.local, "for-each-ref", "--format=%(refname)", "refs/remotes/sortie-"+f.s.ID); !strings.HasSuffix(refs, "/main") {
+		t.Errorf("pulled refs = %q, want the branch main", refs)
+	}
+	if tags := git(t, f.local, "tag", "--list"); tags != "" {
+		t.Errorf("the machine's bundle created local tags: %q", tags)
 	}
 }
