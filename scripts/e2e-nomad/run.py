@@ -23,7 +23,7 @@ from zipfile import ZipFile
 VERSION = "2.1.1"
 CHECKSUMS = {
     "x86_64": ("amd64", "073084f7690fdaea756ff1eff8b669b25c3a6c17778f19ae0c47606973ed3f39"),
-    "aarch64": ("arm64", "ed7222af2f9b924262a8c4e053668ad9e7a7c82fa9485d6d147261072b3b8d50"),
+    "aarch64": ("arm64", "ed7222af2f9b924262a8c4e053688ad9e7a7c82fa9485d6d147261072b3b8d50"),
 }
 IP = "127.0.0.1"
 IDLE = 4

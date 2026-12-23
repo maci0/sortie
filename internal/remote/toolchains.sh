@@ -24,6 +24,11 @@ verify() {
   case $2 in *[!0-9a-f]* | "") echo "toolchains: bad checksum for $1" >&2; return 1 ;; *) ;; esac
   [ ${#2} -eq 64 ] && echo "$2  $1" | sha256sum -c --quiet -
 }
+# pin FILE: the version a pin file names, without what version managers skip: comments, NAME=VALUE settings,
+# blank lines and space, a leading v and a trailing .x.
+pin() {
+  sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d; /^[A-Za-z_]*=/d; s/^v\([0-9]\)/\1/; s/\(\.x\)*$//' "$1" | head -n 1
+}
 # step NAME CMD...: run one install, record a failure and go on. A Grok Build pipes this script into bash, so
 # an install that reads its input would swallow the rest of it.
 step() {
@@ -33,11 +38,13 @@ step() {
 }
 
 # Go: any go >= 1.21 fetches the go.mod toolchain itself (checksum database), so only a missing go
-# is installed, at go.mod's version. "go 1.22" names a language version, no release: the newest Go builds it.
+# is installed, at go.mod's version. "go 1.22" names a language version, no release: the newest Go builds it,
+# and "go 1.20.5" too, which Go before 1.21 refuses to read.
 install_go() {
   local v tmp sha
   command -v jq >/dev/null || { echo "installing Go needs jq" >&2; return 1; }
   v=$(sed -n 's/^toolchain go\([0-9][0-9.]*\)$/\1/p; s/^go \([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' go.mod | head -n 1)
+  case $v in 1.[0-9].* | 1.1[0-9].* | 1.20.*) v='' ;; *) ;; esac
   [ -n "$v" ] || v=$(fetch "https://go.dev/dl/?mode=json" | jq -r '.[0].version | ltrimstr("go")') || return 1
   sha=$(fetch "https://go.dev/dl/?mode=json&include=all" | jq -r --arg f "go$v.linux-amd64.tar.gz" '.[].files[] | select(.filename == $f) | .sha256')
   tmp=$(mktemp -d) || return 1
@@ -60,17 +67,25 @@ install_uv() {
   return "$rc"
 }
 
-# bun from its GitHub release, checked against the release's SHASUMS256.txt.
+# bun from its GitHub release, checked against the release's SHASUMS256.txt. A .bun-version can name a release
+# line (1.2): its newest release is installed unless a bun of that line is present. latest is no pin.
 install_bun() {
-  local tmp sha v current base=https://github.com/oven-sh/bun/releases
-  if [ -f .bun-version ]; then
-    v=$(<.bun-version) || return 1
-    [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "invalid .bun-version" >&2; return 1; }
-    if command -v bun >/dev/null && current=$(bun --version) && [ "$current" = "$v" ]; then return 0; fi
-    base="$base/download/bun-v$v"
-  else
-    command -v bun >/dev/null && return 0
+  local tmp sha v='' want current='' base=https://github.com/oven-sh/bun/releases
+  if [ -f .bun-version ]; then v=$(pin .bun-version); fi
+  want=$v
+  if command -v bun >/dev/null; then current=$(bun --version); fi
+  if [ -z "$v" ] || [ "$v" = latest ]; then
+    [ -z "$current" ] || return 0
     base="$base/latest/download"
+  else
+    case $current. in "$v".*) return 0 ;; *) ;; esac
+    if [[ $v =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+      # The tag list Git reads: GitHub's API limits requests per address, which cloud VMs share.
+      v=$(fetch "https://github.com/oven-sh/bun.git/info/refs?service=git-upload-pack" |
+        sed -n "s|.*refs/tags/bun-v\(${v//./\\.}\.[0-9.]*\)\$|\1|p" | sort -V | tail -n 1) || return 1
+    fi
+    [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo ".bun-version: want a Bun version (1.2 or 1.2.23), got: $want" >&2; return 1; }
+    base="$base/download/bun-v$v"
   fi
   tmp=$(mktemp -d) || return 1
   fetch -o "$tmp/bun.zip" "$base/bun-linux-x64.zip" &&
@@ -82,23 +97,30 @@ install_bun() {
 }
 
 # Node at the .nvmrc/.node-version pin from nodejs.org, checked against its SHASUMS256.txt. A pin can name a
-# release line (22, 22.11, lts/*, lts/jod, node): its newest release is installed unless a node of a numbered
+# release line (22, 22.x, lts/*, lts/jod, node): its newest release is installed unless a node of a numbered
 # line is present.
 install_node() {
-  local v tmp sha f first current=''
-  v=$(sed -n '1s/^v\{0,1\}\([^[:space:]]*\)[[:space:]]*$/\1/p' "$1")
-  first=$(head -n 1 "$1")
+  local v want tmp sha f current=''
+  want=$(pin "$1")
+  v=$want
+  case $v in
+    latest) v=node ;;
+    lts | lts-latest | lts/latest) v='lts/*' ;;
+    lts-*) v=lts/${v#lts-} ;;
+    *) ;;
+  esac
   if command -v node >/dev/null; then current=$(node --version); fi
   case $current. in "v$v".*) return 0 ;; *) ;; esac
   if ! [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    command -v jq >/dev/null || { echo "$1: finding a Node release for $first needs jq" >&2; return 1; }
+    command -v jq >/dev/null || { echo "$1: finding a Node release for $want needs jq" >&2; return 1; }
     # The index lists the newest release first.
     v=$(fetch https://nodejs.org/dist/index.json | jq -r --arg v "$v" '
       map(select(.version | test("^v[0-9.]+$")) | select(
         (.version | startswith("v\($v).")) or $v == "node" or $v == "stable" or
         ($v == "lts/*" and .lts) or ($v | ascii_downcase) == ("lts/\(.lts)" | ascii_downcase)
       ))[0].version // "" | ltrimstr("v")') || return 1
-    [ -n "$v" ] || { echo "$1: want a Node version (22 or 22.11.0) or lts/NAME, got: $first" >&2; return 1; }
+    [ -n "$v" ] || { echo "$1: want a Node version (22 or 22.11.0) or lts/NAME, got: $want" >&2; return 1; }
+    [ "$current" != "v$v" ] || return 0
   fi
   f=node-v$v-linux-x64.tar.xz
   tmp=$(mktemp -d) || return 1

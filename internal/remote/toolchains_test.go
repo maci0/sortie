@@ -19,7 +19,7 @@ func toolchainsEnv(t *testing.T, repo, stubs map[string]string) (home, dir, path
 	if err := os.Mkdir(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, tool := range []string{"bash", "sed", "head", "cut", "awk", "grep", "jq", "sha256sum", "mktemp", "tar", "rm", "ln", "mkdir", "uname", "cat", "install", "env", "git", "chmod", "gzip", "cp"} {
+	for _, tool := range []string{"bash", "sed", "head", "cut", "awk", "grep", "jq", "sha256sum", "mktemp", "tar", "rm", "ln", "mkdir", "uname", "cat", "install", "env", "git", "chmod", "gzip", "cp", "sort", "tail"} {
 		p, err := exec.LookPath(tool)
 		if err != nil {
 			t.Skipf("%s not installed", tool)
@@ -144,6 +144,10 @@ esac
 		"module x\n":                                  "go1.27.5",
 		"module x\n\ngo 1.26.1\n":                     "go1.26.1",
 		"module x\n\ngo 1.22\n\ntoolchain go1.26.3\n": "go1.26.3",
+		// Go before 1.21 reads only two-part versions, so 1.20.5 refuses "go 1.20.5" and there is no 1.20.0.
+		"module x\n\ngo 1.20.5\n": "go1.27.5",
+		"module x\n\ngo 1.9.0\n":  "go1.27.5",
+		"module x\n\ngo 1.21.0\n": "go1.21.0",
 	} {
 		home, dir, path := toolchainsEnv(t, map[string]string{"go.mod": mod}, map[string]string{"curl": curl})
 		out, _ := runToolchains(t, home, dir, path)
@@ -196,6 +200,52 @@ func TestBunPin(t *testing.T) {
 	}
 }
 
+// setup-bun also takes a leading v, a release line and latest. Refusing those failed every Build too.
+func TestToolchainsBunReleaseLine(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("toolchains.sh runs only on Linux x86_64")
+	}
+	t.Parallel()
+	const curl = `#!/bin/bash
+for url; do :; done
+case $url in
+  */info/refs*) printf '003f%s refs/%s\n' 1 heads/bun-v1.2.99 2 tags/bun-v1.2.9 3 tags/bun-v1.2.23 4 'tags/bun-v1.2.23^{}' 5 tags/bun-v1.2.30-canary 6 tags/bun-v1.5.0 7 tags/bun-v11.2.0 ;;
+  *) echo "$url" >> "$HOME/downloads"; exit 1 ;;
+esac
+`
+	for _, tc := range []struct{ pin, bun, want string }{
+		{"v1.4.5\r", "1.4.5", ""},
+		{"v1.4.6", "1.4.5", "download/bun-v1.4.6"},
+		{"1.4", "1.4.5", ""},
+		{"1.2 # for CI", "1.4.5", "download/bun-v1.2.23"},
+		{"1.x", "", "download/bun-v1.5.0"},
+		{"latest", "1.4.5", ""},
+		{"latest", "", "latest/download"},
+		{"9", "1.4.5", "none"},
+		{"1.4.5/../x", "1.4.5", "none"},
+		{">=1.2", "1.4.5", "none"},
+	} {
+		stubs := map[string]string{"curl": curl}
+		if tc.bun != "" {
+			stubs["bun"] = "#!/bin/sh\n[ \"$1\" != --version ] || echo " + tc.bun + "\n"
+		}
+		home, dir, path := toolchainsEnv(t, map[string]string{".bun-version": tc.pin + "\n"}, stubs)
+		out, err := runToolchains(t, home, dir, path)
+		got, _ := os.ReadFile(filepath.Join(home, "downloads"))
+		first, _, _ := strings.Cut(string(got), "\n")
+		want := ""
+		if tc.want != "" && tc.want != "none" {
+			want = "https://github.com/oven-sh/bun/releases/" + tc.want + "/bun-linux-x64.zip"
+		}
+		if first != want || (err == nil) != (tc.want == "") {
+			t.Errorf("pin %q, bun %q: fetched %q, %v, want %q\n%s", tc.pin, tc.bun, first, err, want, out)
+		}
+		if tc.want == "none" && !strings.Contains(out, "got: "+tc.pin) {
+			t.Errorf("pin %q is not named in the refusal:\n%s", tc.pin, out)
+		}
+	}
+}
+
 func TestToolchainsKeepsPinnedNode(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("toolchains.sh runs only on Linux x86_64")
@@ -238,8 +288,21 @@ esac
 		{"lts/*", "v22.11.0", "v24.12.0"},
 		{"lts/jod", "", "v22.21.0"},
 		{"node", "v22.11.0", "v26.2.0"},
+		{"lts/*", "v24.12.0", ""},
+		{"node", "v26.2.0", ""},
 		{"99", "v22.11.0", "none"},
 		{"../22", "v22.11.0", "none"},
+		// nvm skips comments, blank lines, blank space and settings.
+		{"# latest lts version\r\n\r\nlts/*\r", "v22.11.0", "v24.12.0"},
+		{"22.11.0 # as in CI", "v22.11.0", ""},
+		{"  v22\t", "v22.11.0", ""},
+		{"NVM_NODEJS_ORG_MIRROR=https://example.com\n22.1.0", "v22.11.0", "v22.1.0"},
+		// setup-node and fnm take these too.
+		{"22.x", "v22.11.0", ""},
+		{"v24.x.x", "v22.11.0", "v24.12.0"},
+		{"latest", "v22.11.0", "v26.2.0"},
+		{"lts-latest", "v22.11.0", "v24.12.0"},
+		{"lts-jod", "", "v22.21.0"},
 	} {
 		stubs := map[string]string{"curl": curl}
 		if tc.node != "" {
