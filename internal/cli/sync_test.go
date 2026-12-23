@@ -163,6 +163,50 @@ func TestBuildCacheSaveBySessionAndRestoreAcrossMachines(t *testing.T) {
 	}
 }
 
+func TestRestoreFindsSnapshotReplacedMeanwhile(t *testing.T) {
+	requireSyncTools(t)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	app, s, _ := streamCmdFixture(t)
+	v, err := vm.Dial(t.Context(), connOf(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	run := func(cmd string) {
+		t.Helper()
+		if err := v.RunCtx(t.Context(), cmd, nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(`mkdir "$HOME/first" "$HOME/second" && printf new > "$HOME/second/object"`)
+	paths := []string{"~/first", "~/second"}
+	var snapshot string
+	if err := withBuildCache(true, func(root *os.Root) error {
+		for _, p := range paths {
+			if _, err := saveBuildCache(t.Context(), v, root, p); err != nil {
+				return err
+			}
+		}
+		latest, err := pruneBuildCaches(t.Context(), root, app.now())
+		snapshot = filepath.Join(root.Name(), latest[buildCacheKey("~/second")])
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run(`rm -r "$HOME/first" "$HOME/second"`)
+	// Another cache-save replaces the second snapshot while the first is restored.
+	bin, tar := t.TempDir(), copyTestTool(t, "tar")
+	old, replacement := remote.Quote(snapshot), remote.Quote(filepath.Join(filepath.Dir(snapshot), buildCacheKey("~/second")+"-new.tar"))
+	copyTestWrite(t, filepath.Join(bin, "tar"), "#!/bin/sh\ntest ! -e "+old+" || mv "+old+" "+replacement+"\nexec "+remote.Quote(tar)+" \"$@\"\n", 0700)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := app.restoreCaches(t.Context(), v, paths); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := v.OutputCtx(t.Context(), `cat "$HOME/second/object"`); err != nil || got != "new" {
+		t.Fatalf("second cache = %q, %v", got, err)
+	}
+}
+
 func TestBuildCacheRetention(t *testing.T) {
 	dir := t.TempDir()
 	root, err := os.OpenRoot(dir)

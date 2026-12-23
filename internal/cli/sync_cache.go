@@ -248,11 +248,12 @@ func (a *App) restoreCaches(ctx context.Context, v *vm.VM, paths []string) error
 		return err
 	}
 	return withBuildCache(false, func(root *os.Root) error {
-		latest, err := pruneBuildCaches(ctx, root, a.now())
-		if err != nil {
-			return err
-		}
 		for _, p := range paths {
+			// A concurrent cache-save can replace snapshots during a slow restore.
+			latest, err := pruneBuildCaches(ctx, root, a.now())
+			if err != nil {
+				return err
+			}
 			p = cachePath(p)
 			if name := latest[buildCacheKey(p)]; name != "" {
 				if err := restoreBuildCache(ctx, v, root, name, p); err != nil {
