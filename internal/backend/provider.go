@@ -2,6 +2,7 @@ package backend
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -166,14 +167,13 @@ func (b providerBackend) Provision(ctx context.Context, s *session.Session, env 
 		gotUser    string
 		gotHostKey string
 	)
-	stdout := &lineWriter{limit: maxProviderStdoutBytes, line: func(line string) error {
+	report := func(line string) error {
 		if line = strings.TrimSpace(line); line == "" {
 			return nil
 		}
 		var msg providerProvisionMsg
-		if err := json.Unmarshal([]byte(line), &msg); err != nil {
-			return fmt.Errorf("invalid JSON response: %w", err)
-		}
+		// A mistyped field fails the decode but leaves the others set, the handle included.
+		jsonErr := json.Unmarshal([]byte(line), &msg)
 		if msg.Handle != "" {
 			if !validProviderHandle(msg.Handle) {
 				return errors.New("invalid machine handle")
@@ -192,6 +192,9 @@ func (b providerBackend) Provision(ctx context.Context, s *session.Session, env 
 				}
 			}
 		}
+		if jsonErr != nil {
+			return fmt.Errorf("invalid JSON response: %w", jsonErr)
+		}
 		if msg.Addr != "" {
 			user, addr, herr := parseProviderAddr(msg.User, msg.Addr)
 			if herr != nil {
@@ -205,6 +208,15 @@ func (b providerBackend) Provision(ctx context.Context, s *session.Session, env 
 			gotHostKey = msg.HostKey
 		}
 		return nil
+	}
+	// The first protocol error fails the launch, but later lines are still read: rollback needs the
+	// handle to release the machine.
+	var reportErr error
+	stdout := &lineWriter{limit: maxProviderStdoutBytes, line: func(line string) error {
+		if err := report(line); reportErr == nil {
+			reportErr = err
+		}
+		return nil
 	}}
 	stderr := &providerStderr{name: b.name, log: env.Log}
 	errLines := &lineWriter{line: stderr.add}
@@ -215,7 +227,8 @@ func (b providerBackend) Provision(ctx context.Context, s *session.Session, env 
 	}
 	waitErr := providerWait(cmd.Wait())
 	_ = errLines.flush()
-	parseErr := stdout.flush()
+	flushErr := stdout.flush()
+	parseErr := cmp.Or(reportErr, flushErr)
 	if parseErr != nil {
 		parseErr = fmt.Errorf("%s provision: %w", ProviderBinary(b.name), parseErr)
 	}

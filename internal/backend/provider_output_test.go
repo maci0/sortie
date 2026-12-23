@@ -101,3 +101,28 @@ func TestTrustLockWaitStopsOnCancel(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A provider that breaks the protocol may still name its machine. Without the handle rollback
+// releases nothing and the machine runs on.
+func TestProviderHandleSurvivesProtocolError(t *testing.T) {
+	for name, body := range map[string]string{
+		"stray line before":  "echo creating machine\n" + providerAnswer,
+		"mistyped field":     `echo '{"handle":"h1","addr":42}'` + "\n",
+		"bad address before": `echo '{"addr":"user@192.0.2.1"}'` + "\n" + providerAnswer,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &session.Session{ID: "1207-150000"}
+			persisted := ""
+			err := fakeProvider(t, body).Provision(t.Context(), s, Env{Persist: func(s *session.Session) error {
+				persisted = s.Agent
+				return nil
+			}})
+			if err == nil || s.Addr != "" {
+				t.Errorf("provision = %v, address %q; want the protocol error", err, s.Addr)
+			}
+			if s.Agent != "h1" || persisted != "h1" {
+				t.Errorf("agent %q, persisted %q; want h1", s.Agent, persisted)
+			}
+		})
+	}
+}
