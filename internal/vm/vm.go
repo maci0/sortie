@@ -832,9 +832,12 @@ func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, st
 	gate := &writeGate{failed: make(chan struct{})}
 	s.Stdin, s.Stdout, s.Stderr = stdin, gate.wrap(stdout), gate.wrap(stderr)
 	done := make(chan error, 1)
-	go func() { done <- s.Run(cmd) }()
+	go func() { done <- runSession(s, cmd) }()
 	select {
 	case err = <-done:
+		if err == nil {
+			err = gate.failure() // unread input hides it from the session's own error
+		}
 	case <-gate.failed:
 		// s.Close, not v.Close: the caller may still need the connection. Run's goroutine
 		// ends with the channel, and the gate keeps it off the writers from here.
@@ -850,11 +853,29 @@ func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, st
 	return err
 }
 
+// runSession runs cmd on s. A command that exits 0 without reading all its input succeeded, as with
+// ssh, although the copy into its closed channel ended in io.EOF.
+func runSession(s *ssh.Session, cmd string) error {
+	if err := s.Start(cmd); err != nil {
+		return err
+	}
+	if err := s.Wait(); err != io.EOF {
+		return err
+	}
+	return nil
+}
+
 // writeGate passes writes through until one fails, then refuses every later one.
 type writeGate struct {
 	mu     sync.Mutex
 	err    error // written before failed closes
 	failed chan struct{}
+}
+
+func (g *writeGate) failure() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.err
 }
 
 func (g *writeGate) wrap(w io.Writer) io.Writer {
@@ -1152,7 +1173,7 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 	}()
 	ended := make(chan struct{})
 	s.Stdin, s.Stdout, s.Stderr = terminalInput().reader(ended), os.Stdout, os.Stderr
-	err = s.Run(cmd)
+	err = runSession(s, cmd)
 	close(ended)
 	if cerr := ctx.Err(); cerr != nil {
 		if err != nil {
