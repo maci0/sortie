@@ -66,8 +66,7 @@ func (a *App) update(ctx context.Context, args []string) error {
 		return err
 	}
 	tag := rel.Tag
-	current := "v" + strings.TrimPrefix(a.Version, "v")
-	if tag == current || version.CompareTags(tag, a.Version) == 0 || olderThree(tag, a.Version) {
+	if upToDate(tag, a.Version) {
 		// Equal, or running ahead of the latest release: never downgrade.
 		if a.json {
 			return a.emit(updateResult{Current: a.Version, Latest: textbound.SingleLine(tag)})
@@ -220,6 +219,16 @@ func replaceFileAt(ctx context.Context, src, dst string, now time.Time) (bool, e
 		return true, fmt.Errorf("sync dir %s: %w", textbound.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
 	}
 	return true, nil
+}
+
+// upToDate reports whether tag offers a build of vers nothing newer. A suffix counts as in semver:
+// 0.32.1-0.DATE-COMMIT, which go install ...@main embeds, is above 0.32.0 and below 0.32.1.
+func upToDate(tag, vers string) bool {
+	core := vers
+	if i := strings.IndexAny(vers, "-+"); i >= 0 {
+		core = vers[:i]
+	}
+	return tag == "v"+strings.TrimPrefix(vers, "v") || version.CompareTags(tag, vers) == 0 || olderThree(tag, core)
 }
 
 // olderThree reports whether tag is strictly older than vers, both a.b.c, so a build

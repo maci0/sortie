@@ -11,7 +11,8 @@ shellcheck line so the two cannot drift.
 Extraction is deliberately narrow: literal block scalars (`run: |`,
 optionally `|-`/`|+` and a trailing comment) and plain one-line scalars.
 Any other run form (folded, explicit indentation indicator, quoted, plain
-multiline) fails loudly instead of silently dropping coverage.
+multiline, quoted or spaced key, flow mapping, anchor, alias, tag) fails
+loudly instead of silently dropping coverage.
 
 Usage: check_workflow_shell.py [workflow.yml ...]  (default .github/workflows/*.yml + *.yaml)
 Exit: 0 = every run block clean, 1 = shellcheck finding or extraction gap.
@@ -21,6 +22,7 @@ import contextlib
 import glob
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -36,6 +38,10 @@ SHELLCHECK_FLAGS = [
 ]
 
 
+# A run key the extraction does not model: quoted, spaced before the colon, or in a flow mapping.
+_OTHER_RUN_KEY = re.compile(r"""(?:^|[\s{,])(["']?)run\1\s*:(?:\s|$)""")
+
+
 def extract_run_blocks(text: str) -> "list[tuple[int, str]]":
     """Return (1-based line of `run:`, script) for each run block."""
     lines = text.splitlines()
@@ -49,6 +55,8 @@ def extract_run_blocks(text: str) -> "list[tuple[int, str]]":
             stripped = stripped[2:].lstrip()
         indent = len(line) - len(stripped)
         if not stripped.startswith("run:"):
+            if _OTHER_RUN_KEY.search(re.split(r"(?:^|\s)#", stripped, maxsplit=1)[0]):
+                raise ValueError(f"line {i + 1}: unsupported run key {stripped!r}")
             i += 1
             continue
         rest = stripped[len("run:"):].strip()
@@ -85,10 +93,11 @@ def extract_run_blocks(text: str) -> "list[tuple[int, str]]":
             blocks.append((lineno, "\n".join(body) + "\n"))
         elif rest.startswith("#") or rest == "":
             raise ValueError(f"line {lineno}: empty or comment-only run: value")
-        elif rest[:1] in ("'", '"'):
-            # Quoted scalar: shellcheck would see the quote characters, not
-            # the script; fail loudly instead of linting the wrong text.
-            raise ValueError(f"line {lineno}: unsupported run: quoted scalar {rest!r}")
+        elif rest[:1] in ("'", '"', "&", "*", "!"):
+            # Quoted scalar, anchor, alias or tag: shellcheck would see the
+            # YAML syntax, not the script; fail loudly instead of linting the
+            # wrong text.
+            raise ValueError(f"line {lineno}: unsupported run: value {rest!r}")
         else:
             # Plain one-line value (a trailing comment is shell's too). A
             # following line indented past the `run:` key column (`indent`,
@@ -282,6 +291,11 @@ def _run_tests() -> None:
         "      - run: |2\n          echo hi\n",
         "      - run: 'echo hi'\n",
         "      - run: echo hi;\n          echo folded\n",
+        '      - "run": echo hi\n',
+        "      - 'run': |\n          echo hi\n",
+        "      - run : echo hi\n",
+        "      - {name: x, run: echo hi}\n",
+        "      - run: *script\n",
     ):
         try:
             extract_run_blocks("jobs:\n  j:\n    steps:\n" + bad)
@@ -289,6 +303,8 @@ def _run_tests() -> None:
             pass
         else:
             raise AssertionError(f"unsupported run form extracted silently: {bad!r}")
+    # A comment that mentions a run key is not one.
+    assert extract_run_blocks("# - {run: x}\nname: x # run: y\n") == []
     # Runner jobs require a timeout, while reusable workflow calls forbid it.
     timed = (
         "jobs:\n  a:\n    timeout-minutes: 5\n  b:\n    timeout-minutes: 5\n"

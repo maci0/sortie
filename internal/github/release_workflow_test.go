@@ -1,11 +1,16 @@
 package github
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 // TestReleaseWorkflowPublishOrdering pins the failure-path ordering in
@@ -88,5 +93,92 @@ func TestReleaseWorkflowPublishOrdering(t *testing.T) {
 		if !strings.Contains(y, want) {
 			t.Errorf("explicit asset list misses %q", want)
 		}
+	}
+}
+
+// TestReleaseWorkflowLatest runs the Publish step against a stub gh. GitHub marks a newly published
+// release as latest by default, so finishing or rerunning an older tag would move releases/latest,
+// which `update` reads, back to it.
+func TestReleaseWorkflowLatest(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the release job runs on Linux")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not on PATH")
+	}
+	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "release.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wf struct {
+		Jobs map[string]struct {
+			Steps []struct{ Name, Run string }
+		}
+	}
+	if err := yaml.Unmarshal(data, &wf); err != nil {
+		t.Fatal(err)
+	}
+	var script string
+	for _, st := range wf.Jobs["release"].Steps {
+		if st.Name == "Publish" {
+			script = st.Run
+		}
+	}
+	if script == "" {
+		t.Fatal("release workflow has no Publish script")
+	}
+	for _, tc := range []struct {
+		name, tag, isDraft, published, want string
+	}{
+		{"newest", "v0.10.0", "true", "v0.9.0\nv0.8.1", "--latest=true"},
+		{"first", "v0.1.0", "true", "", "--latest=true"},
+		{"rerun of the newest", "v0.10.0", "false", "v0.9.0", "--latest=true"},
+		{"rerun of an older tag", "v0.9.0", "false", "v0.10.0\nv0.8.1", "--latest=false"},
+		{"late older draft", "v0.9.0", "true", "v0.8.1\nv0.10.0", "--latest=false"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, bin := t.TempDir(), t.TempDir()
+			v := strings.TrimPrefix(tc.tag, "v")
+			names := []string{"checksums.txt", "LICENSE", "THIRD-PARTY-LICENSES.txt", "sortie_" + v + ".cdx.json",
+				"sortie_" + v + "_linux_amd64", "sortie_" + v + "_linux_arm64", "sortie_" + v + "_darwin_amd64", "sortie_" + v + "_darwin_arm64"}
+			if err := os.Mkdir(filepath.Join(dir, "dist"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for _, n := range names {
+				if err := os.WriteFile(filepath.Join(dir, "dist", n), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stub := `#!/bin/sh
+printf '%s\n' "$*" >>"$GH_LOG"
+case "$*" in
+  *"--json isDraft"*) echo "$GH_DRAFT" ;;
+  *"--json assets"*) printf '%s\n' "$GH_ASSETS" ;;
+  "release list "*) if [ -n "$GH_PUBLISHED" ]; then printf '%b\n' "$GH_PUBLISHED"; fi ;;
+esac
+`
+			if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(stub), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			log := filepath.Join(bin, "log")
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			c := exec.CommandContext(ctx, bash, "-e", "-c", script)
+			c.Dir = dir
+			c.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_REF_NAME="+tc.tag,
+				"GH_LOG="+log, "GH_DRAFT="+tc.isDraft, "GH_ASSETS="+strings.Join(names, "\n"), "GH_PUBLISHED="+tc.published)
+			if out, err := c.CombinedOutput(); err != nil {
+				t.Fatalf("Publish: %v\n%s", err, out)
+			}
+			calls, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(strings.TrimSpace(string(calls)), "\n")
+			if last := lines[len(lines)-1]; !strings.Contains(last, "--draft=false") || !strings.Contains(last, tc.want) {
+				t.Errorf("last gh call = %q, want it to publish with %s", last, tc.want)
+			}
+		})
 	}
 }

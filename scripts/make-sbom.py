@@ -28,8 +28,10 @@ PLATFORMS = (
     ("darwin", "arm64"),
 )
 
-# (pattern, SPDX id), checked in order; AGPL before GPL, LGPL before GPL.
+# (pattern, SPDX id), checked in order; AGPL before GPL, LGPL before GPL. MPL-2.0
+# comes first: its text names all three as secondary licenses.
 LICENSE_RULES = [
+    (r"Mozilla Public License|MPL-2\.0", "MPL-2.0"),
     (r"AGPL|Affero General Public", "AGPL-3.0-or-later"),
     (r"LGPL|Lesser General Public", "LGPL-3.0-or-later"),
     (r"GPL|General Public License", "GPL-3.0-or-later"),
@@ -38,7 +40,6 @@ LICENSE_RULES = [
     (r"Redistribution and use in source and binary forms", "BSD-2-Clause"),
     (r"ISC License|Permission to use, copy, modify", "ISC"),
     (r"MIT License|Permission is hereby granted, free of charge", "MIT"),
-    (r"Mozilla Public License|MPL-2\.0", "MPL-2.0"),
     (r"Boost Software License", "BSL-1.0"),
 ]
 

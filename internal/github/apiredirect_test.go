@@ -2,8 +2,10 @@ package github
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -51,5 +53,33 @@ func TestAPIRedirectRefusedCrossHost(t *testing.T) {
 	// Same-host hop: allowed.
 	if err := c.api(context.Background(), "GET", "/repos/o/r2", nil, &out); err != nil || !out.OK {
 		t.Errorf("api() same-host redirect err=%v ok=%v, want the final body", err, out.OK)
+	}
+}
+
+// GitHub answers a request for a renamed repo with a redirect to repeat. net/http turns a redirected
+// POST or DELETE into a GET on 301 and 302, which read as a deleted key while the key stayed.
+func TestAPIRedirectKeepsMethodAndBody(t *testing.T) {
+	for _, status := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusTemporaryRedirect} {
+		var got []string
+		c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if rest, ok := strings.CutPrefix(r.URL.Path, "/repos/o/old/"); ok {
+				http.Redirect(w, r, "/repositories/1/"+rest, status)
+				return
+			}
+			body, _ := io.ReadAll(r.Body)
+			got = append(got, strings.TrimSpace(r.Method+" "+r.URL.Path+" "+r.Header.Get("Content-Type")+" "+string(body)))
+			_, _ = w.Write([]byte(`{"id":7}`))
+		}))
+		if err := c.DeleteDeployKey(t.Context(), "o/old", 7); err != nil {
+			t.Errorf("%d: DeleteDeployKey: %v", status, err)
+		}
+		var out struct{ ID int64 }
+		if err := c.api(t.Context(), http.MethodPost, "/repos/o/old/keys", map[string]string{"title": "t"}, &out); err != nil || out.ID != 7 {
+			t.Errorf("%d: POST = %+v, %v", status, out, err)
+		}
+		want := []string{"DELETE /repositories/1/keys/7", `POST /repositories/1/keys application/json {"title":"t"}`}
+		if !slices.Equal(got, want) {
+			t.Errorf("%d: server saw %q, want %q", status, got, want)
+		}
 	}
 }

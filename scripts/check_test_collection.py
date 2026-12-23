@@ -291,9 +291,13 @@ def uncollected() -> list[str]:
     collected = _collected()
     missing: list[str] = []
     for name in sorted(declared):
-        if name in collected or name in ALLOWLIST:
+        if name in ALLOWLIST:
             continue
-        where = "; ".join(declared[name])
+        # A collected test of the same name must not hide one in a file no gate builds.
+        dead = [w for w in declared[name] if w.endswith(" admits it)")]
+        if name in collected and not dead:
+            continue
+        where = "; ".join(dead or declared[name])
         missing.append(f"{name} ({where})")
     return missing
 

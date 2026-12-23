@@ -69,7 +69,23 @@ def test_gated_architecture() -> None:
     assert not _guard._eval_expr("linux && !amd64", "linux")
 
 
+def test_collected_name_does_not_hide_an_ungated_file() -> None:
+    # Same package and test name, one file behind a tag no gate sets.
+    saved = _guard._test_decls, _guard._collected
+    pkg = "github.com/maci0/sortie/internal/cli"
+    _guard._test_decls = lambda: [
+        ("a_test.go", pkg, [], ["TestX", "TestY"]),
+        ("b_test.go", pkg, ["//go:build integration"], ["TestX"]),
+    ]
+    _guard._collected = lambda: {_guard._qualified(pkg, n) for n in ("TestX", "TestY")}
+    try:
+        assert _guard.uncollected() == [f"{_guard._qualified(pkg, 'TestX')} (b_test.go (no gated GOOS admits it))"]
+    finally:
+        _guard._test_decls, _guard._collected = saved
+
+
 if __name__ == "__main__":
+    test_collected_name_does_not_hide_an_ungated_file()
     test_gated_architecture()
     test_qualified_distinguishes_same_name_in_two_packages()
     test_qualified_matches_nm_dash_mangling()

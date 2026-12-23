@@ -58,7 +58,9 @@ const (
 )
 
 // TokenCtx reads GH_TOKEN or GITHUB_TOKEN, else asks the gh CLI (its token
-// lives in the system keyring, out of API reach). Bounded by ctx.
+// lives in the system keyring, out of API reach) for its github.com login:
+// gh's default host can be an Enterprise server, whose token must not reach
+// api.github.com. Bounded by ctx.
 func TokenCtx(ctx context.Context) (string, error) {
 	for _, k := range []string{"GH_TOKEN", "GITHUB_TOKEN"} {
 		if v := textbound.TrimEnvToken(os.Getenv(k)); v != "" {
@@ -69,7 +71,7 @@ func TokenCtx(ctx context.Context) (string, error) {
 	defer cancel()
 	var outBuf bytes.Buffer
 	tokenW := textbound.NewBoundedWriter(&outBuf, 64<<10)
-	tc := execctx.Command(ctx, "gh", "auth", "token")
+	tc := execctx.Command(ctx, "gh", "auth", "token", "--hostname", "github.com")
 	tc.Stdout = tokenW
 	err := tc.Run()
 	out := outBuf.Bytes()
@@ -189,6 +191,8 @@ type statusError struct {
 	Code   int
 	Status string // e.g. "404 Not Found"
 	Body   string // trimmed response body, already capped by the caller
+	// Retryable marks a status a later call may not get: transient, or a rate-limit 403.
+	Retryable bool
 	// Err records the body read/drain failure that cut the snippet short.
 	Err error
 }
@@ -246,8 +250,9 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 		defer resp.Body.Close()
 		if resp.StatusCode/100 != 2 {
 			body, rerr := textbound.StatusSnippet(resp.Body)
-			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: body, Err: rerr}
-			if transient(resp.StatusCode) || rateLimited(resp) {
+			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: body, Err: rerr,
+				Retryable: transient(resp.StatusCode) || rateLimited(resp)}
+			if err.Retryable {
 				// Honor the server's Retry-After (429 rate limits, 503).
 				return retry.After(err, retry.ParseRetryAfter(resp.Header, c.nowTime()))
 			}
@@ -291,14 +296,34 @@ func downloadStatusError(resp *http.Response, url string) error {
 
 // apiClient copies c.http and confines redirects to the initial host and scheme,
 // protecting the GitHub token from off-host redirects and HTTPS downgrades.
-// A refused hop sets *blocked and ends retries.
+// A refused hop sets *blocked and ends retries. GitHub redirects a renamed
+// repo's requests and wants the same request again, but net/http turns a POST
+// or DELETE into a GET on 301 and 302, which would read as done.
 func (c *Client) apiClient(blocked *atomic.Bool) *http.Client {
 	base := c.http
 	if base == nil {
 		base = defaultHTTPClient
 	}
 	hc := *base
-	hc.CheckRedirect = httpguard.SameHost("API", blocked)
+	guard := httpguard.SameHost("API", blocked)
+	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if err := guard(req, via); err != nil {
+			return err
+		}
+		first := via[0]
+		if req.Method == first.Method || req.Response.StatusCode == http.StatusSeeOther {
+			return nil
+		}
+		body, err := first.GetBody()
+		if err != nil {
+			return err
+		}
+		req.Method, req.Body, req.GetBody, req.ContentLength = first.Method, body, first.GetBody, first.ContentLength
+		if ct := first.Header.Get("Content-Type"); ct != "" {
+			req.Header.Set("Content-Type", ct)
+		}
+		return nil
+	}
 	return &hc
 }
 
@@ -1017,14 +1042,14 @@ func (c *Client) DeleteSortieRef(ctx context.Context, repo, name string) error {
 	return err
 }
 
-// refErr maps a 404 (no ref yet) to nil and marks other non-retryable statuses permanent; api
-// already retried transient ones.
+// refErr maps a 404 (no ref yet) to nil and marks other non-retryable statuses permanent. A
+// retryable one is not: api may have run out of ctx, not attempts, and the caller polls again.
 func refErr(err error) error {
 	se, ok := errors.AsType[*statusError](err)
 	switch {
 	case ok && se.Code == http.StatusNotFound:
 		return nil
-	case ok && !transient(se.Code):
+	case ok && !se.Retryable:
 		return retry.Permanent(err)
 	}
 	return err

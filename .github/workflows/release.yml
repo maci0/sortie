@@ -116,7 +116,13 @@ jobs:
             echo "got:" >&2; echo "$got" >&2
             exit 1
           fi
-          gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file dist-notes.md --draft=false
+          # GitHub marks a newly published release as latest by default, and `update` reads that
+          # mark: finishing or rerunning an older tag must not take it from a newer release.
+          published=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName')
+          newest=$(printf '%s\n' "$published" "$GITHUB_REF_NAME" | sed -n 's/^v\([0-9.]*\)$/\1/p' | LC_ALL=C sort -t . -k1,1n -k2,2n -k3,3n | tail -n 1)
+          latest=true
+          if [ "$newest" != "$v" ]; then latest=false; fi
+          gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file dist-notes.md --draft=false --latest="$latest"
   # SLSA provenance for every shipped asset. The generator verifies its own ref
   # at runtime and fails on a SHA pin: the one exception to full-SHA action pins
   # (v2.1.0 = f7dd8c54c2067bafc12ca7a55595d5ee9b75204a).

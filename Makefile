@@ -126,7 +126,7 @@ endif
 endif
 endif
 # `make release` without VERSION fails at parse time, not after check+race.
-ifeq ($(MAKECMDGOALS),release)
+ifneq ($(filter release,$(MAKECMDGOALS)),)
 ifeq ($(VERSION),dev)
 $(error make release: VERSION is required (e.g. make release VERSION=0.1.0); the default 'dev' would silently name every asset sortie_dev_* and stamp the binary dev — CI passes the tag-stripped version)
 endif
