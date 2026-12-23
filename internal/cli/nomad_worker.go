@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/retry"
@@ -20,9 +23,21 @@ type nomadUnavailable struct{ error }
 
 func (e nomadUnavailable) Unwrap() error { return e.error }
 
-func (a *App) waitNomadWorker(ctx context.Context, v *vm.VM, s *session.Session) error {
+// waitNomadWorker waits until the worker's node is ready. A lost connection says nothing about the
+// worker, so it dials again, and then adds the profile log to an error: the caller's v is closed.
+func (a *App) waitNomadWorker(ctx context.Context, v *vm.VM, s *session.Session) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, 7*time.Minute)
 	defer cancel()
+	redialed := false
+	defer func() {
+		if !redialed {
+			return
+		}
+		if err != nil {
+			err = launchLog(v, s, err)
+		}
+		v.Close()
+	}()
 	sleep := a.Sleep
 	if sleep == nil {
 		sleep = retry.Sleep
@@ -46,7 +61,20 @@ func (a *App) waitNomadWorker(ctx context.Context, v *vm.VM, s *session.Session)
 			if ctx.Err() != nil {
 				return nomadRegistrationError(s, err)
 			}
-			return fmt.Errorf("check Nomad worker registration over SSH: %w", err)
+			if _, exited := errors.AsType[*ssh.ExitError](err); exited {
+				return fmt.Errorf("check Nomad worker registration over SSH: %w", err)
+			}
+			v.Close()
+			// Only ctx bounds the attempts. A refused login or host key still ends them at once.
+			again, err := vm.DialAttempts(ctx, connOf(s), math.MaxInt)
+			if err != nil {
+				return fmt.Errorf("lost the connection to the machine before the Nomad worker registered: %w", err)
+			}
+			v, redialed = again, true
+			if err := sleep(ctx, 2*time.Second); err != nil {
+				return nomadRegistrationError(s, err)
+			}
+			continue
 		}
 		if code, exited := strings.CutPrefix(out, "exited "); exited {
 			return fmt.Errorf("Nomad worker exited before registration (status %s)", code)
