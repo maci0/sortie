@@ -906,6 +906,9 @@ func (st Store) List() ([]*Session, error) {
 			if errors.As(err, new(NotFoundError)) {
 				continue // removed by another sortie process since ReadDir
 			}
+			if !ValidID(id) { // Load's refusal does not repeat an ID it cannot trust
+				err = fmt.Errorf("%s: %w", textbound.DisplayPath(st.path(id)), err)
+			}
 			corrupt = append(corrupt, corruptError{err})
 			continue
 		}
