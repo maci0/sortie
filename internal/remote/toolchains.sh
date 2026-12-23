@@ -65,17 +65,25 @@ install_uv() {
   return "$rc"
 }
 
-# bun from its GitHub release, checked against the release's SHASUMS256.txt.
+# bun from its GitHub release, checked against the release's SHASUMS256.txt. A .bun-version can name a release
+# line (1.2): its newest release is installed unless a bun of that line is present. latest is no pin.
 install_bun() {
-  local tmp sha v current base=https://github.com/oven-sh/bun/releases
-  if [ -f .bun-version ]; then
-    v=$(<.bun-version) || return 1
-    [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "invalid .bun-version" >&2; return 1; }
-    if command -v bun >/dev/null && current=$(bun --version) && [ "$current" = "$v" ]; then return 0; fi
-    base="$base/download/bun-v$v"
-  else
-    command -v bun >/dev/null && return 0
+  local tmp sha v='' want current='' base=https://github.com/oven-sh/bun/releases
+  if [ -f .bun-version ]; then v=$(pin .bun-version); fi
+  want=$v
+  if command -v bun >/dev/null; then current=$(bun --version); fi
+  if [ -z "$v" ] || [ "$v" = latest ]; then
+    [ -z "$current" ] || return 0
     base="$base/latest/download"
+  else
+    case $current. in "$v".*) return 0 ;; *) ;; esac
+    if [[ $v =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+      # The tag list Git reads: GitHub's API limits requests per address, which cloud VMs share.
+      v=$(fetch "https://github.com/oven-sh/bun.git/info/refs?service=git-upload-pack" |
+        sed -n "s|.*refs/tags/bun-v\(${v//./\\.}\.[0-9.]*\)\$|\1|p" | sort -V | tail -n 1) || return 1
+    fi
+    [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo ".bun-version: want a Bun version (1.2 or 1.2.23), got: $want" >&2; return 1; }
+    base="$base/download/bun-v$v"
   fi
   tmp=$(mktemp -d) || return 1
   fetch -o "$tmp/bun.zip" "$base/bun-linux-x64.zip" &&

@@ -19,7 +19,7 @@ func toolchainsEnv(t *testing.T, repo, stubs map[string]string) (home, dir, path
 	if err := os.Mkdir(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, tool := range []string{"bash", "sed", "head", "cut", "awk", "grep", "jq", "sha256sum", "mktemp", "tar", "rm", "ln", "mkdir", "uname", "cat", "install", "env", "git", "chmod", "gzip", "cp"} {
+	for _, tool := range []string{"bash", "sed", "head", "cut", "awk", "grep", "jq", "sha256sum", "mktemp", "tar", "rm", "ln", "mkdir", "uname", "cat", "install", "env", "git", "chmod", "gzip", "cp", "sort", "tail"} {
 		p, err := exec.LookPath(tool)
 		if err != nil {
 			t.Skipf("%s not installed", tool)
@@ -192,6 +192,52 @@ func TestBunPin(t *testing.T) {
 		out, err := runToolchains(t, home, dir, path)
 		if (err == nil) != (pin == "1.4.5") || strings.Contains(out, "install --frozen-lockfile") != (pin == "1.4.5") || strings.Contains(out, "/download/bun-v1.4.6/") != (pin == "1.4.6") {
 			t.Fatalf("%s: %v %s", pin, err, out)
+		}
+	}
+}
+
+// setup-bun also takes a leading v, a release line and latest. Refusing those failed every Build too.
+func TestToolchainsBunReleaseLine(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("toolchains.sh runs only on Linux x86_64")
+	}
+	t.Parallel()
+	const curl = `#!/bin/bash
+for url; do :; done
+case $url in
+  */info/refs*) printf '003f%s refs/%s\n' 1 heads/bun-v1.2.99 2 tags/bun-v1.2.9 3 tags/bun-v1.2.23 4 'tags/bun-v1.2.23^{}' 5 tags/bun-v1.2.30-canary 6 tags/bun-v1.5.0 7 tags/bun-v11.2.0 ;;
+  *) echo "$url" >> "$HOME/downloads"; exit 1 ;;
+esac
+`
+	for _, tc := range []struct{ pin, bun, want string }{
+		{"v1.4.5\r", "1.4.5", ""},
+		{"v1.4.6", "1.4.5", "download/bun-v1.4.6"},
+		{"1.4", "1.4.5", ""},
+		{"1.2 # for CI", "1.4.5", "download/bun-v1.2.23"},
+		{"1.x", "", "download/bun-v1.5.0"},
+		{"latest", "1.4.5", ""},
+		{"latest", "", "latest/download"},
+		{"9", "1.4.5", "none"},
+		{"1.4.5/../x", "1.4.5", "none"},
+		{">=1.2", "1.4.5", "none"},
+	} {
+		stubs := map[string]string{"curl": curl}
+		if tc.bun != "" {
+			stubs["bun"] = "#!/bin/sh\n[ \"$1\" != --version ] || echo " + tc.bun + "\n"
+		}
+		home, dir, path := toolchainsEnv(t, map[string]string{".bun-version": tc.pin + "\n"}, stubs)
+		out, err := runToolchains(t, home, dir, path)
+		got, _ := os.ReadFile(filepath.Join(home, "downloads"))
+		first, _, _ := strings.Cut(string(got), "\n")
+		want := ""
+		if tc.want != "" && tc.want != "none" {
+			want = "https://github.com/oven-sh/bun/releases/" + tc.want + "/bun-linux-x64.zip"
+		}
+		if first != want || (err == nil) != (tc.want == "") {
+			t.Errorf("pin %q, bun %q: fetched %q, %v, want %q\n%s", tc.pin, tc.bun, first, err, want, out)
+		}
+		if tc.want == "none" && !strings.Contains(out, "got: "+tc.pin) {
+			t.Errorf("pin %q is not named in the refusal:\n%s", tc.pin, out)
 		}
 	}
 }
