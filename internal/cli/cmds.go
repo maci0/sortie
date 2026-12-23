@@ -513,7 +513,7 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 			if err != nil {
 				return fmt.Errorf("bad exit status from the machine")
 			}
-			fmt.Fprintf(a.Err, "==> profile in session %s exited with %d\n", s.ID, code)
+			a.writeErrLocked(fmt.Sprintf("==> profile in session %s exited with %d\n", s.ID, code)) // port forwards also write
 			if code < 0 || code > 255 {
 				// A shell exit status is 0..255. Anything else is corrupt, and os.Exit
 				// could truncate it to success (256 -> 0).
