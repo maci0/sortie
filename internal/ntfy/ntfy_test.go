@@ -25,7 +25,7 @@ func TestWaitAddress(t *testing.T) {
 			return
 		}
 		if polls.Add(1) == 1 {
-			w.WriteHeader(http.StatusTooManyRequests) // retried, like ntfy.sh rate limiting
+			w.WriteHeader(http.StatusBadGateway) // retried
 			return
 		}
 		fmt.Fprintln(w, `{"event":"open"}`)

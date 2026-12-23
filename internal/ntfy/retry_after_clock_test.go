@@ -23,7 +23,7 @@ func TestWaitAddressRetryAfterDateUsesInjectedClock(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if n.Add(1) == 1 {
 			w.Header().Set("Retry-After", hint)
-			w.WriteHeader(http.StatusTooManyRequests)
+			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
 		fmt.Fprintf(w, "{\"message\":\"tailcat=%s\"}", addr)

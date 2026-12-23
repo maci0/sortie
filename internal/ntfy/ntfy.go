@@ -120,6 +120,9 @@ type Client struct {
 	// PollMax, above the interval, slows a long wait: each pause is then a tenth of the time
 	// already waited, up to PollMax. Zero keeps a fixed interval.
 	PollMax time.Duration
+	// Wake ends the pause between two polls when it receives, for a source that learns of the address by
+	// itself. Nil waits out each pause.
+	Wake <-chan struct{}
 	// Sleep waits between polls; nil uses a real timer. A simulator sets it
 	// to advance virtual time; like the real timer, it returns ctx.Err()
 	// when ctx ends.
@@ -161,12 +164,25 @@ func (c *Client) nowTime() time.Time {
 	return time.Now()
 }
 
-// sleep waits d through Sleep, or a real timer when unset.
+// sleep waits d, or until Wake, through Sleep, or a real timer when unset.
 func (c *Client) sleep(ctx context.Context, d time.Duration) error {
-	if c.Sleep != nil {
-		return c.Sleep(ctx, d)
+	wait := c.Sleep
+	if wait == nil {
+		wait = retry.Sleep
 	}
-	return retry.Sleep(ctx, d)
+	if c.Wake == nil {
+		return wait(ctx, d)
+	}
+	pause, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- wait(pause, d) }()
+	select {
+	case <-c.Wake:
+		return ctx.Err()
+	case err := <-done:
+		return err
+	}
 }
 
 // WaitAddress polls topic until a message carries "tailcat=<address>", the timeout passes, or alive
@@ -251,6 +267,10 @@ func (c *Client) WaitWith(ctx context.Context, poll func(context.Context) (strin
 			var se *pollStatusError
 			if errors.As(err, &se) {
 				wait = max(wait, min(se.RetryAfter, maxRetryAfter))
+				if se.Code == http.StatusTooManyRequests {
+					// Each refused poll counts toward a ban of the IP address, which blocks every launch.
+					wait = max(wait, maxRetryAfter)
+				}
 			}
 			if timeout > 0 && wait > timeout {
 				wait = timeout
