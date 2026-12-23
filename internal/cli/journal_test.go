@@ -323,3 +323,19 @@ func TestRejectedLaunchReleasesReservation(t *testing.T) {
 		t.Fatalf("reservation left behind: %v", err)
 	}
 }
+
+// Nothing exists before the request, so a backend that cannot release must not keep the session.
+func TestRollbackBeforeRequestSkipsRelease(t *testing.T) {
+	a := &App{Store: session.Store{Dir: t.TempDir()}, Out: io.Discard, Err: io.Discard}
+	refused := errors.New("agy not found")
+	l := &launch{backend: journalProvisionBackend{Backend: failingBackend{}, provision: func(*session.Session) error {
+		return &backend.ProvisionNotStarted{Err: refused}
+	}}, flags: runFlags{backend: "agy", profile: "bench"}}
+	s, err := a.start(t.Context(), l)
+	if !errors.Is(err, refused) || s == nil || a.Store.Exists(s.ID) {
+		t.Fatalf("start = %v, %v, want the session gone", s, err)
+	}
+	if err := a.reserveBudget(t.Context(), s); err != nil {
+		t.Fatalf("reservation left behind: %v", err)
+	}
+}

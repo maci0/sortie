@@ -667,7 +667,7 @@ func checkHostname(ctx context.Context, addr string) error {
 }
 
 // rollback undoes a failed launch on a fresh context, so it also runs after Ctrl-C.
-func (a *App) rollback(s *session.Session, l *launch) error {
+func (a *App) rollback(op *operationJournal, s *session.Session, l *launch) error {
 	a.step("launch failed; cleaning up session %s", s.ID)
 	ctx, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
 	defer cancel()
@@ -686,7 +686,11 @@ func (a *App) rollback(s *session.Session, l *launch) error {
 		}
 		stop()
 	}
-	if err := l.backend.Release(ctx, s); err != nil {
+	var release error
+	if op.phase != opClaimed { // before the request no machine exists, and Release can fail without its backend's tools
+		release = l.backend.Release(ctx, s)
+	}
+	if err := release; err != nil {
 		errs = append(errs, fmt.Errorf("release %s resource %s: %w", s.Backend, s.Agent, err))
 	} else if err := a.closeBudget(ctx, s); err != nil {
 		errs = append(errs, err)

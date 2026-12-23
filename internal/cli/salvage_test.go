@@ -223,7 +223,7 @@ func TestRollbackReleasesSilentMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	spy := &releaseSpy{}
-	if err := f.app.rollback(f.s, &launch{backend: spy}); err == nil {
+	if err := f.app.rollback(&operationJournal{phase: opSetup}, f.s, &launch{backend: spy}); err == nil {
 		t.Error("the failed wipe was not reported")
 	}
 	if !spy.called || spy.err != nil {
