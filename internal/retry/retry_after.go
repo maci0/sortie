@@ -1,6 +1,7 @@
 package retry
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -75,6 +76,12 @@ func After(err error, d time.Duration) error {
 		return err
 	}
 	return afterError{err: err, delay: d}
+}
+
+// Delay returns the wait After recorded in err, 0 without one.
+func Delay(err error) time.Duration {
+	ae, _ := errors.AsType[afterError](err)
+	return ae.delay
 }
 
 type afterError struct {

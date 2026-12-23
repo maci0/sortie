@@ -6,7 +6,7 @@
 sortie run --backend=grok -d shell
 ```
 
-This channel is the default. Before the launch, Sortie opens a [tailcat](https://github.com/tailscale/tailcat) listener with a new random key and puts the listener's address in the prompt. The VM starts its SSH server, connects to the listener with the same tailcat binary and sends `tailcat=<address>`. Sortie answers `ok` and connects over SSH. Until the answer arrives, the bootstrap tries 8 times with growing waits.
+This channel is the default. Before the launch, Sortie opens a [tailcat](https://github.com/tailscale/tailcat) listener with a new random key, checks that it answers over its relay and puts its address in the prompt. The VM starts its SSH server, connects to the listener with the same tailcat binary and sends `tailcat=<address>`. Sortie answers `ok` and connects over SSH. Until the answer arrives, the bootstrap tries 8 times with growing waits.
 
 The report crosses the same Tailscale relays (DERP) as SSH, which switches to a direct path when one exists. Sortie does not poll: the address arrives when the VM sends it.
 
