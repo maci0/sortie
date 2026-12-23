@@ -317,7 +317,7 @@ func (c agentConn) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// errHostKey marks a host key that is unknown or does not match known_hosts; never retried.
+// errHostKey marks a host key that is unknown, revoked or does not match known_hosts; never retried.
 var errHostKey = errors.New("SSH host key check failed")
 
 // pinnedHostKey verifies the server against one per-session SSH public key
@@ -396,7 +396,10 @@ func knownHosts(addr string) (ssh.HostKeyCallback, []string, error) {
 		if errors.As(err, &ke) {
 			return fmt.Errorf("%w: MISMATCH for %s in %s: %v", errHostKey, host, dispPath, err)
 		}
-		return err
+		if err != nil { // a revoked key or a bad host certificate
+			return fmt.Errorf("%w: %s in %s: %v", errHostKey, host, dispPath, err)
+		}
+		return nil
 	}, algos, nil
 }
 
@@ -591,6 +594,12 @@ func handshake(ctx context.Context, conn net.Conn, addr string, tc io.Closer, cf
 		conn.Close()
 		if tc != nil {
 			_ = tc.Close()
+		}
+		if algo, ok := errors.AsType[*ssh.AlgorithmNegotiationError](err); ok {
+			if algo.What == "host key" && len(cfg.HostKeyAlgorithms) > 0 {
+				err = fmt.Errorf("%w: %s offers no host key of a recorded type: %w", errHostKey, addr, err)
+			}
+			return nil, retry.Permanent(err) // the same offers fail again
 		}
 		// x/crypto/ssh may flatten the callback error into text, so match both ways
 		if errors.Is(err, errHostKey) || strings.Contains(err.Error(), errHostKey.Error()) {
