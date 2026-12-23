@@ -14,8 +14,18 @@ import (
 // a grandchild inheriting stdout, then blocks reading stdin, must not pin
 // the session goroutine (and Wait) after the client hangs up. Killing only
 // bash leaves the grandchild holding the channel pipes, so Wait blocks
-// until it exits on its own.
+// until it exits on its own. The subtest's cleanup is that Wait, which the
+// client's own return does not show.
 func TestHangupKillsGrandchild(t *testing.T) {
+	var hungUp time.Time
+	t.Run("hangup", func(t *testing.T) { hungUp = hangUp(t) })
+	if d := time.Since(hungUp); d > 10*time.Second {
+		t.Errorf("the server's session outlived the hangup by %v (grandchild pinning Wait)", d)
+	}
+}
+
+// hangUp disconnects from a session with a running grandchild and returns when it did.
+func hangUp(t *testing.T) time.Time {
 	clientHome := t.TempDir()
 	serverHome := t.TempDir()
 	s := Start(t, clientHome, serverHome)
@@ -53,11 +63,13 @@ func TestHangupKillsGrandchild(t *testing.T) {
 	// Give the command time to spawn the grandchild and block.
 	time.Sleep(300 * time.Millisecond)
 	// Hang up: close the whole client connection.
+	hungUp := time.Now()
 	_ = client.Close()
 
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
-		t.Fatal("session did not return after hangup (grandchild pinning Wait)")
+		t.Fatal("the client's session did not return after hangup")
 	}
+	return hungUp
 }
