@@ -403,8 +403,9 @@ func jsonValuesEqual(a, b any) bool {
 	}
 }
 
-// downloadCache is where the Build keeps the tailcat and Tailscale tarballs; the bootstrap copies
-// them from there and still checks their SHA-256, so a stale or tampered file is refetched.
+// downloadCache is where the Build keeps the tailcat and Tailscale tarballs. The bootstrap copies them
+// from there and checks their SHA-256 again. A bad copy fails it without a new download, so prefetchCmd
+// caches only a file that matches.
 const downloadCache = `"$HOME/.cache/sortie"`
 
 func tailcatURL() string {
@@ -422,8 +423,10 @@ func fetchCmd(url, dst string) string {
 
 // prefetchCmd fills downloadCache during a Build. A failure only costs the boot a download.
 func prefetchCmd() string {
-	dl := func(url string) string {
-		return `curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o ` + downloadCache + `/` + path.Base(url) + ` ` + url
+	dl := func(url, sum string) string {
+		file := path.Base(url)
+		return `curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o ` + file + `.part ` + url +
+			` && echo "` + sum + `  ` + file + `.part" | sha256sum -c - && mv -f ` + file + `.part ` + file
 	}
-	return `{ mkdir -p ` + downloadCache + ` && ` + dl(tailcatURL()) + ` && ` + dl(tailscaleURL()) + `; } || true`
+	return `( mkdir -p ` + downloadCache + ` && cd ` + downloadCache + ` && ` + dl(tailcatURL(), tailcatSHA256) + ` && ` + dl(tailscaleURL(), tailscaleSHA256) + ` ) || true`
 }
