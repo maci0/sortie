@@ -16,7 +16,7 @@ import time
 
 CLOUD = {"grok", "agy"}
 BACKENDS = CLOUD | {"ssh", "provider"}
-RENDEZVOUS = {"ntfy", "gitref", "tailnet"}
+RENDEZVOUS = {"tailcat", "ntfy", "gitref", "tailnet", "boot"}
 ID = re.compile(r"[0-9]{8}-[0-9]{6}")
 NAME = re.compile(r"[a-z][a-z0-9-]{0,47}")
 FIELDS = {"name", "backend", "rendezvous", "profile", "host", "provider",
@@ -79,7 +79,7 @@ def load_matrix(path: Path, max_cases: int) -> list[Case]:
             raise ValueError(f"case {index} needs a unique lowercase name")
         names.add(name)
         backend = string(row, "backend")
-        rv = string(row, "rendezvous", "ntfy" if backend in CLOUD else "")
+        rv = string(row, "rendezvous", "tailcat" if backend in CLOUD else "")
         profile = string(row, "profile")
         host, provider = string(row, "host"), string(row, "provider")
         provider_options = vector(row, "provider_options")
@@ -97,8 +97,8 @@ def load_matrix(path: Path, max_cases: int) -> list[Case]:
             raise ValueError(f"{name}: provider_options takes KEY=VALUE entries for provider cases")
         if (backend in CLOUD and rv not in RENDEZVOUS) or (backend not in CLOUD and rv):
             raise ValueError(f"{name}: select a rendezvous only for cloud")
-        if rv == "tailnet" and backend != "grok":
-            raise ValueError(f"{name}: tailnet requires Grok")
+        if rv in ("tailnet", "boot") and backend != "grok":
+            raise ValueError(f"{name}: {rv} requires Grok")
         if not NAME.fullmatch(profile) and ("/" not in profile or profile.startswith("-")):
             raise ValueError(f"{name}: choose a built-in profile or a local script path")
         if profile == "shell" and (not check or args or env_file):

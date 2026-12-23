@@ -451,7 +451,7 @@ func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(s
 		}
 	}
 	warning("Direct SSH known_hosts", homeFile(".ssh/known_hosts"))
-	warning("ntfy rendezvous", errors.New("launch uses ntfy.sh; reachability and VM publishing are unverified"))
+	warning("ntfy rendezvous", errors.New("--rendezvous=ntfy depends on ntfy.sh, which limits and bans busy IP addresses; reachability and VM publishing are unverified"))
 	if f.profile != "" {
 		if f.backend != "grok" {
 			_, repoErr = gitrepo.CheckCtx(ctx)

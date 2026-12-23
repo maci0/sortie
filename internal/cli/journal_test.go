@@ -263,6 +263,8 @@ type journalProvisionBackend struct {
 	provision func(*session.Session) error
 }
 
+func (journalProvisionBackend) Cloud() bool { return true }
+
 func (b journalProvisionBackend) Provision(_ context.Context, s *session.Session, _ backend.Env) error {
 	return b.provision(s)
 }

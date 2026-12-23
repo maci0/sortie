@@ -42,7 +42,7 @@ func TestCompletionFollowsCommandRules(t *testing.T) {
 		{"exec worker", "--", nil},
 		{"logs --", "--", nil},
 		{"skill", "", []string{"install"}},
-		{"help rendezvous", "", []string{"boot", "gitref", "ntfy", "tailnet"}},
+		{"help rendezvous", "", []string{"boot", "gitref", "ntfy", "tailcat", "tailnet"}},
 		{"archive save", "wo", []string{"worker"}},
 		{"archive save worker", "", nil},
 		{"archive ls", "", nil},

@@ -434,7 +434,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		}
 		s = &session.Session{
 			NomadIP: l.nomadIP, Name: l.flags.name, Labels: l.flags.labels, ID: id, Backend: l.flags.backend, Provider: l.flags.provider, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
-			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Profile: l.flags.profile, ScriptName: l.flags.profileName, Image: l.flags.image, Created: now, Rendezvous: l.flags.rendezvous,
+			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Profile: l.flags.profile, ScriptName: l.flags.profileName, Image: l.flags.image, Created: now, Rendezvous: recordedRendezvous(l.flags.rendezvous, l.backend.Cloud()),
 			SortieVersion: a.Version, GauntletVersion: l.gauntletTag, MicroagentVersion: l.mTag,
 			CachePaths: l.flags.caches,
 		}
@@ -854,7 +854,7 @@ func (a *App) soleLaunch(s *session.Session) bool {
 	return true
 }
 
-// rendezvous is the address channel s records: the provider reads it again on a resumed launch.
+// rendezvous is the address channel s records, for one launch.
 func (a *App) rendezvous(s *session.Session, gh *github.Client) backend.Rendezvous {
 	timing := ntfy.Default().WithSleep(a.Sleep).WithNow(a.Now)
 	if s.Rendezvous == backend.RendezvousGitRef {
@@ -863,8 +863,24 @@ func (a *App) rendezvous(s *session.Session, gh *github.Client) backend.Rendezvo
 	if s.Rendezvous == backend.RendezvousTailnet {
 		return backend.TailnetRendezvous{Timing: timing}
 	}
-	if s.Rendezvous == backend.RendezvousBoot {
-		return backend.BootRendezvous{Client: timing}
+	tailcat := &backend.TailcatRendezvous{Timing: timing}
+	switch s.Rendezvous {
+	case backend.RendezvousTailcat:
+		return tailcat
+	case backend.RendezvousBoot:
+		return &backend.BootRendezvous{TailcatRendezvous: tailcat}
 	}
 	return backend.NtfyRendezvous{Client: timing}
+}
+
+// recordedRendezvous is the session field for a --rendezvous value. "" stands for ntfy there, and for no
+// channel on a backend that reports its address directly.
+func recordedRendezvous(name string, cloud bool) string {
+	switch {
+	case !cloud || name == backend.RendezvousNtfy:
+		return ""
+	case name == "":
+		return backend.RendezvousTailcat
+	}
+	return name
 }

@@ -52,7 +52,7 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 	retryOnce := false
 	if s.Agent == "" && env.PrepareGrok != nil {
 		sole := env.PrepareGrok()
-		boot, isBoot := env.Rendezvous.(BootRendezvous)
+		boot, isBoot := env.Rendezvous.(*BootRendezvous)
 		var bootCommand bootCommandFunc
 		if isBoot {
 			bootCommand = func(seed string, date time.Time) (string, error) {
@@ -73,16 +73,10 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 		retryOnce = err == nil && sole
 		if isBoot && seed != "" && s.Topic == "" {
 			topic := bootTopicFor(seed, agentID)
-			if err := boot.Post(ctx, topic, bootWanted); err != nil {
+			if boot.gate, err = bootGateAddr(topic); err != nil {
 				env.warn("could not announce the launch, so SSH may wait for the agent", err)
 			}
-			// Kept after a failed post too: ntfy may have accepted it, and the agent can use any topic.
 			s.Topic = topic
-			if env.Persist != nil {
-				if err := env.Persist(s); err != nil {
-					return &ProvisionNotStarted{Err: fmt.Errorf("record topic: %w", err)}
-				}
-			}
 		}
 	}
 	err := provisionCloudBoot(ctx, g, s, env, grokWaitS, func(ctx context.Context, s *session.Session, prompt string) (string, error) {

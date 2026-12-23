@@ -81,7 +81,7 @@ class MatrixTest(unittest.TestCase):
         limits = ("--max-cases", "5", "--case-seconds", "30", "--cleanup-seconds", "20")
         result = self.run_runner(*limits)
         self.assertEqual(result.returncode, 0, result.stderr)
-        for text in ("direct", "tailnet", "gitref", "ntfy", "provider"):
+        for text in ("direct", "tailnet", "gitref", "tailcat", "provider"):
             self.assertIn(text, result.stdout)
         for rejected in (("--execute",), ("--total-seconds", "249", "--execute")):
             result = self.run_runner(*limits, *rejected)

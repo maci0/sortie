@@ -117,7 +117,7 @@ func TestComposeFollowHint(t *testing.T) {
 func TestHelpTopicNeedsName(t *testing.T) {
 	a, out, _ := emptyApp(t)
 	for topic, names := range map[string]string{
-		"backend": "agy, grok, provider, ssh", "rendezvous": "ntfy, gitref, tailnet, boot", "profile": strings.Join(launchProfiles(), ", "),
+		"backend": "agy, grok, provider, ssh", "rendezvous": "tailcat, ntfy, gitref, tailnet, boot", "profile": strings.Join(launchProfiles(), ", "),
 	} {
 		wantUsage(t, a, "help "+topic, "help "+topic+" needs a NAME: "+names)
 		for name := range strings.SplitSeq(names, ", ") {

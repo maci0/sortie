@@ -141,7 +141,7 @@ var schemaCommands = []schemaCommand{
 			{Name: "--tty", Short: "-t", Type: "boolean", Description: "accepted for docker run compatibility; a foreground run attaches a terminal"},
 			{Name: "--keep", Type: "boolean", Description: "keep a cloud VM alive after the profile exits"},
 			{Name: "--message", Type: "string", Description: "extra instructions for a cloud agent (no secrets)"},
-			{Name: "--rendezvous", Type: "string", Enum: []string{"ntfy", "gitref", "tailnet", "boot"}, Default: "ntfy", Description: "how a cloud VM reports its address (gitref needs a private repo; tailnet needs Grok, TS_AUTHKEY on the VM and this host on the tailnet; boot needs Grok and starts SSH from its environment)"},
+			{Name: "--rendezvous", Type: "string", Enum: []string{"tailcat", "ntfy", "gitref", "tailnet", "boot"}, Default: "tailcat", Description: "how a cloud VM reports its address (tailcat goes straight to this host; ntfy depends on ntfy.sh, which limits and bans busy IP addresses; gitref needs a private repo; tailnet needs Grok, TS_AUTHKEY on the VM and this host on the tailnet; boot needs Grok and starts SSH from its environment)"},
 			{Name: "PROFILE", Type: "string", Required: true, Description: "after the flags: a launch profile (" + strings.Join(launchProfiles(), ", ") + "), or a path containing / to your own #! script"},
 			{Name: "ARGS", Type: "string[]", Description: "after PROFILE, verbatim: arguments for the profile"},
 		},

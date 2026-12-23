@@ -242,11 +242,12 @@ These limits end at readiness and do not limit the workload or attached session.
   --message=TEXT       extra instructions for a cloud agent, carried out after it installs the
                        repository's dependencies and before the profile starts (no secrets: the
                        provider receives it in the agent's prompt)
-  --rendezvous=NAME    how a cloud VM reports its address: ntfy (default),
-                       gitref (a hidden ref in the private repo), tailnet (Grok only,
-                       requires TS_AUTHKEY on the VM and MagicDNS on the launcher) or boot
-                       (Grok only, the repository's Grok environment starts SSH before the
-                       agent acts); see docs/rendezvous
+  --rendezvous=NAME    how a cloud VM reports its address: tailcat (default, straight to
+                       this machine), ntfy (a topic on ntfy.sh, which limits and bans busy
+                       IP addresses), gitref (a hidden ref in the private repo), tailnet
+                       (Grok only, requires TS_AUTHKEY on the VM and MagicDNS on the
+                       launcher) or boot (Grok only, as tailcat, and the repository's Grok
+                       environment starts SSH before the agent acts); see docs/rendezvous
   -h, --help           show this help
 
 Examples:
@@ -1132,7 +1133,7 @@ type runFlags struct {
 	provider                   string              // external provider name for --backend=provider
 	providerOpts               map[string][]string // parsed --provider-opt KEY=VALUE pairs
 	message                    string              // extra instructions for a cloud agent's prompt
-	rendezvous                 string              // gitref, tailnet or "" for ntfy
+	rendezvous                 string              // as given; "" is tailcat
 	detach, keep, help         bool
 	profile                    string // session.Profile: "" is gauntlet
 	profileLock                string
@@ -1408,12 +1409,10 @@ func parseRunOptions(args []string) (runFlags, error) {
 			var v string
 			if v, err = value(); err == nil {
 				switch v {
-				case backend.RendezvousNtfy:
-					f.rendezvous = ""
-				case backend.RendezvousGitRef, backend.RendezvousTailnet, backend.RendezvousBoot:
+				case backend.RendezvousTailcat, backend.RendezvousNtfy, backend.RendezvousGitRef, backend.RendezvousTailnet, backend.RendezvousBoot:
 					f.rendezvous = v
 				default:
-					err = usageErrf("--rendezvous expects ntfy, gitref, tailnet or boot")
+					err = usageErrf("--rendezvous expects tailcat, ntfy, gitref, tailnet or boot")
 				}
 			}
 		case "detach":
@@ -1548,7 +1547,7 @@ func parseRunOptions(args []string) (runFlags, error) {
 		return f, usageErrf("--rendezvous is for cloud backends; the %s backend reports its address directly", f.backend)
 	}
 	if (f.rendezvous == backend.RendezvousTailnet || f.rendezvous == backend.RendezvousBoot) && f.backend == "agy" {
-		return f, usageErrf("--rendezvous=%s requires Grok; use ntfy or gitref with agy", f.rendezvous)
+		return f, usageErrf("--rendezvous=%s requires Grok; use tailcat, ntfy or gitref with agy", f.rendezvous)
 	}
 	return f, f.loadSetup(setup)
 }

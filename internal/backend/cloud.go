@@ -33,7 +33,7 @@ const (
 	MaxMessage = 4000
 )
 
-// AddressTimeout bounds boot, tailcat start and the address report (with its ntfy retries).
+// AddressTimeout bounds boot, tailcat start and the address report (with its retries).
 // A var so tests can shrink it (like vm.DialRetry).
 var AddressTimeout = 30 * time.Minute
 
@@ -116,8 +116,8 @@ func ValidateMessage(msg string) error {
 // from the account's others by it.
 const promptMark = "using sortie (https://github.com/maci0/sortie)"
 
-// cloudPrompt asks the agent to start a key-only tailcat SSH server, post its address to the ntfy topic
-// (retrying: providers share egress IPs that ntfy rate-limits), and hold its turn until released. It says
+// cloudPrompt asks the agent to start a key-only tailcat SSH server, report its address through rv
+// (retrying: with ntfy, providers share egress IPs that it rate-limits), and hold its turn until released. It says
 // plainly who wants the access and why: an unexplained "set up access, no commentary" prompt was refused
 // on agy as exposing the VM. It is plain shell text: a base64-encoded command made Grok fail the run
 // within seconds.
@@ -128,7 +128,7 @@ const promptMark = "using sortie (https://github.com/maci0/sortie)"
 // absent; the server starts only when no address is logged, so a rerun over
 // a live server reuses the logged address instead of truncating tc.log with
 // a bind failure and posting an empty one. A `posted` marker records the
-// address a successful curl delivered, so the post happens once per dir.
+// address a successful report delivered, so the post happens once per dir.
 // A rerun whose server died first stops the dead supervisor's process group
 // (so an orphaned tailcat cannot hold the key), then takes a fresh dir and
 // removes the stale one, else each rerun leaks a tailcat tree. The removal
@@ -295,6 +295,15 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 	if s.Agent != "" && s.Addr != "" {
 		return nil
 	}
+	if rv, ok := env.Rendezvous.(opener); ok {
+		if s.Agent != "" {
+			return fmt.Errorf("agent %s reports its address to a launch that has ended; remove the session and launch again", s.Agent)
+		}
+		if err := rv.open(ctx); err != nil {
+			return &ProvisionNotStarted{Err: err}
+		}
+		defer rv.close()
+	}
 	// Agent recorded, no address yet: the agent posts only to the topic in
 	// its launch prompt, so reuse the persisted topic and resume the wait; a
 	// fresh one would wait forever. The topic is persisted before launch, so
@@ -311,10 +320,10 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			return err
 		}
 		s.Topic = topic
-		if env.Persist != nil {
-			if err := env.Persist(s); err != nil {
-				return fmt.Errorf("record topic: %w", err)
-			}
+	}
+	if s.Agent == "" && env.Persist != nil {
+		if err := env.Persist(s); err != nil {
+			return fmt.Errorf("record topic: %w", err)
 		}
 	}
 	if s.Agent == "" {

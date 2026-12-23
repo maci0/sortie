@@ -19,8 +19,10 @@ import (
 	"github.com/maci0/sortie/internal/retry"
 )
 
-// Rendezvous names, as recorded in session.Rendezvous ("" is RendezvousNtfy).
+// Rendezvous names, as recorded in session.Rendezvous ("" is RendezvousNtfy, the default before
+// RendezvousTailcat).
 const (
+	RendezvousTailcat = "tailcat" // the default
 	RendezvousNtfy    = "ntfy"
 	RendezvousGitRef  = "gitref"
 	RendezvousTailnet = "tailnet"

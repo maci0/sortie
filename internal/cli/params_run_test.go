@@ -254,7 +254,7 @@ func TestRunOptionErrorsNameTheOption(t *testing.T) {
 		"--download hunter2 k0s":            "--download expects REMOTE:LOCAL",
 		"-p hunter2 k0s":                    "--publish expects LOCAL:REMOTE ports in 1-65535",
 		"-p 80:81 -p 080:82 k0s":            "--publish names the same local port twice",
-		"--rendezvous hunter2 k0s":          "--rendezvous expects ntfy, gitref, tailnet or boot",
+		"--rendezvous hunter2 k0s":          "--rendezvous expects tailcat, ntfy, gitref, tailnet or boot",
 		"--pull hunter2 --image alpine k0s": "--pull expects always, missing or never",
 		"--restart hunter2 -d k0s":          "--restart expects no or on-failure",
 

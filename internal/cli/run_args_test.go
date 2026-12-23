@@ -2,10 +2,12 @@ package cli
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/session"
 )
@@ -131,6 +133,33 @@ func TestUpRemoved(t *testing.T) {
 	}
 }
 
+// A launch waits on the channel its session records. Records written before tailcat have none for ntfy.
+func TestRecordedRendezvous(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		flag     string
+		cloud    bool
+		recorded string
+		want     backend.Rendezvous
+	}{
+		{"", true, "tailcat", &backend.TailcatRendezvous{}},
+		{"tailcat", true, "tailcat", &backend.TailcatRendezvous{}},
+		{"boot", true, "boot", &backend.BootRendezvous{}},
+		{"ntfy", true, "", backend.NtfyRendezvous{}},
+		{"gitref", true, "gitref", backend.GitRefRendezvous{}},
+		{"tailnet", true, "tailnet", backend.TailnetRendezvous{}},
+		{"", false, "", backend.NtfyRendezvous{}},
+	} {
+		got := recordedRendezvous(tc.flag, tc.cloud)
+		if got != tc.recorded {
+			t.Errorf("--rendezvous=%s, cloud %v: recorded %q, want %q", tc.flag, tc.cloud, got, tc.recorded)
+		}
+		if rv := (&App{}).rendezvous(&session.Session{Rendezvous: got}, nil); reflect.TypeOf(rv) != reflect.TypeOf(tc.want) {
+			t.Errorf("%q waits on %T, want %T", got, rv, tc.want)
+		}
+	}
+}
+
 func TestRunRendezvousFlag(t *testing.T) {
 	t.Setenv("SORTIE_BACKEND", "")
 	for _, tc := range []struct {
@@ -143,8 +172,11 @@ func TestRunRendezvousFlag(t *testing.T) {
 		{[]string{"--rendezvous=boot", "shell"}, "boot", ""},
 		{[]string{"--backend=agy", "--rendezvous=tailnet", "shell"}, "", "requires Grok"},
 		{[]string{"--backend=agy", "--rendezvous=gitref", "shell"}, "gitref", ""},
-		{[]string{"--rendezvous", "ntfy", "shell"}, "", ""},
-		{[]string{"--rendezvous=carrier-pigeon", "shell"}, "", "--rendezvous expects ntfy, gitref, tailnet or boot"},
+		{[]string{"shell"}, "", ""},
+		{[]string{"--rendezvous", "ntfy", "shell"}, "ntfy", ""},
+		{[]string{"--backend=agy", "--rendezvous=tailcat", "shell"}, "tailcat", ""},
+		{[]string{"--backend=agy", "--rendezvous=boot", "shell"}, "", "requires Grok"},
+		{[]string{"--rendezvous=carrier-pigeon", "shell"}, "", "--rendezvous expects tailcat, ntfy, gitref, tailnet or boot"},
 		{[]string{"--backend=ssh", "--host=h", "--rendezvous=gitref", "shell"}, "", "for cloud backends"},
 	} {
 		f, err := parseRunFlags(tc.args)

@@ -309,7 +309,7 @@ func topicNames(kind string) []string {
 	case "backend":
 		return backend.Names()
 	case "rendezvous":
-		return []string{backend.RendezvousNtfy, backend.RendezvousGitRef, backend.RendezvousTailnet, backend.RendezvousBoot}
+		return []string{backend.RendezvousTailcat, backend.RendezvousNtfy, backend.RendezvousGitRef, backend.RendezvousTailnet, backend.RendezvousBoot}
 	}
 	return nil
 }
@@ -347,7 +347,7 @@ func (a *App) topicHelp(kind, name string) error {
 		opts := map[string]string{"ssh": " --host=user@server", "provider": " --provider=NAME"}[name]
 		fmt.Fprintf(a.Out, "Usage: sortie run --backend=%s%s PROFILE [ARGS...]\nCheck with sortie doctor --backend=%s%s\nSee docs/backend/%s.md\n", name, opts, name, opts, name)
 	case "rendezvous":
-		desc := map[string]string{"ntfy": "post the address to a temporary topic", "gitref": "use a hidden ref in the private repository", "tailnet": "use a Grok TS_AUTHKEY secret and MagicDNS", "boot": "start SSH from the Grok environment and post to a temporary topic"}[name]
+		desc := map[string]string{"tailcat": "report the address straight to this machine", "ntfy": "post the address to a temporary topic on ntfy.sh", "gitref": "use a hidden ref in the private repository", "tailnet": "use a Grok TS_AUTHKEY secret and MagicDNS", "boot": "start SSH from the Grok environment and report the address straight to this machine"}[name]
 		if desc == "" {
 			return usageErrf("unknown rendezvous (see sortie run --help)")
 		}
