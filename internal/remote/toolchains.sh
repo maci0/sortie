@@ -29,6 +29,50 @@ verify() {
 pin() {
   sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d; /^[A-Za-z_]*=/d; s/^v\([0-9]\)/\1/; s/\(\.x\)*$//' "$1" | head -n 1
 }
+# newest RANGE: of the X.Y.Z releases on stdin, one per line, the newest that meets RANGE as npm or uv writes it:
+# 22, 22.x, ^1.2, ~1.2.3, >=20 <23, ~=0.8.0, !=1.2.3, alternatives with ||. Prints nothing if none does or RANGE
+# is something else.
+newest() {
+  awk -v range="$1" '
+    # The first n parts of p as one number, the last of them raised by up.
+    function num(p, n, up,   i, v) {
+      for (i = 1; i <= 3; i++) v = v * 100000 + (i <= n ? p[i] : 0) + (i == n ? up : 0)
+      return v + 0
+    }
+    BEGIN {
+      alt = 1; hi[1] = 1e15
+      while (match(range, /^[ ,]*(\|\||[<>=~^!]*[ ]*v?[0-9x*][0-9.x*]*)/)) {
+        op = ver = substr(range, 1, RLENGTH)
+        range = substr(range, RLENGTH + 1)
+        if (op ~ /\|/) { lo[++alt] = 0; hi[alt] = 1e15; continue }
+        gsub(/[^<>=~^!]/, "", op); gsub(/[^0-9.x*]/, "", ver)
+        parts = split(ver, p, ".")
+        for (k = 0; k < parts && p[k + 1] ~ /^[0-9]+$/; k++) {}
+        if (k > 3) { bad = 1; break }
+        if (!k) continue
+        from = num(p, k, 0); to = num(p, k, 1)
+        if (op == "^") { for (i = 1; i < k && !(p[i] + 0); i++) {} to = num(p, i, 1) }
+        else if (op == "~") to = num(p, k < 2 ? k : 2, 1)
+        else if (op == "~=") to = num(p, k - 1, 1)
+        else if (op == ">=") to = 1e15
+        else if (op == ">") { from = to; to = 1e15 }
+        else if (op == "<") { to = from; from = 0 }
+        else if (op == "<=") from = 0
+        else if (op == "!=") { skip[p[1] + 0 "." p[2] + 0 "." p[3] + 0]; continue }
+        else if (op !~ /^=?=?$/) { bad = 1; break }
+        if (from > lo[alt] + 0) lo[alt] = from
+        if (to < hi[alt]) hi[alt] = to
+      }
+      if (range ~ /[^ ]/) bad = 1
+    }
+    { sub(/^v/, "") }
+    !bad && /^[0-9]+\.[0-9]+\.[0-9]+$/ {
+      split($0, p, ".")
+      n = num(p, 3, 0)
+      if (n > best + 0 && !($0 in skip)) for (i = 1; i <= alt; i++) if (n >= lo[i] + 0 && n < hi[i]) { best = n; v = $0 }
+    }
+    END { if (v != "") print v }'
+}
 # step NAME CMD...: run one install, record a failure and go on. A Grok Build pipes this script into bash, so
 # an install that reads its input would swallow the rest of it.
 step() {
@@ -56,9 +100,25 @@ install_go() {
   return "$rc"
 }
 
-# uv from its GitHub release, checked against the release's own .sha256.
+# uv from its GitHub release, checked against the release's own .sha256: the newest that meets the repository's
+# required-version, without which uv refuses every command there. uv.toml replaces pyproject.toml's [tool.uv].
+# If no release meets it, the latest is installed and names the mismatch itself.
 install_uv() {
-  local tmp sha url=https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-unknown-linux-gnu.tar.gz
+  local tmp sha want current v='' url=https://github.com/astral-sh/uv/releases
+  local key='s/^[[:space:]]*required-version[[:space:]]*=[[:space:]]*["'\'']\([^"'\'']*\).*/\1/p'
+  if [ -f uv.toml ]; then want=$(sed -n "$key" uv.toml); else want=$(sed -n "/^[[:space:]]*\[tool\.uv\]/,/^[[:space:]]*\[/$key" pyproject.toml 2>/dev/null); fi
+  if command -v uv >/dev/null; then
+    [ -n "$want" ] || return 0
+    current=$(uv --version | cut -d' ' -f2 | newest "$want")
+    [ -z "$current" ] || return 0
+  fi
+  if [ -n "$want" ]; then
+    # The tag list Git reads: GitHub's API limits requests per address, which cloud VMs share.
+    v=$(fetch "https://github.com/astral-sh/uv.git/info/refs?service=git-upload-pack" |
+      sed -n 's|.*refs/tags/\([0-9.]*\)$|\1|p' | newest "$want") || return 1
+  fi
+  if [ -n "$v" ]; then url=$url/download/$v; else url=$url/latest/download; fi
+  url=$url/uv-x86_64-unknown-linux-gnu.tar.gz
   tmp=$(mktemp -d) || return 1
   fetch -o "$tmp/uv.tgz" "$url" && sha=$(fetch "$url.sha256" | cut -d' ' -f1) && verify "$tmp/uv.tgz" "$sha" &&
     tar -C "$tmp" -xzf "$tmp/uv.tgz" && install -m 755 "$tmp"/uv-*/uv "$tmp"/uv-*/uvx "$bin/"
@@ -152,7 +212,7 @@ if [ -f go.mod ]; then
   command -v go >/dev/null && step "go mod download" go mod download
 fi
 if [ -f uv.lock ] || [ -f pyproject.toml ]; then
-  command -v uv >/dev/null || step uv install_uv
+  step uv install_uv
   [ -f uv.lock ] && command -v uv >/dev/null && step "uv sync" uv sync --frozen
 fi
 for pin in .nvmrc .node-version; do

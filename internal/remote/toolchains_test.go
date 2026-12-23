@@ -438,3 +438,64 @@ func TestToolchainsRustPinWithoutManifest(t *testing.T) {
 		}
 	}
 }
+
+// uv refuses every command in a repository whose required-version it does not meet. The newest uv was installed
+// whatever the repository required, and a present uv kept.
+func TestToolchainsUvRequiredVersion(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("toolchains.sh runs only on Linux x86_64")
+	}
+	t.Parallel()
+	const curl = `#!/bin/bash
+for url; do :; done
+case $url in
+  */info/refs*) printf '003f%s refs/%s\n' 1 heads/0.9.99 2 tags/0.4.30 3 tags/0.8.2 4 tags/0.8.24 5 'tags/0.8.24^{}' 6 tags/0.9.5 7 tags/0.9.10 8 tags/0.14.0 9 tags/v0.0.5 ;;
+  *) echo "$url" >> "$HOME/downloads"; exit 1 ;;
+esac
+`
+	tool := func(spec string) string {
+		return "[tool.black]\nrequired-version = \"24\"\n\n[tool.uv]\npackage = false\nrequired-version = \"" + spec + "\"\n\n[tool.ruff]\nrequired-version = \"1\"\n"
+	}
+	for _, tc := range []struct{ pyproject, toml, uv, want string }{
+		{"", "", "", "latest/download"},
+		{"", "", "0.4.30", ""},
+		{"[tool.black]\nrequired-version = \"24\"\n", "", "0.4.30", ""},
+		{tool("==0.9.5"), "", "", "download/0.9.5"},
+		{tool("==0.9.5"), "", "0.14.0", "download/0.9.5"},
+		{tool("==0.9.5"), "", "0.9.5", ""},
+		{tool("0.9.5"), "", "0.14.0", "download/0.9.5"},
+		{tool(">=0.5.0"), "", "0.4.30", "download/0.14.0"},
+		{tool(">=0.5.0"), "", "0.9.5", ""},
+		{tool("~=0.8.0"), "", "0.14.0", "download/0.8.24"},
+		{tool("~=0.8"), "", "", "download/0.14.0"},
+		{tool(">= 0.5, <0.9"), "", "0.14.0", "download/0.8.24"},
+		{tool(">=0.5,!=0.14.0"), "", "0.14.0", "download/0.9.10"},
+		{tool("==0.8.*"), "", "0.14.0", "download/0.8.24"},
+		{strings.ReplaceAll(tool("==0.9.5"), "\n", "\r\n"), "", "0.14.0", "download/0.9.5"},
+		// uv.toml replaces the [tool.uv] table beside it.
+		{tool("==0.9.5"), "required-version = '==0.8.2'", "0.9.5", "download/0.8.2"},
+		{tool("==0.9.5"), "offline = false\n", "0.14.0", ""},
+		// No release meets it: the latest uv names the mismatch itself.
+		{tool("==0.99.0"), "", "", "latest/download"},
+	} {
+		repo := map[string]string{"pyproject.toml": "[project]\nname = \"x\"\n\n" + tc.pyproject}
+		if tc.toml != "" {
+			repo["uv.toml"] = tc.toml
+		}
+		stubs := map[string]string{"curl": curl}
+		if tc.uv != "" {
+			stubs["uv"] = "#!/bin/sh\necho 'uv " + tc.uv + " (x86_64-unknown-linux-gnu)'\n"
+		}
+		home, dir, path := toolchainsEnv(t, repo, stubs)
+		out, err := runToolchains(t, home, dir, path)
+		got, _ := os.ReadFile(filepath.Join(home, "downloads"))
+		first, _, _ := strings.Cut(string(got), "\n")
+		want := ""
+		if tc.want != "" {
+			want = "https://github.com/astral-sh/uv/releases/" + tc.want + "/uv-x86_64-unknown-linux-gnu.tar.gz"
+		}
+		if first != want || (err == nil) != (tc.want == "") {
+			t.Errorf("pyproject %q, uv.toml %q, uv %q: fetched %q, %v, want %q\n%s", tc.pyproject, tc.toml, tc.uv, first, err, want, out)
+		}
+	}
+}
