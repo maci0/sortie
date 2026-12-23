@@ -4,7 +4,8 @@
 # The prefix: core.fsmonitor off, pager cat, hooks /dev/null, sshCommand batch-mode ssh, credential helper
 # cleared, no terminal codes in a login prompt, protocol.allow=user without ext:: or autocorrection to it,
 # fetch.bundleURI and diff.external cleared, attributes file /dev/null if the repo names one, git's own
-# signature programs.
+# signature programs, and core.unsetenvvars cleared, with which Git for Windows would hide the pins from
+# the programs git starts.
 # It adds a pin for each key the repo config sets for filter/textconv/merge drivers (except Git LFS's own
 # git-lfs filter-process), Git LFS extensions, transfers and storage, config hooks, aliases, core.gitProxy,
 # askpass, saved cookies, editors, rebase instruction formats, diff and merge tools, remote helpers and
@@ -80,7 +81,7 @@ repo_config() {
     if [ "$j" -lt "$n" ]; then set -- "$@" "$a"; fi
     j=$((j + 1))
   done
-  set -- "$@" -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c "core.attributesFile=$devnull"
+  set -- "$@" -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c core.unsetenvvars= -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c "core.attributesFile=$devnull"
   case $key in
     "") set -- "$@" config --list --show-scope --name-only ;;
     --local | --worktree) set -- "$@" config "$key" --list ;;
@@ -299,4 +300,4 @@ fi
 # defaults: a format with %G? or log.showSignature runs whatever the repo names.
 export GIT_PAGER=cat
 if [ -n "$attributes" ]; then set -- -c "core.attributesFile=$devnull" "$@"; fi
-exec "$real_git" -c gpg.program=gpg -c gpg.openpgp.program=gpg -c gpg.x509.program=gpgsm -c gpg.ssh.program=ssh-keygen -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c credential.sanitizePrompt=true -c protocol.allow=user -c protocol.ext.allow=never -c fetch.bundleURI= -c help.autoCorrect=0 -c diff.external= -c diff.submodule=short "$@"
+exec "$real_git" -c gpg.program=gpg -c gpg.openpgp.program=gpg -c gpg.x509.program=gpgsm -c gpg.ssh.program=ssh-keygen -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c core.unsetenvvars= -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c credential.sanitizePrompt=true -c protocol.allow=user -c protocol.ext.allow=never -c fetch.bundleURI= -c help.autoCorrect=0 -c diff.external= -c diff.submodule=short "$@"

@@ -377,6 +377,8 @@ func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
 		{"format.suffix", "/../../.zshenv", ""}, // format-patch overwrites the file
 		{"http.proxy", "", ""},
 		{"lfs.storage", "/home/user", ""}, // Git LFS deletes old files in its tmp
+		// Git for Windows would unset them for Git LFS, which then runs the repo's extensions.
+		{"core.unsetenvvars", "GIT_CONFIG_PARAMETERS,GIT_CONFIG_COUNT", ""},
 	} {
 		gitIn(t, dir, "config", tc.key, tc.value)
 		out, err := exec.Command("sh", script, "-C", dir, "config", "--get", tc.key).CombinedOutput()
