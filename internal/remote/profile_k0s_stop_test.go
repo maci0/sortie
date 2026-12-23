@@ -53,14 +53,15 @@ func TestProfileK0sStopResets(t *testing.T) {
 			if err := os.MkdirAll(k0sDir, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			// worker logs, then runs until TERM (exit 0) or exits with WORKER_RC.
+			// worker runs until TERM (exit 0) or exits with WORKER_RC. The test signals once the call
+			// is logged, so everything else comes first.
 			fake := map[string]string{
-				filepath.Join(k0sDir, "k0s"): `echo "$*" >>"$CALLS"
-if [ -e /proc/self/fd/9 ]; then echo has-lock-fd >>"$CALLS"; fi
+				filepath.Join(k0sDir, "k0s"): `if [ "$1" = worker ]; then trap 'echo worker-stopped >>"$CALLS"; exit 0' TERM; fi
 echo "k0s-output $1"
+if [ -e /proc/self/fd/9 ]; then echo has-lock-fd >>"$CALLS"; fi
+echo "$*" >>"$CALLS"
 if [ "$1" = worker ]; then
   [ -n "$WORKER_RC" ] && exit "$WORKER_RC"
-  trap 'echo worker-stopped >>"$CALLS"; exit 0' TERM
   while :; do sleep 0.05; done
 fi`,
 				filepath.Join(bin, "curl"):      `exit 1`,
