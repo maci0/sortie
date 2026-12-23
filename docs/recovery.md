@@ -43,7 +43,9 @@ RPO/RTO (sortie has no backup job of its own to schedule):
   sees the durable state throughout): a crash between publishing a
   session and recording its agent id (`Provision` persists the agent
   before the address wait, and `start` persists again after
-  `Provision`), bounded by retrying `rm`/`ls` from the session file;
+  `Provision`), after which `rm` refuses a Grok or external provider
+  session until you check the backend and run
+  `sortie journal --no-resource ID` (see [recover interrupted operations](sessions/journal.md#unidentified-resources));
   and the evidence ordering in `rm --force`: a crash after `Release`
   (machine released, deploy key deleted) but before the session file
   is removed leaves a record pointing at a gone machine; re-run `rm` on

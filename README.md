@@ -120,6 +120,7 @@ sortie snapshot [ID]                 show recorded environment versions
 sortie history [--since DUR] [ID]    list recorded lifecycle events
 sortie events [--follow=false] [ID]  follow local lifecycle events
 sortie journal [ID]                  inspect local operation records
+sortie journal --no-resource ID      state that an interrupted launch left no machine
 sortie diagnose [ID]                 write a private support bundle
 
 FILES AND GIT

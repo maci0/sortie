@@ -247,7 +247,8 @@ JSON fields · `id`, `status`, `evaluation_id`, `jobs`
 
 Show pending local operations and their recovery steps.
 
-- `ID` (string) optional session ID or name; after removal, only the numeric ID
+- `--no-resource` (boolean) state that you checked the backend and an interrupted launch left no machine there, so rm can clean up the rest
+- `ID` (string) optional session ID or name; after removal, only the numeric ID; required with --no-resource
 
 JSON fields · `items`
 

@@ -4,9 +4,57 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ## Unreleased
 
+### Breaking
+
+- `replicas: 0` in a Compose service starts no machine; it started one. It is refused with a pool `min` above 0.
+- An empty command name, as in `sortie "$UNSET"`, is a usage error (exit 2). It printed help and exited 0.
+- Setup scripts and healthchecks run with an empty standard input.
+- Antigravity launches always use the default tmux server. After the update, a session started on another tmux server reads as stopped. A settings link to a read-only file fails the launch.
+
 ### Added
 
 - `profile_name` in a Compose service names a script profile. `ls`, `inspect`, `history` and other output show it instead of `custom`, and `ls -f profile=NAME` selects by it. Older Sortie versions refuse the record of a session that has one.
+- `sortie journal --no-resource ID` records that you checked the backend and an interrupted launch left no machine there, so `rm` can remove the session. Nothing could remove it before.
+
+### Fixed
+
+- Security: local `git` calls and `scripts/sortie-git-safe.sh` no longer run commands named by a crafted repository's config: hooks, oddly named filters, `ext::` transports, askpass, or an upload-pack command in a partial clone. The wrapper also pins aliases, proxies, editors and diff and merge tools, and refuses a repository that sets `remote.<name>.uploadpack` or `receivepack`.
+- Security: with `GH_HOST` set or only an Enterprise login, `gh`'s token for that server is no longer sent to api.github.com.
+- Security: a tailnet rendezvous accepts an address only from a Tailscale host.
+- Security: a tailcat or Tailscale download is cached in a Grok snapshot only after its checksum matches. A broken one stopped SSH on every VM of that snapshot. Each repository with Sortie's install command gets one new Build.
+- Removing a session of a renamed repository deletes its deploy key. It was reported deleted but stayed active.
+- A rename during a launch no longer loses the machine address, agent or deploy key ID, and a rename during `rm` no longer brings the session back.
+- `ls` no longer brings back a session that `rm` is removing.
+- Failed launches and removals release Antigravity VMs, which held their quota slots. A launch that never requested a machine leaves no session or budget slot behind, and the `sortie rm` suggested after an incomplete rollback finishes the cleanup.
+- `rm` finishes when GitHub does not let the token list a repository's deploy keys and no key was recorded, or the repository is gone. It names the key that may remain.
+- Retrying a failed `rm --force` keeps the list of commits the first attempt dropped.
+- Grok: a launch that ends before its create request is sent no longer leaves a session that `rm` refuses. An agent found after a lost create reply is recorded even in an unrecognized state. `resume` and `keepalive` report a lock file that cannot be created, `recover --scan` and `doctor` skip an agent deleted during the scan, and parallel launches no longer wait for the environment lock when nothing changes.
+- A VM whose address arrives just as its agent ends its turn is kept. A GitHub rate limit while waiting for a `gitref` address no longer ends the launch.
+- An external provider's machine is released when its output breaks the protocol before or after it names the handle. A provider `release` stops after 10 minutes and keeps the session for another `rm`.
+- Antigravity starts in the right directory when its path contains `#`, refuses settings with data after the JSON object, and writes through a symlinked settings file.
+- `ssh` and `exec` return 0 when a command succeeds without reading all its input. They failed with `EOF`, and `attach` reconnected after a clean exit.
+- `attach` stops when the machine refuses the session instead of reconnecting forever, forwards a resize made while it connects, and uses the real window size on Windows.
+- Cancelled commands and `logs` followers no longer keep running on cloud machines. Closing a connection to one that no longer answers can take 2 seconds longer.
+- SSH: a revoked or no longer offered host key, a login refused for too many keys and a declined ssh-agent prompt fail at once instead of being retried. Agent logins work when the machine takes more than 45 seconds to come up, and Ctrl-C and probe timeouts apply while ssh-agent is not answering.
+- Ctrl-C exits 130 while Sortie runs `git`, `gh`, `bun`, a provider or Antigravity.
+- Ctrl-C in an attached workload records its exit status, keeps its last output and releases the cloud VM. During the toolchain install it ends the run without starting Gauntlet.
+- Setup and healthcheck scripts no longer skip the lines after a command that reads standard input, and a script cut off by a lost connection does not run.
+- Setup ignores a commented-out `minimum_zig_version`. Except on Grok, Gauntlet launches refuse a repository named like one of the session's files, such as `bin`, before a machine starts. Its checkout overwrote them. A launch that tmux refuses shows tmux's message.
+- `compose scale` removes sessions above a pool `max` that was lowered since the last scale. Removing one retained predecessor no longer blocks its slot as conflicting, rolling updates no longer count against `max_replacements`, and an idle removal interrupted after the wipe completes on the next pass.
+- Compose commands that launch nothing work after a setup script, `lock` file or `profile_lock` changes. `reconcile --watch` skips a pass while another command holds the project lock.
+- A monitor starts while another command checks its status, and ends when its session is removed. TTLs and timeouts could go unenforced.
+- Stopping or removing a session kills the `buildkit` container, and for `bench` and `geekbench` restores `vm.max_map_count` and removes temporary files. The `postgres` profile recovers from a machine crash during its first initialization, and `docker` starts an installed Docker on systemd distributions without a `service` command.
+- `cp`, `run --upload` and archives keep file modification times. They were all dated 1970. `cp`, `sync` and artifact transfers show the remote error, and `cp` accepts remote paths containing a backslash.
+- An interrupted `sync` removes its staged file, a build cache that a concurrent `cache-save` replaced is restored, and `archive prune` lists the snapshots it removed before an error.
+- Managed Nomad: `job wait` rides out a brief failure of the ownership check and shows its cause, the binary is flushed to disk before it is installed, `SORTIE_NOMAD_TLS_DIR` accepts `${` and `%{`, and on Linux Nomad stops when its supervisor is killed.
+- `update` no longer replaces a `go install ...@main` build with the older last release, and a release of an older tag is not marked as the latest.
+- Commands with a relative `XDG_STATE_HOME` are refused even when a remote command or option value contains `-h`. Option values are not mistaken for the global `-o`, and `compose init`, `watch`, `rolling-update` and `template` read `-h` after an option that takes a value as that value.
+- `doctor` reads `SORTIE_NOMAD_MODE` as launches do, does not hang on a FIFO beside the SSH key, says that `rm --force AGENT` deletes the conversation, and no longer suggests it for an agent in an unrecognized state.
+- `journal` lists the readable operations when one record is corrupt. `recover` fails when the machine has no run log, instead of naming one that was not saved. `exec` refuses a blank command.
+- `diagnose` bundles record `custom` instead of the manifest's `profile_name`. Completion offers no options after `compose template ls`. The schema's `x-remote-exit-status` note names `exec` and managed runs.
+- GitHub origins with user info, a port or another host case are recognized. Branch names that git refuses, blank filler characters in names, hosts and users, and cache paths that are not UTF-8 are refused before launch.
+- Errors redact a quoted home path and stay readable with `HOME=/`. A FIFO given as a key, script or import file is refused instead of hanging.
+- `scripts/grok-headscale-forward.sh` accepts an address file without a final newline.
 
 ## 0.32.0
 
