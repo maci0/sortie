@@ -2,10 +2,13 @@ package ntfy
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -35,5 +38,47 @@ func TestWaitAddressCapsRetryAfterAtTimeout(t *testing.T) {
 		if len(waits) == 0 || waits[0] > 30*time.Second {
 			t.Errorf("hint %s: first wait = %v, want <= timeout 30s (waits %v)", hint, waits, waits)
 		}
+	}
+}
+
+// A server asking for an hour must not hide an address posted meanwhile, or an agent that ended,
+// until the launch has timed out.
+func TestWaitAddressPollsAgainDespiteLongRetryAfter(t *testing.T) {
+	t.Parallel()
+	ended := errors.New("agent ended")
+	for name, tc := range map[string]struct {
+		posted bool
+		alive  func(checks int) error
+		want   error
+	}{
+		"address posted": {posted: true, alive: func(int) error { return nil }},
+		"agent ended": {want: ended, alive: func(checks int) error {
+			if checks > 1 {
+				return ended
+			}
+			return nil
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				polls, checks := 0, 0
+				c := &Client{Base: "https://ntfy.invalid/", HTTP: &http.Client{Transport: inMemory(func(w http.ResponseWriter, _ *http.Request) {
+					if polls++; polls == 1 || !tc.posted {
+						w.Header().Set("Retry-After", "3600")
+						w.WriteHeader(http.StatusServiceUnavailable)
+						return
+					}
+					fmt.Fprintf(w, `{"message":"tailcat=%s"}`, addr)
+				})}}
+				start := time.Now()
+				got, err := c.WaitAddress(t.Context(), "t", 30*time.Minute, func() error { checks++; return tc.alive(checks) })
+				if !errors.Is(err, tc.want) || tc.posted != (got == addr) {
+					t.Errorf("WaitAddress = %q, %v; want posted %v, error %v", got, err, tc.posted, tc.want)
+				}
+				if d := time.Since(start); d > 5*time.Minute {
+					t.Errorf("noticed after %s", d)
+				}
+			})
+		})
 	}
 }

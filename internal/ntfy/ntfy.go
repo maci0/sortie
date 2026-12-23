@@ -31,6 +31,9 @@ const (
 	maxPollBytes = 8 << 20
 	// maxMessages bounds distinct messages scanned per poll.
 	maxMessages = 4096
+	// maxRetryAfter caps a server's Retry-After, so the wait still notices a posted address or an
+	// ended agent.
+	maxRetryAfter = time.Minute
 )
 
 // ErrConflict reports two different tailcat addresses in one poll: someone
@@ -40,7 +43,7 @@ var ErrConflict = errors.New("conflicting tailcat addresses")
 // pollStatusError is a non-200 poll response, like github's statusError and
 // backend's rpcStatusError: Code is matchable via errors.As. RetryAfter is the
 // server's Retry-After hint (429/5xx), 0 when absent; WaitAddress waits at
-// least that long (capped by its timeout) before the next poll.
+// least that long, up to maxRetryAfter, before the next poll.
 type pollStatusError struct {
 	Code       int
 	Status     string // e.g. "429 Too Many Requests"
@@ -241,12 +244,13 @@ func (c *Client) WaitWith(ctx context.Context, poll func(context.Context) (strin
 				lastErr = err
 			}
 			// Retry-After (429, 5xx) is a floor over the poll interval, capped
-			// at timeout: the hint is server-controlled (an HTTP-date a year
-			// out), and sleeping it whole could hide an address that arrived
-			// meanwhile until the deadline, misreported as a timeout.
+			// at maxRetryAfter and timeout: the hint is server-controlled (an
+			// HTTP-date a year out), and sleeping it whole could hide an
+			// address that arrived meanwhile until the deadline, misreported
+			// as a timeout.
 			var se *pollStatusError
-			if errors.As(err, &se) && se.RetryAfter > wait {
-				wait = se.RetryAfter
+			if errors.As(err, &se) {
+				wait = max(wait, min(se.RetryAfter, maxRetryAfter))
 			}
 			if timeout > 0 && wait > timeout {
 				wait = timeout
