@@ -174,6 +174,19 @@ func (w *cancelWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// endingContext ends after checks calls of Err.
+type endingContext struct {
+	context.Context
+	checks int
+}
+
+func (c *endingContext) Err() error {
+	if c.checks--; c.checks < 0 {
+		return context.Canceled
+	}
+	return nil
+}
+
 // One file can take minutes to read, and sortie ignores a second Ctrl-C.
 func TestCopyStopsWithinALargeFile(t *testing.T) {
 	const size = 8 << 20
@@ -201,5 +214,9 @@ func TestCopyStopsWithinALargeFile(t *testing.T) {
 		if w.n > size/2 {
 			t.Errorf("%s went on for %d of %d bytes", name, w.n, size)
 		}
+	}
+	// The first check comes before the file.
+	if _, err := fileSums(&endingContext{t.Context(), 2}, src, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("compare: %v", err)
 	}
 }

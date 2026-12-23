@@ -16,7 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/maci0/sortie/internal/github"
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
@@ -353,7 +352,12 @@ func fileSums(ctx context.Context, root string, all []transfer) (map[string]stri
 			return err
 		}
 		if e.Type().IsRegular() { // the machine sends no other type, so one never matches
-			sums[rel], err = github.FileSHA256(p)
+			f, err := os.Open(p)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			sums[rel], _, err = copyHash(ctx, f)
 			return err
 		}
 		sums[rel] = ""
