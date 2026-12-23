@@ -2,6 +2,7 @@ package backend
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -63,6 +64,7 @@ func (agy) Cloud() bool { return true }
 func (agy) Workdir() string { return remote.SessionDir + "/{repo}" }
 
 func (a agy) Provision(ctx context.Context, s *session.Session, env Env) error {
+	s.TmuxDir = cmp.Or(s.TmuxDir, tmuxDir()) // provisionCloud saves it before the launch
 	err := provisionCloud(ctx, a, s, env, agyWaitS, a.launch)
 	// WaitWith's two timeouts: AddressTimeout and the launch's own limit, which is shorter for a shell.
 	if err != nil && (strings.Contains(err.Error(), "no tailcat address") || strings.Contains(err.Error(), "(address polls: ")) {
@@ -160,7 +162,7 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 	// no quoting. execctx.Command: on timeout the group kill reaps the tmux
 	// client with any helper it spawned; WaitDelay (tmuxWaitDelay, which can
 	// differ from execctx's) bounds Run's pipe wait past the deadline.
-	c := tmuxCmd(lctx, "new-session", "-d", "-s", s.Agent, "--",
+	c := tmuxCmd(lctx, s, "new-session", "-d", "-s", s.Agent, "--",
 		"agy", "--remote-agent", "--model", agyModel, "--dangerously-skip-permissions",
 		"--log-file", logPath, "-i", prompt)
 	// The session starts in the client's directory. Not -c: tmux expands formats in it, so a "#S" in
@@ -204,7 +206,7 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 func adoptLaunchedSession(ctx context.Context, s *session.Session) bool {
 	for range 3 {
 		actx, cancel := context.WithTimeout(ctx, tmuxTimeout)
-		err := tmux(actx, "has-session", "-t", "="+s.Agent)
+		err := tmux(actx, s, "has-session", "-t", "="+s.Agent)
 		cancel()
 		if err == nil {
 			return true
@@ -335,22 +337,38 @@ func trustAgyWorkspace(ctx context.Context, dir string) error {
 	return nil
 }
 
-// tmuxCmd is a tmux call on the user's default server. $TMUX would select the server of the pane
-// sortie runs in, which a later call from another terminal does not ask.
-func tmuxCmd(ctx context.Context, args ...string) *exec.Cmd {
+// tmuxDir is the directory tmux keeps the default server's socket under: $TMUX_TMPDIR, or /tmp when that
+// is unset or missing.
+func tmuxDir() string {
+	dir := os.Getenv("TMUX_TMPDIR")
+	if _, err := os.Stat(dir); err == nil {
+		if dir, err = filepath.Abs(dir); err == nil {
+			return dir
+		}
+	}
+	return "/tmp"
+}
+
+// tmuxCmd is a tmux call on the default server under s.TmuxDir, or under the caller's $TMUX_TMPDIR for a
+// record without one. $TMUX would select the server of the pane sortie runs in, which a later call from
+// another terminal does not ask.
+func tmuxCmd(ctx context.Context, s *session.Session, args ...string) *exec.Cmd {
 	c := execctx.Command(ctx, "tmux", args...)
 	c.WaitDelay = tmuxWaitDelay
 	c.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "TMUX=") })
+	if s.TmuxDir != "" {
+		c.Env = append(c.Env, "TMUX_TMPDIR="+s.TmuxDir)
+	}
 	return c
 }
 
 // tmux runs the local tmux CLI (it has no other interface), bounded by ctx
 // and tmuxTimeout so a deadline-free ctx cannot hang status or ls on a stuck
 // tmux. Output is discarded, capped at maxTmuxOutputBytes.
-func tmux(ctx context.Context, args ...string) error {
+func tmux(ctx context.Context, s *session.Session, args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, tmuxTimeout)
 	defer cancel()
-	c := tmuxCmd(ctx, args...)
+	c := tmuxCmd(ctx, s, args...)
 	w := textbound.NewBoundedWriter(io.Discard, maxTmuxOutputBytes)
 	c.Stdout = w
 	if err := c.Run(); err != nil {
@@ -383,7 +401,7 @@ func (agy) Status(ctx context.Context, s *session.Session) Status {
 // StatusErr is Status with the cause on Unknown (tmux unreadable, log
 // missing), so ls can name it instead of a bare "unknown".
 func (agy) StatusErr(ctx context.Context, s *session.Session) (Status, error) {
-	if err := tmux(ctx, "has-session", "-t", "="+tmuxName(s)); err != nil {
+	if err := tmux(ctx, s, "has-session", "-t", "="+tmuxName(s)); err != nil {
 		if tmuxAbsent(err) {
 			return Stopped, nil
 		}
@@ -437,11 +455,11 @@ func agyLogTail(s *session.Session) ([]byte, error) {
 // failed release (broken tmux) as Unknown with the refusal record gone. A
 // stale log from a failed release is harmless: Status checks has-session first.
 func (agy) Release(ctx context.Context, s *session.Session) error {
-	if err := tmux(ctx, "has-session", "-t", "="+tmuxName(s)); err != nil {
+	if err := tmux(ctx, s, "has-session", "-t", "="+tmuxName(s)); err != nil {
 		if !tmuxAbsent(err) {
 			return fmt.Errorf("check tmux session %s before release: %w", tmuxName(s), err)
 		}
-	} else if err := tmux(ctx, "kill-session", "-t", "="+tmuxName(s)); err != nil {
+	} else if err := tmux(ctx, s, "kill-session", "-t", "="+tmuxName(s)); err != nil {
 		return fmt.Errorf("kill tmux session %s: %w", tmuxName(s), err)
 	}
 	logPath, err := agyLog(s)

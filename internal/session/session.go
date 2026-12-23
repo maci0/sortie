@@ -36,6 +36,7 @@ type Session struct {
 	Backend     string    `json:"backend"`
 	Provider    string    `json:"provider,omitempty"`   // provider backend: sortie-provider-<name> suffix
 	Agent       string    `json:"agent,omitempty"`      // grok: background composer id; agy: local tmux session; provider: VM handle
+	TmuxDir     string    `json:"tmux_dir,omitempty"`   // agy: TMUX_TMPDIR of the tmux server that runs Agent; empty in older records
 	Transport   string    `json:"transport,omitempty"`  // TransportTailcat or TransportSSH
 	Addr        string    `json:"addr,omitempty"`       // tailcat address, or host:port for TransportSSH
 	HostKey     string    `json:"host_key,omitempty"`   // provider only: pinned SSH host public key ("<type> <base64>") replacing known_hosts
@@ -192,6 +193,15 @@ func (s *Session) validate() error {
 			return fmt.Errorf("bad provider name")
 		}
 	}
+	if s.TmuxDir != "" {
+		if s.Backend != "agy" {
+			return errors.New("tmux_dir on non-agy backend")
+		}
+		// tmux's own /tmp is not absolute to filepath on Windows.
+		if !filepath.IsAbs(s.TmuxDir) && !strings.HasPrefix(s.TmuxDir, "/") {
+			return errors.New("tmux_dir is not absolute")
+		}
+	}
 	if s.HostKey != "" {
 		// Only provider.Provision records a pin, from the plugin's report. Any other backend
 		// has no writer, and dial prefers a pin over ~/.ssh/known_hosts: a crafted file
@@ -208,7 +218,7 @@ func (s *Session) validate() error {
 	}
 	for _, f := range []struct{ name, val string }{
 		{"provider", s.Provider}, {"addr", s.Addr}, {"host_key", s.HostKey}, {"topic", s.Topic}, {"user", s.User}, {"agent", s.Agent}, {"branch", s.Branch},
-		{"base", s.Base}, {"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
+		{"base", s.Base}, {"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir}, {"tmux_dir", s.TmuxDir},
 	} {
 		if textbound.HasControl(f.val) {
 			return fmt.Errorf("%s contains control characters", f.name)
@@ -548,7 +558,7 @@ func (s *Session) validUTF8Fields() error {
 	for _, f := range []struct{ name, v string }{
 		{"id", s.ID}, {"backend", s.Backend}, {"provider", s.Provider}, {"agent", s.Agent}, {"transport", s.Transport},
 		{"addr", s.Addr}, {"host_key", s.HostKey}, {"topic", s.Topic}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
-		{"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
+		{"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir}, {"tmux_dir", s.TmuxDir},
 	} {
 		if err := validUTF8(f.name, f.v); err != nil {
 			return err

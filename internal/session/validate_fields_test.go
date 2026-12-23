@@ -39,6 +39,9 @@ func TestLoadRejectsCraftedFields(t *testing.T) {
 		"0123-000000": `{"id":"0123-000000","backend":"ssh","sortie_version":"` + strings.Repeat("1", 65) + `"}`,
 		"0114-000000": `{"id":"0114-000000","backend":"ssh","gauntlet_version":"v1.0.0\u001b[31m"}`,
 		"0115-000000": `{"id":"0115-000000","backend":"ssh","sortie_version":"v1 0"}`,
+		"0124-000000": `{"id":"0124-000000","backend":"grok","tmux_dir":"/tmp"}`,
+		"0125-000000": `{"id":"0125-000000","backend":"agy","tmux_dir":"run/user/1000"}`,
+		"0126-000000": `{"id":"0126-000000","backend":"agy","tmux_dir":"/tmp\u001b[31m"}`,
 	}
 	for id, body := range cases {
 		if err := os.WriteFile(filepath.Join(st.Dir, id+".json"), []byte(body), 0o600); err != nil {
@@ -100,5 +103,20 @@ func TestValidTopicAndVersionRoundTrip(t *testing.T) {
 		if err := st.Save(bad); err == nil {
 			t.Errorf("Save accepted out-of-bound %+v", bad)
 		}
+	}
+}
+
+func TestTmuxDirRoundTrip(t *testing.T) {
+	st := Store{Dir: t.TempDir()}
+	s := &Session{ID: NewID(time.Now()), Backend: "agy", TmuxDir: "/tmp"}
+	if err := st.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.Load(s.ID); err != nil || got.TmuxDir != s.TmuxDir {
+		t.Errorf("loaded %+v, %v; want tmux_dir %q", got, err, s.TmuxDir)
+	}
+	s.TmuxDir = "/tmp/\xff" // JSON would store another directory
+	if err := st.Save(s); err == nil {
+		t.Error("Save accepted a tmux_dir that is not UTF-8")
 	}
 }
