@@ -1,11 +1,15 @@
 package gitrepo
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 // scripts/sortie-git-safe.sh applies GitCtx's driver pins to interactive git. Each case plants
@@ -81,4 +85,146 @@ func signCommit(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 	gitIn(t, dir, "update-ref", "HEAD", gitRun(t, dir, "hash-object", "-t", "commit", "-w", path))
+}
+
+// TestGitSafeScriptPinsRepoCommands runs the wrapper in repos whose config names a command git runs
+// outside the filter and diff drivers, or a driver whose name is not a bare token.
+func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not on PATH")
+	}
+	filter := func(name string) func(t *testing.T, dir, evil string) {
+		return func(t *testing.T, dir, evil string) {
+			gitIn(t, dir, "config", "filter."+name+".clean", evil)
+			if err := os.WriteFile(filepath.Join(dir, ".git", "info", "attributes"), []byte("f.txt filter="+name+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	hook := func(name string) func(t *testing.T, dir, evil string) {
+		return func(t *testing.T, dir, evil string) {
+			gitIn(t, dir, "config", "hook."+name+".command", evil)
+			gitIn(t, dir, "config", "hook."+name+".event", "post-index-change")
+			if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("aaaa\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// lazy drops the blob of f.txt and names origin as the promisor to fetch it from.
+	lazy := func(url func(evil string) string, uploadPack bool) func(t *testing.T, dir, evil string) {
+		return func(t *testing.T, dir, evil string) {
+			blob := gitRun(t, dir, "rev-parse", "HEAD:f.txt")
+			if err := os.Remove(filepath.Join(dir, ".git", "objects", blob[:2], blob[2:])); err != nil {
+				t.Fatal(err)
+			}
+			gitIn(t, dir, "config", "core.repositoryformatversion", "1")
+			gitIn(t, dir, "config", "extensions.partialClone", "origin")
+			gitIn(t, dir, "config", "remote.origin.promisor", "true")
+			gitIn(t, dir, "config", "remote.origin.url", url(evil))
+			if uploadPack {
+				gitIn(t, dir, "config", "remote.origin.uploadpack", evil)
+			}
+		}
+	}
+	key := func(kv ...string) func(t *testing.T, dir, evil string) {
+		return func(t *testing.T, dir, evil string) {
+			for i := 0; i < len(kv); i += 2 {
+				gitIn(t, dir, "config", kv[i], strings.ReplaceAll(kv[i+1], "EVIL", evil))
+			}
+		}
+	}
+	// submodule adds a changed submodule s whose own config names the filter.
+	submodule := func(t *testing.T, dir, evil string) {
+		sub := t.TempDir()
+		gitIn(t, sub, "init", "-q")
+		gitIn(t, sub, "-c", "user.name=t", "-c", "user.email=t@e.c", "commit", "-q", "--allow-empty", "-m", "init")
+		gitIn(t, dir, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", sub, "s")
+		s := filepath.Join(dir, "s")
+		if err := os.WriteFile(filepath.Join(s, "g.txt"), []byte("aaaa\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, s, "add", "g.txt")
+		gitIn(t, s, "-c", "user.name=t", "-c", "user.email=t@e.c", "commit", "-qm", "g")
+		gitIn(t, dir, "add", "s")
+		gitIn(t, dir, "commit", "-qm", "s")
+		if err := os.WriteFile(filepath.Join(s, "g.txt"), []byte("bbbb\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, s, "config", "filter.sub.clean", evil)
+		gitIn(t, s, "config", "remote.origin.uploadpack", evil)
+		info := filepath.Join(gitRun(t, s, "rev-parse", "--absolute-git-dir"), "info")
+		if err := os.MkdirAll(info, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(info, "attributes"), []byte("g.txt filter=sub\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, dir, "config", "submodule.s.ignore", "none")
+		gitIn(t, dir, "config", "submodule.s.fetchRecurseSubmodules", "true")
+	}
+	for _, tc := range []struct {
+		name  string
+		plant func(t *testing.T, dir, evil string)
+		args  []string
+		fails bool // the wrapper refuses, or git has nothing left to run
+	}{
+		{"filter name with ;", filter("ev;il"), []string{"status"}, false},
+		{"filter name with [", filter("ev[il"), []string{"status"}, false},
+		{"filter name with quote", filter(`ev"il`), []string{"status"}, false},
+		{"filter name with @", filter("ev@il"), []string{"status"}, false},
+		{"filter name with =", filter("ev=il.clean=x"), []string{"status"}, false},
+		{"config hook", hook("evil"), []string{"status"}, false},
+		{"config hook with space", hook("e vil"), []string{"status"}, false},
+		{"config hook with tab", hook("e\tvil"), []string{"status"}, false},
+		{"lazy fetch over ext", lazy(func(evil string) string { return "ext::" + evil }, false), []string{"log", "-p"}, true},
+		{"lazy fetch upload-pack", lazy(func(string) string { return "." }, true), []string{"log", "-p"}, true},
+		{"ext allowed by the repo", key("protocol.ext.allow", "always", "remote.origin.url", "ext::EVIL"), []string{"fetch", "origin"}, true},
+		{"alternate refs", func(t *testing.T, dir, evil string) {
+			key("core.alternateRefsCommand", "EVIL;:")(t, dir, evil)
+			alt, _, _ := evilRepo(t)
+			if err := os.WriteFile(filepath.Join(dir, ".git", "objects", "info", "alternates"), []byte(filepath.Join(alt, ".git", "objects")+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"fetch", "."}, false},
+		{"git proxy", key("core.gitProxy", "EVIL", "remote.origin.url", "git://127.0.0.1:1/x"), []string{"fetch", "origin"}, true},
+		{"askpass", key("core.askPass", "EVIL"), []string{"credential", "fill"}, true},
+		{"alias", key("alias.st", "!EVIL"), []string{"st"}, true},
+		{"sequence editor", key("sequence.editor", "EVIL;:"), []string{"rebase", "-i", "--root", "--autostash"}, false},
+		{"editor", key("core.editor", "EVIL;:"), []string{"commit", "--amend", "--allow-empty"}, false},
+		{"difftool", key("diff.tool", "evil", "difftool.evil.cmd", "EVIL", "difftool.prompt", "false"), []string{"difftool"}, false},
+		{"receive-pack", key("remote.origin.url", ".", "remote.origin.receivepack", "EVIL"), []string{"push", "origin", "HEAD:refs/heads/x"}, true},
+		{"--attr-source value", filter("evil"), []string{"--attr-source", "HEAD", "status"}, false},
+		{"submodule status", submodule, []string{"status"}, false},
+		{"submodule diff", submodule, []string{"diff"}, false},
+		{"submodule fetch", submodule, []string{"fetch", "."}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, evil, sentinel := evilRepoAttrs(t, "")
+			// No stdin read: as a transport it would wait for git, which waits for it.
+			if err := os.WriteFile(evil, []byte("#!/bin/sh\ntouch "+sentinel+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			tc.plant(t, dir, evil)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			c := exec.CommandContext(ctx, "sh", append([]string{script, "-C", dir}, tc.args...)...)
+			c.WaitDelay = time.Second
+			c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "EDITOR=true", "VISUAL=", "SSH_ASKPASS=")
+			c.Env = slices.DeleteFunc(c.Env, func(kv string) bool {
+				return strings.HasPrefix(kv, "GIT_EDITOR=") || strings.HasPrefix(kv, "GIT_SEQUENCE_EDITOR=") || strings.HasPrefix(kv, "GIT_ASKPASS=")
+			})
+			c.Stdin = strings.NewReader("protocol=https\nhost=127.0.0.1\n\n")
+			out, err := c.CombinedOutput()
+			if (err != nil) != tc.fails {
+				t.Errorf("sortie-git-safe %v: %v, want failure %v: %s", tc.args, err, tc.fails, out)
+			}
+			if _, err := os.Stat(sentinel); err == nil {
+				t.Errorf("sortie-git-safe %v ran the repo's command: %s", tc.args, out)
+			}
+		})
+	}
 }
