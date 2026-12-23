@@ -907,7 +907,7 @@ func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, st
 		if err == nil {
 			err = gate.failure() // unread input hides it from the session's own error
 		}
-		if err == nil && v.lost != nil && v.lost.Load() {
+		if _, exited := errors.AsType[*ssh.ExitError](err); (err == nil || exited) && v.lost != nil && v.lost.Load() {
 			// sshd reports the exit before the last output, which may be missing.
 			err = &ssh.ExitMissingError{}
 		}
