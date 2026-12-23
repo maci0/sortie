@@ -21,16 +21,22 @@ import (
 
 // Server is a running test server.
 type Server struct {
-	Addr  string // 127.0.0.1:port
-	Home  string // HOME for the commands it runs
-	conns atomic.Int64
-	mu    sync.Mutex
-	cmds  []string
+	Addr string // 127.0.0.1:port
+	Home string // HOME for the commands it runs
+	// MaxSessions limits the open sessions of one connection, as in sshd_config. Zero means no limit.
+	MaxSessions atomic.Int64
+	refused     atomic.Int64
+	conns       atomic.Int64
+	mu          sync.Mutex
+	cmds        []string
 }
 
 // Conns reports accepted SSH connections so far, to pin dial counts (one
 // probe must not become two dials).
 func (s *Server) Conns() int64 { return s.conns.Load() }
+
+// Refused reports the sessions refused over MaxSessions so far.
+func (s *Server) Refused() int64 { return s.refused.Load() }
 
 // Commands returns every exec command line received so far, in arrival order.
 func (s *Server) Commands() []string {
@@ -121,17 +127,24 @@ func (s *Server) serve(conn net.Conn, cfg *ssh.ServerConfig) {
 	done := make(chan struct{})
 	var wg sync.WaitGroup
 	var acceptWg sync.WaitGroup
+	var open atomic.Int64
 	acceptWg.Go(func() {
 		for nc := range chans {
 			if nc.ChannelType() != "session" {
 				_ = nc.Reject(ssh.UnknownChannelType, "session only")
 				continue
 			}
+			if limit := s.MaxSessions.Load(); limit > 0 && open.Load() >= limit {
+				s.refused.Add(1)
+				_ = nc.Reject(ssh.ConnectionFailed, "open failed") // as sshd words it
+				continue
+			}
 			ch, creqs, err := nc.Accept()
 			if err != nil {
 				continue
 			}
-			wg.Go(func() { s.session(ch, creqs, done) })
+			open.Add(1)
+			wg.Go(func() { defer open.Add(-1); s.session(ch, creqs, done) })
 		}
 		close(done)
 	})
