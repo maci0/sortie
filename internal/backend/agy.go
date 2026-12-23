@@ -245,9 +245,7 @@ func trustAgyWorkspace(ctx context.Context, dir string) error {
 		return fmt.Errorf("agy settings %s: not valid UTF-8", disp)
 	}
 	var settings map[string]json.RawMessage
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	if err := dec.Decode(&settings); err != nil {
+	if err := json.Unmarshal(b, &settings); err != nil { // refuses data after the object too
 		return fmt.Errorf("agy settings %s: %w", disp, textbound.RedactFSErr(err))
 	}
 	if settings == nil { // file holds JSON `null`: assignment below would panic
