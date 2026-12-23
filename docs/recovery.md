@@ -13,7 +13,7 @@ Sortie stores session metadata locally. Managed Nomad also persists scheduler st
 
 | State | Where | Durability |
 |---|---|---|
-| Session records (agent id, tailcat/SSH address, deploy-key id) | `$XDG_STATE_HOME/sortie/*.json` | Written via temp + `fsync` + rename/link + directory `fsync` (`internal/session`); a power loss cannot ack a session then lose it |
+| Session records (agent id, tailcat/SSH address, deploy-key id) | `$XDG_STATE_HOME/sortie/*.json` | Written via temp + `fsync` + rename/link + directory `fsync` (`internal/session`); a power loss cannot ack a session then lose it. Writers in several processes take turns on a lock the kernel releases when its holder dies |
 | Managed Nomad | `nomad/data/`, `nomad/server.log` inside the state directory | Scheduler data survives idle shutdown; the log is replaced at each server start. Session JSON alone cannot reconstruct jobs, so protect and back up scheduler state separately |
 | Event history | `events/` | Observations made by local commands. Missing events cannot prove a workload never ran |
 | Compose downloads | `ID.collected` and local output paths | Preserve the manifest path and collected files. Re-run `compose wait` on reachable sessions if collection failed. Check nested files before `down` |

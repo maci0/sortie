@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 func namedSession(id, name string) *Session {
@@ -30,24 +29,14 @@ func TestLaunchSaveKeepsRename(t *testing.T) {
 	}
 }
 
+// Releases that locked a name with a directory left it behind when killed.
 func TestNameLockOfKilledProcessExpires(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
-	lock := filepath.Join(st.Dir, ".name-render")
-	if err := os.Mkdir(lock, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SaveNew(namedSession("1207-150000", "render")); err == nil {
-		t.Fatal("ignored a held name lock")
-	}
-	old := time.Now().Add(-2 * nameLockAge)
-	if err := os.Chtimes(lock, old, old); err != nil {
+	if err := os.Mkdir(filepath.Join(st.Dir, ".name-render"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SaveNew(namedSession("1207-150000", "render")); err != nil {
 		t.Fatalf("stale name lock: %v", err)
-	}
-	if _, err := os.Stat(lock); err == nil {
-		t.Error("name lock left behind")
 	}
 }
 
