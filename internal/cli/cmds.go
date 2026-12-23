@@ -27,7 +27,6 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/maci0/sortie/internal/backend"
-	"github.com/maci0/sortie/internal/execctx"
 	"github.com/maci0/sortie/internal/github"
 	"github.com/maci0/sortie/internal/gitrepo"
 	"github.com/maci0/sortie/internal/remote"
@@ -2068,15 +2067,6 @@ func notLocalCtx(ctx context.Context, repoDir, lines string) string {
 	return strings.Join(kept, "\n")
 }
 
-// catFileReplyBytes is one `cat-file --batch-check=%(objectname)` reply line at its widest: an
-// object id of at most 64 hex digits, " missing" when this repo lacks the object, and the newline.
-const catFileReplyBytes = 64 + len(" missing\n")
-
-// catFileBudget sizes the capture of n such replies. Charging less than a widest line overflows on
-// a batch of missing objects and fails closed as "keep every line", which reports local commits as
-// machine-only work.
-func catFileBudget(n int) int64 { return int64(n)*int64(catFileReplyBytes) + 4096 }
-
 // localObjectsCtx reports which of the SHAs exist in repoDir; a run failure or a short reply returns nil,
 // which the caller reads as "unknown, keep all".
 func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[string]bool {
@@ -2085,24 +2075,14 @@ func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[str
 	}
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	// Hardened -c prefix as in gitrepo.GitCtx: cat-file reads repo config, and a
-	// crafted .git/config must not execute.
-	c := execctx.Command(ctx, "git", append(gitrepo.SafeConfigArgs(), "-C", repoDir, "cat-file", "--batch-check=%(objectname)")...)
-	// A partial clone would fetch a missing object, through the upload-pack command its config names.
-	c.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1")
-	c.Stdin = strings.NewReader(strings.Join(shas, "\n") + "\n")
-	var out bytes.Buffer
-	// One reply line per query bounds the output; overflow fails closed below
-	// (nil = keep every line).
-	outW := textbound.NewBoundedWriter(&out, catFileBudget(len(shas)))
-	c.Stdout = outW
-	if err := c.Run(); err != nil || outW.Err() != nil {
+	out, err := gitrepo.GitStdinCtx(ctx, strings.NewReader(strings.Join(shas, "\n")+"\n"), "-C", repoDir, "cat-file", "--batch-check=%(objectname)")
+	if err != nil {
 		return nil
 	}
 	// Replies in query order: "<sha>" when present, "<sha> missing" when not. Only a bare
 	// "<sha>" line counts as present.
 	var replies []string
-	for line := range strings.Lines(out.String()) {
+	for line := range strings.Lines(out) {
 		replies = append(replies, strings.TrimSuffix(strings.TrimRight(line, "\n"), "\r"))
 	}
 	if len(replies) != len(shas) {

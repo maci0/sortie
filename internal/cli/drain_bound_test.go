@@ -60,17 +60,3 @@ func TestRemoveOversizedWorkCheckFailsClosed(t *testing.T) {
 		t.Error("rm --force left the session directory on the server")
 	}
 }
-
-// TestCatFileBudgetCoversWidestReply pins the local-objects capture bound
-// above the longest `cat-file --batch-check` reply: a missing 64-digit object
-// id per query (the normal answer for machine-only commits never pulled).
-// Charging 64 bytes a line overflowed a full maxDrainCheckLines batch, and
-// the fail-closed path then kept every commit, all of them local.
-func TestCatFileBudgetCoversWidestReply(t *testing.T) {
-	line := strings.Repeat("a", 64) + " missing\n"
-	for _, n := range []int{1, 2, maxDrainCheckLines} {
-		if got, want := catFileBudget(n), int64(n)*int64(len(line)); got < want {
-			t.Errorf("catFileBudget(%d) = %d bytes, below %d bytes of widest replies", n, got, want)
-		}
-	}
-}

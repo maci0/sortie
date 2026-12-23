@@ -28,9 +28,8 @@ const gitTimeout = time.Minute
 const maxGitOutputBytes = 32 << 20
 
 // SafeConfigArgs returns a copy (so callers cannot mutate the shared pin) of
-// safeGitConfig for callers running git directly: cli.localObjectsCtx needs
-// a stdin pipe GitCtx cannot thread. It runs only cat-file --batch-check,
-// which executes no drivers, so the static prefix suffices.
+// safeGitConfig for a caller that runs git where no repo is open yet: the clone
+// of Sortie Manager.
 func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 
 // safeGitConfig pins off repo-local keys naming a command git would run
