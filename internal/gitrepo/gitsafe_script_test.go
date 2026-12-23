@@ -166,6 +166,34 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 		gitIn(t, dir, "config", "submodule.s.ignore", "none")
 		gitIn(t, dir, "config", "submodule.s.fetchRecurseSubmodules", "true")
 	}
+	// unreachable leaves a loose object that any collection asks the hook about.
+	unreachable := func(t *testing.T, dir, evil string) {
+		gitIn(t, dir, "hash-object", "-w", "f.txt")
+		gitIn(t, dir, "config", "gc.recentObjectsHook", evil)
+	}
+	// onBranch names the filter in a file that only git in a worktree of branch other reads.
+	onBranch := func(t *testing.T, dir, evil string) {
+		filter("evil")(t, dir, evil)
+		gitIn(t, dir, "config", "--unset", "filter.evil.clean")
+		gitIn(t, dir, "config", "--file", filepath.Join(dir, ".git", "other.inc"), "filter.evil.smudge", evil)
+		gitIn(t, dir, "config", "includeIf.onbranch:other.path", "other.inc")
+		gitIn(t, dir, "branch", "other")
+	}
+	// submoduleUpdate has the superproject's config name the command that updates submodule s.
+	submoduleUpdate := func(t *testing.T, dir, evil string) {
+		commit := []string{"-c", "user.name=t", "-c", "user.email=t@e.c", "commit", "-q", "--allow-empty", "-m", "x"}
+		sub := t.TempDir()
+		gitIn(t, sub, "init", "-q")
+		gitIn(t, sub, commit...)
+		gitIn(t, dir, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", sub, "s")
+		gitIn(t, filepath.Join(dir, "s"), commit...)
+		gitIn(t, dir, "config", "submodule.s.update", "!"+evil)
+	}
+	// A man that opens nothing: the test host may have no manual pages.
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "man"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name  string
 		plant func(t *testing.T, dir, evil string)
@@ -198,6 +226,19 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 		{"difftool", key("diff.tool", "evil", "difftool.evil.cmd", "EVIL", "difftool.prompt", "false"), []string{"difftool"}, false},
 		{"receive-pack", key("remote.origin.url", ".", "remote.origin.receivepack", "EVIL"), []string{"push", "origin", "HEAD:refs/heads/x"}, true},
 		{"--attr-source value", filter("evil"), []string{"--attr-source", "HEAD", "status"}, false},
+		{"object hook", unreachable, []string{"prune"}, true},
+		{"conditional include", onBranch, []string{"worktree", "add", "wt", "other"}, true},
+		{"signing key", key("commit.gpgSign", "true", "gpg.format", "ssh", "gpg.ssh.defaultKeyCommand", "EVIL"), []string{"commit", "--allow-empty", "-m", "x"}, true},
+		{"trailer", key("trailer.x.command", "EVIL"), []string{"commit", "--allow-empty", "--trailer", "a:b", "-m", "x"}, false},
+		{"man viewer", key("man.viewer", "evil", "man.evil.cmd", "EVIL"), []string{"help", "log"}, false},
+		{"man path", key("man.man.path", "EVIL"), []string{"help", "log"}, false},
+		{"browser", key("web.browser", "evil", "browser.evil.cmd", "EVIL"), []string{"web--browse", "http://127.0.0.1:1/"}, true},
+		{"web server", key("instaweb.httpd", "EVIL lighttpd"), []string{"instaweb"}, true},
+		{"archive filter", key("tar.tgz.command", "EVIL"), []string{"archive", "-o", "x.tgz", "HEAD"}, true},
+		{"sendmail", key("sendemail.sendmailCmd", "EVIL", "sendemail.to", "a@b.c", "sendemail.confirm", "never"), []string{"send-email", "-1"}, true},
+		{"mail server", key("sendemail.x.smtpServer", "EVIL", "sendemail.identity", "x", "sendemail.to", "a@b.c", "sendemail.confirm", "never"), []string{"send-email", "-1"}, true},
+		{"imap tunnel", key("imap.tunnel", "EVIL", "imap.folder", "x"), []string{"imap-send"}, true},
+		{"submodule update", submoduleUpdate, []string{"submodule", "update"}, false},
 		{"submodule status", submodule, []string{"status"}, false},
 		{"submodule diff", submodule, []string{"diff"}, false},
 		{"submodule fetch", submodule, []string{"fetch", "."}, false},
@@ -213,11 +254,13 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 			defer cancel()
 			c := exec.CommandContext(ctx, "sh", append([]string{script, "-C", dir}, tc.args...)...)
 			c.WaitDelay = time.Second
-			c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "EDITOR=true", "VISUAL=", "SSH_ASKPASS=")
+			c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "EDITOR=true", "VISUAL=", "SSH_ASKPASS=",
+				"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			c.Env = slices.DeleteFunc(c.Env, func(kv string) bool {
 				return strings.HasPrefix(kv, "GIT_EDITOR=") || strings.HasPrefix(kv, "GIT_SEQUENCE_EDITOR=") || strings.HasPrefix(kv, "GIT_ASKPASS=")
 			})
-			c.Stdin = strings.NewReader("protocol=https\nhost=127.0.0.1\n\n")
+			// A credential request, then a message for imap-send.
+			c.Stdin = strings.NewReader("protocol=https\nhost=127.0.0.1\n\nFrom x\nFrom: a@b.c\nDate: x\nSubject: x\n\nx\n")
 			out, err := c.CombinedOutput()
 			if (err != nil) != tc.fails {
 				t.Errorf("sortie-git-safe %v: %v, want failure %v: %s", tc.args, err, tc.fails, out)
