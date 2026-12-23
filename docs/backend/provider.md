@@ -13,7 +13,7 @@ sortie ssh labbox
 
 Sortie invokes the executable's `provision` command with a session ID, SSH public key and any repeated `--provider-opt=KEY=VALUE` settings. The provider returns a machine handle and TCP SSH address. Sortie records the handle, verifies the returned host key or uses known_hosts, then runs the profile over SSH.
 
-`sortie status ID` calls the provider's `status HANDLE`. Removal calls `release HANDLE` to delete the machine. Providers must reuse the machine when provisioning the same session again and accept release after deletion. Set a reusable provider name with `SORTIE_PROVIDER` or a [context](../setup/README.md). [Protocol, request fields and response limits](../project/architecture.md#external-providers)
+`sortie status ID` calls the provider's `status HANDLE`. Removal calls `release HANDLE` to delete the machine. Providers must reuse the machine when provisioning the same session again and accept release after deletion. Sortie stops a release after 10 minutes and keeps the session, so run `sortie rm` again. Set a reusable provider name with `SORTIE_PROVIDER` or a [context](../setup/README.md). [Protocol, request fields and response limits](../project/architecture.md#external-providers)
 
 ## Cloud-init
 

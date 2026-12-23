@@ -176,3 +176,17 @@ func TestCancelledCommandsReportTheContext(t *testing.T) {
 		})
 	}
 }
+
+// rm and the TTL monitor call Release without a deadline. A provider that never answers must not
+// hold them, and the session's operation lock, forever.
+func TestProviderReleaseIsBounded(t *testing.T) {
+	old := providerReleaseLimit
+	providerReleaseLimit = 200 * time.Millisecond
+	t.Cleanup(func() { providerReleaseLimit = old })
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	err := fakeProvider(t, "sleep 30\n").Release(ctx, &session.Session{Agent: "h1"})
+	if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		t.Errorf("release = %v, caller context %v; want its own deadline", err, ctx.Err())
+	}
+}

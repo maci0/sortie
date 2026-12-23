@@ -30,6 +30,10 @@ const (
 	providerWaitDelay       = 5 * time.Second
 )
 
+// providerReleaseLimit bounds one release call; a retry is safe, since release is idempotent. A var
+// so tests can shrink it.
+var providerReleaseLimit = 10 * time.Minute
+
 // ProviderBinary returns the executable name on PATH for external provider name.
 func ProviderBinary(name string) string { return providerBinPrefix + name }
 
@@ -313,6 +317,8 @@ func (b providerBackend) Release(ctx context.Context, s *session.Session) error 
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, providerReleaseLimit)
+	defer cancel()
 	cmd := execctx.Command(ctx, binPath, "release", s.Agent)
 	cmd.WaitDelay = providerWaitDelay
 	if msg, err := runProvider(ctx, cmd); err != nil {
