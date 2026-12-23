@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strconv"
@@ -81,6 +82,9 @@ func (a *App) forwardPort(ctx context.Context, s *session.Session, l, r string, 
 	return ctx.Err()
 }
 
+// portConns limits the open connections of one forward. A var so tests can shrink it.
+var portConns = 512
+
 func (a *App) forwardPortOnce(ctx context.Context, s *session.Session, l, r string, retryBind bool) (retry, stable bool, err error) {
 	listener, err := net.Listen("tcp4", l)
 	if err != nil {
@@ -103,7 +107,7 @@ func (a *App) forwardPortOnce(ctx context.Context, s *session.Session, l, r stri
 	go func() { v.Wait(); cancel() }()
 	context.AfterFunc(ctx, func() { listener.Close() })
 	a.step("%s -> %s on %s", l, r, s.ID)
-	slots := make(chan struct{}, 32)
+	slots := make(chan struct{}, portConns)
 	for {
 		c, err := listener.Accept()
 		if err != nil {
@@ -113,6 +117,7 @@ func (a *App) forwardPortOnce(ctx context.Context, s *session.Session, l, r stri
 		case slots <- struct{}{}:
 		default:
 			c.Close()
+			a.writeErrLocked(fmt.Sprintf("warning: refused a connection, %d are open\n", portConns))
 			continue
 		}
 		wg.Go(func() {

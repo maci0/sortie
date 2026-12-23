@@ -44,4 +44,4 @@ The retry limit is 1–20 attempts after the initial run (default 3). The superv
 
 ## Reconnect a tunnel
 
-`sortie port ID LOCAL:REMOTE` and `--publish LOCAL:REMOTE` forward a loopback TCP port through SSH. After a disconnect, Sortie reconnects with exponential backoff from 1 to 30 seconds. A connection that stays up for at least a minute resets the backoff. Existing TCP streams end when the SSH connection drops. Clients can open new connections once the tunnel returns.
+`sortie port ID LOCAL:REMOTE` and `--publish LOCAL:REMOTE` forward a loopback TCP port through SSH. After a disconnect, Sortie reconnects with exponential backoff from 1 to 30 seconds. A connection that stays up for at least a minute resets the backoff. Existing TCP streams end when the SSH connection drops. Clients can open new connections once the tunnel returns. A tunnel carries up to 512 connections at a time and refuses more with a warning.
