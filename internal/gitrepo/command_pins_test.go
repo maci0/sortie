@@ -131,6 +131,10 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 			plantHelper(t, dir, bundle, "foo")
 			gitIn(t, dir, "config", "alias.remote-foo", "!"+script)
 		}, status, true},
+		{"misspelt ext transport", func(t *testing.T, dir, bundle, script string) {
+			gitIn(t, dir, "config", "url.ex::"+script+" #.insteadOf", bundle)
+			gitIn(t, dir, "config", "help.autoCorrect", "immediate")
+		}, fetch, true},
 		{"alias as a remote helper on fetch", func(t *testing.T, dir, bundle, script string) {
 			gitIn(t, dir, "config", "url.foo::x.insteadOf", bundle)
 			gitIn(t, dir, "config", "alias.remote-foo.command", "!"+script)

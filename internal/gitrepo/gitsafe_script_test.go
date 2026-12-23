@@ -268,6 +268,7 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 		{"lazy fetch over ext", lazy(func(evil string) string { return "ext::" + evil }, false), []string{"log", "-p"}, true},
 		{"lazy fetch upload-pack", lazy(func(string) string { return "." }, true), []string{"log", "-p"}, true},
 		{"ext allowed by the repo", key("protocol.ext.allow", "always", "remote.origin.url", "ext::EVIL"), []string{"fetch", "origin"}, true},
+		{"misspelt ext transport", key("help.autoCorrect", "immediate", "remote.origin.url", "ex::EVIL"), []string{"fetch", "origin"}, true},
 		{"alternate refs", func(t *testing.T, dir, evil string) {
 			key("core.alternateRefsCommand", "EVIL;:")(t, dir, evil)
 			alt, _, _ := evilRepo(t)
