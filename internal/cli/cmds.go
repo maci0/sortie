@@ -627,14 +627,16 @@ func linkedCmd(body string) string {
 
 // nestedCmd defines nested, which lists the work in every submodule and other repository inside checkout
 // $1, whose content is tree $2, for rm's check: pull brings only their commit IDs. A submodule still at
-// the commit that commit $3 of the checkout records has none, whether or not a remote branch has it. $3 is
-// empty for a repository added since. $4 precedes the paths shown. It needs worktreeCmd before it in the same shell.
+// the commit that commit $3 of the checkout records has none, whether or not a remote branch has it. Nor have
+// the oldest commits of a shallow clone, which came from another repository. $3 is empty for a repository
+// added since. $4 precedes the paths shown. It needs worktreeCmd before it in the same shell.
 var nestedCmd = `nested() { l=$(git -C "$1" -c core.quotePath=false ls-tree -r "$2") || return 1; ` +
 	`printf '%s\n' "$l" | sed -n 's/^160000 commit [0-9a-f]*[[:space:]]//p' | while IFS= read -r p; do if [ -e "$1/$p/.git" ]; then ( ` +
 	`b=; [ -z "$3" ] || b=$(git -C "$1" rev-parse -q --verify "${3}:${p}" 2>/dev/null); cd "$1/$p" || exit 1; git cat-file -e "$b^{commit}" 2>/dev/null || b=; ` +
 	`rm -f "$WIP_IDX"; cp "$(git rev-parse --git-dir)/index" "$WIP_IDX" 2>/dev/null; ` +
 	`GIT_INDEX_FILE="$WIP_IDX" git add -A && t=$(GIT_INDEX_FILE="$WIP_IDX" git write-tree) || exit 1; ` +
-	`o=$([ "$t" = "$(git rev-parse -q --verify 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; ` + stashesCmd + `; printf '%s\n' "$stashes" | ` +
+	`o=$([ "$t" = "$(git rev-parse -q --verify 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; ` + stashesCmd + `; ` +
+	`{ sed 's/^/^/' "$(git rev-parse --git-path shallow)" 2>/dev/null; printf '%s\n' "$stashes"; } | ` +
 	fmt.Sprintf(`git log -n %d --format='%%H %%s' --stdin HEAD --branches --not --remotes ${b:+"$b"}) || exit 1; `, maxDrainCheckLines+1) +
 	`[ -z "$o" ] || printf '` + nestedPrefix + `%s: %s\n' "$4$p" "$o"; nested "$PWD" "$t" "$b" "$4$p/" ) || exit 1; fi; done; }`
 
@@ -643,12 +645,18 @@ var nestedCmd = `nested() { l=$(git -C "$1" -c core.quotePath=false ls-tree -r "
 const nestedPrefix = "submodule "
 
 // lfsCmd defines lfs, which lists the Git LFS files on the machine whose pointers the raw diff printed by
-// command "$@" adds, for rm's check: pull brings only the pointers. It needs worktreeCmd before it in the
-// same shell.
-const lfsCmd = `store=$(git rev-parse --git-common-dir)/lfs/objects; lfs() { [ -d "$store" ] || return 0; l=$("$@") || return 1; ` +
-	`printf '%s\n' "$l" | sed -n 's/^:.* \([0-9a-f]\{40,64\}\) [A-Z]*[0-9]*[[:space:]].*/\1/p' | sort -u | git cat-file --batch | ` +
+// command "$@" adds, for rm's check: pull brings only the pointers. A pointer that a remote branch has, now
+// or in its history, needs no file from the machine: a commit that moves or reverts a file adds it again. If
+// that history cannot be read, the file counts. It needs worktreeCmd before it in the same shell.
+const lfsCmd = `store=$(git rev-parse --git-common-dir)/lfs/objects && stored() { git cat-file --batch | ` +
 	`LC_ALL=C sed -n 's,^oid sha256:\(..\)\(..\)\([0-9a-f]\{60\}\)$,\1/\2/\1\2\3,p' | sort -u | ` +
-	`while IFS= read -r o; do [ ! -e "$store/$o" ] || printf '` + lfsPrefix + `%s\n' "${o##*/}"; done; }`
+	`while IFS= read -r o; do [ ! -e "$store/$o" ] || printf '` + lfsPrefix + `%s\n' "${o##*/}"; done; } && ` +
+	`lfs() { [ -d "$store" ] || return 0; l=$("$@") || return 1; ` +
+	`l=$(printf '%s\n' "$l" | sed -n 's/^:.* \([0-9a-f]\{40,64\}\) [A-Z]*[0-9]*[[:space:]].*/\1/p' | sort -u); ` +
+	`[ -n "$(printf '%s\n' "$l" | stored)" ] || return 0; ` +
+	`l=$({ printf '%s\n\n' "$l"; git rev-list --objects --missing=allow-any --remotes; } | ` +
+	`awk '$0 == "" {pushed = 1; next} pushed {delete added[$1]; next} {added[$1]} END {for (id in added) print id}') || return 1; ` +
+	`printf '%s\n' "$l" | stored; }`
 
 // lfsPrefix starts each line lfsCmd prints. Like nestedPrefix, it is no object ID.
 const lfsPrefix = "Git LFS file "
@@ -1506,8 +1514,12 @@ func probeStore(ctx context.Context, sessions []*session.Session) (stopped []boo
 // can confirm terminal state is eligible.
 func (a *App) prune(ctx context.Context, dry bool) error {
 	sessions, err := a.Store.List()
+	var errs []error
 	if err != nil {
-		return err
+		if len(sessions) == 0 {
+			return err
+		}
+		errs = append(errs, err) // names the records it cannot read, which are kept
 	}
 	stopped, probeErrs := probeStore(ctx, sessions)
 	for i, s := range sessions {
@@ -1524,7 +1536,6 @@ func (a *App) prune(ctx context.Context, dry bool) error {
 	}
 	if dry {
 		ids := []string{}
-		var errs []error
 		for i, s := range sessions {
 			if probeErrs[i] != nil {
 				errs = append(errs, fmt.Errorf("session %s: %w", s.ID, probeErrs[i]))
@@ -1541,7 +1552,6 @@ func (a *App) prune(ctx context.Context, dry bool) error {
 		return errors.Join(append(errs, a.removalPlan(ids))...)
 	}
 	removed := []string{}
-	var errs []error
 	gh := ghLazy{app: a}
 	keys := &keySweep{}
 	for i, s := range sessions {

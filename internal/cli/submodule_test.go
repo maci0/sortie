@@ -45,6 +45,12 @@ func TestRemoveRefusesSubmoduleWork(t *testing.T) {
 		"committed and pulled": func(t *testing.T, _, lib string) {
 			git(t, lib, "commit", "-q", "--allow-empty", "-m", "fix lib")
 		},
+		"committed in a shallow clone": func(t *testing.T, repo, lib string) {
+			src := git(t, lib, "remote", "get-url", "origin")
+			git(t, src, "tag", "v1")
+			git(t, repo, "clone", "-q", "--depth=1", "--branch=v1", "file://"+src, "deps/x")
+			git(t, filepath.Join(repo, "deps", "x"), "commit", "-q", "--allow-empty", "-m", "fix x")
+		},
 		"below a submodule added since the launch": func(t *testing.T, repo, lib string) {
 			src := filepath.Join(t.TempDir(), "deep-src")
 			git(t, repo, "init", "-q", src)
@@ -75,6 +81,45 @@ func TestRemoveRefusesSubmoduleWork(t *testing.T) {
 			t.Fatalf("rm = %v", err)
 		}
 	})
+}
+
+// Git fetches a commit without its parents only from another repository, so nobody made it on the machine,
+// though no remote branch there has it.
+func TestRemoveAcceptsShallowClones(t *testing.T) {
+	for name, change := range map[string]func(t *testing.T, repo, lib, src string){
+		"submodule at a pin pushed since the launch": func(t *testing.T, repo, lib, src string) {
+			git(t, src, "commit", "-q", "--allow-empty", "-m", "pinned")
+			pin := git(t, src, "rev-parse", "HEAD")
+			git(t, src, "commit", "-q", "--allow-empty", "-m", "tip")
+			git(t, repo, "update-index", "--cacheinfo", "160000,"+pin+",lib")
+			git(t, repo, "commit", "-q", "-m", "bump lib")
+			git(t, repo, "push", "-q", "origin", "HEAD:main")
+			for _, dir := range []string{lib, filepath.Join(repo, ".git", "modules", "lib")} {
+				if err := os.RemoveAll(dir); err != nil {
+					t.Fatal(err)
+				}
+			}
+			git(t, repo, "config", "submodule.lib.url", "file://"+src)
+			git(t, repo, "-c", "protocol.file.allow=always", "submodule", "--quiet", "update", "--depth=1")
+		},
+		"dependency cloned at a tag": func(t *testing.T, repo, _, src string) {
+			git(t, src, "tag", "v1")
+			git(t, repo, "clone", "-q", "--depth=1", "--branch=v1", "file://"+src, "deps/x")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, repo, lib := submoduleFixture(t)
+			src := git(t, lib, "remote", "get-url", "origin")
+			git(t, src, "config", "uploadpack.allowAnySHA1InWant", "true")
+			change(t, repo, lib, src)
+			if err := f.run("pull", f.s.ID); err != nil {
+				t.Fatalf("pull: %v\n%s", err, f.err)
+			}
+			if err := f.run("rm", f.s.ID); err != nil {
+				t.Fatalf("rm = %v", err)
+			}
+		})
+	}
 }
 
 // The list goes through the login shell, and through submodules of submodules and linked worktrees.

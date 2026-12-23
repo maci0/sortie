@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -153,6 +155,38 @@ func TestPrunePreviewListsSessionsBesideUnreadableOne(t *testing.T) {
 		if !strings.Contains(out, "20261209-100000") || strings.Contains(out, "20261209-110000") {
 			t.Errorf("%s preview = %q, want only the archived session", format, out)
 		}
+	}
+}
+
+// A record this version cannot read may be of an archived session, too: prune names it, keeps it and handles
+// the rest, like a session its provider cannot report on.
+func TestPruneBesideUnreadableRecord(t *testing.T) {
+	st := session.Store{Dir: t.TempDir()}
+	const archived, newer = "20261209-100000", "20261209-110000"
+	path := filepath.Join(st.Dir, newer+".json")
+	record := `{"id":"` + newer + `","backend":"grok","agent":"bc-newer","field_of_a_newer_version":"x"}`
+	if err := os.WriteFile(path, []byte(record), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := prunable
+	t.Cleanup(func() { prunable = old })
+	prunable = func(context.Context, backend.Backend, *session.Session) (bool, error) { return true, nil }
+	prune := func(want string, args ...string) {
+		t.Helper()
+		out, errOut, code := runJSON(t, st, args...)
+		if code != 1 || out != want || !strings.Contains(errOut, "session "+newer+" is corrupt") {
+			t.Errorf("%v: code %d, stdout %q, stderr %q, want exit 1, %q and the unreadable record", args, code, out, errOut, want)
+		}
+	}
+	prune("", "-o", "json", "prune", "--yes") // nothing it can read
+	if err := st.Save(&session.Session{ID: archived, Backend: "grok", Agent: "bc-archived", Dir: "/tmp", Repo: "o/r", Profile: "k0s"}); err != nil {
+		t.Fatal(err)
+	}
+	prune("Dry run. Use sortie prune --yes to forget these sessions.\n"+archived+"\n", "prune")
+	prune(`{"dry_run":true,"targets":["`+archived+`"]}`+"\n", "-o", "json", "prune")
+	prune(`{"removed":["`+archived+`"]}`+"\n", "-o", "json", "prune", "--yes")
+	if got, err := os.ReadFile(path); err != nil || string(got) != record || st.Exists(archived) {
+		t.Errorf("record %q, %v, archived session kept = %t", got, err, st.Exists(archived))
 	}
 }
 
