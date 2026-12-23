@@ -174,7 +174,10 @@ func (a *App) claimProvision(s *session.Session) (*operationJournal, error) {
 	}
 	if err = a.Store.SaveNew(s); err == nil {
 		op.sweep = s.Gauntlet()
-		err = op.mark(s, opClaimed)
+		if err = op.mark(s, opClaimed); err != nil {
+			// The launch stops here, and a session left behind would keep its name taken.
+			err = errors.Join(err, op.clear(), a.Store.Remove(s.ID))
+		}
 	}
 	if err != nil {
 		op.unlock()
