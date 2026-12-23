@@ -9,4 +9,4 @@ sortie port db 5432:5432
 
 In another terminal, run `psql -h 127.0.0.1 -p 5432 -U dbuser -d postgres` and enter the password when prompted. The initial database role matches the worker account name. No positional arguments. To change the remote port, set `POSTGRES_PORT` in the env file and update the tunnel.
 
-The first launch initializes `postgres-data` under the profile working directory. Restart reuses that cluster. Change an existing password with PostgreSQL's `\password` command in `psql`. Keep the default directory for session isolation and back up the database before removing the session.
+The first launch initializes `postgres-data` under the profile working directory, which may be an empty mount point or a symlink to an empty directory. If a crash interrupts that, the next start clears the directory and initializes it again; `postgres-data.initializing` marks this state. Restart reuses a finished cluster. Change an existing password with PostgreSQL's `\password` command in `psql`. Keep the default directory for session isolation and back up the database before removing the session.

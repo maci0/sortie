@@ -66,24 +66,128 @@ printf '%s\n' "$@"`,
 	}
 }
 
-// initdb writes PG_VERSION before anything else. A machine that dies during initdb must not leave a
-// data directory the next start takes for a finished cluster.
-func TestPostgresProfileRetriesKilledInit(t *testing.T) {
-	machineOnly(t)
-	home := t.TempDir()
-	stub := bashStubDir(t, map[string]string{
-		"initdb": `[[ ! -e $2 ]] || exit 3
+// postgresStubs stand in for initdb and postgres. Like the real one, initdb takes only an absent or empty
+// directory, writes PG_VERSION first and removes its files when it fails. INITDB picks its end: crash
+// kills the profile with it, killed only initdb, fail exits 1. postgres needs a finished cluster.
+func postgresStubs(t *testing.T) string {
+	t.Helper()
+	return bashStubDir(t, map[string]string{
+		"initdb": `if [[ -n $(ls -A "$2/" 2>/dev/null) ]]; then echo "initdb: not empty" >&2; exit 1; fi
 mkdir -p "$2"
 echo 16 > "$2/PG_VERSION"
-[[ -n ${CRASH:-} ]] && kill -KILL $PPID $$
-echo control > "$2/pg_control"`,
-		"postgres": `cat "$2/pg_control"`,
+case ${INITDB:-} in
+  crash) kill -KILL $PPID $$ ;;
+  killed) kill -KILL $$ ;;
+  fail) rm "$2/PG_VERSION"; exit 1 ;;
+esac
+echo "$PPID" > "$2/pg_control"`,
+		"postgres": `[[ -s $2/PG_VERSION && -s $2/pg_control ]] || exit 8
+: > "$2/postmaster.opts"
+cat "$2/pg_control"`,
 	})
-	if r := runProfile(t, "profile_postgres.sh", stub, home, []string{"POSTGRES_PASSWORD=x", "CRASH=1"}, nil); r.code == 0 {
-		t.Fatalf("killed init succeeded: %+v", r)
+}
+
+// A machine that dies during initdb leaves PG_VERSION without a usable cluster. The next start must
+// initialize again, in the directory itself: it can be a symlink or a mount point, which no rename replaces.
+func TestPostgresProfileRetriesKilledInit(t *testing.T) {
+	machineOnly(t)
+	stub := postgresStubs(t)
+	for _, layout := range []string{"absent", "empty", "symlink"} {
+		for _, end := range []string{"crash", "killed", "fail"} {
+			t.Run(layout+"/"+end, func(t *testing.T) {
+				home := t.TempDir()
+				data := filepath.Join(home, ".sortie", "sess1", "postgres-data")
+				disk := data
+				if layout == "symlink" {
+					disk = filepath.Join(home, "disk")
+				}
+				if err := os.MkdirAll(filepath.Dir(data), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if layout != "absent" {
+					if err := os.Mkdir(disk, 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if layout == "symlink" {
+					if err := os.Symlink(disk, data); err != nil {
+						t.Fatal(err)
+					}
+				}
+				before, _ := os.Stat(disk)
+				if r := runProfile(t, "profile_postgres.sh", stub, home, []string{"POSTGRES_PASSWORD=x", "INITDB=" + end}, nil); r.code == 0 {
+					t.Fatalf("%s init succeeded: %+v", end, r)
+				}
+				first := runProfile(t, "profile_postgres.sh", stub, home, []string{"POSTGRES_PASSWORD=x"}, nil)
+				if first.code != 0 || first.stdout == "" {
+					t.Fatalf("start after a %s init: %+v", end, first)
+				}
+				if again := runProfile(t, "profile_postgres.sh", stub, home, []string{"POSTGRES_PASSWORD=x"}, nil); again.code != 0 || again.stdout != first.stdout {
+					t.Errorf("restart: %+v, want the cluster %q", again, first.stdout)
+				}
+				if after, err := os.Stat(disk); err != nil || before != nil && !os.SameFile(before, after) {
+					t.Errorf("the prepared directory was replaced: %v", err)
+				}
+				if _, err := os.Stat(filepath.Join(disk, "pg_control")); err != nil {
+					t.Errorf("the cluster is not in the prepared directory: %v", err)
+				}
+			})
+		}
 	}
-	if r := runProfile(t, "profile_postgres.sh", stub, home, []string{"POSTGRES_PASSWORD=x"}, nil); r.code != 0 || r.stdout != "control\n" {
-		t.Fatalf("restart after a killed init: %+v", r)
+}
+
+// Only what an interrupted initdb left may be cleared. A finished cluster, files that were there before
+// and a cluster put in place after a failed init all survive every later start.
+func TestPostgresProfileKeepsExistingData(t *testing.T) {
+	machineOnly(t)
+	stub := postgresStubs(t)
+	cluster := map[string]string{"PG_VERSION": "16\n", "pg_control": "mine\n", ".hidden": "x\n"}
+	used := map[string]string{"PG_VERSION": "16\n", "pg_control": "mine\n", "postmaster.opts": ""}
+	for _, tc := range []struct {
+		name       string
+		failFirst  bool // a start whose initdb fails comes before the files
+		staleMark  bool // the marker is there although the cluster has been in use
+		files      map[string]string
+		wantStarts bool
+	}{
+		{name: "finished cluster", files: cluster, wantStarts: true},
+		{name: "used cluster with a marker", files: used, staleMark: true, wantStarts: true},
+		{name: "cluster restored after a failed init", files: cluster, failFirst: true, wantStarts: true},
+		{name: "foreign files", files: map[string]string{"notes": "x\n", ".hidden": "x\n"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			data := filepath.Join(home, ".sortie", "sess1", "postgres-data")
+			if tc.failFirst {
+				if r := runProfile(t, "profile_postgres.sh", stub, home, []string{"POSTGRES_PASSWORD=x", "INITDB=fail"}, nil); r.code != 1 {
+					t.Fatalf("failed init: %+v", r)
+				}
+			}
+			if err := os.MkdirAll(data, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for name, body := range tc.files {
+				if err := os.WriteFile(filepath.Join(data, name), []byte(body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.staleMark {
+				if err := os.WriteFile(data+".initializing", nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i := range 2 {
+				r := runProfile(t, "profile_postgres.sh", stub, home, []string{"POSTGRES_PASSWORD=x"}, nil)
+				if tc.wantStarts && (r.code != 0 || r.stdout != "mine\n") || !tc.wantStarts && r.code == 0 {
+					t.Errorf("start %d: %+v, want started = %v", i, r, tc.wantStarts)
+				}
+				for name, body := range tc.files {
+					if b, err := os.ReadFile(filepath.Join(data, name)); err != nil || string(b) != body {
+						t.Errorf("start %d: %s = %q, %v, want %q", i, name, b, err, body)
+					}
+				}
+			}
+		})
 	}
 }
 
