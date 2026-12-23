@@ -566,6 +566,90 @@ func TestGitSafeScriptRefusesRepoMailServer(t *testing.T) {
 	}
 }
 
+// git lfs install --local writes the filter to the repo's own config, where turning it off fails every command
+// that reads a file with another mtime than the index has: the filter is required.
+func TestGitSafeScriptRunsLocalGitLFS(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the filter is a shell script")
+	}
+	globalConfig(t)
+	dir, evil, sentinel := commandRepo(t)
+	bin := t.TempDir()
+	// It answers the handshake of a filter process that can do nothing.
+	fake := "#!/bin/sh\ntouch \"$0.ran\"\nprintf '0016git-filter-server\\n000eversion=2\\n00000000'\ncat >/dev/null\n"
+	if err := os.WriteFile(filepath.Join(bin, "git-lfs"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := os.WriteFile(filepath.Join(dir, ".git", "info", "attributes"), []byte("f filter=lfs\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "config", "filter.lfs.clean", "git-lfs clean -- %f")
+	for i, tc := range []struct {
+		process string
+		runs    bool
+	}{{"git-lfs filter-process", true}, {"git-lfs filter-process --skip", true}, {evil + "; git-lfs filter-process", false}} {
+		gitIn(t, dir, "config", "filter.lfs.process", tc.process)
+		mtime := time.Unix(1_000_000_000+int64(i), 0) // status recorded the last one
+		if err := os.Chtimes(filepath.Join(dir, "f"), mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("sh", script, "-C", dir, "status", "--porcelain").CombinedOutput(); err != nil || len(out) > 0 {
+			t.Errorf("%s: status = %q, %v; want a clean tree", tc.process, out, err)
+		}
+		if err := os.Remove(filepath.Join(bin, "git-lfs.ran")); (err == nil) != tc.runs {
+			t.Errorf("%s: git-lfs ran = %v, want %v", tc.process, err == nil, tc.runs)
+		}
+		if _, err := os.Stat(sentinel); err == nil {
+			t.Errorf("%s: ran a command named by the repo's config", tc.process)
+		}
+	}
+}
+
+// Attributes from the user's own file decide what git status calls changed, here the line endings.
+func TestGitSafeScriptReadsOwnAttributes(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not on PATH")
+	}
+	path := filepath.Join(filepath.Dir(globalConfig(t)), "attributes")
+	if err := os.WriteFile(path, []byte("*.txt text eol=crlf\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir, evil, sentinel := commandRepo(t)
+	gitIn(t, dir, "config", "--global", "core.attributesFile", path)
+	commitFile(t, dir, "crlf.txt", "a\r\n")
+	status := func() {
+		t.Helper()
+		stale(t, filepath.Join(dir, "crlf.txt"))
+		if out, err := exec.Command("sh", script, "-C", dir, "status", "--porcelain").CombinedOutput(); err != nil || len(out) > 0 {
+			t.Errorf("status = %q, %v; want a clean tree", out, err)
+		}
+	}
+	status()
+	// A file that the repo names would select the user's own filter for any path.
+	gitIn(t, dir, "config", "--global", "--unset", "core.attributesFile")
+	gitIn(t, dir, "config", "--global", "filter.own.clean", evil)
+	gitIn(t, dir, "rm", "-q", "crlf.txt")
+	gitIn(t, dir, "commit", "-qm", "rm")
+	commitFile(t, dir, "crlf.txt", "a\n")
+	if err := os.WriteFile(path, []byte("* filter=own\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "config", "core.attributesFile", path)
+	status()
+	if _, err := os.Stat(sentinel); err == nil {
+		t.Error("used the attributes file named by the repo's config")
+	}
+}
+
 // core.worktree decides where a checkout writes. A repo that names the user's home there would replace the
 // startup files in it. A submodule sets the key to its own directory.
 func TestGitSafeScriptRefusesForeignWorktree(t *testing.T) {

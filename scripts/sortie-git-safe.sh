@@ -3,9 +3,9 @@
 # in an untrusted checkout cannot execute code, replace or delete your other files, or redirect a login.
 # The prefix: core.fsmonitor off, pager cat, hooks /dev/null, sshCommand batch-mode ssh, credential helper
 # cleared, protocol.allow=user without ext:: or autocorrection to it, fetch.bundleURI and diff.external
-# cleared, attributes file /dev/null, git's own signature programs.
-# It adds a pin for each key the repo config sets for filter/textconv/merge drivers, Git LFS extensions,
-# transfers and storage, config hooks, aliases, core.gitProxy, askpass, saved cookies, editors, rebase
+# cleared, git's own signature programs.
+# It adds a pin for each key the repo config sets for filter/textconv/merge drivers (Git LFS's own
+# filter-process stays), an attributes file, Git LFS extensions, transfers and storage, config hooks, aliases, core.gitProxy, askpass, saved cookies, editors, rebase
 # instruction formats, diff and merge tools, remote helpers and patch suffixes given as a path, signing
 # keys, trailers, archive formats, submodule update commands, help viewers, browsers, web servers, git svn
 # and mail commands. git before 2.31 ignores these pins, so there it refuses a repo that needs one.
@@ -122,6 +122,7 @@ pin_lfs() {
 tab=$(printf '\t')
 i=0
 scopes=""
+attributes=""
 while IFS= read -r line; do
   scope=${line%%"$tab"*}
   case $scope in
@@ -136,7 +137,18 @@ while IFS= read -r line; do
   pin_lfs
   case $k in
     filter.*.clean | filter.*.smudge | diff.*.textconv | interactive.difffilter) v="cat" ;;
-    filter.*.process | diff.*.command | merge.*.driver) v="" ;;
+    filter.*.process)
+      # git lfs install --local writes the first two. git prefers them to clean and smudge, and pinned they
+      # fail status and checkout: the filter is required.
+      v=$(repo_config "$k" "$@")
+      case $v in "git-lfs filter-process" | "git-lfs filter-process --skip") continue ;; *) v="" ;; esac
+      ;;
+    diff.*.command | merge.*.driver) v="" ;;
+    core.attributesfile)
+      # The user's own stays: it decides, by line endings for one, what status calls changed.
+      attributes=repo
+      continue
+      ;;
     http.*cookiefile | http.*savecookies)
       # git overwrites the cookie file, which may be a shell startup file, with what the server sent.
       k=${k%cookiefile}
@@ -284,4 +296,5 @@ fi
 # GIT_PAGER also beats pager.<command>, which core.pager does not. The gpg programs are git's own
 # defaults: a format with %G? or log.showSignature runs whatever the repo names.
 export GIT_PAGER=cat
-exec "$real_git" -c gpg.program=gpg -c gpg.openpgp.program=gpg -c gpg.x509.program=gpgsm -c gpg.ssh.program=ssh-keygen -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c protocol.ext.allow=never -c fetch.bundleURI= -c help.autoCorrect=0 -c diff.external= -c diff.submodule=short -c "core.attributesFile=$devnull" "$@"
+if [ -n "$attributes" ]; then set -- -c "core.attributesFile=$devnull" "$@"; fi
+exec "$real_git" -c gpg.program=gpg -c gpg.openpgp.program=gpg -c gpg.x509.program=gpgsm -c gpg.ssh.program=ssh-keygen -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c protocol.ext.allow=never -c fetch.bundleURI= -c help.autoCorrect=0 -c diff.external= -c diff.submodule=short "$@"
