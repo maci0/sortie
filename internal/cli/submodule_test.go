@@ -45,6 +45,17 @@ func TestRemoveRefusesSubmoduleWork(t *testing.T) {
 		"committed and pulled": func(t *testing.T, _, lib string) {
 			git(t, lib, "commit", "-q", "--allow-empty", "-m", "fix lib")
 		},
+		"below a submodule added since the launch": func(t *testing.T, repo, lib string) {
+			src := filepath.Join(t.TempDir(), "deep-src")
+			git(t, repo, "init", "-q", src)
+			git(t, src, "commit", "-q", "--allow-empty", "-m", "deep base")
+			git(t, lib, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", src, "deep")
+			git(t, filepath.Join(lib, "deep"), "commit", "-q", "--allow-empty", "-m", "fix deep")
+			git(t, lib, "commit", "-q", "-am", "add deep")
+			git(t, lib, "update-ref", "refs/remotes/origin/pushed", "HEAD")
+			git(t, repo, "commit", "-q", "-am", "bump lib")
+			git(t, repo, "push", "-q", "origin", "HEAD:main")
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, repo, lib := submoduleFixture(t)
