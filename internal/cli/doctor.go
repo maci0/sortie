@@ -465,7 +465,7 @@ func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(s
 	if f.host == "" {
 		warning("Worker host prerequisites", errors.New("pass --host to check Linux x86_64, tools and noninteractive sudo on an SSH worker"))
 	}
-	if os.Getenv("SORTIE_NOMAD_MODE") != "external" {
+	if strings.ToLower(strings.TrimSpace(os.Getenv("SORTIE_NOMAD_MODE"))) != "external" {
 		_, err := nomadIP("")
 		if err == nil && ((runtime.GOOS != "linux" && runtime.GOOS != "darwin") || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64")) {
 			err = errors.New("managed Nomad requires Linux or macOS on amd64 or arm64")
