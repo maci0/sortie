@@ -5,9 +5,11 @@ import (
 	"errors"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/maci0/sortie/internal/session"
 )
@@ -92,6 +94,59 @@ func TestInterruptedForceRemoveKeepsSession(t *testing.T) {
 			}
 			if _, err := os.Stat(filepath.Join(f.app.Store.Dir, "logs", f.s.ID+".dropped")); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("an interrupt was recorded as dropped work: %v", err)
+			}
+		})
+	}
+}
+
+// Ctrl-C ends rm --force before the wipe. Its failed commands say nothing about the machine, so no
+// evidence of dropped work may be written and nothing may be announced as removed.
+func TestInterruptedForceDrainRecordsNothing(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const block = "touch \"$BLOCKED\"; exec sleep 60\n"
+	for name, stub := range map[string][2]string{
+		"stop":         {"tmux", block},
+		"log":          {"cat", block},
+		"machine work": {"git", block},
+		"local work":   {"git", "case \" $* \" in *' cat-file '*) " + strings.TrimSpace(block) + " ;; esac\nexec " + git + " \"$@\"\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			bin := t.TempDir()
+			blocked := filepath.Join(bin, "blocked")
+			body := "#!/bin/sh\n" + strings.ReplaceAll(stub[1], "$BLOCKED", blocked)
+			if err := os.WriteFile(filepath.Join(bin, stub[0]), []byte(body), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- f.app.dispatch(ctx, []string{"rm", "--force", f.s.ID}) }()
+			for blockedYet := false; !blockedYet; {
+				select {
+				case err := <-done:
+					t.Fatalf("rm ended before the interrupt: %v", err)
+				case <-time.After(5 * time.Millisecond):
+					_, err := os.Stat(blocked)
+					blockedYet = err == nil
+				}
+			}
+			cancel()
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Errorf("rm = %v, want the interrupt", err)
+			}
+			if b, err := os.ReadFile(filepath.Join(f.app.Store.Dir, "logs", f.s.ID+".dropped")); err == nil {
+				t.Errorf("evidence of work that was not dropped: %q", b)
+			}
+			if got := f.err.String(); strings.Contains(got, "--force") || !f.app.Store.Exists(f.s.ID) {
+				t.Errorf("session kept %t, stderr %q", f.app.Store.Exists(f.s.ID), got)
+			}
+			if _, err := os.Stat(f.remoteD); err != nil {
+				t.Error(err)
 			}
 		})
 	}

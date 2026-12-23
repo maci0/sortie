@@ -1800,6 +1800,9 @@ func sessionGone(ctx context.Context, v *vm.VM, s *session.Session) (bool, error
 // Reruns converge: when the session dir is already gone, drain succeeds without
 // re-saving the log (which would truncate the only copy) or checking a gone checkout.
 // A cloud machine is told to release each time.
+//
+// An interrupt ends drain before the wipe, also under force: a command it cut short proves nothing about the
+// machine.
 func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, force bool) error {
 	gone, err := sessionGone(ctx, v, s)
 	if err != nil {
@@ -1816,6 +1819,9 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		return err
 	}
 	if err := v.RunCtx(ctx, stopRunCmd(s), nil, nil, nil); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		// A dead docker daemon fails the container check; --force must still get past it.
 		if !force {
 			return fmt.Errorf("stop the remote run before saving its files: %w (nothing was removed; --force removes it anyway)", err)
@@ -1824,6 +1830,9 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 	}
 	logPath := filepath.Join(logDir, s.ID+".log")
 	if err := a.saveRunLog(ctx, v, logDir, logPath, s); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if !force {
 			if errors.Is(err, errLogUnchanged) {
 				// The saved log is intact and nothing was wiped: report
@@ -1852,6 +1861,13 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 	if checkErr == nil && out != "" && workCheckLines(out) > maxDrainCheckLines {
 		checkErr = fmt.Errorf("machine work check lists more than %d lines", maxDrainCheckLines)
 	}
+	var unsaved string
+	if checkErr == nil {
+		unsaved = notLocalCtx(ctx, s.Dir, out)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if checkErr != nil {
 		if !force {
 			return fmt.Errorf("check the machine for work that is neither on GitHub nor pulled: %w (nothing was removed; --force drops it)", checkErr)
@@ -1861,7 +1877,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 			return fmt.Errorf("record unchecked dropped work for session %s: %w (nothing was removed)", s.ID, err)
 		}
 		fmt.Fprintf(a.Err, "==> %s: cannot check for unsaved work (%s); removing anyway (--force); recorded in %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(checkErr.Error())), textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
-	} else if unsaved := notLocalCtx(ctx, s.Dir, out); unsaved != "" {
+	} else if unsaved != "" {
 		if !force {
 			// Count only: subjects are free-form personal text, kept out
 			// of shareable stderr (--force records them in the 0600 .dropped file).
