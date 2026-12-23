@@ -1033,19 +1033,24 @@ func (c *Client) DeleteSortieRef(ctx context.Context, repo, name string) error {
 	err = c.api(ctx, http.MethodDelete, "/repos/"+esc+"/git/refs/sortie/"+neturl.PathEscape(name), nil, nil)
 	// GitHub answers 422 "Reference does not exist" for a deleted ref.
 	if se, ok := errors.AsType[*statusError](err); ok {
-		if se.Code == http.StatusNotFound || se.Code == http.StatusUnprocessableEntity && strings.Contains(se.Body, "Reference does not exist") {
+		if se.Code == http.StatusNotFound || emptyRepo(se) || se.Code == http.StatusUnprocessableEntity && strings.Contains(se.Body, "Reference does not exist") {
 			return nil
 		}
 	}
 	return err
 }
 
-// refErr maps a 404 (no ref yet) to nil and marks other non-retryable statuses permanent. A
+// emptyRepo reports GitHub's reply to every git ref call on a repository nothing was pushed to.
+func emptyRepo(se *statusError) bool {
+	return se.Code == http.StatusConflict && strings.Contains(se.Body, "Git Repository is empty")
+}
+
+// refErr maps a 404 or an empty repository (no ref yet) to nil and marks other non-retryable statuses permanent. A
 // retryable one is not: api may have run out of ctx, not attempts, and the caller polls again.
 func refErr(err error) error {
 	se, ok := errors.AsType[*statusError](err)
 	switch {
-	case ok && se.Code == http.StatusNotFound:
+	case ok && (se.Code == http.StatusNotFound || emptyRepo(se)):
 		return nil
 	case ok && !se.Retryable:
 		return retry.Permanent(err)
