@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"math/big"
 	"net"
 	"net/http"
@@ -17,8 +18,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/maci0/sortie/internal/session"
 )
 
 func TestNomadSecuritySettingsStayEnabled(t *testing.T) {
@@ -113,6 +117,37 @@ func TestNomadHTTPSVerifiesServerAndScopesACLToken(t *testing.T) {
 				t.Fatal("transport accepted another destination")
 			}
 		})
+	}
+}
+
+// A running server ignores the token of a new ACL setting, so start would report success without ACLs.
+func TestNomadStartRefusesNewSecurityOnRunningServer(t *testing.T) {
+	store := session.Store{Dir: t.TempDir()}
+	dir, certs := filepath.Join(store.Dir, "nomad"), t.TempDir()
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	ca := nomadTestCertificate(t, certs, "ca", nil, nil, 1)
+	nomadTestCertificate(t, certs, "server", ca.Leaf, ca.PrivateKey, 2)
+	nomadTestCertificate(t, certs, "cli", ca.Leaf, ca.PrivateKey, 3)
+	if err := (nomadSecurity{TLSDir: certs}).save(dir); err != nil {
+		t.Fatal(err)
+	}
+	token := filepath.Join(certs, "token")
+	copyTestWrite(t, token, "04b49fa9-6f69-47c8-a95a-ff3bae202092", 0600)
+	t.Setenv("SORTIE_NOMAD_TLS_DIR", "")
+	t.Setenv("SORTIE_NOMAD_TOKEN_FILE", token)
+	lease, err := os.Create(filepath.Join(dir, "lease"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Close()
+	if err := syscall.Flock(int(lease.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	a := App{Store: store, Out: io.Discard, Err: io.Discard}
+	if err := a.ensureNomad(t.Context(), "127.0.0.1"); err == nil || !strings.Contains(err.Error(), "SORTIE_NOMAD_TOKEN_FILE") {
+		t.Fatalf("start with a new token file: %v", err)
 	}
 }
 

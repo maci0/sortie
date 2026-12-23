@@ -122,6 +122,11 @@ func (a *App) ensureNomad(ctx context.Context, ip string) error {
 	defer f.Close()
 	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	if errors.Is(err, syscall.EWOULDBLOCK) {
+		if running, err := readNomadSecurity(dir); err != nil {
+			return err
+		} else if running != security {
+			return errors.New("managed Nomad is running without the TLS or ACL settings in SORTIE_NOMAD_TLS_DIR and SORTIE_NOMAD_TOKEN_FILE; run sortie nomad stop, then start it again")
+		}
 		if pending, err := nomadStopPending(filepath.Join(dir, nomadStopRequest)); err != nil {
 			return err
 		} else if pending {
