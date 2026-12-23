@@ -158,9 +158,13 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 	// no quoting. execctx.Command: on timeout the group kill reaps the tmux
 	// client with any helper it spawned; WaitDelay (tmuxWaitDelay, which can
 	// differ from execctx's) bounds Run's pipe wait past the deadline.
-	c := execctx.Command(lctx, "tmux", "new-session", "-d", "-s", s.Agent, "-c", s.Dir, "--",
+	c := execctx.Command(lctx, "tmux", "new-session", "-d", "-s", s.Agent, "--",
 		"agy", "--remote-agent", "--model", agyModel, "--dangerously-skip-permissions",
 		"--log-file", logPath, "-i", prompt)
+	// The session starts in the client's directory. Not -c: tmux expands formats in it, so a "#S" in
+	// a directory name would name another directory, and tmux starts in $HOME if that is missing.
+	c.Dir = s.Dir
+	c.Env = append(os.Environ(), "PWD="+s.Dir) // tmux keeps a symlinked path only from $PWD
 	c.WaitDelay = tmuxWaitDelay
 	var out bytes.Buffer
 	outW := textbound.NewBoundedWriter(&out, textbound.ErrorSnippetBytes)
