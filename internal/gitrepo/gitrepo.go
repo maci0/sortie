@@ -136,7 +136,8 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		addKey(strings.ToLower(family)+"."+name+"."+suffix, val)
 	}
 	// pinLFS pins the keys that the user's own Git LFS filter acts on: it runs
-	// lfs.extension.<name>.clean and smudge and lfs.customtransfer.<name>.path
+	// lfs.extension.<name>.clean and smudge, passes
+	// lfs.customtransfer.<name>.path and the unquoted args to a shell
 	// (ignoring the case of "customtransfer"), and deletes the old files in
 	// the tmp of lfs.storage.
 	pinLFS := func(key string) {
@@ -154,6 +155,8 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 			add("lfs", name, suffix, "cat")
 		case suffix == "path":
 			add("lfs", name, suffix, "false")
+		case suffix == "args":
+			add("lfs", name, suffix, "")
 		}
 	}
 	// Fields alternate scope, key\nvalue; a valueless key has no "\n" (an

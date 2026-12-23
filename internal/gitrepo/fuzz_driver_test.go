@@ -33,6 +33,7 @@ func FuzzDriverOverrides(f *testing.F) {
 		{"filter.lfs.process", "evil-cmd"},
 		{"lfs.extension.evil.clean", "evil-cmd"},
 		{"lfs.CustomTransfer.evil.path", "evil-cmd"},
+		{"lfs.CustomTransfer.evil.args", "; evil-cmd"},
 		{"lfs.storage", "/evil"},
 		{"foo.bar", "x\nlfs.extension.evil.clean=evil-cmd\nlfs.storage=/evil"},
 		{"lfs.extension.evil.clean=evil-cmd .foo", "x"},
@@ -126,6 +127,8 @@ func FuzzDriverOverrides(f *testing.F) {
 					want["lfs."+rest[:dot]+"."+variable+"=cat"] = "cat"
 				case "path":
 					want["lfs."+rest[:dot]+"."+variable+"=false"] = "false"
+				case "args":
+					want["lfs."+rest[:dot]+"."+variable+"="] = ""
 				}
 			}
 			parts := strings.Split(k, ".")

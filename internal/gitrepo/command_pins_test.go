@@ -167,6 +167,8 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 		}), status, false},
 		{"lfs extension on checkout", plantLFS("smudge", "extension.evil.smudge"), checkout, false},
 		{"lfs transfer on checkout", plantLFS("smudge", "CustomTransfer.evil.path"), checkout, false},
+		// Git LFS passes them to a shell after the path, unquoted.
+		{"lfs transfer arguments on checkout", plantLFS("smudge", "CustomTransfer.evil.args"), checkout, false},
 		{"lazy fetch on rev-list", plantLazyFetch, func(_ *testing.T, dir, _ string) error {
 			_, err := GitCtx(ctx, "-C", dir, "rev-list", "--count", "HEAD")
 			return err
