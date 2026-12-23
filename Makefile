@@ -144,8 +144,9 @@ else
 NULL_BIN := /dev/null
 endif
 # The developer's own git config stays out of the tests: with commit.gpgSign or an init.templateDir hook
-# their commits fail. git before 2.32 ignores the variable.
-TEST_ENV := TMPDIR=$(TEST_TMP) GIT_CONFIG_GLOBAL=/dev/null
+# their commits fail. git before 2.32 ignores the variable. curl, git's too, asks http_proxy for the tests'
+# own servers unless no_proxy names them.
+TEST_ENV := TMPDIR=$(TEST_TMP) GIT_CONFIG_GLOBAL=/dev/null no_proxy=127.0.0.1,localhost,::1
 PKG ?=
 # Empty by default: `make test-one` without PKG fails with guidance instead of
 # running the whole suite (that is `make test`).

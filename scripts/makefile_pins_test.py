@@ -13,7 +13,7 @@ different releases, or stops omitting features while still building.
 The reproducibility case builds a copy of the tree at another path with a
 different SOURCE_DATE_EPOCH, TZ and locale and requires the same hash:
 the Makefile must keep -trimpath/-buildvcs=false and its env pins.
-The test targets must keep the developer's git config out.
+The test targets must keep the developer's git config and proxy out.
 Run: python3 scripts/makefile_pins_test.py (or under pytest, via make check).
 """
 
@@ -146,23 +146,24 @@ def test_make_builds_full_relro_pie() -> None:
     assert "RWE" not in stack_line, stack_line
 
 
-def test_make_tests_ignore_the_developers_git_config() -> None:
-    # Signing every fixture commit fails, or waits for a passphrase or a touch.
+def test_make_tests_ignore_the_developers_git_config_and_proxy() -> None:
+    # Signing every fixture commit fails, or waits for a passphrase or a touch. git asks http_proxy for a
+    # test server on this host.
     with tempfile.TemporaryDirectory() as d:
         config = os.path.join(d, "gitconfig")
         with open(config, "w", encoding="utf-8") as fh:
             fh.write("[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = false\n")
         r = subprocess.run(
-            ["make", "test-one", "PKG=./internal/gitrepo", "RUN=^TestGitCtxIgnoresWorktreeScopeDriver$"],
+            ["make", "test-one", "PKG=./internal/gitrepo", "RUN=TestGitCtxIgnoresWorktreeScopeDriver|TestRepoConfigSavesNoCookies"],
             capture_output=True,
             text=True,
             cwd=ROOT,
-            env=dict(os.environ, GIT_CONFIG_GLOBAL=config),
+            env=dict(os.environ, GIT_CONFIG_GLOBAL=config, http_proxy="http://127.0.0.1:1", no_proxy=""),
         )
     assert r.returncode == 0, r.stdout + r.stderr
     for goal in ("test", "race"):
         r = subprocess.run(["make", "-n", goal], capture_output=True, text=True, cwd=ROOT)
-        assert re.search(r"GIT_CONFIG_GLOBAL=/dev/null .*go test ", r.stdout), r.stdout + r.stderr
+        assert re.search(r"GIT_CONFIG_GLOBAL=/dev/null no_proxy=127\.0\.0\.1\S* .*go test ", r.stdout), r.stdout + r.stderr
 
 
 def test_release_needs_version_beside_other_goals() -> None:
@@ -242,7 +243,7 @@ if __name__ == "__main__":
     test_make_ignores_startup_invalid_go_env()
     test_make_build_is_reproducible_across_path_time_and_locale()
     test_make_builds_full_relro_pie()
-    test_make_tests_ignore_the_developers_git_config()
+    test_make_tests_ignore_the_developers_git_config_and_proxy()
     test_release_needs_version_beside_other_goals()
     test_tailcat_version_matches_vm_download()
     test_tailcat_tags_match_pinned_module()
