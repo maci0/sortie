@@ -237,7 +237,7 @@ Run `sortie profiles` to see required and paired environment keys before launch.
 
 `sortie logs` follows from the beginning by default. Use `-f` or `--follow` to follow explicitly, `--follow=false` for a snapshot and `--tail N` for the last N lines (default `all`). After a benchmark finishes, `sortie logs --tail 1 --follow=false ID` prints the final line.
 
-An ID defaults to the newest session for the current repo, or the only session outside a repo. `exec` and `ssh` run a command there only after `--`, as in `sortie exec -- COMMAND`. Sessions live in `$XDG_STATE_HOME/sortie` (default `~/.local/state/sortie`), and `rm` keeps each run log as `logs/ID.log` there. Exit codes: 0 success, 1 error, 2 usage error, 3 update available (`update --check`), 124 `wait --timeout` expired, 130 interrupted; `wait`, `exec` and `ssh` pass the remote exit code through.
+An ID defaults to the newest session for the current repo, or the only session outside a repo. `exec` and `ssh` run a command there only after `--`, as in `sortie exec -- COMMAND`. Sessions live in `$XDG_STATE_HOME/sortie` (default `~/.local/state/sortie`), and `rm` keeps each run log, at most its last 256 MiB, as `logs/ID.log` there. Exit codes: 0 success, 1 error, 2 usage error, 3 update available (`update --check`), 124 `wait --timeout` expired, 130 interrupted; `wait`, `exec` and `ssh` pass the remote exit code through.
 
 See `sortie inspect --format '{{.Machine}}' ID` for one field, `sortie ps --format '{{.ID}} {{.Profile}}'` for one line per session, `sortie events --follow=false` for a finite event stream and `sortie system orphans` for untracked local artifacts. See [local state](docs/sessions/local-state.md) before importing or recovering sessions.
 

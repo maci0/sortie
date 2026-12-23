@@ -17,7 +17,7 @@ Sortie runs one user’s profile on a Grok or Antigravity VM, their SSH server o
   - It refuses a repo that sets `remote.<name>.uploadpack` or `receivepack`, `gc.recentObjectsHook`, `sendemail.smtpServerOption`, `include` or `includeIf`, a proxy or `http.curloptResolve`, the server, port or TLS settings of `git send-email` or `git imap-send`, or `core.worktree` to a directory outside the repo. Set a proxy or mail server of your own in `~/.gitconfig`. With git before 2.31 it refuses every repo that needs a pin.
   - A partial clone still fetches missing objects from the remote its config names.
   - Submodule configs are not pinned. `status`, `diff`, `log`, `show`, `fetch` and `pull` skip them by default; others, such as `checkout` and `add`, run their filters.
-- **Bounded and checked `pull`.** Remote command captures share a 32 MiB budget, `pull` bundles stop at 2 GiB, `rm` log salvage at 256 MiB, and terminal output from remote errors is reduced to one line (`textbound.SingleLine`). `pull` fetches the bundle only into `refs/remotes/sortie-<id>/*` and never merges or moves a local branch, and git refuses a bundle that does not connect to local history (T7). `attach` and `logs` stream without a cap (T11).
+- **Bounded and checked `pull`.** Remote command captures share a 32 MiB budget, `pull` bundles stop at 2 GiB, `rm` saves at most the last 256 MiB of a run log, and terminal output from remote errors is reduced to one line (`textbound.SingleLine`). `pull` fetches the bundle only into `refs/remotes/sortie-<id>/*` and never merges or moves a local branch, and git refuses a bundle that does not connect to local history (T7). `attach` and `logs` stream without a cap (T11).
 
 ## Services and local data
 
