@@ -124,9 +124,11 @@ func (a *App) composeRolling(ctx context.Context, args []string) error {
 	return a.fleetResults(ctx, results, false, "")
 }
 
+const rollingPrefix = "rolling-"
+
 func rollingJob(j job, predecessor string) job {
 	key := replacement(j, &session.Session{ID: predecessor}).run.name
-	j.run.name = "rolling-" + strings.TrimPrefix(key, "replacement-")
+	j.run.name = rollingPrefix + strings.TrimPrefix(key, "replacement-")
 	return j
 }
 
@@ -147,11 +149,7 @@ func (a *App) rollSlot(ctx context.Context, cfg composeSpec, st fleetState, l *l
 		return fmt.Errorf("replacement and predecessor %s share a cloud machine identity", old.ID)
 	}
 	// Deleting the predecessor must not make earlier generations eligible again.
-	for _, member := range all {
-		if member.ID != old.ID && composeMember(slot, member) {
-			st.Retired[member.ID] = true
-		}
-	}
+	st.retireOlder(slot, old, all)
 	if err := a.saveFleetState(cfg, st); err != nil {
 		return fmt.Errorf("save rolling-update state: %w", err)
 	}

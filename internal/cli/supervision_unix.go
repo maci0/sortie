@@ -22,6 +22,9 @@ import (
 
 const monitorSupported = true
 
+// monitorPause is a test seam: the wait of a start that met a probe.
+var monitorPause = func() { time.Sleep(time.Millisecond) }
+
 // The child inherits the locked plan to prevent duplicate cleanup on concurrent starts.
 func startMonitor(path string, start bool) (bool, error) {
 	f, err := textbound.OpenNoFollowRegular(path)
@@ -29,9 +32,24 @@ func startMonitor(path string, start bool) (bool, error) {
 		return false, err
 	}
 	defer f.Close()
-	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-	if errors.Is(err, syscall.EWOULDBLOCK) {
-		return true, nil
+	// Only a monitor holds an exclusive lock for longer than its start. A probe shares its lock, so
+	// neither another probe nor a start takes it for a monitor.
+	fd, how := int(f.Fd()), syscall.LOCK_SH
+	if start {
+		how = syscall.LOCK_EX
+	}
+	for {
+		if err = syscall.Flock(fd, how|syscall.LOCK_NB); !errors.Is(err, syscall.EWOULDBLOCK) {
+			break
+		}
+		if !start || errors.Is(syscall.Flock(fd, syscall.LOCK_SH|syscall.LOCK_NB), syscall.EWOULDBLOCK) {
+			return true, nil
+		}
+		// Held through the pause, the shared lock would keep out another start in this loop.
+		if err = syscall.Flock(fd, syscall.LOCK_UN); err != nil {
+			return false, err
+		}
+		monitorPause()
 	}
 	if err != nil || !start {
 		return false, err
@@ -130,6 +148,15 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 			return 1
 		}
 	}
+	retry := func(ctx context.Context, do func() error) bool {
+		return a.monitorRetry(ctx, matches, func() error {
+			err := do()
+			if _, loadErr := a.Store.Load(id); errors.As(loadErr, new(session.NotFoundError)) {
+				return nil // removed meanwhile, so nothing is left to stop or remove
+			}
+			return err
+		})
+	}
 	held := false // stopped at Deadline, waiting for Expires
 	for ctx.Err() == nil && matches() {
 		s, err := a.Store.Load(id)
@@ -148,7 +175,7 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 				expiry, end := context.WithDeadline(ctx, p.Expires)
 				defer end() // reached once
 				wait, held = expiry, true
-				a.monitorRetry(expiry, matches, func() error { return a.control(expiry, s, "stop") })
+				retry(expiry, func() error { return a.control(expiry, s, "stop") })
 				a.record(s, "timed_out", nil)
 				continue
 			}
@@ -156,7 +183,7 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 			stop := func() error { return a.control(ctx, s, "stop") }
 			if p.Remove {
 				_ = stop()
-			} else if !a.monitorRetry(ctx, matches, stop) {
+			} else if !retry(ctx, stop) {
 				return 1
 			}
 			if !held {
@@ -201,7 +228,7 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 				continue
 			}
 		}
-		if p.Remove && !a.monitorRetry(ctx, matches, func() error { return a.remove(ctx, []string{id}) }) {
+		if p.Remove && !retry(ctx, func() error { return a.remove(ctx, []string{id}) }) {
 			return 1
 		}
 		break

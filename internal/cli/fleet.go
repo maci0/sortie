@@ -216,10 +216,17 @@ type service struct {
 	Backend, Host, Provider, Profile, Image string
 	Args, Upload, Download                  []string
 	Labels                                  map[string]string
-	Replicas                                int
+	Replicas                                *int
 	Timeout                                 manifestDuration
 	EnvFile                                 string `yaml:"env_file"`
 	Reconcile                               bool
+}
+
+func (s service) replicas() int {
+	if s.Replicas != nil {
+		return *s.Replicas
+	}
+	return 1
 }
 
 func manifest(file string) ([]job, error) {
@@ -230,7 +237,12 @@ func manifest(file string) ([]job, error) {
 	return cfg.jobs(fleetState{})
 }
 
-func (cfg composeSpec) jobs(state fleetState) ([]job, error) {
+// jobs plans every known slot for a launch.
+func (cfg composeSpec) jobs(state fleetState) ([]job, error) { return cfg.plan(state, true) }
+
+// plan lists every known slot. Without launch it leaves out the local files only a launch needs, so
+// running services can still be read, collected and removed after those change.
+func (cfg composeSpec) plan(state fleetState, launch bool) ([]job, error) {
 	var jobs []job
 	seen := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Services)) {
@@ -241,7 +253,7 @@ func (cfg composeSpec) jobs(state fleetState) ([]job, error) {
 			return nil, usageErrf("invalid service name (%s)", nameRules)
 		case s.Timeout < 0:
 			return nil, usageErrf("%s: timeout expects a nonnegative duration", name)
-		case s.Replicas < 0 || s.Replicas > 256:
+		case s.replicas() < 0 || s.replicas() > 256:
 			return nil, usageErrf("%s: replicas expects 0-256", name)
 		case len(jobs)+count > 256:
 			return nil, usageErrf("the services have more than 256 replicas in total")
@@ -283,7 +295,7 @@ func (cfg composeSpec) jobs(state fleetState) ([]job, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
-		if err = s.prepareEnvironment(&f); err != nil {
+		if err = s.prepareEnvironment(&f, launch); err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
 		if _, err = backend.New(f.backend, f.options()); err != nil {
@@ -294,7 +306,7 @@ func (cfg composeSpec) jobs(state fleetState) ([]job, error) {
 		}
 		for i := 1; i <= count; i++ {
 			j := job{run: f, reconcile: s.Reconcile, service: name, index: i}
-			if s.Replicas > 1 || i > 1 {
+			if s.replicas() > 1 || i > 1 {
 				j.run.name = fmt.Sprintf("%s-%d", name, i)
 			}
 			if seen[j.run.name] || !session.ValidName(j.run.name) {
@@ -308,7 +320,7 @@ func (cfg composeSpec) jobs(state fleetState) ([]job, error) {
 				if err != nil {
 					return nil, err
 				}
-				if s.Replicas > 1 {
+				if s.replicas() > 1 {
 					t.local = filepath.Join(t.local, j.run.name)
 				} else if i > 1 {
 					t.local += "." + j.run.name
@@ -498,9 +510,8 @@ func (a *App) executeJob(ctx context.Context, j job, op string, args []string) e
 		return exitCodeForRemote(v.RunCtx(ctx, cmd, nil, a.Out, a.errWriter()))
 	case "idle-rm", "rm":
 		if op == "idle-rm" {
-			state, err := runState(ctx, s)
-			if err != nil || state != "exited 0" {
-				return errors.New("idle worker no longer reports a successful exit")
+			if err := a.confirmIdle(ctx, s); err != nil {
+				return err
 			}
 		}
 		if len(j.downloads) > 0 {
@@ -525,6 +536,23 @@ func (a *App) executeJob(ctx context.Context, j job, op string, args []string) e
 	default:
 		return a.control(ctx, s, op)
 	}
+}
+
+// confirmIdle checks that s still reports success, or that an earlier removal already wiped it.
+func (a *App) confirmIdle(ctx context.Context, s *session.Session) error {
+	r, err := readOperation(filepath.Join(a.journalDir(), s.ID+".json"), s.ID)
+	if err != nil {
+		return err
+	}
+	pending := journalMatches(r, s)
+	if pending && (r.Phase == opDrained || r.Phase == opReleased) {
+		return nil
+	}
+	state, err := runState(ctx, s)
+	if err != nil || state != "exited 0" && !(state == "gone" && pending && r.Phase == opCleaning) {
+		return errors.New("idle worker no longer reports a successful exit")
+	}
+	return nil
 }
 
 func (a *App) collectionFile(s *session.Session) string {

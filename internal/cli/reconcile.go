@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"flag"
 	"fmt"
 	"maps"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 func init() {
@@ -81,6 +83,11 @@ func (a *App) reconcile(ctx context.Context, args []string) error {
 	}
 	for {
 		err := a.reconcileProject(ctx, cfg, *limit, preview)
+		if *watch && errors.Is(err, errProjectLocked) {
+			// Another Compose command is changing the project. Read its result on the next pass.
+			a.writeErrLocked("warning: skipped a pass: " + textbound.SingleLine(textbound.RedactHome(err.Error())) + "\n")
+			err = nil
+		}
 		if err != nil || !*watch {
 			return err
 		}
@@ -390,7 +397,8 @@ func (a *App) reconcilePass(ctx context.Context, cfg composeSpec, st fleetState,
 		if replacing {
 			historical := 0
 			for _, s := range all {
-				if composeMember(w.job, s) && slices.ContainsFunc(s.Labels, func(l string) bool { return strings.HasPrefix(l, "compose-replaces=") }) {
+				// A rolling update is not an automatic attempt.
+				if composeMember(w.job, s) && !strings.HasPrefix(s.Name, rollingPrefix) && slices.ContainsFunc(s.Labels, func(l string) bool { return strings.HasPrefix(l, "compose-replaces=") }) {
 					historical++
 				}
 			}
@@ -406,6 +414,10 @@ func (a *App) reconcilePass(ctx context.Context, cfg composeSpec, st fleetState,
 		}
 		if replacing {
 			st.Attempts[slot] = count + 1
+		}
+		if w.head != nil {
+			// Removing the predecessor later must not make earlier generations eligible again.
+			st.retireOlder(w.job, w.head, all)
 		}
 		st.Started[slot] = true
 		pending = append(pending, j)

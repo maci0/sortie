@@ -30,7 +30,7 @@ sortie compose logs
 sortie compose wait
 ```
 
-Compose runs detached and keeps the machines. The service timeout starts at `compose wait`, which also collects declared downloads. Save any other results before removal. Review the targets before confirming.
+Compose runs detached and keeps the machines. `compose wait` collects declared downloads. A session's `timeout` starts when `compose wait` reaches that session, `--parallel` (default 4) at a time. Save any other results before removal. Review the targets before confirming.
 
 ```sh
 sortie compose --dry-run down

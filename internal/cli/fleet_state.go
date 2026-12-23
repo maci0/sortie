@@ -78,7 +78,7 @@ func readCompose(file string) (composeSpec, error) {
 		p := cfg.Pools[name]
 		s, ok := cfg.Services[name]
 		if !ok || p.Min < 0 || p.max() < p.Min || p.max() > 256 || p.replacements() < 0 || p.replacements() > 256 || p.IdleAfter < 0 ||
-			(p.IdleAfter > 0 && (p.Min != 0 || !s.Reconcile)) || (s.Replicas != 0 && (s.Replicas < p.Min || s.Replicas > p.max())) {
+			(p.IdleAfter > 0 && (p.Min != 0 || !s.Reconcile)) || (s.Replicas != nil && (*s.Replicas < p.Min || *s.Replicas > p.max())) {
 			return cfg, usageErrf("%s: invalid pool limits, replicas or idle policy", name)
 		}
 	}
@@ -126,7 +126,7 @@ func (cfg composeSpec) count(state fleetState, name string) int {
 	if n, ok := state.Desired[name]; ok {
 		return min(p.max(), max(p.Min, n))
 	}
-	return min(p.max(), max(1, p.Min, cfg.Services[name].Replicas))
+	return min(p.max(), max(p.Min, cfg.Services[name].replicas()))
 }
 
 func (cfg composeSpec) active(state fleetState, j job) bool {
@@ -180,12 +180,17 @@ func (a *App) saveFleetState(cfg composeSpec, st fleetState) error {
 	return publishFleetFile(a.fleetStatePath(cfg)+".json", b, false)
 }
 
+var errProjectLocked = errors.New("another command holds the lock")
+
 func (a *App) lockFleet(cfg composeSpec) (func(), error) {
 	p := a.fleetStatePath(cfg) + ".lock"
 	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
 		return nil, err
 	}
 	if err := os.Mkdir(p, 0700); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			err = fmt.Errorf("%w (%w)", errProjectLocked, err)
+		}
 		return nil, fmt.Errorf("lock Compose project: %w", err)
 	}
 	return func() { _ = os.Remove(p) }, nil
@@ -213,6 +218,11 @@ func publishFleetFile(p string, b []byte, exclusive bool) error {
 
 func (st *fleetState) rememberRetirement(j job, head *session.Session, all []*session.Session) {
 	st.Retire[j.run.name] = head.ID
+	st.retireOlder(j, head, all)
+}
+
+// retireOlder keeps every member of j's slot except head out of later choices of the current worker.
+func (st *fleetState) retireOlder(j job, head *session.Session, all []*session.Session) {
 	for _, s := range all {
 		if s.ID != head.ID && composeMember(j, s) {
 			st.Retired[s.ID] = true

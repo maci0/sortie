@@ -5,14 +5,17 @@ package cli
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
-
-	"github.com/maci0/sortie/internal/session"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/maci0/sortie/internal/session"
 )
 
 func TestMonitorLease(t *testing.T) {
@@ -30,6 +33,128 @@ func TestMonitorLease(t *testing.T) {
 	}
 	if running, err := startMonitor(path, true); err != nil || !running {
 		t.Fatalf("locked: running=%v err=%v", running, err)
+	}
+}
+
+// Status and reconcile probe plans. A probe must not pass for a running monitor, least of all to a
+// start, which would leave the workload without one.
+func TestMonitorProbeIsNotAMonitor(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "20261212-120000")
+	probe, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close()
+	if err := syscall.Flock(int(probe.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	if running, err := startMonitor(path, false); err != nil || running {
+		t.Fatalf("beside another probe: running=%v err=%v", running, err)
+	}
+	old := monitorExe
+	t.Cleanup(func() { monitorExe = old })
+	started := false
+	monitorExe = func() (string, error) { started = true; return exec.LookPath("true") }
+	done := make(chan error)
+	go func() {
+		_, err := startMonitor(path, true)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("start gave up during a probe: %v", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+	if err := probe.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil || !started {
+		t.Fatalf("start after the probe: started=%v err=%v", started, err)
+	}
+}
+
+// Two starts that both meet a probe must not keep each other out once it ends, and only one may start
+// a monitor.
+func TestConcurrentStartsDuringProbe(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "20261212-120000")
+	probe, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close()
+	if err := syscall.Flock(int(probe.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	// The stub monitor keeps the inherited lock until the test ends it, for at most 10 s.
+	stub := filepath.Join(dir, "monitor")
+	script := "#!/bin/sh\ni=0\nwhile [ $i -lt 1000 ] && [ ! -e \"$SORTIE_TEST_MONITOR_END\" ]; do sleep 0.01; i=$((i+1)); done\n"
+	if err := os.WriteFile(stub, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	end := filepath.Join(dir, "end")
+	t.Setenv("SORTIE_TEST_MONITOR_END", end)
+	oldExe, oldPause := monitorExe, monitorPause
+	var monitors atomic.Int32
+	monitorExe = func() (string, error) { monitors.Add(1); return stub, nil }
+	// Each start stops in its pause until resumed, so one runs while the other waits.
+	paused, resume, quit := make(chan struct{}, 2), make(chan struct{}), make(chan struct{})
+	monitorPause = func() {
+		paused <- struct{}{}
+		select {
+		case <-resume:
+		case <-quit:
+			runtime.Goexit()
+		}
+	}
+	type result struct {
+		running bool
+		err     error
+	}
+	results := make(chan result, 2)
+	var starts sync.WaitGroup
+	for range 2 {
+		starts.Go(func() {
+			running, err := startMonitor(path, true)
+			results <- result{running, err}
+		})
+	}
+	t.Cleanup(func() {
+		close(quit)
+		starts.Wait()
+		monitorExe, monitorPause = oldExe, oldPause
+		if err := os.WriteFile(end, nil, 0600); err != nil {
+			t.Error(err)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer f.Close()
+		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil { // until the stub exits
+			t.Error(err)
+		}
+	})
+	<-paused
+	<-paused
+	if err := probe.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		resume <- struct{}{}
+		select {
+		case r := <-results:
+			if r.err != nil || !r.running {
+				t.Errorf("start %d: running=%v err=%v", i+1, r.running, r.err)
+			}
+		case <-paused:
+			t.Fatalf("start %d paused again after the probe ended: the other start kept it out", i+1)
+		}
+	}
+	starts.Wait()
+	if n := monitors.Load(); n != 1 {
+		t.Errorf("%d monitors, want 1", n)
 	}
 }
 

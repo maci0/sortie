@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -38,7 +39,7 @@ type serviceCheck struct {
 	Timeout  manifestDuration
 }
 
-func (x ServiceExtras) prepareEnvironment(f *runFlags) error {
+func (x ServiceExtras) prepareEnvironment(f *runFlags, launch bool) error {
 	if x.ConnectAttempts < 0 || x.ConnectAttempts > 20 {
 		return usageErrf("connect_attempts must be 1-20 when set")
 	}
@@ -65,12 +66,14 @@ func (x ServiceExtras) prepareEnvironment(f *runFlags) error {
 		if f.profile == "" || f.profile == remote.ProfileShell {
 			return usageErrf("profile_lock requires a script profile")
 		}
-		script, err := loadProfileScript(f.profile, f.profileFile)
-		if err != nil {
-			return err
-		}
-		if err := verifyProfileLock(f.profile, x.ProfileLock, script); err != nil {
-			return err
+		if launch {
+			script, err := loadProfileScript(f.profile, f.profileFile)
+			if err != nil {
+				return err
+			}
+			if err := verifyProfileLock(f.profile, x.ProfileLock, script); err != nil {
+				return err
+			}
 		}
 		f.profileLock = x.ProfileLock
 	}
@@ -87,8 +90,10 @@ func (x ServiceExtras) prepareEnvironment(f *runFlags) error {
 	}
 	f.caches = x.Cache
 	f.check = x.Healthcheck
-	if err := f.loadSetup(x.Setup); err != nil {
-		return err
+	if launch {
+		if err := f.loadSetup(x.Setup); err != nil {
+			return err
+		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(x.Lock)) {
 		digest := x.Lock[name]
@@ -99,6 +104,9 @@ func (x ServiceExtras) prepareEnvironment(f *runFlags) error {
 			return !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f')
 		}) {
 			return usageErrf("lock digest for %s must be a lowercase SHA-256 digest", textbound.DisplayPath(name))
+		}
+		if !launch {
+			continue
 		}
 		data, err := readLocalFile(name)
 		if err != nil {
@@ -149,6 +157,14 @@ func (a *App) waitCloudInit(ctx context.Context, v *vm.VM, statusFile string) er
 	return nil
 }
 
+// runScript runs the Bash script that scriptInput sends on standard input. It reads the whole script
+// first: a command that reads standard input, such as ssh, would otherwise take the remaining lines
+// and skip them. Without the NUL at its end the script was cut off, and none of it runs.
+const runScript = `bash -eu -c 'IFS= read -r -d "" sortie_script || { echo "script arrived incomplete, nothing was run" >&2; exit 1; }; exec </dev/null; eval "$sortie_script"'`
+
+// scriptInput ends script with a NUL, which no setup script or healthcheck command may contain.
+func scriptInput(script string) io.Reader { return strings.NewReader(script + "\n\x00") }
+
 func (a *App) setupEnvironment(ctx context.Context, v *vm.VM, f runFlags) error {
 	if len(f.caches) > 0 {
 		if err := a.restoreCaches(ctx, v, f.caches); err != nil {
@@ -156,7 +172,7 @@ func (a *App) setupEnvironment(ctx context.Context, v *vm.VM, f runFlags) error 
 		}
 	}
 	for i, data := range f.setup {
-		if err := runLaunchCommand(ctx, v, "bash -eu -s", bytes.NewReader(data)); err != nil {
+		if err := runLaunchCommand(ctx, v, runScript, scriptInput(string(data))); err != nil {
 			return fmt.Errorf("setup script %d failed: %w", i+1, err)
 		}
 	}
@@ -176,12 +192,12 @@ func (h *serviceCheck) wait(ctx context.Context, v *vm.VM, workdir string) error
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := "bash -eu -s"
+	cmd := runScript
 	if workdir != "" {
 		cmd = "cd " + remote.Path(workdir) + " && " + cmd
 	}
 	for {
-		if err := v.RunCtx(ctx, cmd, strings.NewReader(h.Command+"\n"), nil, nil); err == nil {
+		if err := v.RunCtx(ctx, cmd, scriptInput(h.Command), nil, nil); err == nil {
 			return nil
 		}
 		select {

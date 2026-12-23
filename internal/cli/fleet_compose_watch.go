@@ -104,7 +104,7 @@ func (a *App) composeWatchTargets(cfg composeSpec, name string) ([]*session.Sess
 	if err != nil {
 		return nil, err
 	}
-	jobs, err := cfg.jobs(st)
+	jobs, err := cfg.plan(st, false)
 	if err != nil {
 		return nil, err
 	}
