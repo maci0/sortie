@@ -16,7 +16,7 @@ The report crosses the same Tailscale relays (DERP) as SSH, which switches to a 
 - Only whoever sees the prompt can report an address. No relay or notification service can.
 
 **Cons**
-- The listener lives as long as the launch. If the launcher stops before the address arrives, the VM has nowhere to report: remove the session and launch again. [gitref](gitref.md) keeps the address until Sortie reads it.
+- The launcher must be online when the VM reports. The VM's 8 tries span about 4 minutes. [gitref](gitref.md) keeps the address until Sortie reads it.
 - The listener's address is the only secret. Anyone who reads the prompt while the launch waits can report a false address, as with an `ntfy` topic.
 
 Older Sortie versions refuse the session records of this channel.

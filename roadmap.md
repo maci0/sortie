@@ -14,7 +14,8 @@
 - [x] Check private GitHub origin and token access before any Git ref launch.
 - [x] Add [backend contexts](docs/setup/README.md), [doctor and cache controls](docs/setup/diagnostics.md), workload health, opt-in fleet reconciliation and managed Nomad controls.
 - [x] Supervise detached deadlines and loopback forwarding on Unix.
-- [ ] Verify Git ref discovery on non-Gauntlet launches and tailnet discovery end to end. Keep the current rendezvous until the replacement supports retries and resumed launches. Channels tried and a proposal: [lab report](docs/labs/address-discovery-and-profile-e2e.md).
+- [x] Replace ntfy.sh as the default rendezvous with a [tailcat listener](docs/rendezvous/tailcat.md) in the launcher.
+- [ ] Verify Git ref discovery on non-Gauntlet launches, tailnet discovery end to end and the default on Antigravity. Channels tried and a proposal: [lab report](docs/labs/address-discovery-and-profile-e2e.md).
 - [x] Verify the built-in k0s and Geekbench profiles end to end on fresh VMs ([results](docs/labs/address-discovery-and-profile-e2e.md)).
 - [x] Use Sortie names for new CNI installs and preserve the configured bridge on enrolled workers.
 - [ ] Rename the existing lab interfaces and CNI config at a maintenance window.

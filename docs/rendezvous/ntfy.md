@@ -11,7 +11,7 @@ This channel was the default before [tailcat](tailcat.md). The bootstrap POSTs `
 **Pros**
 - No setup, no account, works with any repo visibility.
 - Plain HTTPS from the VM; no credentials on either side.
-- The message waits on the topic, so a launch that was interrupted can still read it.
+- The message waits on the topic, so the launcher can be offline when the VM reports.
 
 **Cons**
 - The topic is the only secret. Anyone who sees the prompt or the topic, and the ntfy.sh operator, can post an address; a fake address that arrives alone is accepted.

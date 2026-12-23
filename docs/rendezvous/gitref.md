@@ -13,7 +13,7 @@ The repo must be private: the address carries tailcat's pre-shared key, and a pu
 
 **Pros**
 - Only repository writers can publish an address. GitHub hosts the ref and no public notification service is involved.
-- The ref persists until Sortie deletes it, so a retried or resumed launch reads the same address.
+- The ref persists until Sortie deletes it, so the launcher can be offline when the VM reports.
 - No new service: the launcher already holds a GitHub token, and Grok VMs already hold push credentials.
 
 **Cons**

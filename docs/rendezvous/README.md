@@ -4,7 +4,7 @@ Grok and Antigravity VMs start tailcat SSH servers with addresses unknown before
 
 ![The VM reports its tailcat address. Sortie waits for it, then connects to the VM over WireGuard.](../assets/diagrams/rendezvous-overview.svg)
 
-Pick one per launch with `sortie run --rendezvous=NAME`. The session records it. A launch that ended before the address arrived can wait again on `ntfy`, `gitref` or `tailnet`. With `tailcat` and `boot`, remove the session and launch again.
+Pick one per launch with `sortie run --rendezvous=NAME`. The session records it. No channel resumes a launch that stopped before the address arrived: [remove the session and launch again](../recovery.md#first-steps).
 
 | Provider | Setup | Who can post an address | Model-free | Backends |
 |---|---|---|---|---|
@@ -21,7 +21,7 @@ sortie help rendezvous tailcat
 sortie run --backend=grok -d shell
 ```
 
-Keep the default unless you need another property. Choose boot when Grok's agent is slow to act. Choose gitref when the report must wait for a launcher that can stop, the GitHub origin is private and the VM can push to it. Git ref preflight applies to every cloud profile. Avoid ntfy for more than one launch at a time: [its limits](ntfy.md#limits) lead to bans.
+Keep the default unless you need another property. Choose boot when Grok's agent is slow to act. Choose gitref when the launcher may be offline for minutes while the VM reports, the GitHub origin is private and the VM can push to it. Git ref preflight applies to every cloud profile. Avoid ntfy for more than one launch at a time: [its limits](ntfy.md#limits) lead to bans.
 
 ## What the channel controls
 
