@@ -18,8 +18,8 @@ if [ "${1:-}" != run ]; then
     command -v docker >/dev/null || { echo "missing on this machine: docker (needed for --image)" >&2; exit 1; }
   fi
   (umask 077; : >> "$D/run.log")
-  if ! tmux new-session -d -s "sortie-$ID" -x 200 -y 50 "$D/launch.sh" run 2>/dev/null; then
-    tmux has-session -t "=sortie-$ID" 2>/dev/null || exit 1
+  if ! err=$(tmux new-session -d -s "sortie-$ID" -x 200 -y 50 "$D/launch.sh" run 2>&1); then
+    tmux has-session -t "=sortie-$ID" 2>/dev/null || { echo "tmux could not start the session: $err" >&2; exit 1; }
   fi
   exit 0
 fi

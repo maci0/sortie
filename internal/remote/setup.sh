@@ -280,6 +280,6 @@ fi
 # A racing rerun may have started the session since the guard; tmux then
 # refuses the duplicate name, and that session counts as success (run.sh's
 # one-shot guard is the second defence).
-if ! tmux new-session -d -s "sortie-$ID" -x 200 -y 50 "$D/run.sh" 2>/dev/null; then
-  tmux has-session -t "=sortie-$ID" 2>/dev/null || exit 1
+if ! err=$(tmux new-session -d -s "sortie-$ID" -x 200 -y 50 "$D/run.sh" 2>&1); then
+  tmux has-session -t "=sortie-$ID" 2>/dev/null || { echo "tmux could not start the session: $err" >&2; exit 1; }
 fi
