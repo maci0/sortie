@@ -1570,7 +1570,8 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 				return werr
 			}
 		}
-		if s.Runs() && s.Addr != "" {
+		// An agy shell has no run to save, but its agent keeps the VM until drain leaves the release file.
+		if s.Addr != "" && (s.Runs() || s.Backend == "agy") {
 			pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 			v, err := vm.Probe(pctx, connOf(s))
 			cancel()
@@ -1721,12 +1722,16 @@ func sessionGone(ctx context.Context, v *vm.VM, s *session.Session) (bool, error
 //
 // Reruns converge: when the session dir is already gone, drain succeeds without
 // re-saving the log (which would truncate the only copy) or checking a gone checkout.
+// A cloud machine is told to release each time.
 func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, force bool) error {
 	gone, err := sessionGone(ctx, v, s)
 	if err != nil {
 		return err
 	}
 	if gone {
+		if cloud { // the release file may not have been written with the wipe
+			return v.RunCtx(ctx, cloudMarkerCmd(backend.ReleaseFile), nil, nil, nil)
+		}
 		return nil
 	}
 	logDir := filepath.Join(a.Store.Dir, "logs")

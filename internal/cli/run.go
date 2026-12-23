@@ -672,14 +672,20 @@ func (a *App) rollback(op *operationJournal, s *session.Session, l *launch) erro
 	ctx, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
 	defer cancel()
 	var errs []error
-	if s.Addr != "" && !l.backend.Cloud() && s.Runs() && !l.unreached {
+	// Closing the agy CLI leaves its VM running until the release file appears. The VM takes its files
+	// and processes with it, so a failed stop must not keep it.
+	cmd := removeSessionCmd(s, true)
+	if s.Backend != "agy" {
+		cmd = wipeCmd(s, false)
+	}
+	if s.Addr != "" && !l.unreached && (s.Backend == "agy" || !l.backend.Cloud() && s.Runs()) {
 		// One attempt under its own limit: a silent machine must not use up the time to release it.
 		wipe, stop := context.WithTimeout(ctx, rollbackTimeout/2)
 		v, err := vm.Probe(wipe, connOf(s))
 		if err != nil {
 			errs = append(errs, fmt.Errorf("wipe session %s on the machine: dial: %w", s.ID, err))
 		} else {
-			if err := runLaunchCommand(wipe, v, wipeCmd(s, false), nil); err != nil {
+			if err := runLaunchCommand(wipe, v, cmd, nil); err != nil {
 				errs = append(errs, fmt.Errorf("wipe session %s on the machine: %w", s.ID, err))
 			}
 			v.Close()
