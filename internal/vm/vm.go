@@ -424,18 +424,25 @@ type VM struct {
 	once   sync.Once
 	// received counts bytes read from the connection; nil on hand-built VMs.
 	received *atomic.Int64
-	conn     Conn // what dial connected to, for CleanupCtx
+	// lost is set once the connection can deliver nothing more; nil on hand-built VMs.
+	lost *atomic.Bool
+	conn Conn // what dial connected to, for CleanupCtx
 }
 
-// countingConn counts received bytes: any of them proves the peer alive.
+// countingConn counts received bytes, any of which proves the peer alive, and records the first
+// failed read before x/crypto/ssh ends the channels for it.
 type countingConn struct {
 	net.Conn
-	n *atomic.Int64
+	n    *atomic.Int64
+	lost *atomic.Bool
 }
 
 func (c countingConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	c.n.Add(int64(n))
+	if err != nil {
+		c.lost.Store(true)
+	}
 	return n, err
 }
 
@@ -614,8 +621,8 @@ func handshake(ctx context.Context, conn net.Conn, addr string, tc io.Closer, cf
 	defer cancel()
 	// NewClientConn has no context and ignores ClientConfig.Timeout.
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	received := new(atomic.Int64)
-	cc, chans, reqs, err := ssh.NewClientConn(countingConn{conn, received}, addr, cfg)
+	received, lost := new(atomic.Int64), new(atomic.Bool)
+	cc, chans, reqs, err := ssh.NewClientConn(countingConn{conn, received, lost}, addr, cfg)
 	stop()
 	if ctx.Err() != nil {
 		err = ctx.Err()
@@ -646,7 +653,7 @@ func handshake(ctx context.Context, conn net.Conn, addr string, tc io.Closer, cf
 		}
 		return nil, fmt.Errorf("SSH handshake: %w", err)
 	}
-	v := &VM{tc: tc, ssh: ssh.NewClient(cc, chans, reqs), done: make(chan struct{}), kaDone: make(chan struct{}), received: received}
+	v := &VM{tc: tc, ssh: ssh.NewClient(cc, chans, reqs), done: make(chan struct{}), kaDone: make(chan struct{}), received: received, lost: lost}
 	// Read the cadence before the goroutine starts: tests reassign these vars,
 	// and a read inside keepalive races that write whatever the join order.
 	go v.keepalive(keepaliveEvery, keepaliveMisses)
@@ -858,7 +865,9 @@ func (c cappedWriter) Write(p []byte) (int, error) {
 // context: cancelling ctx closes the whole connection (v.Close), the only teardown that
 // unblocks a Run whose peer ignores a channel close. Callers therefore own a connection per
 // bounded run (every caller here dials per operation) and must not reuse v after a cancelled
-// run. A failing stdout or stderr writer (disk full, size cap) ends the run with that error.
+// run. A failing stdout or stderr writer (disk full, size cap) ends the run with that error, and a
+// connection lost before the end of the output with *ssh.ExitMissingError, whatever the command
+// reported.
 func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -881,6 +890,10 @@ func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, st
 	case err = <-done:
 		if err == nil {
 			err = gate.failure() // unread input hides it from the session's own error
+		}
+		if err == nil && v.lost != nil && v.lost.Load() {
+			// sshd reports the exit before the last output, which may be missing.
+			err = &ssh.ExitMissingError{}
 		}
 	case <-gate.failed:
 		// s.Close, not v.Close: the caller may still need the connection. Run's goroutine
