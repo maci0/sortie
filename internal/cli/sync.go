@@ -199,7 +199,9 @@ func syncUploadFile(ctx context.Context, v *vm.VM, local, dst string) (bool, err
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
 		defer cancel()
-		_ = v.CleanupCtx(cleanup, syncParents(stage)+"rm -f -- "+staged)
+		// UploadCtx writes to a file of its own beside the stage. After a dropped network its shell can hold
+		// that file for hours. sh, since zsh refuses a pattern without a match.
+		_ = v.CleanupCtx(cleanup, syncParents(stage)+`sh -c 'rm -f -- "$0" "$0".sortie-upload-*' `+staged)
 	}()
 	if err = v.UploadCtx(ctx, syncOperand(stage), mode, f); err != nil {
 		return false, err

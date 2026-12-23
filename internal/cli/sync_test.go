@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -147,6 +149,66 @@ func TestSyncInterruptedAfterStagingLeavesNothing(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 		t.Fatalf("interrupted sync left %v, %v", entries, err)
+	}
+}
+
+// The machine keeps an upload whose network dropped open, with its own file beside the stage.
+func TestSyncAfterNetworkDropLeavesNothing(t *testing.T) {
+	requireSyncTools(t)
+	_, s, _ := streamCmdFixture(t)
+	dir, bin := t.TempDir(), t.TempDir()
+	local, signal := filepath.Join(t.TempDir(), "file"), filepath.Join(t.TempDir(), "streaming")
+	copyTestWrite(t, local, "contents", 0600)
+	copyTestWrite(t, filepath.Join(bin, "cat"), "#!/bin/sh\nprintf cont\ntouch "+remote.Quote(signal)+"\nexec sleep 60\n", 0700)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	clients := make(chan net.Conn, 4)
+	addr := s.Addr
+	go func() {
+		for {
+			client, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			server, err := net.Dial("tcp", addr)
+			if err != nil {
+				client.Close()
+				return
+			}
+			t.Cleanup(func() { client.Close(); server.Close() })
+			clients <- client
+			go io.Copy(client, server)
+			go io.Copy(server, client)
+		}
+	}()
+	hosts, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".ssh", "known_hosts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, s.HostKey, _ = strings.Cut(strings.TrimSpace(string(hosts)), " ")
+	s.Addr = ln.Addr().String()
+	v, err := vm.Dial(t.Context(), connOf(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	done := make(chan error, 1)
+	go func() {
+		_, err := syncTree(t.Context(), v, local, filepath.Join(dir, "file"))
+		done <- err
+	}()
+	waitCopySignal(t, signal, done)
+	(<-clients).Close() // the machine's side stays open
+	if err := <-done; err == nil {
+		t.Fatal("sync finished over a dropped connection")
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("sync left %v, %v", entries, err)
 	}
 }
 
