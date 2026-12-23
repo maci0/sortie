@@ -7,6 +7,11 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 ### Fixed
 
 - Security: local `git` calls and `scripts/sortie-git-safe.sh` no longer run commands that a crafted repository's config names through Git LFS extensions and transfers, a remote helper given as a path, or `help.autoCorrect`, which reached the refused `ext::` transport. They no longer save a server's cookies to a file the config names, such as a shell startup file. Sortie's own calls also ignore the repository's aliases, which git could run as a remote helper.
+- Security: local `git` calls no longer send a `~/.netrc` login to a proxy a crafted repository names or through a bundle URI, or run its upload-pack command on git before 2.39.4.
+- Security: local `git` calls ignore the Git LFS storage directory a repository names. Git LFS deleted old files in its `tmp`.
+- Security: local `git` calls no longer run a Git LFS extension hidden in another config key, which Git LFS before 3.8.1 reads.
+- Security: a repository that names a command in a config section with `=` is refused on git before 2.31, which ignores the variables that turn it off.
+- Security: keep the password of a proxy set in `HTTPS_PROXY` out of the output of cloud launches and connections.
 - Security: `scripts/sortie-git-safe.sh` also pins diff and merge tools given as a path, merge tool layouts, rebase instruction formats, `git instaweb` and `git svn` settings. It refuses a repository that sets `sendemail.smtpServerOption` or `include.path`.
 - `stop` and `restart` keep the VM of a cloud session started without `--keep`. A profile that ended quickly could request the VM's release first, and its files were lost.
 - `health` reports a running profile as ready or starting. It reported every one as stopped.
@@ -16,6 +21,17 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - `update`, `rm` and launches give up on an unreachable GitHub after about 3 minutes per request. They could hang for 11 to 25 minutes.
 - Grok Builds no longer fail for a repository that pins Rust at its root and keeps its crates in subdirectories.
 - `sync` and `cache-save` say which path they refuse and why, such as a symlinked `/tmp` on macOS.
+- `rm` releases an external provider's machine even when its session directory cannot be wiped. The machine kept running, also with `--force`.
+- `rm` names the directory it cannot delete on a server and shows the remote error.
+- A connection lost while a launch waits for its Nomad worker to register is dialed again. The launch failed and was rolled back.
+- Grok Builds no longer skip the remaining toolchains when a repository's npm or Bun install script reads its input.
+- Cloud VMs accept `.nvmrc` and `.node-version` pins that name a release line, such as `22` or `lts/*`. They failed the Grok Build.
+- Cloud VMs install the newest Go when `go.mod` names only a language version, such as `go 1.22`. The install and the Grok Build failed.
+- An upload cut off by cancellation or a lost connection leaves no partial file on the machine. `sync` left one until the machine closed the connection, and a machine whose login shell is zsh, dash or ash kept it.
+- Without `flock` on the machine, a connection lost during `stop` or `restart` no longer blocks later ones when the login shell is zsh or dash.
+- `top` works on macOS and BusyBox machines. BusyBox shows CPU time and memory size instead of percentages.
+- One session record that cannot be read, such as one a newer Sortie version wrote, no longer stops `info`, `stats --all`, session name completion, or `run --dry-run` and `run --replicas` without `--name`.
+- The `prune` preview lists eligible sessions even when another session's agent cannot be read.
 
 ## 0.33.0
 
