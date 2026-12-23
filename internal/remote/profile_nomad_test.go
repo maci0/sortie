@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -260,5 +261,34 @@ func TestNomadProfileUnzipInstallAsksNothing(t *testing.T) {
 	}
 	if b, err := os.ReadFile(filepath.Join(home, "frontend")); err != nil || string(b) != "noninteractive\n" {
 		t.Errorf("apt-get install ran with frontend and stdin %q, %v", b, err)
+	}
+}
+
+// The integration test, the worker profile and the managed server pin the same Nomad archives. A wrong digit in
+// the test's arm64 pin refused the genuine archive on every run there.
+func TestNomadPinsAgree(t *testing.T) {
+	read := func(path string) string {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	server := read("../cli/nomad.go")
+	pins := map[string]*regexp.Regexp{
+		"profile_nomad.sh":               regexp.MustCompile(`NOMAD_SHA256=([0-9a-f]{64})`),
+		"../../scripts/e2e-nomad/run.py": regexp.MustCompile(`"(?:amd64|arm64)", "([0-9a-f]{64})"`),
+	}
+	for path, pin := range pins {
+		found := pin.FindAllStringSubmatch(read(path), -1)
+		if len(found) == 0 {
+			t.Errorf("%s: no pin found", path)
+		}
+		for _, m := range found {
+			if !strings.Contains(server, m[1]) {
+				t.Errorf("%s pins %s, which internal/cli/nomad.go does not", path, m[1])
+			}
+		}
 	}
 }
