@@ -221,7 +221,7 @@ dst=` + dst + "\nstage=" + stage + `
 new() { test ! -e "$dst" && test ! -L "$dst" || { echo "the destination already exists" >&2; exit 1; }; }
 new
 mkdir -p ` + remote.Path(parent) + ` || exit
-mkdir "$stage" 2>/dev/null || test -d "$stage" || exit
+test -d "$stage" || mkdir "$stage" || test -d "$stage" || exit
 test ! -L "$stage" || exit 1
 case $(stat -c '%u:%a' "$stage") in "$(id -u):700" | "$(id -u):2700") ;; *) exit 1 ;; esac # setgid is inherited
 exec 9<"$stage" || exit
@@ -270,7 +270,7 @@ digest=$(%s < "$part") || exit
 test "${digest%%%% *}" = %s || exit 1
 chmod %s "$part" && mv -nT "$part" "$dst" && test ! -e "$part" && rmdir "$stage"
 `, size-offset, size, copySHA, sum, mode)
-	if err := v.RunCtx(ctx, command(body), io.NewSectionReader(f, offset, size-offset), nil, nil); err != nil {
+	if err := runTransfer(ctx, v, command(body), io.NewSectionReader(f, offset, size-offset), nil); err != nil {
 		return fmt.Errorf("resume upload (destination must be new and checksum must match): %w", err)
 	}
 	return nil

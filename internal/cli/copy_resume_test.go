@@ -298,3 +298,27 @@ func TestCopyResumeUploadIntoSetgidDirectory(t *testing.T) {
 		t.Fatalf("upload = %q, %v", got, err)
 	}
 }
+
+func TestCopyResumeUploadReportsRemoteError(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires Linux remote tools")
+	}
+	copyTestTool(t, "flock")
+	a, s, _ := streamCmdFixture(t)
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	dir, bin := t.TempDir(), t.TempDir()
+	src := filepath.Join(dir, "source")
+	copyTestWrite(t, src, "contents", 0600)
+	stage := copyCheckpoint("blocked")
+	copyTestWrite(t, filepath.Join(dir, stage), "", 0600)
+	copyTestWrite(t, filepath.Join(bin, "head"), "#!/bin/sh\necho 'No space left on device' >&2\nexit 1\n", 0700)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for name, want := range map[string]string{"blocked": stage, "full": "No space left on device"} {
+		err := a.dispatch(t.Context(), []string{"cp", "--resume", src, s.ID + ":" + filepath.Join(dir, name)})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("upload to %s: %v, want the machine's error with %q", name, err, want)
+		}
+	}
+}
