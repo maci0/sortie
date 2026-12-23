@@ -8,7 +8,7 @@ set -uo pipefail
 
 if [ -f .sortie/install.sh ]; then
   echo "toolchains: running the repository's .sortie/install.sh"
-  exec bash .sortie/install.sh
+  exec bash .sortie/install.sh </dev/null
 fi
 
 machine=$(uname -sm)
@@ -24,20 +24,21 @@ verify() {
   case $2 in *[!0-9a-f]* | "") echo "toolchains: bad checksum for $1" >&2; return 1 ;; *) ;; esac
   [ ${#2} -eq 64 ] && echo "$2  $1" | sha256sum -c --quiet -
 }
-# step NAME CMD...: run one install, record a failure and go on.
+# step NAME CMD...: run one install, record a failure and go on. A Grok Build pipes this script into bash, so
+# an install that reads its input would swallow the rest of it.
 step() {
   local name=$1
   shift
-  if "$@"; then echo "toolchains: $name ok"; else echo "toolchains: $name FAILED" >&2; failed+=("$name"); fi
+  if "$@" </dev/null; then echo "toolchains: $name ok"; else echo "toolchains: $name FAILED" >&2; failed+=("$name"); fi
 }
 
 # Go: any go >= 1.21 fetches the go.mod toolchain itself (checksum database), so only a missing go
-# is installed, at go.mod's version.
+# is installed, at go.mod's version. "go 1.22" names a language version, no release: the newest Go builds it.
 install_go() {
   local v tmp sha
   command -v jq >/dev/null || { echo "installing Go needs jq" >&2; return 1; }
   v=$(sed -n 's/^toolchain go\([0-9][0-9.]*\)$/\1/p; s/^go \([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' go.mod | head -n 1)
-  [ -n "$v" ] || { echo "go.mod names no full Go version (go X.Y.Z or toolchain)" >&2; return 1; }
+  [ -n "$v" ] || v=$(fetch "https://go.dev/dl/?mode=json" | jq -r '.[0].version | ltrimstr("go")') || return 1
   sha=$(fetch "https://go.dev/dl/?mode=json&include=all" | jq -r --arg f "go$v.linux-amd64.tar.gz" '.[].files[] | select(.filename == $f) | .sha256')
   tmp=$(mktemp -d) || return 1
   fetch -o "$tmp/go.tgz" "https://dl.google.com/go/go$v.linux-amd64.tar.gz" && verify "$tmp/go.tgz" "$sha" &&
@@ -80,13 +81,25 @@ install_bun() {
   return "$rc"
 }
 
-# Node at the .nvmrc/.node-version pin from nodejs.org, checked against its SHASUMS256.txt.
+# Node at the .nvmrc/.node-version pin from nodejs.org, checked against its SHASUMS256.txt. A pin can name a
+# release line (22, 22.11, lts/*, lts/jod, node): its newest release is installed unless a node of a numbered
+# line is present.
 install_node() {
-  local v tmp sha f first current
-  v=$(sed -n '1s/^v\{0,1\}\([0-9][0-9.]*\)[[:space:]]*$/\1/p' "$1")
+  local v tmp sha f first current=''
+  v=$(sed -n '1s/^v\{0,1\}\([^[:space:]]*\)[[:space:]]*$/\1/p' "$1")
   first=$(head -n 1 "$1")
-  case $v in *.*.*) ;; *) echo "$1: want an exact version (X.Y.Z), got: $first" >&2; return 1 ;; esac
-  if command -v node >/dev/null && current=$(node --version) && [ "$current" = "v$v" ]; then return 0; fi
+  if command -v node >/dev/null; then current=$(node --version); fi
+  case $current. in "v$v".*) return 0 ;; *) ;; esac
+  if ! [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    command -v jq >/dev/null || { echo "$1: finding a Node release for $first needs jq" >&2; return 1; }
+    # The index lists the newest release first.
+    v=$(fetch https://nodejs.org/dist/index.json | jq -r --arg v "$v" '
+      map(select(.version | test("^v[0-9.]+$")) | select(
+        (.version | startswith("v\($v).")) or $v == "node" or $v == "stable" or
+        ($v == "lts/*" and .lts) or ($v | ascii_downcase) == ("lts/\(.lts)" | ascii_downcase)
+      ))[0].version // "" | ltrimstr("v")') || return 1
+    [ -n "$v" ] || { echo "$1: want a Node version (22 or 22.11.0) or lts/NAME, got: $first" >&2; return 1; }
+  fi
   f=node-v$v-linux-x64.tar.xz
   tmp=$(mktemp -d) || return 1
   fetch -o "$tmp/$f" "https://nodejs.org/dist/v$v/$f" &&

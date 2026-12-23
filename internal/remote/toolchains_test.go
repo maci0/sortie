@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -124,6 +125,35 @@ esac
 	}
 }
 
+// go.mod may name only a language version (go 1.22), which any newer Go builds. The newest release is fetched
+// then: refusing it left the VM without Go and failed every Build of the repository.
+func TestToolchainsGoLanguageVersion(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("toolchains.sh runs only on Linux x86_64")
+	}
+	t.Parallel()
+	const curl = `#!/bin/bash
+for url; do :; done
+case $url in
+  *mode=json*) echo '[{"version":"go1.27.5","stable":true,"files":[]},{"version":"go1.26.12","stable":true,"files":[]}]' ;;
+  *) echo "$url" >> "$HOME/downloads"; exit 1 ;;
+esac
+`
+	for mod, want := range map[string]string{
+		"module x\n\ngo 1.22\n":                       "go1.27.5",
+		"module x\n":                                  "go1.27.5",
+		"module x\n\ngo 1.26.1\n":                     "go1.26.1",
+		"module x\n\ngo 1.22\n\ntoolchain go1.26.3\n": "go1.26.3",
+	} {
+		home, dir, path := toolchainsEnv(t, map[string]string{"go.mod": mod}, map[string]string{"curl": curl})
+		out, _ := runToolchains(t, home, dir, path)
+		got, _ := os.ReadFile(filepath.Join(home, "downloads"))
+		if url := "https://dl.google.com/go/" + want + ".linux-amd64.tar.gz\n"; string(got) != url {
+			t.Errorf("%q: fetched %q, want %s%s", mod, got, url, out)
+		}
+	}
+}
+
 // A fresh VM's apt has no package lists: shellcheck installs only after apt-get update. Builds
 // failed with "Unable to locate package shellcheck" before toolchains.sh refreshed them.
 func TestToolchainsUpdatesAptLists(t *testing.T) {
@@ -180,6 +210,94 @@ func TestToolchainsKeepsPinnedNode(t *testing.T) {
 		_, statErr := os.Stat(filepath.Join(home, "downloads"))
 		if downloaded := statErr == nil; downloaded != want || (err != nil) != want {
 			t.Errorf("node %s: downloaded = %v, %v\n%s", version, downloaded, err, out)
+		}
+	}
+}
+
+// A pin often names a release line, not one release. A present node of that line is kept, else the line's
+// newest release is fetched. Refusing the pin failed every Build of the repository.
+func TestToolchainsNodeReleaseLine(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("toolchains.sh runs only on Linux x86_64")
+	}
+	t.Parallel()
+	const curl = `#!/bin/bash
+for url; do :; done
+case $url in
+  */index.json) echo '[{"version":"v27.0.0-alpha.0.5.0","lts":false},{"version":"v26.2.0","lts":false},{"version":"v24.12.0","lts":"Krypton"},{"version":"v22.21.0","lts":"Jod"},{"version":"v22.11.0","lts":"Jod"},{"version":"v22.1.0","lts":false}]' ;;
+  *) echo "$url" >> "$HOME/downloads"; exit 1 ;;
+esac
+`
+	for _, tc := range []struct{ pin, node, want string }{
+		{"22", "v22.11.0", ""},
+		{"v22", "v22.11.0", ""},
+		{"22.11", "v22.11.0", ""},
+		{"22.1", "v22.11.0", "v22.1.0"},
+		{"22", "", "v22.21.0"},
+		{"24", "v22.11.0", "v24.12.0"},
+		{"lts/*", "v22.11.0", "v24.12.0"},
+		{"lts/jod", "", "v22.21.0"},
+		{"node", "v22.11.0", "v26.2.0"},
+		{"99", "v22.11.0", "none"},
+		{"../22", "v22.11.0", "none"},
+	} {
+		stubs := map[string]string{"curl": curl}
+		if tc.node != "" {
+			stubs["node"] = "#!/bin/sh\necho " + tc.node + "\n"
+		}
+		home, dir, path := toolchainsEnv(t, map[string]string{".nvmrc": tc.pin + "\n"}, stubs)
+		out, err := runToolchains(t, home, dir, path)
+		got, _ := os.ReadFile(filepath.Join(home, "downloads"))
+		first, _, _ := strings.Cut(string(got), "\n")
+		switch tc.want {
+		case "":
+			if err != nil || first != "" {
+				t.Errorf("pin %s, node %s: fetched %q, %v, want the present node kept\n%s", tc.pin, tc.node, first, err, out)
+			}
+		case "none":
+			if err == nil || first != "" || !strings.Contains(out, "got: "+tc.pin) {
+				t.Errorf("pin %s: fetched %q, %v, want it refused by name\n%s", tc.pin, first, err, out)
+			}
+		default:
+			if want := "https://nodejs.org/dist/" + tc.want + "/node-" + tc.want + "-linux-x64.tar.xz"; first != want {
+				t.Errorf("pin %s, node %q: fetched %q, want %s\n%s", tc.pin, tc.node, first, want, out)
+			}
+		}
+	}
+}
+
+// A Grok Build pipes the script into bash, and npm and bun hand their input to the repository's own install
+// scripts. One that reads it took the rest of the script: later tools were skipped and the Build passed.
+func TestToolchainsPipedStepReadsNoScript(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("toolchains.sh runs only on Linux x86_64")
+	}
+	t.Parallel()
+	for name, repo := range map[string]map[string]string{
+		"step": {"package-lock.json": "{}", "Cargo.toml": "[package]\n"},
+		"hook": {".sortie/install.sh": "cat > \"$HOME/input\"\n"},
+	} {
+		home, dir, path := toolchainsEnv(t, repo, map[string]string{
+			"npm":    "#!/bin/sh\ncat > \"$HOME/input\"\n",
+			"rustup": "#!/bin/sh\n",
+			"cargo":  "#!/bin/sh\n: > \"$HOME/later-step\"\nexit 1\n",
+		})
+		cmd := exec.Command(filepath.Join(path, "bash"))
+		cmd.Dir = dir
+		cmd.Env = []string{"HOME=" + home, "PATH=" + path}
+		cmd.Stdin = bytes.NewReader(Toolchains())
+		out, err := cmd.CombinedOutput()
+		if input, readErr := os.ReadFile(filepath.Join(home, "input")); readErr != nil || len(input) > 0 {
+			t.Errorf("%s: the install read %d bytes of the script, %v", name, len(input), readErr)
+		}
+		if name == "hook" {
+			if err != nil {
+				t.Errorf("hook: %v\n%s", err, out)
+			}
+			continue
+		}
+		if _, statErr := os.Stat(filepath.Join(home, "later-step")); statErr != nil || err == nil {
+			t.Errorf("the step after npm: %v, exit %v, want it run and its failure reported\n%s", statErr, err, out)
 		}
 	}
 }
