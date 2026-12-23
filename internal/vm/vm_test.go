@@ -107,3 +107,18 @@ func TestKnownHostsAlgorithms(t *testing.T) {
 		t.Errorf("algorithms %v, %v; want [ssh-ed25519]", algos, err)
 	}
 }
+
+// sha256sum marks a name holding a backslash by starting its line with one.
+func TestUploadVerifiedBackslashPath(t *testing.T) {
+	srv, s := setup(t)
+	local := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(local, []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := dialTest(t, s).UploadVerifiedCtx(t.Context(), local, `~/a\b/f`, 0o600, sha256HexForTest([]byte("data"))); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(srv.Home, `a\b`, "f")); err != nil || string(b) != "data" {
+		t.Errorf("uploaded = %q, %v", b, err)
+	}
+}

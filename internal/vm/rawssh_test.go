@@ -57,3 +57,33 @@ func rawSSHClient(t *testing.T, handle func(reqs <-chan *ssh.Request)) *ssh.Clie
 	}
 	return ssh.NewClient(cc, nil, nil)
 }
+
+// serveOnce serves one SSH connection, giving handle its channels, and returns the client's end.
+func serveOnce(t *testing.T, handle func(<-chan ssh.NewChannel)) net.Conn {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	cfg := &ssh.ServerConfig{NoClientAuth: true}
+	cfg.AddHostKey(testSigner(t))
+	go func() {
+		server, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer server.Close()
+		_, chans, reqs, err := ssh.NewServerConn(server, cfg)
+		if err != nil {
+			return
+		}
+		go ssh.DiscardRequests(reqs)
+		handle(chans)
+	}()
+	conn, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return conn
+}

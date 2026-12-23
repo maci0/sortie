@@ -129,7 +129,7 @@ func redactedFS(err error, disp string) error {
 // ssh transport: the key file parses as an unencrypted private key, or an
 // ssh-agent answers.
 func HasUsableKey() error {
-	if _, done, err := authFor(transportSSH); err == nil {
+	if _, done, err := authFor(context.Background(), transportSSH); err == nil {
 		done()
 		return nil
 	} else {
@@ -220,7 +220,7 @@ func readCappedKey(path string) ([]byte, error) {
 // authFor returns the auth method for a transport and a closer for the
 // ssh-agent connection (see auth): file-key-only for tailcat, file key plus
 // ssh-agent keys for the operator's own ssh server.
-func authFor(transport string) (ssh.AuthMethod, func(), error) {
+func authFor(ctx context.Context, transport string) (ssh.AuthMethod, func(), error) {
 	switch transport {
 	case transportTailcat, "":
 		s, err := fileKeySigner()
@@ -230,7 +230,7 @@ func authFor(transport string) (ssh.AuthMethod, func(), error) {
 		}
 		return ssh.PublicKeys(s), func() {}, nil
 	case transportSSH:
-		return auth()
+		return auth(ctx)
 	default:
 		return nil, nil, fmt.Errorf("unknown transport")
 	}
@@ -241,7 +241,7 @@ func authFor(transport string) (ssh.AuthMethod, func(), error) {
 // delegates Sign to the client), so it must stay open through the handshake: callers call the
 // returned closer once their Dial finishes. Closing earlier makes signers fail with "use of
 // closed network connection", so agent-only logins never authenticate.
-func auth() (ssh.AuthMethod, func(), error) {
+func auth(ctx context.Context) (ssh.AuthMethod, func(), error) {
 	var signers []ssh.Signer
 	var reasons []string
 	keyPath, disp := KeyPath(), ""
@@ -271,8 +271,11 @@ func auth() (ssh.AuthMethod, func(), error) {
 		// accepts but never replies would hang every command (doctor's
 		// HasUsableKey included).
 		d := net.Dialer{Timeout: dialTimeout}
-		if conn, err := d.Dial("unix", sock); err == nil {
-			if more, err := agent.NewClient(agentConn{conn}).Signers(); err == nil {
+		if conn, err := d.DialContext(ctx, "unix", sock); err == nil {
+			stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+			more, err := agent.NewClient(agentConn{conn}).Signers()
+			stop()
+			if err == nil {
 				signers = append(signers, more...)
 				closeAgent = func() { _ = conn.Close() }
 			} else {
@@ -281,6 +284,9 @@ func auth() (ssh.AuthMethod, func(), error) {
 			}
 		} else {
 			reasons = append(reasons, "ssh-agent: "+err.Error())
+		}
+		if err := ctx.Err(); err != nil && closeAgent == nil {
+			return nil, nil, fmt.Errorf("list ssh-agent keys: %w", err)
 		}
 	}
 	if len(signers) == 0 {
@@ -297,27 +303,31 @@ func auth() (ssh.AuthMethod, func(), error) {
 	}), closeAgent, nil
 }
 
-// agentConn gives each ssh-agent request dialTimeout: closing the SSH connection does not unblock
+// agentTimeout is a var so tests can shrink it.
+var agentTimeout = dialTimeout
+
+// agentConn gives each ssh-agent request agentTimeout: closing the SSH connection does not unblock
 // a handshake waiting for a signature. A failed read closes it, since a late reply would answer
-// the next request.
-type agentConn struct{ net.Conn }
+// the next request. It has no Close: agent.NewClient would then read between requests too, and the
+// last request's deadline would end an idle connection.
+type agentConn struct{ conn net.Conn }
 
 func (c agentConn) Write(p []byte) (int, error) {
-	if err := c.SetDeadline(time.Now().Add(dialTimeout)); err != nil {
+	if err := c.conn.SetDeadline(time.Now().Add(agentTimeout)); err != nil {
 		return 0, err
 	}
-	return c.Conn.Write(p)
+	return c.conn.Write(p)
 }
 
 func (c agentConn) Read(p []byte) (int, error) {
-	n, err := c.Conn.Read(p)
+	n, err := c.conn.Read(p)
 	if err != nil {
-		_ = c.Close()
+		_ = c.conn.Close()
 	}
 	return n, err
 }
 
-// errHostKey marks a host key that is unknown or does not match known_hosts; never retried.
+// errHostKey marks a host key that is unknown, revoked or does not match known_hosts; never retried.
 var errHostKey = errors.New("SSH host key check failed")
 
 // pinnedHostKey verifies the server against one per-session SSH public key
@@ -396,7 +406,10 @@ func knownHosts(addr string) (ssh.HostKeyCallback, []string, error) {
 		if errors.As(err, &ke) {
 			return fmt.Errorf("%w: MISMATCH for %s in %s: %v", errHostKey, host, dispPath, err)
 		}
-		return err
+		if err != nil { // a revoked key or a bad host certificate
+			return fmt.Errorf("%w: %s in %s: %v", errHostKey, host, dispPath, err)
+		}
+		return nil
 	}, algos, nil
 }
 
@@ -480,7 +493,7 @@ func Probe(ctx context.Context, s Conn) (*VM, error) {
 }
 
 func dial(ctx context.Context, s Conn, policy retry.Policy) (*VM, error) {
-	am, done, err := authFor(s.Transport)
+	am, done, err := authFor(ctx, s.Transport)
 	if err != nil {
 		return nil, err
 	}
@@ -570,10 +583,30 @@ func dialTailcat(ctx context.Context, addr string, am ssh.AuthMethod) (*VM, erro
 	}
 	// The WireGuard tunnel already authenticated the server by the node key in its tailcat address,
 	// so the SSH host key adds nothing; tailcat's own ssh client skips it too.
-	return handshake(dctx, conn, "tailcat", c, &ssh.ClientConfig{
+	return handshake(dctx, conn, "tailcat", drainedTunnel{c}, &ssh.ClientConfig{
 		KeyExchanges: sshKeyExchanges,
 		Auth:         []ssh.AuthMethod{am}, HostKeyCallback: ssh.InsecureIgnoreHostKey(),
 	})
+}
+
+// drainLimit bounds a tunnel's wait for a machine that no longer answers. A var so tests can shrink it.
+var drainLimit = 2 * time.Second
+
+// drainedTunnel closes a tailcat client after its TCP stack, which runs in this process, delivered
+// the end of the SSH connection. Without the wait the machine never learns of it and keeps the
+// commands of a cancelled run.
+type drainedTunnel struct {
+	client interface {
+		DrainTCP(ctx context.Context) error
+		Close() error
+	}
+}
+
+func (d drainedTunnel) Close() error {
+	ctx, cancel := context.WithTimeout(context.Background(), drainLimit)
+	defer cancel()
+	_ = d.client.DrainTCP(ctx) // a dead peer never confirms
+	return d.client.Close()
 }
 
 func handshake(ctx context.Context, conn net.Conn, addr string, tc io.Closer, cfg *ssh.ClientConfig) (*VM, error) {
@@ -592,13 +625,24 @@ func handshake(ctx context.Context, conn net.Conn, addr string, tc io.Closer, cf
 		if tc != nil {
 			_ = tc.Close()
 		}
+		if algo, ok := errors.AsType[*ssh.AlgorithmNegotiationError](err); ok {
+			if algo.What == "host key" && len(cfg.HostKeyAlgorithms) > 0 {
+				err = fmt.Errorf("%w: %s offers no host key of a recorded type: %w", errHostKey, addr, err)
+			}
+			return nil, retry.Permanent(err) // the same offers fail again
+		}
 		// x/crypto/ssh may flatten the callback error into text, so match both ways
 		if errors.Is(err, errHostKey) || strings.Contains(err.Error(), errHostKey.Error()) {
 			return nil, retry.Permanent(err)
 		}
-		if strings.Contains(err.Error(), "unable to authenticate") {
+		// The second is the server's own text, sshd's "Too many authentication failures".
+		if strings.Contains(err.Error(), "unable to authenticate") || strings.Contains(err.Error(), "oo many authentication failures") {
 			// the server does not accept these keys; retrying will not change that
 			return nil, retry.Permanent(fmt.Errorf("SSH keys rejected (%s, ssh-agent): %w", textbound.DisplayPath(KeyPath()), err))
+		}
+		if strings.Contains(err.Error(), "agent: ") {
+			// asking again would only prompt again, and a failed read closed the agent connection
+			return nil, retry.Permanent(fmt.Errorf("ssh-agent did not sign: %w", err))
 		}
 		return nil, fmt.Errorf("SSH handshake: %w", err)
 	}
@@ -832,9 +876,12 @@ func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, st
 	gate := &writeGate{failed: make(chan struct{})}
 	s.Stdin, s.Stdout, s.Stderr = stdin, gate.wrap(stdout), gate.wrap(stderr)
 	done := make(chan error, 1)
-	go func() { done <- s.Run(cmd) }()
+	go func() { done <- runSession(s, cmd) }()
 	select {
 	case err = <-done:
+		if err == nil {
+			err = gate.failure() // unread input hides it from the session's own error
+		}
 	case <-gate.failed:
 		// s.Close, not v.Close: the caller may still need the connection. Run's goroutine
 		// ends with the channel, and the gate keeps it off the writers from here.
@@ -850,11 +897,43 @@ func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, st
 	return err
 }
 
+var errRefused = errors.New("the machine refused to run the command")
+
+// refused reports whether the machine declined a session, terminal or command. Any other failure of
+// those requests is the connection's. x/crypto/ssh has no type for the last two.
+func refused(err error) bool {
+	if _, ok := errors.AsType[*ssh.OpenChannelError](err); ok {
+		return true
+	}
+	return strings.HasPrefix(err.Error(), "ssh: ") && strings.HasSuffix(err.Error(), " failed")
+}
+
+// runSession runs cmd on s. A command that exits 0 without reading all its input succeeded, as with
+// ssh, although the copy into its closed channel ended in io.EOF.
+func runSession(s *ssh.Session, cmd string) error {
+	if err := s.Start(cmd); err != nil {
+		if refused(err) {
+			return errRefused // err holds cmd, which embeds paths
+		}
+		return err
+	}
+	if err := s.Wait(); err != io.EOF {
+		return err
+	}
+	return nil
+}
+
 // writeGate passes writes through until one fails, then refuses every later one.
 type writeGate struct {
 	mu     sync.Mutex
 	err    error // written before failed closes
 	failed chan struct{}
+}
+
+func (g *writeGate) failure() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.err
 }
 
 func (g *writeGate) wrap(w io.Writer) io.Writer {
@@ -1041,10 +1120,10 @@ func uploadTempPath(path string) (string, error) {
 }
 
 // sha256Cmd hashes a remote file with GNU sha256sum (Linux) or, where absent, BSD
-// shasum -a 256 (stock macOS, which has no sha256sum).
+// shasum -a 256 (stock macOS, which has no sha256sum). It reads stdin: given a name holding a
+// backslash, both put one before the digest.
 func sha256Cmd(path string) string {
-	q := remote.Path(path)
-	return "if command -v sha256sum >/dev/null; then sha256sum " + q + "; else shasum -a 256 " + q + "; fi"
+	return "if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi < " + remote.Path(path)
 }
 
 // UploadVerifiedCtx uploads a local file and checks its SHA-256 on the machine, bounded by ctx.
@@ -1080,6 +1159,17 @@ func hasBadTermChars(s string) bool {
 	return !utf8.ValidString(s) || textbound.HasControl(s) || strings.ContainsFunc(s, unicode.IsSpace)
 }
 
+// terminalSize returns the width and height of the terminal on in, else on out (a Windows console
+// reports them on its output handle only), else 80 by 24.
+func terminalSize(in, out *os.File) (w, h int) {
+	for _, f := range []*os.File{in, out} {
+		if w, h, err := term.GetSize(int(f.Fd())); err == nil {
+			return w, h
+		}
+	}
+	return 80, 24
+}
+
 // Interactive runs cmd on a remote PTY wired to this terminal in raw mode, forwarding resizes. It returns
 // nil only when the remote command exits 0 (a tmux detach included), *ssh.ExitError on a nonzero
 // remote exit so callers map it to their own exit status, and ErrLost when the connection drops.
@@ -1102,13 +1192,15 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 		if cerr := ctx.Err(); cerr != nil {
 			return errors.Join(err, cerr)
 		}
+		if refused(err) {
+			return err
+		}
 		return fmt.Errorf("%w: %w", ErrLost, err)
 	}
 	defer s.Close()
-	w, h, err := term.GetSize(fd)
-	if err != nil {
-		w, h = 80, 24
-	}
+	winch, stopWinch := winchSignal() // before the size is read, or a resize during the setup is lost
+	defer stopWinch()
+	w, h := terminalSize(os.Stdin, os.Stdout)
 	// Trim padding (BOM, Unicode spaces included); a TERM still not a
 	// terminfo name would fail the pty request with a cryptic remote
 	// error, so use the documented default.
@@ -1120,23 +1212,22 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 		if cerr := ctx.Err(); cerr != nil {
 			return errors.Join(err, cerr)
 		}
-		if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
-			return fmt.Errorf("%w: %w", ErrLost, err)
+		if refused(err) {
+			return err
 		}
-		return err
+		return fmt.Errorf("%w: %w", ErrLost, err)
 	}
 	old, err := term.MakeRaw(fd)
 	if err != nil {
 		return err
 	}
 	defer term.Restore(fd, old) // nothing useful to do if restoring fails at exit
-	winch, stopWinch := winchSignal()
 	done := make(chan struct{})
 	// Join the resize goroutine before the deferred s.Close/term.Restore,
 	// or it could call s.WindowChange on a closed session or race the next
 	// Interactive's raw-mode window across Attach's reconnect loop.
 	winchDone := make(chan struct{})
-	defer func() { stopWinch(); close(done); <-winchDone }()
+	defer func() { close(done); <-winchDone }()
 	go func() {
 		defer close(winchDone)
 		for {
@@ -1152,7 +1243,7 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 	}()
 	ended := make(chan struct{})
 	s.Stdin, s.Stdout, s.Stderr = terminalInput().reader(ended), os.Stdout, os.Stderr
-	err = s.Run(cmd)
+	err = runSession(s, cmd)
 	close(ended)
 	if cerr := ctx.Err(); cerr != nil {
 		if err != nil {
@@ -1166,6 +1257,8 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 		return nil
 	case errors.As(err, &exit):
 		return exit // remote command ended nonzero; preserve its status for the caller
+	case errors.Is(err, errRefused):
+		return err
 	default:
 		return fmt.Errorf("%w: %w", ErrLost, err)
 	}

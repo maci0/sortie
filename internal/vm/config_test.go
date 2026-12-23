@@ -24,7 +24,7 @@ func TestAuthReportsAgentOnly(t *testing.T) {
 	t.Setenv("HOME", "/home/u")
 	t.Setenv("SORTIE_SSH_KEY", "/nonexistent/key")
 	t.Setenv("SSH_AUTH_SOCK", "/nonexistent/sock")
-	_, _, err := auth()
+	_, _, err := auth(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "no usable SSH key") {
 		t.Errorf("auth() err = %v", err)
 	}
@@ -92,7 +92,7 @@ func TestAuthRefusesRelativeAgentSock(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("SORTIE_SSH_KEY", "/nonexistent/key")
 	t.Setenv("SSH_AUTH_SOCK", "relative/sock")
-	_, _, err := auth()
+	_, _, err := auth(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "SSH_AUTH_SOCK is relative") {
 		t.Errorf("auth(relative sock) err = %v, want relative refusal naming SSH_AUTH_SOCK", err)
 	}
@@ -105,10 +105,10 @@ func TestKeyReadsRefuseRelativeKeyPath(t *testing.T) {
 	if _, err := FileKeyPubAndErr(); err == nil || !strings.Contains(err.Error(), "SORTIE_SSH_KEY is relative") {
 		t.Errorf("FileKeyPubAndErr(relative) = %v, want relative refusal naming SORTIE_SSH_KEY", err)
 	}
-	if _, _, err := auth(); err == nil || !strings.Contains(err.Error(), "SORTIE_SSH_KEY is relative") {
+	if _, _, err := auth(t.Context()); err == nil || !strings.Contains(err.Error(), "SORTIE_SSH_KEY is relative") {
 		t.Errorf("auth(relative) = %v, want relative refusal naming SORTIE_SSH_KEY", err)
 	}
-	if _, _, err := authFor(""); err == nil || !strings.Contains(err.Error(), "SORTIE_SSH_KEY is relative") {
+	if _, _, err := authFor(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "SORTIE_SSH_KEY is relative") {
 		t.Errorf("authFor(cloud, relative) = %v, want relative refusal naming SORTIE_SSH_KEY", err)
 	}
 }

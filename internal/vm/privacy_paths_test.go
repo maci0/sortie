@@ -36,7 +36,7 @@ func TestKeyErrorsCollapseHome(t *testing.T) {
 		}
 	}
 	// auth() reasons must collapse too.
-	if _, _, err := authFor("tailcat"); err == nil || strings.Contains(err.Error(), home) {
+	if _, _, err := authFor(t.Context(), "tailcat"); err == nil || strings.Contains(err.Error(), home) {
 		t.Errorf("authFor(tailcat) leaks home: %v", err)
 	}
 }
