@@ -29,9 +29,20 @@ func startMonitor(path string, start bool) (bool, error) {
 		return false, err
 	}
 	defer f.Close()
-	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-	if errors.Is(err, syscall.EWOULDBLOCK) {
-		return true, nil
+	// Only a monitor holds an exclusive lock for longer than its start. A probe shares its lock, so
+	// neither another probe nor a start takes it for a monitor.
+	fd, how := int(f.Fd()), syscall.LOCK_SH
+	if start {
+		how = syscall.LOCK_EX
+	}
+	for {
+		if err = syscall.Flock(fd, how|syscall.LOCK_NB); !errors.Is(err, syscall.EWOULDBLOCK) {
+			break
+		}
+		if !start || errors.Is(syscall.Flock(fd, syscall.LOCK_SH|syscall.LOCK_NB), syscall.EWOULDBLOCK) {
+			return true, nil
+		}
+		time.Sleep(time.Millisecond)
 	}
 	if err != nil || !start {
 		return false, err
@@ -130,6 +141,15 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 			return 1
 		}
 	}
+	retry := func(ctx context.Context, do func() error) bool {
+		return a.monitorRetry(ctx, matches, func() error {
+			err := do()
+			if _, loadErr := a.Store.Load(id); errors.As(loadErr, new(session.NotFoundError)) {
+				return nil // removed meanwhile, so nothing is left to stop or remove
+			}
+			return err
+		})
+	}
 	held := false // stopped at Deadline, waiting for Expires
 	for ctx.Err() == nil && matches() {
 		s, err := a.Store.Load(id)
@@ -141,15 +161,6 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 			return 1
 		}
 		if wait.Err() != nil {
-	retry := func(ctx context.Context, do func() error) bool {
-		return a.monitorRetry(ctx, matches, func() error {
-			err := do()
-			if _, loadErr := a.Store.Load(id); errors.As(loadErr, new(session.NotFoundError)) {
-				return nil // removed meanwhile, so nothing is left to stop or remove
-			}
-			return err
-		})
-	}
 			if ctx.Err() != nil {
 				return 1
 			}
