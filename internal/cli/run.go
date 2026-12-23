@@ -690,6 +690,7 @@ func (a *App) rollback(op *operationJournal, s *session.Session, l *launch) erro
 	if op.phase != opClaimed { // before the request no machine exists, and Release can fail without its backend's tools
 		release = l.backend.Release(ctx, s)
 	}
+	released := release == nil && len(errs) == 0
 	if err := release; err != nil {
 		errs = append(errs, fmt.Errorf("release %s resource %s: %w", s.Backend, s.Agent, err))
 	} else if err := a.closeBudget(ctx, s); err != nil {
@@ -720,6 +721,11 @@ func (a *App) rollback(op *operationJournal, s *session.Session, l *launch) erro
 		}
 	} else if err := a.Store.Save(s); err != nil {
 		errs = append(errs, fmt.Errorf("save cleanup state: %w", err))
+	} else if released {
+		// Otherwise the rm advised below would refuse, unable to inspect a machine that is gone.
+		if err := op.mark(s, opReleased); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	for i, err := range errs {
 		errs[i] = launchError(err, s, l)

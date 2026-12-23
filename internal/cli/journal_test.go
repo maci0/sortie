@@ -339,3 +339,32 @@ func TestRollbackBeforeRequestSkipsRelease(t *testing.T) {
 		t.Fatalf("reservation left behind: %v", err)
 	}
 }
+
+// A rollback that released the machine leaves only cleanup, so the plain rm it advises must finish it.
+func TestRemoveAfterReleasedRollback(t *testing.T) {
+	a := &App{Store: session.Store{Dir: t.TempDir()}, Out: io.Discard, Err: io.Discard}
+	ledger := filepath.Join(a.Store.Dir, "budget", "ledger.json")
+	timeout := errors.New("no address")
+	var good []byte
+	l := &launch{backend: journalProvisionBackend{Backend: &releaseSpy{}, provision: func(s *session.Session) error {
+		s.Agent = "vm-1"
+		var err error
+		if good, err = os.ReadFile(ledger); err == nil {
+			err = os.WriteFile(ledger, []byte("{"), 0o600)
+		}
+		return errors.Join(timeout, err)
+	}}, flags: runFlags{backend: "provider", provider: "lab", profile: "bench"}}
+	s, err := a.start(t.Context(), l)
+	if !errors.Is(err, timeout) || !strings.Contains(err.Error(), "retry with sortie rm "+s.ID) || !a.Store.Exists(s.ID) {
+		t.Fatalf("start = %v, want an incomplete cleanup", err)
+	}
+	if err := os.WriteFile(ledger, good, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.dispatch(t.Context(), []string{"rm", s.ID}); err != nil || a.Store.Exists(s.ID) {
+		t.Fatalf("rm = %v", err)
+	}
+	if err := a.reserveBudget(t.Context(), s); err != nil {
+		t.Fatalf("reservation left behind: %v", err)
+	}
+}
