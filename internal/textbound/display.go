@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
@@ -56,7 +57,8 @@ func DisplayPath(p string) string {
 // snippet naming a -C path) with ~/…, so a username-bearing home never
 // reaches a shareable error through a quoted snippet. Paths outside $HOME
 // stay as-is: DisplayPath's trailing-component collapse would lose the
-// diagnostic, and a non-home absolute path names no user.
+// diagnostic, and a non-home absolute path names no user. HOME=/ (a container
+// run under an arbitrary uid) names none either, and would match every "/".
 func RedactHome(s string) string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
@@ -64,12 +66,17 @@ func RedactHome(s string) string {
 	}
 	ns := norm.NFC.String(s)
 	h := norm.NFC.String(home)
+	clean := filepath.Clean(h)
+	if filepath.Dir(clean) == clean {
+		return s
+	}
+	found := false
 	// Both spellings: $HOME as given, which a path built from it carries
 	// (padded env, or one holding "//"), and filepath.Clean of it, which a
 	// tool that cleaned its path reports. Either alone misses the other.
 	// As given first: a padded spelling swallows its own separator.
-	for _, nh := range []string{h, filepath.Clean(h)} {
-		if nh == "" || !strings.Contains(ns, nh) {
+	for _, nh := range []string{h, clean} {
+		if !strings.Contains(ns, nh) {
 			continue
 		}
 		// Redact the NFC text: a peer tool may report home in NFD (macOS)
@@ -77,9 +84,12 @@ func RedactHome(s string) string {
 		// the other (as in DisplayPath). redactHomeOnce keeps $HOME2
 		// siblings. NFC is identity on NFC text, so the common case changes
 		// only the collapse.
-		return redactHomeOnce(ns, nh)
+		ns, found = redactHomeOnce(ns, nh), true
 	}
-	return s
+	if !found {
+		return s
+	}
+	return ns
 }
 
 // HomeDir returns the user's home directory, never an empty one without an
@@ -143,9 +153,21 @@ func RedactFSErr(err error) error {
 	return unwrapPathErr(err)
 }
 
-// redactHomeOnce replaces every boundary-delimited occurrence of h in s
-// with ~: the match must end the string or precede a path separator, so a
-// sibling ($HOME2) sharing h as a byte prefix keeps its name.
+// endsPath reports whether rest, the text after a path, cannot continue its
+// last component: it is empty or starts with a separator, a space or
+// punctuation a message puts after a path (git quotes paths, errno text
+// follows a colon).
+func endsPath(rest string) bool {
+	if rest == "" || rest == "." || strings.HasPrefix(rest, ". ") {
+		return true
+	}
+	r, _ := utf8.DecodeRuneInString(rest)
+	return r == filepath.Separator || unicode.IsSpace(r) || strings.ContainsRune("'\"`:;,)]}>", r)
+}
+
+// redactHomeOnce replaces every occurrence of h in s that ends there
+// (endsPath) with ~, so a sibling ($HOME2) sharing h as a byte prefix keeps
+// its name.
 func redactHomeOnce(s, h string) string {
 	sep := string(filepath.Separator)
 	var b strings.Builder
@@ -158,14 +180,14 @@ func redactHomeOnce(s, h string) string {
 		rest := s[i+len(h):]
 		// h's own trailing separator is a boundary too: a padded $HOME
 		// already ends the component.
-		if rest == "" || strings.HasPrefix(rest, sep) || strings.HasSuffix(h, sep) {
+		if padded := strings.HasSuffix(h, sep); padded || endsPath(rest) {
 			b.WriteString(s[:i])
 			b.WriteByte('~')
 			// Exactly one separator, as DisplayPath renders it: a padded
 			// $HOME concatenated with "/x" leaves "//", and a padded match
 			// already ends with one.
 			s = strings.TrimLeft(rest, sep)
-			if s != "" {
+			if s != "" && (padded || len(s) < len(rest)) {
 				b.WriteString(sep)
 			}
 			continue
