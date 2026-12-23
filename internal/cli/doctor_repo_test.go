@@ -55,3 +55,19 @@ func TestDoctorRepositoryNamedLikeSessionFile(t *testing.T) {
 		}
 	}
 }
+
+// doctor names an unset identity, also when git finds neither key and exits 1.
+func TestDoctorNamesUnsetIdentity(t *testing.T) {
+	dir, doctor := doctorRepo(t)
+	const (
+		noName  = "FAIL  git user.name: git user.name is not set\n"
+		noEmail = "FAIL  git user.email: git user.email is not set\n"
+	)
+	if out := doctor("--backend=agy"); !strings.Contains(out, noName) || !strings.Contains(out, noEmail) {
+		t.Errorf("neither key set:\n%s", out)
+	}
+	git(t, dir, "config", "user.name", "t")
+	if out := doctor("--backend=agy"); !strings.Contains(out, "ok    git user.name\n") || !strings.Contains(out, noEmail) {
+		t.Errorf("only user.name set:\n%s", out)
+	}
+}

@@ -275,8 +275,8 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		if cfgErr == nil {
 			name, email = parseGitIdentity(cfg)
 		}
-		// Its failure fails both rows.
-		if cfgErr != nil {
+		// Its failure fails both rows. Neither key set is not one, though git exits 1.
+		if cfgErr != nil && !gitConfigNoMatch(cfgErr) {
 			checks = append(checks, check{name: "git user.name", err: cfgErr}, check{name: "git user.email", err: cfgErr})
 		} else {
 			if name == "" {
