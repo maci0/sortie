@@ -99,10 +99,11 @@ install_node() {
 }
 
 # rustup from static.rust-lang.org, checked against its published .sha256; it then installs the
-# rust-toolchain pin itself. Without a pin cargo needs a default toolchain.
+# rust-toolchain pin itself. Without a pin (a channel, a path or the old bare channel name; a file can
+# list only components) cargo needs a default toolchain.
 install_rustup() {
   local tmp sha default=stable url=https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init
-  if [ -f rust-toolchain ] || [ -f rust-toolchain.toml ]; then default=none; fi
+  if grep -qsE '^[[:space:]]*((channel|path)[[:space:]]*=|[a-z0-9][A-Za-z0-9._-]*[[:space:]]*$)' rust-toolchain rust-toolchain.toml; then default=none; fi
   tmp=$(mktemp -d) || return 1
   fetch -o "$tmp/rustup-init" "$url" && sha=$(fetch "$url.sha256" | cut -d' ' -f1) && verify "$tmp/rustup-init" "$sha" &&
     chmod +x "$tmp/rustup-init" && "$tmp/rustup-init" -y --no-modify-path --default-toolchain "$default" -q
