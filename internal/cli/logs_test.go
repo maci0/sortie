@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -133,7 +134,8 @@ func TestOnlyExecReadsStdin(t *testing.T) {
 		os.Stdin = r
 		err = app.dispatch(t.Context(), strings.Fields(tc.args))
 		os.Stdin = stdin
-		if err != nil && !errors.Is(err, exitCode(0)) {
+		noSort := strings.HasPrefix(tc.args, "top ") && runtime.GOOS != "linux" // top needs the Linux ps
+		if err != nil && !errors.Is(err, exitCode(0)) && !noSort {
 			t.Errorf("%s: %v", tc.args, err)
 		}
 		if tc.out != "" && out.String() != tc.out {
