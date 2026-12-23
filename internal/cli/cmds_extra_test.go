@@ -38,7 +38,7 @@ func TestWaitRejectsCorruptExitCode(t *testing.T) {
 		// fast (cancelled ctx), not hang the suite.
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		f.app.Sleep = func(context.Context, time.Duration) error { return context.Canceled }
+		fakeSleep(t, f.app, func(context.Context, time.Duration) error { return context.Canceled })
 		if err := f.app.dispatch(ctx, []string{"wait", "--interval", "1ms", f.s.ID}); err == nil {
 			t.Errorf("wait with exit-code %q succeeded, want refusal", body)
 		}
