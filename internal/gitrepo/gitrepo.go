@@ -82,7 +82,9 @@ const noLazyFetch = "GIT_NO_LAZY_FETCH=1"
 // remote.<name>.uploadpack for a local URL; the repo's value wins over -c, so
 // a repo that names one gets no such fetch. The same fetch runs the helper
 // that remote.<name>.vcs or the URL names, or without an installed one the
-// alias remote-<helper>, so aliases are cleared.
+// alias remote-<helper>, so aliases are cleared. Over HTTP it writes the
+// server's cookies over http.cookieFile, which may be a shell startup file, so
+// a repo that names one gets no saved cookies.
 // Names come from the repo's config --list under the static prefix
 // (which executes nothing). Git takes any name without a newline or NUL, so
 // none is skipped. A name containing "=" (filter.a=b.clean,
@@ -149,6 +151,11 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		parts := strings.Split(key, ".")
 		if asciiFoldEq(parts[0], "ALIAS") {
 			addKey(key, "") // alias.<name> or alias.<name>.command
+			continue
+		}
+		// http.<key> or http.<url>.<key>.
+		if last := strings.ToLower(parts[len(parts)-1]); asciiFoldEq(parts[0], "HTTP") && (last == "cookiefile" || last == "savecookies") {
+			addKey(key[:len(key)-len(last)]+"savecookies", "false")
 			continue
 		}
 		if len(parts) < 3 {

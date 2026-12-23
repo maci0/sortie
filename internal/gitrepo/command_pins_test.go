@@ -5,6 +5,7 @@ import (
 	"crypto/sha1"
 	"fmt"
 	"net/http"
+	"net/http/cgi"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -155,6 +156,82 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 				t.Errorf("git call failed: %v", err)
 			}
 		})
+	}
+}
+
+// A server can put shell text in a cookie, and git writes the cookies it receives over
+// http.cookieFile: a repo that names a shell's startup file there gets that text run.
+func TestRepoConfigSavesNoCookies(t *testing.T) {
+	execPath, err := exec.Command("git", "--exec-path").Output()
+	if err != nil {
+		t.Skip("git not on PATH")
+	}
+	backend := filepath.Join(strings.TrimSpace(string(execPath)), "git-http-backend")
+	if _, err := os.Stat(backend); err != nil {
+		t.Skip("git has no http-backend")
+	}
+	wrapper, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	src := t.TempDir()
+	commitFile(t, src, "g", "served")
+	git := &cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + src, "GIT_HTTP_EXPORT_ALL=1"}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Set-Cookie", "n=$(id); Max-Age=9999")
+		git.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+
+	for _, run := range []struct {
+		name  string
+		fetch func(dir string) error
+	}{
+		{"GitCtx", func(dir string) error {
+			_, err := GitCtx(t.Context(), "-C", dir, "fetch", "-q", "origin")
+			return err
+		}},
+		{"sortie-git-safe", func(dir string) error {
+			return exec.Command("sh", wrapper, "-C", dir, "fetch", "-q", "origin").Run()
+		}},
+	} {
+		for _, tc := range []struct{ name, global, file, save string }{
+			{"repo key", "", "http.cookieFile", "http.saveCookies"},
+			{"repo key for a URL", "", "http." + srv.URL + ".cookieFile", "http." + srv.URL + ".saveCookies"},
+			{"the user's own setting", "http.saveCookies", "http.cookieFile", ""},
+		} {
+			t.Run(run.name+" "+tc.name, func(t *testing.T) {
+				dir, _, _ := commandRepo(t)
+				if err := os.WriteFile(global, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if tc.global != "" {
+					gitIn(t, dir, "config", "--global", tc.global, "true")
+				}
+				startup := filepath.Join(t.TempDir(), "zshenv")
+				if err := os.WriteFile(startup, []byte("A=1\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				gitIn(t, dir, "config", "remote.origin.url", srv.URL+"/.git")
+				gitIn(t, dir, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+				gitIn(t, dir, "config", tc.file, startup)
+				if tc.save != "" {
+					gitIn(t, dir, "config", tc.save, "true")
+				}
+				if err := run.fetch(dir); err != nil {
+					t.Fatalf("fetch: %v", err)
+				}
+				got, err := os.ReadFile(startup)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(got) != "A=1\n" {
+					t.Errorf("fetch overwrote the file http.cookieFile names:\n%s", got)
+				}
+			})
+		}
 	}
 }
 

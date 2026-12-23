@@ -3,11 +3,12 @@
 # prefix, so a crafted .git/config in an untrusted checkout cannot execute
 # code while you inspect it (core.fsmonitor off, pager cat, hooks /dev/null,
 # sshCommand batch-mode ssh, credential helper cleared, protocol.allow=user
-# without ext:: or autocorrection to it, diff.external cleared, attributes file /dev/null, git's own
-# signature programs), plus a pin for each key the repo config sets for
+# without ext:: or autocorrection to it, diff.external cleared, attributes
+# file /dev/null, git's own signature programs), plus a pin for each key the repo config sets for
 # filter/textconv/merge drivers, Git LFS extensions and transfers, config hooks, aliases, proxy, askpass,
-# editors, rebase instruction formats, diff and merge tools, remote helpers given as a path, signing keys, trailers, archive formats,
-# submodule update commands, help viewers, browsers, web servers, git svn and mail commands.
+# saved cookies, editors, rebase instruction formats, diff and merge tools, remote helpers given as a
+# path, signing keys, trailers, archive formats, submodule update commands, help viewers, browsers,
+# web servers, git svn and mail commands.
 # It refuses a repo that sets remote.<name>.uploadpack or receivepack,
 # gc.recentObjectsHook, sendemail.smtpServerOption, include or includeIf, which cannot be pinned.
 # internal/gitrepo applies the static prefix and driver pins to the tool's own
@@ -103,6 +104,12 @@ while IFS= read -r line; do
     # Git LFS ignores the case of "customtransfer" and reads no other lfs key ending in path.
     lfs.*.path) v="false" ;;
     filter.*.process | diff.*.command | merge.*.driver) v="" ;;
+    http.*cookiefile | http.*savecookies)
+      # git overwrites the cookie file, which may be a shell startup file, with what the server sent.
+      k=${k%cookiefile}
+      k=${k%savecookies}savecookies
+      v="false"
+      ;;
     alias.* | core.askpass | difftool.*.path | mergetool.*.path) v="" ;;
     difftool.*.cmd | mergetool.*.cmd) v="false" ;;
     # git evaluates the layout as shell, and a %n in the format starts a rebase instruction such as exec.
