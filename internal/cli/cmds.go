@@ -627,14 +627,16 @@ func linkedCmd(body string) string {
 
 // nestedCmd defines nested, which lists the work in every submodule and other repository inside checkout
 // $1, whose content is tree $2, for rm's check: pull brings only their commit IDs. A submodule still at
-// the commit that commit $3 of the checkout records has none, whether or not a remote branch has it. $3 is
-// empty for a repository added since. $4 precedes the paths shown. It needs worktreeCmd before it in the same shell.
+// the commit that commit $3 of the checkout records has none, whether or not a remote branch has it. Nor have
+// the oldest commits of a shallow clone, which came from another repository. $3 is empty for a repository
+// added since. $4 precedes the paths shown. It needs worktreeCmd before it in the same shell.
 var nestedCmd = `nested() { l=$(git -C "$1" -c core.quotePath=false ls-tree -r "$2") || return 1; ` +
 	`printf '%s\n' "$l" | sed -n 's/^160000 commit [0-9a-f]*[[:space:]]//p' | while IFS= read -r p; do if [ -e "$1/$p/.git" ]; then ( ` +
 	`b=; [ -z "$3" ] || b=$(git -C "$1" rev-parse -q --verify "${3}:${p}" 2>/dev/null); cd "$1/$p" || exit 1; git cat-file -e "$b^{commit}" 2>/dev/null || b=; ` +
 	`rm -f "$WIP_IDX"; cp "$(git rev-parse --git-dir)/index" "$WIP_IDX" 2>/dev/null; ` +
 	`GIT_INDEX_FILE="$WIP_IDX" git add -A && t=$(GIT_INDEX_FILE="$WIP_IDX" git write-tree) || exit 1; ` +
-	`o=$([ "$t" = "$(git rev-parse -q --verify 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; ` + stashesCmd + `; printf '%s\n' "$stashes" | ` +
+	`o=$([ "$t" = "$(git rev-parse -q --verify 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; ` + stashesCmd + `; ` +
+	`{ sed 's/^/^/' "$(git rev-parse --git-path shallow)" 2>/dev/null; printf '%s\n' "$stashes"; } | ` +
 	fmt.Sprintf(`git log -n %d --format='%%H %%s' --stdin HEAD --branches --not --remotes ${b:+"$b"}) || exit 1; `, maxDrainCheckLines+1) +
 	`[ -z "$o" ] || printf '` + nestedPrefix + `%s: %s\n' "$4$p" "$o"; nested "$PWD" "$t" "$b" "$4$p/" ) || exit 1; fi; done; }`
 
