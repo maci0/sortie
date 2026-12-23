@@ -945,6 +945,9 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 		return nil, NotFoundError{"no sessions; start one with: sortie run PROFILE"}
 	}
 	if repoDir == "" {
+		if listErr != nil { // an unreadable file is a session too, so none is the only one
+			return nil, fmt.Errorf("no repo to pick a session by; give an ID (sortie ls): %w", listErr)
+		}
 		if len(all) == 1 {
 			return all[0], nil
 		}

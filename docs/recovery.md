@@ -93,9 +93,11 @@ Disasters:
 - **Corrupt session file.** `Load` rejects it (unknown fields, id
   mismatch, trailing data). `List` skips corrupt files and names them
   in its error instead of blocking every session: `ls` warns and lists
-  the survivors, `Resolve` by repo still reaches a good session, and
-  only `rm --all` fails closed on the named error (a sweep claiming
-  "every session" must not silently leave one behind). When every file
+  the survivors and `Resolve` by repo still reaches a good session.
+  `rm --all` fails closed on the named error (a sweep claiming
+  "every session" must not silently leave one behind), and so does a
+  command without an ID outside a repo (the good session is not known
+  to be the only one). When every file
   is corrupt, `Resolve` also fails closed on the named error instead of
   claiming the store is empty. Explicit-id commands naming the corrupt
   file still fail in `Load`. Fix or delete the named `*.json` file by

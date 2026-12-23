@@ -28,3 +28,25 @@ func TestResolveAllCorruptIsNotEmptyStore(t *testing.T) {
 		t.Fatalf("empty-store Resolve = %v, want the no-sessions message", err)
 	}
 }
+
+// Outside a repo only a sole session is picked. A file that cannot be read is a second session: rm
+// or stop without an ID must not act on the readable one, which may be another repo's run.
+func TestResolveOutsideRepoCountsUnreadableSession(t *testing.T) {
+	st := Store{Dir: t.TempDir()}
+	good := &Session{ID: "1207-160000", Backend: "ssh", Dir: "/r/a"}
+	if err := st.Save(good); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := st.Resolve("", ""); err != nil || s.ID != good.ID {
+		t.Fatalf("sole session: %+v, %v", s, err)
+	}
+	if err := os.WriteFile(filepath.Join(st.Dir, "1207-150000.json"), []byte("not json\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := st.Resolve("", ""); err == nil || !strings.Contains(err.Error(), "1207-150000") || !strings.Contains(err.Error(), "give an ID") {
+		t.Errorf("Resolve beside an unreadable session = %+v, %v; want a refusal naming it", s, err)
+	}
+	if s, err := st.Resolve("", "/r/a"); err != nil || s.ID != good.ID {
+		t.Errorf("Resolve by repo = %+v, %v; want %s", s, err, good.ID)
+	}
+}
