@@ -57,6 +57,8 @@ func TestCompletionOffersAcceptedValues(t *testing.T) {
 		{"compose template", "", []string{"ls", "save"}},
 		{"compose -f x.yaml template", "s", []string{"save"}},
 		{"compose template save", "", nil},
+		{"compose template save", "-", []string{"--dry-run", "--file", "-f"}},
+		{"compose template ls", "-", nil},
 		{"compose events", "--fo", []string{"--follow"}},
 	} {
 		got, err := a.completionCandidates(tc.prefix, strings.Fields(tc.words))

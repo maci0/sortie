@@ -116,56 +116,64 @@ func (a *App) parseGlobalFlags(args []string) ([]string, error) {
 	return args, nil
 }
 
-// runOptionTakesValue reports whether arg (without "=") is a run option that consumes the next arg.
-func runOptionTakesValue(arg string) bool {
-	if !strings.HasPrefix(arg, "--") {
-		long, ok := longRunOption(arg)
-		if !ok {
-			var dummy runFlags
-			long, ok = dummy.expandShort(arg[1:])
-		}
-		if !ok || long == "" || strings.Contains(long, "=") {
+// optionTakesValue reports whether arg, an option of cmd without "=", takes the next argument as its value.
+func optionTakesValue(cmd, arg string) bool {
+	i := schemaIndex(cmd)
+	if i < 0 {
+		return false
+	}
+	find := func(name string) int {
+		return slices.IndexFunc(schemaCommands[i].Args, func(o schemaArg) bool { return o.Name == name || o.Short == name })
+	}
+	valued := func(j int) bool { return schemaCommands[i].Args[j].Type != "boolean" }
+	if j := find(arg); j >= 0 {
+		return valued(j)
+	}
+	if strings.HasPrefix(arg, "--") {
+		return false
+	}
+	if j := find("-" + arg); j >= 0 { // -label
+		return valued(j)
+	}
+	for k, c := range arg[1:] { // -dp: the last letter may take a value
+		j := find("-" + string(c))
+		if j < 0 {
 			return false
 		}
-		arg = long
-	}
-	for _, c := range schemaCommands {
-		if c.Name != "run" {
-			continue
-		}
-		for _, a := range c.Args {
-			if a.Name == arg {
-				return a.Type != "boolean"
-			}
+		if valued(j) {
+			return arg[1+k:] == string(c)
 		}
 	}
 	return false
 }
 
-// misplacedGlobalOutput reports an -o/--output token cmd would reject as an unknown flag. It scans
-// only where the command accepts flags: it stops at "--", and for ssh, exec and run at the first non-flag
-// argument (the remote command, or the profile and its arguments, where the token is data). batch's command
-// follows exec.
-func misplacedGlobalOutput(cmd string, args []string) (string, bool) {
+// optionsOf returns the options cmd reads from args, without the values that follow them. It stops at
+// "--", for ssh, exec and run at the first operand, and for batch at exec: the rest is a remote command,
+// or the profile and its arguments.
+func optionsOf(cmd string, args []string) []string {
+	var options []string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		if arg == "--" {
-			return "", false
+		switch {
+		case arg == "--":
+			return options
+		case isFlagArg(arg):
+			options = append(options, arg)
+			if !strings.Contains(arg, "=") && optionTakesValue(cmd, arg) {
+				i++
+			}
+		case cmd == "ssh" || cmd == "exec" || cmd == "run" || cmd == "batch" && arg == "exec":
+			return options
 		}
-		name, _, hasVal := strings.Cut(arg, "=")
-		if name == "-o" || name == "--output" || attachedOutput(name) {
+	}
+	return options
+}
+
+// misplacedGlobalOutput reports an -o/--output token cmd would reject as an unknown flag.
+func misplacedGlobalOutput(cmd string, args []string) (string, bool) {
+	for _, arg := range optionsOf(cmd, args) {
+		if name, _, _ := strings.Cut(arg, "="); name == "-o" || name == "--output" || attachedOutput(name) {
 			return arg, true
-		}
-		if cmd == "run" && isFlagArg(arg) && !hasVal && runOptionTakesValue(arg) {
-			i++
-			continue
-		}
-		if cmd == "batch" && !hasVal && (arg == "-l" || arg == "--label" || arg == "--parallel") {
-			i++
-			continue
-		}
-		if (cmd == "ssh" || cmd == "exec" || cmd == "run") && !isFlagArg(arg) || cmd == "batch" && arg == "exec" {
-			return "", false
 		}
 	}
 	return "", false

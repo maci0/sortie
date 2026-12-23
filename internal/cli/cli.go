@@ -509,6 +509,10 @@ func (a *App) exit(ctx context.Context, err, werr error) int {
 	switch {
 	case kind == kindInterrupted && !errors.As(err, &warning):
 		msg = "interrupted"
+	case kind == kindInternal && errors.Is(ctx.Err(), context.Canceled):
+		// A child process killed by Ctrl-C returns its exit state, not ctx's error. Keep the
+		// message: it may name a failure the interrupt did not cause.
+		kind, exit = kindInterrupted, 130
 	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok && msg == err.Error() {
 		var lines []string
@@ -589,7 +593,8 @@ func (a *App) dispatch(ctx context.Context, args []string) (err error) {
 	// App.run after parseRunFlags, so a usage error (exit 2) or --help wins.
 	localConfig := cmd == "config" && (len(rest) == 1 && (rest[0] == "validate" || rest[0] == "view") || len(rest) == 2 && rest[0] == "--" && (rest[1] == "validate" || rest[1] == "view"))
 	localSystem := cmd == "system" && len(rest) > 0 && (rest[0] == "prune" || rest[0] == "prune-boot")
-	if a.storeFromEnv && !localConfig && !localSystem && storeBackedCmd(cmd) && !anyHelpArg(rest) {
+	// Only cmd's own help token skips the check: one that is data, as in exec ID df -h, does not.
+	if a.storeFromEnv && !localConfig && !localSystem && storeBackedCmd(cmd) && !slices.ContainsFunc(optionsOf(cmd, rest), isHelpToken) {
 		if err := session.StateDirErr(); err != nil {
 			return err
 		}
@@ -727,6 +732,9 @@ func (a *App) dispatch(ctx context.Context, args []string) (err error) {
 	case "run":
 		return a.run(ctx, rest)
 	case "":
+		if len(args) > 0 { // an unset "$COMMAND" must not pass for success
+			return unknownCommandErr(cmd)
+		}
 		a.help()
 		return nil
 	}

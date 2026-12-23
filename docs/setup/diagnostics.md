@@ -7,7 +7,7 @@ sortie doctor --all --profile=shell
 sortie -o json doctor --all --backend=ssh --host=user@worker --profile=shell
 ```
 
-`--all` adds the other backends, all three cloud address discovery methods,
+`--all` adds the other backends, every cloud address discovery method,
 worker prerequisites and optional local tools. Use `--provider=NAME` to check
 a provider executable and `--host=HOST` to probe a direct SSH server. The
 SSH probe uses your configured key and known hosts to check Linux

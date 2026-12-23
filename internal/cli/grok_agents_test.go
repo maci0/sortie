@@ -64,6 +64,7 @@ func TestDoctorListsUntrackedGrokAgents(t *testing.T) {
 		{ID: "bc-run-a", Name: "shell VM o/r@main (20261209-153948)", Status: backend.Running},
 		{ID: testAgent, Name: "gauntlet o/r@main (20261209-153948)", Status: backend.Finished},
 		{ID: "bc-paused", Name: "p", Status: backend.Stopped, Paused: true},
+		{ID: "bc-new-state", Name: "n", Status: backend.Unknown},
 	}
 	grokSortieAgents = func(context.Context) ([]backend.GrokAgent, error) { return agents, nil }
 	store := session.Store{Dir: t.TempDir()}
@@ -72,12 +73,16 @@ func TestDoctorListsUntrackedGrokAgents(t *testing.T) {
 	}
 	out := doctor(store)
 	for _, want := range []string{
-		`warn  Grok agent ` + testAgent + ` (finished) "gauntlet o/r@main (20261209-153948)": no session tracks it; sortie rm --force ` + testAgent,
+		`warn  Grok agent ` + testAgent + ` (finished) "gauntlet o/r@main (20261209-153948)": no session tracks it; sortie rm --force ` + testAgent + ` releases it and deletes its conversation`,
 		`warn  Grok agent bc-paused (paused) "p"`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("doctor output lacks %q:\n%s", want, out)
 		}
+	}
+	if !strings.Contains(out, `warn  Grok agent bc-new-state (unknown) "n": no session tracks it`) ||
+		strings.Contains(out, "rm --force bc-new-state") { // Release refuses an agent in an unknown state
+		t.Errorf("doctor on an agent in an unknown state:\n%s", out)
 	}
 	if strings.Contains(out, "bc-run-a ") {
 		t.Errorf("doctor lists the agent a session tracks:\n%s", out)

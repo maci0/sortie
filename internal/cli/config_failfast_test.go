@@ -170,6 +170,60 @@ func TestStateDirRelativeFailsDispatchAndDoctorReports(t *testing.T) {
 	}
 }
 
+// A help token that is data, such as a remote command's -h, prints no help, so the command must not
+// reach the home fallback store.
+func TestStateDirGateSeesOnlyOwnHelp(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", "relstate")
+	app := &App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.DefaultStore(), storeFromEnv: true}
+	for _, args := range [][]string{
+		{"exec", "1207-150000", "df", "-h"},
+		{"exec", "-it", "1207-150000", "df", "-h"},
+		{"ssh", "worker", "df", "--help"},
+		{"batch", "-l", "a=1", "exec", "df", "-h"},
+		{"inspect", "--format", "-h", "worker"},
+		{"ps", "-qf", "-h"},
+	} {
+		if err := app.dispatch(t.Context(), args); err == nil || !strings.Contains(err.Error(), "XDG_STATE_HOME") {
+			t.Errorf("%q with a relative XDG_STATE_HOME = %v, want refusal", args, err)
+		}
+	}
+	for _, args := range [][]string{
+		{"exec", "-t", "-h"},
+		{"batch", "-l", "a=1", "--help"},
+		{"history", "--since", "1h", "-h"},
+		{"ps", "-q", "-h"},
+		{"rm", "worker", "-h"},
+	} {
+		if err := app.dispatch(t.Context(), args); err != nil {
+			t.Errorf("%q with a relative XDG_STATE_HOME = %v, want help", args, err)
+		}
+	}
+}
+
+// doctor reads SORTIE_NOMAD_MODE as a launch does, ignoring case and surrounding spaces.
+func TestDoctorNomadMode(t *testing.T) {
+	home := t.TempDir()
+	for name, value := range map[string]string{
+		"HOME": home, "XDG_CONFIG_HOME": home, "XDG_CACHE_HOME": home, "GH_TOKEN": "unused", "SORTIE_HOST": "",
+		"PATH": home, "NOMAD_SERVERS": "192.0.2.1:4647",
+	} {
+		t.Setenv(name, value)
+	}
+	for _, mode := range []string{"external", " External "} {
+		t.Setenv("SORTIE_NOMAD_MODE", mode)
+		if _, err := nomadIP("192.0.2.1:4647"); err != nil {
+			t.Fatalf("a launch refuses mode %q: %v", mode, err)
+		}
+		out := &bytes.Buffer{}
+		app := &App{Out: out, Err: &bytes.Buffer{}, Store: session.Store{Dir: filepath.Join(home, "state")}}
+		_ = app.doctor(t.Context(), []string{"--all", "--backend=provider", "--provider=x", "--profile=shell"})
+		if !strings.Contains(out.String(), "ok    External Nomad worker configuration") || strings.Contains(out.String(), "Managed Nomad") {
+			t.Errorf("doctor with SORTIE_NOMAD_MODE=%q:\n%s", mode, out)
+		}
+	}
+}
+
 // A relative SORTIE_SSH_KEY resolves against the cwd, so the same command reads
 // a different key per directory: doctor FAILs the key line with the relative
 // refusal for cloud and ssh backends.

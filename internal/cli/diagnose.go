@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/version"
 )
@@ -40,7 +42,7 @@ func (a *App) diagnose(ctx context.Context, args []string) error {
 func (a *App) writeDiagnostics(s *session.Session) error {
 	bundle := diagnosticBundle{
 		BundleVersion: 1, OS: runtime.GOOS, Arch: runtime.GOARCH,
-		Backend: s.Backend, Profile: s.ProfileName(), Transport: s.Transport, Rendezvous: s.Rendezvous,
+		Backend: s.Backend, Profile: cmp.Or(s.Profile, remote.ProfileGauntlet), Transport: s.Transport, Rendezvous: s.Rendezvous,
 		AddressRecorded: s.Addr != "", AgentRecorded: s.Agent != "", Keep: s.Keep,
 		SortieVersion: "unknown",
 	}

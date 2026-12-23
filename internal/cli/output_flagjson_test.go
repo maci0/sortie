@@ -72,6 +72,8 @@ func TestMisplacedGlobalOutput(t *testing.T) {
 		{"ssh", "0101-000000", "-o", "json"},
 		{"run", "--detach", "gauntlet", "-o", "json"},
 		{"run", "--detach", "--", "gauntlet", "-o", "json"},
+		{"inspect", "--format", "--output={{.ID}}", "0101-000000"},
+		{"ps", "--format", "-o={{.ID}}"},
 	} {
 		_, errOut, _ := runJSON(t, st, args...)
 		if strings.Contains(errOut, "is a global flag") {

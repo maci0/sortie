@@ -6,8 +6,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/vm"
 )
+
+// fakeSleep sets a.Sleep and, when t ends, clears the copies dispatch left in vm and backend: a later
+// test that dials without dispatch would retry on them.
+func fakeSleep(t *testing.T, a *App, sleep func(context.Context, time.Duration) error) {
+	t.Helper()
+	a.Sleep = sleep
+	t.Cleanup(func() {
+		vm.SetDialSleep(nil)
+		backend.SetRPCSleep(nil)
+	})
+}
 
 // App.Sleep reaches the package-level seams (vm.DialSleep, backend rpcSleep via
 // SetRPCSleep) that dial/RPC call sites with no App value would otherwise burn

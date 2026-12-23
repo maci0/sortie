@@ -117,10 +117,7 @@ func (a *App) completionCandidates(prefix string, words []string) ([]string, err
 	}
 
 	command := words[0]
-	idx := slices.IndexFunc(schemaCommands, func(c schemaCommand) bool {
-		aliases, _ := c.Extensions["x-aliases"].([]string)
-		return c.Name == command || slices.Contains(aliases, command)
-	})
+	idx := schemaIndex(command)
 	if idx == -1 {
 		return nil, nil
 	}
@@ -173,7 +170,7 @@ func (a *App) completionCandidates(prefix string, words []string) ([]string, err
 	if parseOptions && flag == "" && strings.HasPrefix(prefix, "-") {
 		name, value, inline := strings.Cut(prefix, "=")
 		options := slices.DeleteFunc(slices.Collect(maps.Keys(flags)), func(option string) bool {
-			return !takesOption(command, first(positional), flags[option].Name)
+			return !takesOption(command, first(positional), flags[option].Name) || command == "compose" && slices.Equal(positional, []string{"template", "ls"})
 		})
 		if !inline {
 			return filterCandidates(options, "", prefix), nil
