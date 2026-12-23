@@ -552,9 +552,14 @@ func (s *Session) validUTF8Fields() error {
 			return err
 		}
 	}
-	for i, a := range s.Args {
-		if err := validUTF8("args", a); err != nil {
-			return fmt.Errorf("%w (args[%d])", err, i)
+	for _, f := range []struct {
+		name string
+		v    []string
+	}{{"args", s.Args}, {"cache_paths", s.CachePaths}} {
+		for i, v := range f.v {
+			if err := validUTF8(f.name, v); err != nil {
+				return fmt.Errorf("%w (%s[%d])", err, f.name, i)
+			}
 		}
 	}
 	return nil
