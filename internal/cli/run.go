@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"slices"
 	"sync"
 	"time"
 
@@ -236,6 +237,13 @@ func (a *App) prepare(ctx context.Context, f runFlags) (prepared *launch, err er
 }
 
 // checkLocal applies the launch checks that need neither the network nor a write. run --dry-run
+// sessionFiles are the names a Gauntlet run uses in the session directory, where most backends also put
+// the checkout. setup.sh refuses the same names.
+var sessionFiles = []string{
+	"bin", "vars", "env", "setup.sh", "run.sh", "toolchains.sh", "known_hosts", "deploy_key",
+	"microagent.toml", "run.log", "running", "exit-code",
+}
+
 // applies them too.
 func (l *launch) checkLocal(ctx context.Context) (err error) {
 	f := l.flags
@@ -251,6 +259,9 @@ func (l *launch) checkLocal(ctx context.Context) (err error) {
 			return err
 		}
 	} else if gitRef {
+		if name := path.Base(l.info.Repo); f.profile == "" && strings.Contains(l.backend.Workdir(), "{repo}") && slices.Contains(sessionFiles, name) {
+			return fmt.Errorf("cannot check out a repository named %s on %s: sortie uses that name in the session directory", name, f.backend)
+		}
 		if l.info.Repo, err = gitRefRepo(ctx); err != nil {
 			return err
 		}
