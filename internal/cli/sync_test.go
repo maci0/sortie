@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/maci0/sortie/internal/remote"
+	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/vm"
 )
 
@@ -152,21 +153,15 @@ func TestSyncInterruptedAfterStagingLeavesNothing(t *testing.T) {
 	}
 }
 
-// The machine keeps an upload whose network dropped open, with its own file beside the stage.
-func TestSyncAfterNetworkDropLeavesNothing(t *testing.T) {
-	requireSyncTools(t)
-	_, s, _ := streamCmdFixture(t)
-	dir, bin := t.TempDir(), t.TempDir()
-	local, signal := filepath.Join(t.TempDir(), "file"), filepath.Join(t.TempDir(), "streaming")
-	copyTestWrite(t, local, "contents", 0600)
-	copyTestWrite(t, filepath.Join(bin, "cat"), "#!/bin/sh\nprintf cont\ntouch "+remote.Quote(signal)+"\nexec sleep 60\n", 0700)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-
+// relayTestServer points s at a relay that keeps the machine's side of a closed connection open, as a
+// dropped network does. It returns the client side of each connection.
+func relayTestServer(t *testing.T, s *session.Session) <-chan net.Conn {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	t.Cleanup(func() { ln.Close() })
 	clients := make(chan net.Conn, 4)
 	addr := s.Addr
 	go func() {
@@ -192,6 +187,20 @@ func TestSyncAfterNetworkDropLeavesNothing(t *testing.T) {
 	}
 	_, s.HostKey, _ = strings.Cut(strings.TrimSpace(string(hosts)), " ")
 	s.Addr = ln.Addr().String()
+	return clients
+}
+
+// The machine keeps an upload whose network dropped open, with its own file beside the stage.
+func TestSyncAfterNetworkDropLeavesNothing(t *testing.T) {
+	requireSyncTools(t)
+	_, s, _ := streamCmdFixture(t)
+	dir, bin := t.TempDir(), t.TempDir()
+	local, signal := filepath.Join(t.TempDir(), "file"), filepath.Join(t.TempDir(), "streaming")
+	copyTestWrite(t, local, "contents", 0600)
+	copyTestWrite(t, filepath.Join(bin, "cat"), "#!/bin/sh\nprintf cont\ntouch "+remote.Quote(signal)+"\nexec sleep 60\n", 0700)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	clients := relayTestServer(t, s)
 	v, err := vm.Dial(t.Context(), connOf(s))
 	if err != nil {
 		t.Fatal(err)
@@ -209,6 +218,49 @@ func TestSyncAfterNetworkDropLeavesNothing(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 		t.Fatalf("sync left %v, %v", entries, err)
+	}
+}
+
+// sshd leaves a cancelled command running, so tar still extracts while the cleanup removes its files.
+func TestCopyCancelledWhileExtractingPublishesNothing(t *testing.T) {
+	requireSyncTools(t)
+	_, s, _ := streamCmdFixture(t)
+	dir, bin, marks := t.TempDir(), t.TempDir(), t.TempDir()
+	mark := func(name string) string { return remote.Quote(filepath.Join(marks, name)) }
+	tool := func(name string) string { return remote.Quote(copyTestTool(t, name)) }
+	local := filepath.Join(t.TempDir(), "tree")
+	if err := os.Mkdir(local, 0700); err != nil {
+		t.Fatal(err)
+	}
+	copyTestWrite(t, filepath.Join(local, "first"), "1", 0600)
+	copyTestWrite(t, filepath.Join(local, "second"), "2", 0600)
+	// tar creates the second file after the first pass of rm deleted the first one.
+	copyTestWrite(t, filepath.Join(bin, "tar"), "#!/bin/sh\ntest \"$1\" = -xf || exec "+tool("tar")+" \"$@\"\n"+
+		"cd \"$4\" && mkdir data && echo 1 > data/first && touch "+mark("extracting")+" || exit\n"+
+		"until test -e "+mark("removing")+"; do sleep 0.02; done\necho 2 > data/second\n", 0700)
+	copyTestWrite(t, filepath.Join(bin, "mv"), "#!/bin/sh\n"+tool("mv")+" \"$@\"\nstatus=$?\n"+
+		"if test \"$1\" = -nT; then touch "+mark("published")+"; fi\nexit $status\n", 0700)
+	copyTestWrite(t, filepath.Join(bin, "rm"), "#!/bin/sh\ntest \"$1\" = -rf && test ! -e "+mark("removing")+" || exec "+tool("rm")+" \"$@\"\n"+
+		"shift\nfor stage; do "+tool("rm")+" -f \"$stage/data/first\"; done\ntouch "+mark("removing")+"\n"+
+		"until test -e "+mark("published")+"; do sleep 0.02; done\necho 'Directory not empty' >&2\nexit 1\n", 0700)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	relayTestServer(t, s)
+	v, err := vm.Dial(t.Context(), connOf(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- copyPath(ctx, v, transfer{local, filepath.Join(dir, "tree")}, false, true) }()
+	waitCopySignal(t, filepath.Join(marks, "extracting"), done)
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled copy: %v", err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("cancelled copy left %v, %v", entries, err)
 	}
 }
 
