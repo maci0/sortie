@@ -221,7 +221,8 @@ dst=` + dst + "\nstage=" + stage + `
 test ! -e "$dst" && test ! -L "$dst" || exit 1
 mkdir -p ` + remote.Path(parent) + ` || exit
 mkdir "$stage" 2>/dev/null || test -d "$stage" || exit
-test ! -L "$stage" && test "$(stat -c '%u:%a' "$stage")" = "$(id -u):700" || exit 1
+test ! -L "$stage" || exit 1
+case $(stat -c '%u:%a' "$stage") in "$(id -u):700" | "$(id -u):2700") ;; *) exit 1 ;; esac # setgid is inherited
 exec 9<"$stage" || exit
 flock -n 9 || exit
 test ! -e "$dst" && test ! -L "$dst" || exit 1

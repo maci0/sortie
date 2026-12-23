@@ -249,3 +249,26 @@ func TestCopyInterruptedDownloadUnlinksArchive(t *testing.T) {
 		t.Fatalf("download left staging behind: %v, %v", entries, err)
 	}
 }
+
+func TestCopyResumeUploadIntoSetgidDirectory(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires Linux remote tools")
+	}
+	copyTestTool(t, "flock")
+	a, s, _ := streamCmdFixture(t)
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	src, shared := filepath.Join(t.TempDir(), "source"), t.TempDir()
+	copyTestWrite(t, src, "contents", 0600)
+	if err := os.Chmod(shared, 0770|os.ModeSetgid); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(shared, "upload")
+	if err := a.dispatch(t.Context(), []string{"cp", "--resume", src, s.ID + ":" + dst}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "contents" {
+		t.Fatalf("upload = %q, %v", got, err)
+	}
+}
