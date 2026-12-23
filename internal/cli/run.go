@@ -708,7 +708,8 @@ func (a *App) rollback(op *operationJournal, s *session.Session, l *launch) erro
 	if op.phase != opClaimed { // before the request no machine exists, and Release can fail without its backend's tools
 		release = l.backend.Release(ctx, s)
 	}
-	released := release == nil && len(errs) == 0
+	// A provider's release deletes the machine, wiped or not.
+	released := release == nil && (len(errs) == 0 || s.Backend == "provider")
 	if err := release; err != nil {
 		errs = append(errs, fmt.Errorf("release %s resource %s: %w", s.Backend, s.Agent, err))
 	} else if err := a.closeBudget(ctx, s); err != nil {

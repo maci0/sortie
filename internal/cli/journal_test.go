@@ -369,6 +369,31 @@ func TestRemoveAfterReleasedRollback(t *testing.T) {
 	}
 }
 
+// A provider machine that died during setup cannot be wiped, but its release deleted it: the advised rm
+// must not ask for the dead machine again.
+func TestRemoveAfterRollbackOfDeadProviderMachine(t *testing.T) {
+	t.Setenv("HOME", t.TempDir()) // no SSH key, so the wipe cannot connect
+	a := &App{Store: session.Store{Dir: t.TempDir()}, Out: io.Discard, Err: io.Discard}
+	s := &session.Session{ID: "1207-150000", Backend: "provider", Provider: "lab", Profile: "bench", Created: time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)}
+	op, err := a.claimProvision(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Agent, s.Transport, s.Addr, s.User = "vm-1", session.TransportSSH, "127.0.0.1:1", "tester"
+	if err := errors.Join(op.mark(s, opRequested), a.Store.Save(s), op.mark(s, opSetup)); err != nil {
+		t.Fatal(err)
+	}
+	spy := &releaseSpy{}
+	err = a.rollback(op, s, &launch{backend: spy})
+	op.unlock()
+	if err == nil || !strings.Contains(err.Error(), "wipe session "+s.ID) || !strings.Contains(err.Error(), "retry with sortie rm "+s.ID) || !spy.called {
+		t.Fatalf("rollback = %v, released %t; want the failed wipe reported after a release", err, spy.called)
+	}
+	if err := a.dispatch(t.Context(), []string{"rm", s.ID}); err != nil || a.Store.Exists(s.ID) {
+		t.Fatalf("rm = %v, session kept: %t", err, a.Store.Exists(s.ID))
+	}
+}
+
 // One corrupt checkpoint must not hide the operations that still need recovery.
 func TestJournalListsPastCorruptRecord(t *testing.T) {
 	var out bytes.Buffer
