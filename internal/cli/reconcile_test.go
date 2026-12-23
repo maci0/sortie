@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,5 +69,62 @@ func TestReconcileTracksReplacementWithoutRemovingPredecessor(t *testing.T) {
 	}
 	if got := composeSessionJob(j, inFlight).downloads[0].local; got != "results."+inFlight.ID {
 		t.Fatalf("replacement would collect to %q", got)
+	}
+}
+
+// chainFixture saves the generations of slot worker, oldest first, each replacing the one before it. The
+// last one has exited with status 7.
+func chainFixture(t *testing.T, n int) (*App, composeSpec, job, []*session.Session, *bytes.Buffer) {
+	t.Helper()
+	a, base, out := streamCmdFixture(t)
+	j := job{run: runFlags{name: "worker", labels: []string{"compose=test", "compose-slot=worker"}, profile: "bench", backend: "ssh", host: "localhost"},
+		reconcile: true, service: "worker", index: 1}
+	cfg := composeSpec{Services: map[string]service{"worker": {}}, project: "compose=test", Provisioning: provisionPolicy{MaxSessions: 10, MaxPerPass: 10, MaxParallel: 1}}
+	var chain []*session.Session
+	for i := range n {
+		s := *base
+		s.ID, s.Name, s.Labels, s.Profile = fmt.Sprintf("20261223-10000%d", i), j.run.name, j.run.labels, j.run.profile
+		if i > 0 {
+			next := replacement(j, chain[i-1])
+			s.Name, s.Labels = next.run.name, next.run.labels
+		}
+		if err := a.Store.SaveNew(&s); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.streamCmd(t.Context(), &s, "mkdir -p "+qSessionDir(&s)+" && echo 7 > "+qSessionDir(&s)+"/exit-code"); err != nil {
+			t.Fatal(err)
+		}
+		chain = append(chain, &s)
+	}
+	return a, cfg, j, chain, out
+}
+
+// Removing one retained predecessor must not bring an older one back beside the current worker.
+func TestReplacementRetiresOlderGenerations(t *testing.T) {
+	a, cfg, j, chain, out := chainFixture(t, 2)
+	st := newFleetState()
+	// The launch fails on this host, after the pass has recorded what it replaces.
+	if err := a.reconcilePass(t.Context(), cfg, st, []job{j}, 1, false); err == nil {
+		t.Fatalf("launch without a profile script host: %s", out)
+	}
+	saved, err := a.readFleetState(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := *chain[1]
+	r := replacement(j, chain[1])
+	next.ID, next.Name, next.Labels = "20261223-100009", r.run.name, r.run.labels
+	if err := a.Store.SaveNew(&next); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Store.Remove(chain[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	all, err := a.Store.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if head, ambiguous := reconcileHead(j, saved.current(all)); ambiguous || head == nil || head.ID != next.ID {
+		t.Fatalf("current worker after removing its predecessor: %+v, conflicting = %v", head, ambiguous)
 	}
 }

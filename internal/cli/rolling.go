@@ -147,11 +147,7 @@ func (a *App) rollSlot(ctx context.Context, cfg composeSpec, st fleetState, l *l
 		return fmt.Errorf("replacement and predecessor %s share a cloud machine identity", old.ID)
 	}
 	// Deleting the predecessor must not make earlier generations eligible again.
-	for _, member := range all {
-		if member.ID != old.ID && composeMember(slot, member) {
-			st.Retired[member.ID] = true
-		}
-	}
+	st.retireOlder(slot, old, all)
 	if err := a.saveFleetState(cfg, st); err != nil {
 		return fmt.Errorf("save rolling-update state: %w", err)
 	}

@@ -407,6 +407,10 @@ func (a *App) reconcilePass(ctx context.Context, cfg composeSpec, st fleetState,
 		if replacing {
 			st.Attempts[slot] = count + 1
 		}
+		if w.head != nil {
+			// Removing the predecessor later must not make earlier generations eligible again.
+			st.retireOlder(w.job, w.head, all)
+		}
 		st.Started[slot] = true
 		pending = append(pending, j)
 		indexes = append(indexes, i)

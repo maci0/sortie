@@ -213,6 +213,11 @@ func publishFleetFile(p string, b []byte, exclusive bool) error {
 
 func (st *fleetState) rememberRetirement(j job, head *session.Session, all []*session.Session) {
 	st.Retire[j.run.name] = head.ID
+	st.retireOlder(j, head, all)
+}
+
+// retireOlder keeps every member of j's slot except head out of later choices of the current worker.
+func (st *fleetState) retireOlder(j job, head *session.Session, all []*session.Session) {
 	for _, s := range all {
 		if s.ID != head.ID && composeMember(j, s) {
 			st.Retired[s.ID] = true
