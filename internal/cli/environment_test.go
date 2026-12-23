@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -155,6 +156,42 @@ func TestRunSetup(t *testing.T) {
 	f.setup = [][]byte{[]byte("echo no-such-package >&2; false; echo unreachable")}
 	if err := a.setupEnvironment(t.Context(), v, f); err == nil || !strings.Contains(err.Error(), "no-such-package") || strings.Contains(err.Error(), "unreachable") {
 		t.Fatalf("failed setup: %v", err)
+	}
+}
+
+// A connection lost while a script is sent must not run the part that arrived: a cut last line such as
+// "rm -rf /a/build" is a different command.
+func TestCutOffScriptRunsNothing(t *testing.T) {
+	_, s, _ := streamCmdFixture(t)
+	v, err := vm.Dial(t.Context(), connOf(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	const script = "echo one >>ran\necho two >>ran"
+	whole, err := io.ReadAll(scriptInput(script))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran := func() string {
+		t.Helper()
+		var out bytes.Buffer
+		if err := v.RunCtx(t.Context(), "cat ran 2>/dev/null || :", nil, &out, nil); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	for _, n := range []int{0, len("echo one >>ran\n"), len(script) - 1, len(script), len(whole) - 1} {
+		err := runLaunchCommand(t.Context(), v, runScript, bytes.NewReader(whole[:n]))
+		if err == nil || !strings.Contains(err.Error(), "incomplete") {
+			t.Errorf("%d of %d bytes: %v, want an error naming the incomplete script", n, len(whole), err)
+		}
+		if got := ran(); got != "" {
+			t.Fatalf("%d of %d bytes ran %q", n, len(whole), got)
+		}
+	}
+	if err := runLaunchCommand(t.Context(), v, runScript, bytes.NewReader(whole)); err != nil || ran() != "one\ntwo\n" {
+		t.Fatalf("whole script ran %q: %v", ran(), err)
 	}
 }
 
