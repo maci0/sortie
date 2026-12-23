@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -213,7 +214,7 @@ func TestForegroundRunWaitsForTunnel(t *testing.T) {
 func TestSchedulePlansEveryPort(t *testing.T) {
 	old := monitorExe
 	t.Cleanup(func() { monitorExe = old })
-	monitorExe = func() (string, error) { return "/bin/true", nil }
+	monitorExe = func() (string, error) { return exec.LookPath("true") }
 	f := newFixture(t)
 	for _, tc := range []struct {
 		publish []string
