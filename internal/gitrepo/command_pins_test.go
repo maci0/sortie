@@ -126,6 +126,15 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, status, true},
+		// git runs a missing helper foo as "git remote-foo", which an alias can answer.
+		{"alias as a remote helper on status", func(t *testing.T, dir, bundle, script string) {
+			plantHelper(t, dir, bundle, "foo")
+			gitIn(t, dir, "config", "alias.remote-foo", "!"+script)
+		}, status, true},
+		{"alias as a remote helper on fetch", func(t *testing.T, dir, bundle, script string) {
+			gitIn(t, dir, "config", "url.foo::x.insteadOf", bundle)
+			gitIn(t, dir, "config", "alias.remote-foo.command", "!"+script)
+		}, fetch, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, script, sentinel := commandRepo(t)

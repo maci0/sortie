@@ -80,7 +80,8 @@ const noLazyFetch = "GIT_NO_LAZY_FETCH=1"
 // A partial clone fetches missing objects on any read and runs
 // remote.<name>.uploadpack for a local URL; the repo's value wins over -c, so
 // a repo that names one gets no such fetch. The same fetch runs the helper
-// remote.<name>.vcs names.
+// that remote.<name>.vcs or the URL names, or without an installed one the
+// alias remote-<helper>, so aliases are cleared.
 // Names come from the repo's config --list under the static prefix
 // (which executes nothing). Git takes any name without a newline or NUL, so
 // none is skipped. A name containing "=" (filter.a=b.clean,
@@ -104,15 +105,12 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 	}
 	seen := map[string]bool{}
 	lazyFetch := true
-	add := func(family, name, suffix, val string) {
-		// The key keeps the subsection's exact (case-sensitive) spelling;
-		// family/suffix are lowercased only to dedup.
-		key := strings.ToLower(family) + "." + name + "." + suffix
+	addKey := func(key, val string) {
 		if seen[key] {
 			return
 		}
 		seen[key] = true
-		if strings.Contains(name, "=") {
+		if strings.Contains(key, "=") {
 			n := len(envPins) / 2
 			envPins = append(envPins,
 				fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", n, key),
@@ -120,6 +118,11 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 			return
 		}
 		overrides = append(overrides, "-c", key+"="+val)
+	}
+	add := func(family, name, suffix, val string) {
+		// The key keeps the subsection's exact (case-sensitive) spelling;
+		// family/suffix are lowercased only to dedup.
+		addKey(strings.ToLower(family)+"."+name+"."+suffix, val)
 	}
 	// Fields alternate scope, key\nvalue; a valueless key has no "\n" (an
 	// empty value keeps it). A trailing scope with no key field ends the walk.
@@ -143,6 +146,10 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		// dot, covering dotted drivers (filter.a.b.clean is driver "a.b",
 		// attribute filter=a.b).
 		parts := strings.Split(key, ".")
+		if asciiFoldEq(parts[0], "ALIAS") {
+			addKey(key, "") // alias.<name> or alias.<name>.command
+			continue
+		}
 		if len(parts) < 3 {
 			continue
 		}

@@ -34,6 +34,8 @@ func FuzzDriverOverrides(f *testing.F) {
 		{"lfs.CustomTransfer.evil.path", "evil-cmd"},
 		{"remote.evil.vcs", "x/evil"},
 		{"remote.evil.vcs", "hg"},
+		{"alias.remote-evil", "!evil-cmd"},
+		{"alias.remote-Evil.command", "!evil-cmd"},
 		{"filter.evil.required", "true"},
 		{"filter.evil.clean", ""},
 		{"core.fsmonitor", "evil-cmd"},
@@ -93,6 +95,10 @@ func FuzzDriverOverrides(f *testing.F) {
 				k = fields[i+1]
 			}
 			parts := strings.Split(k, ".")
+			if parts[0] == "alias" {
+				want[k+"="] = ""
+				continue
+			}
 			if len(parts) < 3 {
 				continue
 			}
@@ -132,12 +138,12 @@ func FuzzDriverOverrides(f *testing.F) {
 				t.Fatalf("driverOverrides(%q=%q) emitted unsafe override %q", key, val, kv)
 			}
 			got[kv] = kv
-			// Every emitted override must parse as family.name.suffix=value.
+			// Every emitted override must parse as family.name.suffix=value, or as alias.name=.
 			k, _, ok := strings.Cut(kv, "=")
 			if !ok {
 				t.Fatalf("driverOverrides(%q=%q) emitted %q without =", key, val, kv)
 			}
-			if strings.Count(k, ".") < 2 {
+			if strings.Count(k, ".") < 2 && !strings.HasPrefix(k, "alias.") {
 				t.Fatalf("driverOverrides(%q=%q) emitted malformed key %q", key, val, kv)
 			}
 		}
