@@ -70,14 +70,16 @@ func TestBootScriptNeedsAnnouncement(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name, id, message string
+		offline           bool // the first download and the first gate fail, and nothing is cached
 		gate, opens       bool
 	}{
-		{"announced", bootTestID, testListener, true, true},
-		{"not announced", bootTestID, "", true, false},
-		{"other message", bootTestID, testListener + "$(touch pwned)", true, false},
-		{"short message", bootTestID, "tcshort", true, false},
-		{"not an agent", "vm-1", testListener, false, false},
-		{"no agent ID", "", testListener, false, false},
+		{"announced", bootTestID, testListener, false, true, true},
+		{"network after the terminal", bootTestID, testListener, true, true, true},
+		{"not announced", bootTestID, "", false, true, false},
+		{"other message", bootTestID, testListener + "$(touch pwned)", false, true, false},
+		{"short message", bootTestID, "tcshort", false, true, false},
+		{"not an agent", "vm-1", testListener, false, false, false},
+		{"no agent ID", "", testListener, false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -90,18 +92,22 @@ func TestBootScriptNeedsAnnouncement(t *testing.T) {
 				}
 			}
 			idFile := filepath.Join(home, "id")
-			fakeTailcat := "#!/bin/sh\ncp \"${2#--key=}\" \"$HOME/gate.json\"\necho \"$1 $3 $4\" >\"$HOME/served\"\nshift 4\n[ ! -s \"$HOME/message\" ] || \"$@\" <\"$HOME/message\" >\"$HOME/answer\"\nexec /bin/sleep 20\n"
+			// Offline, the first call of each program fails.
+			const online = "[ ! -e \"$HOME/offline\" ] || [ -e \"$HOME/tried-${0##*/}\" ] || { : >\"$HOME/tried-${0##*/}\"; exit 1; }\n"
+			fakeTailcat := "#!/bin/sh\n" + online + "cp \"${2#--key=}\" \"$HOME/gate.json\"\necho \"$1 $3 $4\" >\"$HOME/served\"\nshift 4\n[ ! -s \"$HOME/message\" ] || \"$@\" <\"$HOME/message\" >\"$HOME/answer\"\nexec /bin/sleep 20\n"
 			for name, body := range map[string]string{
 				filepath.Join(bin, "bash"):                    "#!/bin/sh\ncat > \"$HOME/block\"\n",
 				filepath.Join(bin, "sleep"):                   "#!/bin/sh\nexec /bin/sleep 0.01\n",
 				filepath.Join(bin, "sha256sum"):               "#!/bin/sh\n[ \"$1\" = -c ] || exec /usr/bin/sha256sum\ngrep -q '^" + tailcatSHA256 + "  tc.tgz$'\n",
+				filepath.Join(bin, "curl"):                    "#!/bin/sh\n" + online + "echo archive > tc.tgz\n",
+				filepath.Join(home, "offline"):                "",
 				filepath.Join(bin, "tar"):                     "#!/bin/sh\ncp \"$HOME/tailcat\" . && chmod +x tailcat\n",
 				filepath.Join(home, "tailcat"):                fakeTailcat,
 				filepath.Join(cache, path.Base(tailcatURL())): "archive",
 				filepath.Join(home, "message"):                tc.message,
 				idFile:                                        tc.id,
 			} {
-				if name == idFile && tc.id == "" {
+				if name == idFile && tc.id == "" || filepath.Dir(name) == cache && tc.offline || filepath.Base(name) == "offline" && !tc.offline {
 					continue
 				}
 				if err := os.WriteFile(name, []byte(body), 0o755); err != nil {
