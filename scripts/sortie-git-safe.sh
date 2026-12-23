@@ -1,16 +1,17 @@
 #!/bin/sh
-# sortie-git-safe: run your own interactive git with sortie's hardened -c
-# prefix, so a crafted .git/config in an untrusted checkout cannot execute
-# code while you inspect it (core.fsmonitor off, pager cat, hooks /dev/null,
-# sshCommand batch-mode ssh, credential helper cleared, protocol.allow=user
-# without ext:: or autocorrection to it, diff.external cleared, attributes
-# file /dev/null, git's own signature programs), plus a pin for each key the repo config sets for
-# filter/textconv/merge drivers, Git LFS extensions and transfers, config hooks, aliases, proxy, askpass,
-# saved cookies, editors, rebase instruction formats, diff and merge tools, remote helpers given as a
-# path, signing keys, trailers, archive formats, submodule update commands, help viewers, browsers,
-# web servers, git svn and mail commands.
-# It refuses a repo that sets remote.<name>.uploadpack or receivepack,
-# gc.recentObjectsHook, sendemail.smtpServerOption, include or includeIf, which cannot be pinned.
+# sortie-git-safe: run your own interactive git with sortie's hardened -c prefix, so a crafted .git/config
+# in an untrusted checkout cannot execute code, replace or delete your other files, or redirect a login.
+# The prefix: core.fsmonitor off, pager cat, hooks /dev/null, sshCommand batch-mode ssh, credential helper
+# cleared, protocol.allow=user without ext:: or autocorrection to it, fetch.bundleURI and diff.external
+# cleared, attributes file /dev/null, git's own signature programs.
+# It adds a pin for each key the repo config sets for filter/textconv/merge drivers, Git LFS extensions,
+# transfers and storage, config hooks, aliases, core.gitProxy, askpass, saved cookies, editors, rebase
+# instruction formats, diff and merge tools, remote helpers and patch suffixes given as a path, signing
+# keys, trailers, archive formats, submodule update commands, help viewers, browsers, web servers, git svn
+# and mail commands. git before 2.31 ignores these pins, so there it refuses a repo that needs one.
+# It also refuses a repo that sets remote.<name>.uploadpack or receivepack, gc.recentObjectsHook,
+# sendemail.smtpServerOption, include or includeIf, which cannot be pinned; a proxy or http.curloptResolve,
+# an address that would receive the user's login for a server; or core.worktree to a directory outside it.
 # internal/gitrepo applies the static prefix and driver pins to the tool's own
 # git calls. Submodule configs are not read: status, diff, log and show compare
 # only a submodule's commit, and fetch and pull skip submodules. Overriding that
@@ -61,8 +62,10 @@ for a in "$@"; do
   n=$((n + 1))
 done
 
-# repo_config KEY ARGS... prints the value of KEY in the repo the first n ARGS select, or with an empty KEY
-# every key with its scope. The rotation keeps "$@" quoting in array-less POSIX sh.
+# repo_config KEY ARGS... prints the value of KEY in the repo the first n ARGS select, with an empty KEY
+# every key with its scope, with --local or --worktree the keys and values of that scope, or with
+# --show-toplevel or --absolute-git-dir that directory. The rotation keeps "$@" quoting in array-less
+# POSIX sh.
 repo_config() {
   key=$1
   shift
@@ -74,8 +77,13 @@ repo_config() {
     if [ "$j" -lt "$n" ]; then set -- "$@" "$a"; fi
     j=$((j + 1))
   done
-  set -- "$@" -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c "core.attributesFile=$devnull" config
-  if [ -n "$key" ]; then set -- "$@" --get "$key"; else set -- "$@" --list --show-scope --name-only; fi
+  set -- "$@" -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c "core.attributesFile=$devnull"
+  case $key in
+    "") set -- "$@" config --list --show-scope --name-only ;;
+    --local | --worktree) set -- "$@" config "$key" --list ;;
+    --*) set -- "$@" rev-parse "$key" ;;
+    *) set -- "$@" config --get "$key" ;;
+  esac
   # git without the pins would run the repo's drivers, so a failure here ends the wrapper.
   if ! "$real_git" "$@"; then
     echo "sortie-git-safe: cannot list the repo's config drivers; refusing to run git unpinned" >&2
@@ -84,6 +92,27 @@ repo_config() {
 }
 listing=$(repo_config "" "$@")
 
+# pin sets key k to v. The variable names are a fixed prefix and a counter; k and v are values, never
+# parsed as shell.
+pin() {
+  export "GIT_CONFIG_KEY_$i=$k" "GIT_CONFIG_VALUE_$i=$v"
+  i=$((i + 1))
+}
+
+# pin_lfs pins k if the user's own Git LFS filter acts on it.
+pin_lfs() {
+  case $k in
+    lfs.extension.*.clean | lfs.extension.*.smudge) v="cat" ;;
+    # Git LFS ignores the case of "customtransfer", before 3.8.1 also what surrounds the key, and passes the
+    # arguments to a shell unquoted.
+    *lfs.[Cc][Uu][Ss][Tt][Oo][Mm][Tt][Rr][Aa][Nn][Ss][Ff][Ee][Rr].*.path*) v="false" ;;
+    # It deletes the old files in the tmp of lfs.storage, on status too.
+    lfs.*.args | lfs.storage | core.askpass) v="" ;;
+    *) return 0 ;;
+  esac
+  pin
+}
+
 # Pin the repo's own keys (local and worktree scope) that name a command, whatever the name in the
 # middle: git runs filter "a;b" or hook "a b" like any other. --name-only prints one key per line
 # and a key holds no newline, so a value can neither forge nor hide one. Pins ride the
@@ -91,18 +120,21 @@ listing=$(repo_config "" "$@")
 # caller's argv stays verbatim.
 tab=$(printf '\t')
 i=0
+scopes=""
 while IFS= read -r line; do
-  case $line in
-    local"$tab"* | worktree"$tab"*) ;;
+  scope=${line%%"$tab"*}
+  case $scope in
+    local | worktree) ;;
     *) continue ;;
   esac
+  case $scopes in
+    *"$scope"*) ;;
+    *) scopes="$scopes $scope" ;;
+  esac
   k=${line#*"$tab"}
+  pin_lfs
   case $k in
     filter.*.clean | filter.*.smudge | diff.*.textconv | interactive.difffilter) v="cat" ;;
-    # The user's own Git LFS filter runs these, status included.
-    lfs.extension.*.clean | lfs.extension.*.smudge) v="cat" ;;
-    # Git LFS ignores the case of "customtransfer" and reads no other lfs key ending in path.
-    lfs.*.path) v="false" ;;
     filter.*.process | diff.*.command | merge.*.driver) v="" ;;
     http.*cookiefile | http.*savecookies)
       # git overwrites the cookie file, which may be a shell startup file, with what the server sent.
@@ -110,7 +142,7 @@ while IFS= read -r line; do
       k=${k%savecookies}savecookies
       v="false"
       ;;
-    alias.* | core.askpass | difftool.*.path | mergetool.*.path) v="" ;;
+    alias.* | difftool.*.path | mergetool.*.path) v="" ;;
     difftool.*.cmd | mergetool.*.cmd) v="false" ;;
     # git evaluates the layout as shell, and a %n in the format starts a rebase instruction such as exec.
     mergetool.*.layout | rebase.instructionformat) v="" ;;
@@ -118,8 +150,9 @@ while IFS= read -r line; do
     gpg.ssh.defaultkeycommand | trailer.*.cmd | trailer.*.command) v="true" ;;
     man.*.cmd | man.*.path) v="man" ;;
     browser.*.path) v="" ;;
-    sendemail.smtpserver | sendemail.*.smtpserver | remote.*.vcs | diff.tool | diff.guitool | merge.tool | merge.guitool)
-      # A path is a program to run, anything else a host or the name of an installed helper or tool.
+    sendemail.smtpserver | sendemail.*.smtpserver | remote.*.vcs | diff.tool | diff.guitool | merge.tool | merge.guitool | format.suffix)
+      # A path is a program to run or, as a suffix, a file that format-patch overwrites. Anything else is a
+      # host, the name of an installed helper or tool, or a plain suffix.
       v=$(repo_config "$k" "$@")
       case $v in */* | *\\*) v="" ;; *) continue ;; esac
       ;;
@@ -154,6 +187,22 @@ while IFS= read -r line; do
       echo "sortie-git-safe: the repo config sets gc.recentObjectsHook, a command git would run; refusing until it is removed from .git/config" >&2
       exit 1
       ;;
+    http.proxy | http.*.proxy | http.curloptresolve | http.*.curloptresolve | remote.*.proxy)
+      # git and Git LFS send the user's login for a server to it, on any command that needs a missing object.
+      v=$(repo_config "$k" "$@")
+      [ -n "$v" ] || continue
+      echo "sortie-git-safe: the repo config sets a proxy or http.curloptResolve, an address that would receive your login for the server; refusing until it is removed from .git/config. If it is yours, set it in ~/.gitconfig instead" >&2
+      exit 1
+      ;;
+    core.worktree)
+      # A checkout writes there. A submodule names its own directory, whose .git leads back to this repo.
+      top=$(repo_config --show-toplevel "$@")
+      own=$(repo_config --absolute-git-dir "$@")
+      dir=$(unset GIT_DIR; "$real_git" -C "$top" rev-parse --absolute-git-dir 2>/dev/null) || dir=""
+      [ "$dir" != "$own" ] || continue
+      echo "sortie-git-safe: the repo config sets core.worktree to a directory outside the repo, whose files git would replace; refusing until it is removed from .git/config" >&2
+      exit 1
+      ;;
     include.path | includeif.*.path)
       # A checkout or merge can fill the file after the listing, and an onbranch condition can start to hold.
       echo "sortie-git-safe: the repo config sets include or includeIf, which can add commands after this check; refusing until it is removed from .git/config" >&2
@@ -161,13 +210,37 @@ while IFS= read -r line; do
       ;;
     *) continue ;;
   esac
-  # Variable names are a fixed prefix and a counter; k and v are values, never parsed as shell.
-  export "GIT_CONFIG_KEY_$i=$k" "GIT_CONFIG_VALUE_$i=$v"
-  i=$((i + 1))
+  pin
 done <<EOF
 $listing
 EOF
+# Git LFS before 3.8.1 reads the plain listing by line and splits each line at its first "=", so the
+# value or the section name of another key can hold a key of its own. The last line counts, and the pin
+# of a name with "=" is such a line too: these pins come after it.
+for scope in $scopes; do
+  lines=$(repo_config "--$scope" "$@")
+  while IFS= read -r line; do
+    k=${line%%=*}
+    case $k in
+      http.proxy | http.*.proxy)
+        v=""
+        pin
+        ;;
+      *) pin_lfs ;;
+    esac
+  done <<EOF
+$lines
+EOF
+done
 if [ "$i" -gt 0 ]; then
+  version=$("$real_git" version)
+  case ${version#git version } in
+    2.3[1-9]* | 2.[4-9][0-9]* | 2.[1-9][0-9][0-9]* | [3-9].* | [1-9][0-9]*) ;;
+    *)
+      echo "sortie-git-safe: the repo config sets a key that has to be turned off, which needs git 2.31 or later; refusing until git is updated or the key (a filter, hook, alias, merge or diff tool, Git LFS setting, ...) is removed from .git/config" >&2
+      exit 1
+      ;;
+  esac
   GIT_CONFIG_COUNT=$i
   export GIT_CONFIG_COUNT
 fi
@@ -205,4 +278,4 @@ fi
 # GIT_PAGER also beats pager.<command>, which core.pager does not. The gpg programs are git's own
 # defaults: a format with %G? or log.showSignature runs whatever the repo names.
 export GIT_PAGER=cat
-exec "$real_git" -c gpg.program=gpg -c gpg.openpgp.program=gpg -c gpg.x509.program=gpgsm -c gpg.ssh.program=ssh-keygen -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c protocol.ext.allow=never -c help.autoCorrect=0 -c diff.external= -c diff.submodule=short -c "core.attributesFile=$devnull" "$@"
+exec "$real_git" -c gpg.program=gpg -c gpg.openpgp.program=gpg -c gpg.x509.program=gpgsm -c gpg.ssh.program=ssh-keygen -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c protocol.ext.allow=never -c fetch.bundleURI= -c help.autoCorrect=0 -c diff.external= -c diff.submodule=short -c "core.attributesFile=$devnull" "$@"

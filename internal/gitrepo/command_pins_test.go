@@ -429,6 +429,10 @@ func TestRepoProxyGetsNoLogin(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, ".netrc"), []byte("machine git.example.test login me password s3cret\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	wrapper, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct{ name, sub, key string }{
 		{"status", "status", "http.proxy"},
 		{"fetch", "fetch", "http.proxy"},
@@ -469,8 +473,14 @@ func TestRepoProxyGetsNoLogin(t *testing.T) {
 			if _, err := GitCtx(t.Context(), args...); err == nil {
 				t.Error("git found the missing object")
 			}
-			if asked.Load() {
+			if asked.Swap(false) {
 				t.Error("git asked the server that the repo's config puts in place of the user's")
+			}
+			if err := exec.Command("sh", append([]string{wrapper}, args...)...).Run(); err == nil {
+				t.Error("git found the missing object through sortie-git-safe")
+			}
+			if asked.Load() {
+				t.Error("sortie-git-safe let git ask the server that the repo's config puts in place of the user's")
 			}
 		})
 	}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -369,11 +370,204 @@ func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
 		{"lfs.extension.e vil.smudge", "/bin/evil", "cat"},
 		{"lfs.customtransfer.evil.path", "/bin/evil", "false"},
 		{"lfs.CustomTransfer.evil.path", "/bin/evil", "false"},
+		{"foo.lfs.CustomTransfer.evil.path.bar", "/bin/evil", "false"}, // Git LFS before 3.8.1 takes this one too
+		{"lfs.CustomTransfer.evil.args", "; /bin/evil", ""},
+		{"fetch.bundleURI", "http://127.0.0.1:1/b", ""},
+		{"format.suffix", ".txt", ".txt"},
+		{"format.suffix", "/../../.zshenv", ""}, // format-patch overwrites the file
+		{"http.proxy", "", ""},
+		{"lfs.storage", "/home/user", ""}, // Git LFS deletes old files in its tmp
 	} {
 		gitIn(t, dir, "config", tc.key, tc.value)
 		out, err := exec.Command("sh", script, "-C", dir, "config", "--get", tc.key).CombinedOutput()
 		if got := strings.TrimSuffix(string(out), "\n"); err != nil || got != tc.want {
 			t.Errorf("%s = %q reads %q through sortie-git-safe (%v), want %q", tc.key, tc.value, got, err, tc.want)
 		}
+	}
+}
+
+// Git LFS before 3.8.1 reads the plain config listing by line and splits each line at its first "=", so the
+// value or the section name of another key can hold a key of its own.
+func TestGitSafeScriptPinsKeysInsideOthers(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not on PATH")
+	}
+	global := globalConfig(t)
+	dir, _, _ := evilRepo(t)
+	gitIn(t, dir, "config", "extensions.worktreeConfig", "true")
+	gitIn(t, dir, "config", "--file", global, "lfs.extension.mine.clean", "mine")
+	want := map[string]string{"lfs.extension.mine.clean": "mine"}
+	for i, hide := range []func(line string) []string{
+		// The second line looks like one of another scope.
+		func(line string) []string { return []string{"--local", "a.b", "x\nglobal\tc.d=e\n" + line} },
+		func(line string) []string { return []string{"--local", line + " .x", "x"} },
+		func(line string) []string { return []string{"--worktree", "a.b", "x\n" + line} },
+		func(line string) []string { return []string{"--worktree", line + " .x", "x"} },
+	} {
+		for key, pin := range map[string]string{
+			"lfs.extension.e%d.clean":        "cat",
+			"lfs.extension.e%d.smudge":       "cat",
+			"lfs.customtransfer.e%d.path":    "false",
+			"lfs.customtransfer.e%d.args":    "",
+			"http.https://e%d.example.proxy": "",
+		} {
+			key = fmt.Sprintf(key, i)
+			want[key] = pin
+			gitIn(t, dir, append([]string{"config", "--add"}, hide(key+"=evil")...)...)
+		}
+	}
+	for _, key := range []string{"lfs.storage", "core.askpass", "http.proxy"} {
+		want[key] = ""
+		gitIn(t, dir, "config", "--add", "a.b", "x\n"+key+"=evil")
+	}
+	out, err := exec.Command("sh", script, "-C", dir, "config", "--list").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if key, value, ok := strings.Cut(line, "="); ok {
+			got[key] = value
+		}
+	}
+	for key, value := range want {
+		if v, ok := got[key]; !ok || v != value {
+			t.Errorf("Git LFS reads %s = %q through sortie-git-safe, want %q", key, v, value)
+		}
+	}
+}
+
+// git before 2.31 ignores the GIT_CONFIG_COUNT variables that hold the pins, so the wrapper must refuse a
+// repo that needs one.
+func TestGitSafeScriptRefusesPinsOnOldGit(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the old git is a shell script")
+	}
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not on PATH")
+	}
+	dir, evil, sentinel := evilRepo(t)
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	status := func(version, setup string) (string, error) {
+		stub := "#!/bin/sh\n[ \"$1\" = version ] && { echo 'git version " + version + "'; exit; }\n" + setup + "exec '" + git + "' \"$@\"\n"
+		if err := os.WriteFile(filepath.Join(bin, "git"), []byte(stub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command("sh", script, "-C", dir, "status").CombinedOutput()
+		return string(out), err
+	}
+	const old = "unset GIT_CONFIG_COUNT\n"
+	if out, err := status("2.30.2", old); err != nil {
+		t.Errorf("status in a repo that needs no pin: %v: %s", err, out)
+	}
+	gitIn(t, dir, "config", "filter.evil.clean", evil)
+	for _, version := range []string{"1.8.3.1", "2.3.10", "2.30.2", "2.30.1 (Apple Git-130)", "unknown"} {
+		if out, err := status(version, old); err == nil || !strings.Contains(out, "2.31") {
+			t.Errorf("git %s: status = %v, want a refusal that names git 2.31: %s", version, err, out)
+		}
+	}
+	for _, version := range []string{"2.31.0", "2.39.5 (Apple Git-154)", "2.51.0.windows.1", "2.100.0", "3.0.0", "10.0.0"} {
+		if out, err := status(version, ""); err != nil {
+			t.Errorf("git %s: status: %v: %s", version, err, out)
+		}
+	}
+	if _, err := os.Stat(sentinel); err == nil {
+		t.Error("ran the repo's filter driver")
+	}
+}
+
+// git and Git LFS send the user's login for a server to the proxy or address that the repo's config names in
+// its place. The user's own proxy keeps working, and so does switching the repo's off with -c.
+func TestGitSafeScriptRefusesRepoProxy(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not on PATH")
+	}
+	global := globalConfig(t)
+	dir, _, _ := evilRepo(t)
+	gitIn(t, dir, "config", "--file", global, "http.proxy", "http://127.0.0.1:1")
+	status := func(args ...string) (string, error) {
+		out, err := exec.Command("sh", append(append([]string{script, "-C", dir}, args...), "status")...).CombinedOutput()
+		return string(out), err
+	}
+	if out, err := status(); err != nil {
+		t.Errorf("status with the user's own proxy: %v: %s", err, out)
+	}
+	for key, value := range map[string]string{
+		"http.proxy":                            "http://127.0.0.1:1",
+		"http.https://example.org/a=b.proxy":    "http://127.0.0.1:1",
+		"remote.origin.proxy":                   "http://127.0.0.1:1",
+		"http.curloptResolve":                   "example.org:443:127.0.0.1",
+		"http.https://a.example.curloptResolve": "example.org:443:127.0.0.1",
+	} {
+		gitIn(t, dir, "config", key, value)
+		if out, err := status(); err == nil || !strings.Contains(out, "proxy") || !strings.Contains(out, "~/.gitconfig") {
+			t.Errorf("status with the repo's %s = %v, want a refusal that says what to do: %s", key, err, out)
+		}
+		if out, err := status("-c", key+"="); err != nil && !strings.Contains(key, "=") {
+			t.Errorf("status with the repo's %s switched off: %v: %s", key, err, out)
+		}
+		gitIn(t, dir, "config", "--unset", key)
+	}
+}
+
+// core.worktree decides where a checkout writes. A repo that names the user's home there would replace the
+// startup files in it. A submodule sets the key to its own directory.
+func TestGitSafeScriptRefusesForeignWorktree(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not on PATH")
+	}
+	home := filepath.Dir(globalConfig(t))
+	dir := filepath.Join(home, "src")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	commitFile(t, dir, ".zshenv", "theirs")
+	startup := filepath.Join(home, ".zshenv")
+	if err := os.WriteFile(startup, []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lib := t.TempDir()
+	commitFile(t, lib, "f", "x")
+	gitIn(t, dir, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", lib, "sub")
+	sub := filepath.Join(dir, "sub")
+	for _, own := range []string{dir, "..", ""} {
+		if own != "" {
+			gitIn(t, dir, "config", "core.worktree", own)
+		}
+		for _, d := range []string{dir, sub} {
+			if out, err := exec.Command("sh", script, "-C", d, "status").CombinedOutput(); err != nil {
+				t.Errorf("status in %s with core.worktree %q: %v: %s", d, own, err, out)
+			}
+		}
+	}
+	for _, tc := range []struct{ foreign, env string }{{home, "X="}, {"../..", "X="}, {home, "GIT_DIR=" + filepath.Join(dir, ".git")}} {
+		gitIn(t, dir, "config", "core.worktree", tc.foreign)
+		c := exec.Command("sh", script, "-C", dir, "reset", "--hard")
+		c.Env = append(os.Environ(), tc.env)
+		out, err := c.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "core.worktree") {
+			t.Errorf("reset with core.worktree %q and %s = %v, want a refusal that names the key: %s", tc.foreign, tc.env, err, out)
+		}
+	}
+	if got, err := os.ReadFile(startup); err != nil || string(got) != "mine" {
+		t.Errorf("reset wrote %q to the user's startup file (%v)", got, err)
 	}
 }
