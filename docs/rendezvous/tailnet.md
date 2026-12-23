@@ -1,6 +1,6 @@
 # tailnet rendezvous
 
-The Grok VM joins your Tailscale tailnet as host `<topic>` and serves `tailcat=<address>` over Tailscale Serve on port 8467; sortie, running on a host in the same tailnet, reads `http://<topic>:8467/` by MagicDNS name.
+The Grok VM joins your Tailscale tailnet as host `<topic>` and serves `tailcat=<address>` over Tailscale Serve on port 8467; sortie, running on a host in the same tailnet, reads `http://<topic>:8467/` by MagicDNS name. It connects only to Tailscale addresses (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), so no other DNS server can point the name at a host outside the tailnet.
 
 ![The VM receives TS_AUTHKEY from the provider, joins the tailnet and serves its address. Sortie reads it over port 8467 and connects via tailcat WireGuard.](../assets/diagrams/rendezvous-tailnet.svg)
 

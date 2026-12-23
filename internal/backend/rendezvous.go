@@ -7,8 +7,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/maci0/sortie/internal/github"
@@ -123,11 +126,27 @@ const (
 // docs/rendezvous/tailnet.md.
 type TailnetRendezvous struct {
 	Timing *ntfy.Client // poll interval, sleep and clock for the wait; its server is not used
-	HTTP   *http.Client // nil uses a client with tailnetGetTimeout
+	HTTP   *http.Client // nil uses a client with tailnetGetTimeout and tailnetOnly
 }
 
 // tailnetGetTimeout bounds one poll of the served text.
 const tailnetGetTimeout = 10 * time.Second
+
+// tailnetRanges hold every address Tailscale gives a node.
+var tailnetRanges = []netip.Prefix{netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("fd7a:115c:a1e0::/48")}
+
+// tailnetOnly is a net.Dialer Control that refuses hosts outside the tailnet: until the VM joins, the
+// lookup of its name can reach another DNS server, which then knows the topic and picks the host.
+func tailnetOnly(_, address string, _ syscall.RawConn) error {
+	peer, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(tailnetRanges, func(p netip.Prefix) bool { return p.Contains(peer.Addr().Unmap()) }) {
+		return errors.New("host is not on the tailnet")
+	}
+	return nil
+}
 
 func (TailnetRendezvous) describe() string {
 	return "joins my tailnet with the auth key in $TS_AUTHKEY and serves the address there"
@@ -146,7 +165,7 @@ func (t TailnetRendezvous) WaitAddress(ctx context.Context, topic string, timeou
 	c := t.HTTP
 	if c == nil {
 		// No proxy: only this tailnet resolves the name.
-		c = &http.Client{Timeout: tailnetGetTimeout, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		c = &http.Client{Timeout: tailnetGetTimeout, Transport: &http.Transport{DialContext: (&net.Dialer{Control: tailnetOnly}).DialContext}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}
 	url := fmt.Sprintf("http://%s/", net.JoinHostPort(topic, strconv.Itoa(TailnetPort)))
 	return t.Timing.WaitWith(ctx, func(ctx context.Context) (string, error) {
