@@ -28,40 +28,112 @@ func TestInterruptRecordsStatusAndReleases(t *testing.T) {
 				".sortie/id1/profile":       []byte(workload),
 				".sortie/id1/toolchains.sh": []byte("exit 0\n"),
 			})
-			cmd := exec.Command("bash", append([]string{filepath.Join(d, script)}, args...)...)
-			cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
-			var out bytes.Buffer
-			cmd.Stdout, cmd.Stderr = &out, &out
-			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-			cmd.WaitDelay = 10 * time.Second
-			if err := cmd.Start(); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
-			waitForFile(t, filepath.Join(home, "up"))
-			if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT); err != nil {
-				t.Fatal(err)
-			}
-			done := make(chan error, 1)
-			go func() { done <- cmd.Wait() }()
-			select {
-			case err := <-done:
-				if err != nil {
-					t.Errorf("%s: %v", script, err)
-				}
-			case <-time.After(20 * time.Second):
-				t.Fatalf("%s did not end after the interrupt", script)
-			}
-			if b, err := os.ReadFile(filepath.Join(d, "exit-code")); err != nil || string(b) != "130\n" {
-				t.Errorf("exit-code = %q, %v, want 130\n%s", b, err, out.String())
-			}
-			if _, err := os.Stat(filepath.Join(home, ".sortie-release")); err != nil {
-				t.Errorf("VM not released: %v", err)
-			}
-			if !strings.Contains(out.String(), "cleaned") {
-				t.Errorf("output after the interrupt was lost: %q", out.String())
+			out := interruptScript(t, home, append([]string{filepath.Join(d, script)}, args...)...)
+			assertInterrupted(t, home, d, out)
+			if !strings.Contains(out, "cleaned") {
+				t.Errorf("output after the interrupt was lost: %q", out)
 			}
 		})
+	}
+}
+
+// Ctrl-C during the toolchain install ends the run there: gauntlet commits and pushes, so it must not
+// start after the user interrupted, whether the install dies of the signal or handles it and fails.
+func TestInterruptedInstallDoesNotStartGauntlet(t *testing.T) {
+	machineOnly(t)
+	for name, install := range map[string]string{
+		"install dies":   ": > \"$HOME/up\"\nsleep 30\n",
+		"install fails":  "trap 'exit 1' INT\n: > \"$HOME/up\"\nwhile :; do sleep 0.05; done\n",
+		"install passes": "trap 'exit 0' INT\n: > \"$HOME/up\"\nwhile :; do sleep 0.05; done\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			vars := Vars{ID: "id1", Dir: "~/.sortie/id1", Workdir: "~/work", Cloud: true, Release: "~/.sortie-release"}
+			home, d := sessionHome(t, vars, "#!/bin/sh\n: > \"$HOME/started\"\n", map[string][]byte{
+				".sortie/id1/toolchains.sh": []byte(install),
+			})
+			out := interruptScript(t, home, filepath.Join(d, "run.sh"))
+			assertInterrupted(t, home, d, out)
+			if _, err := os.Stat(filepath.Join(home, "started")); err == nil {
+				t.Error("gauntlet started after the interrupt")
+			}
+			if strings.Contains(out, "starting gauntlet") || !strings.Contains(out, "interrupted before gauntlet started") {
+				t.Errorf("output does not say the run ended before gauntlet: %q", out)
+			}
+		})
+	}
+}
+
+// An install that fails by itself is reported and gauntlet still runs and sets the exit status. The
+// install gets no terminal on stdin: sudo would run apt on one of its own, and Ctrl-C would end only apt.
+func TestFailedInstallStartsGauntlet(t *testing.T) {
+	machineOnly(t)
+	terminal, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer terminal.Close()
+	vars := Vars{ID: "id1", Dir: "~/.sortie/id1", Workdir: "~/work", Cloud: true, Release: "~/.sortie-release"}
+	home, d := sessionHome(t, vars, "#!/bin/bash\n[ -t 0 ] && echo gauntlet has the terminal\nexit 7\n", map[string][]byte{
+		".sortie/id1/toolchains.sh": []byte("[ -t 0 ] && echo install has the terminal\nexit 1\n"),
+	})
+	cmd := exec.Command("bash", filepath.Join(d, "run.sh"))
+	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "SHELL=/bin/true"}
+	cmd.Stdin = terminal
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("run.sh: %v\n%s", err, out)
+	}
+	if b, err := os.ReadFile(filepath.Join(d, "exit-code")); err != nil || string(b) != "7\n" {
+		t.Errorf("exit-code = %q, %v, want gauntlet's 7", b, err)
+	}
+	for text, want := range map[string]bool{
+		"starting gauntlet anyway": true, "gauntlet has the terminal": true, "install has the terminal": false,
+	} {
+		if strings.Contains(string(out), text) != want {
+			t.Errorf("output has %q = %v, want %v:\n%s", text, !want, want, out)
+		}
+	}
+}
+
+// interruptScript runs a session script in its own process group, signals the group as Ctrl-C does once
+// the script's child has created ~/up, and returns the output after the script ends.
+func interruptScript(t *testing.T, home string, argv ...string) string {
+	t.Helper()
+	cmd := exec.Command("bash", argv...)
+	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = 10 * time.Second
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+	waitForFile(t, filepath.Join(home, "up"))
+	if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("%s: %v", argv[0], err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatalf("%s did not end after the interrupt", argv[0])
+	}
+	return out.String()
+}
+
+// assertInterrupted checks the session recorded 130 and asked for the VM's release.
+func assertInterrupted(t *testing.T, home, d, out string) {
+	t.Helper()
+	if b, err := os.ReadFile(filepath.Join(d, "exit-code")); err != nil || string(b) != "130\n" {
+		t.Errorf("exit-code = %q, %v, want 130\n%s", b, err, out)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".sortie-release")); err != nil {
+		t.Errorf("VM not released: %v", err)
 	}
 }
 
