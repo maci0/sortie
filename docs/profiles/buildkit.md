@@ -13,6 +13,6 @@ sortie cp ID:/srv/project/image.tar ./image.tar
 sortie rm ID
 ```
 
-Replace `ID` with the returned session ID. For post-exit retrieval on cloud VMs, add `--keep`. The profile returns the build exit status. Exit removes the container and its internal cache; workspace files persist on the worker and may belong to root.
+Replace `ID` with the returned session ID. For post-exit retrieval on cloud VMs, add `--keep`. The profile returns the build exit status. Finishing, `sortie stop` or `sortie rm` removes the container and its internal cache; workspace files persist on the worker and may belong to root.
 
 BuildKit uses an internal Unix socket and publishes no ports. The container runs privileged with write access to the workspace, so build only trusted inputs. Run this profile directly on the worker; it requires no profile environment variables.

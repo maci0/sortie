@@ -16,9 +16,9 @@ exec "$@"`,
 shift 2
 [ "${NEED_SUDO:-}" = "${VIA_SUDO:-}" ] || exit 1
 [ "$1" != info ] || exit 0
-[ "$1 $2 $3 $4" = 'run --rm --privileged --volume' ] || exit 99
-[ "$5" = "$PWD:/workspace" ] || exit 99
-shift 5
+[ "$1 $2 $3 $5 $6" = 'run --rm --name --privileged --volume' ] || exit 99
+[ "$7" = "$PWD:/workspace" ] || exit 99
+shift 7
 [ "$#" -eq 8 ] && [ "$8" = 'context=some path' ] || exit 99
 [ "$*" = '--workdir /workspace --entrypoint buildctl-daemonless.sh moby/buildkit:buildx-stable-1 build --local context=some path' ] || exit 99
 echo 'build ran'
