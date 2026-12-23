@@ -61,8 +61,8 @@ var safeGitConfig = []string{
 // textconv/command and merge driver command configured in the repo args
 // touch (filters run on status/add, textconv on diff, merge drivers on
 // merge). Names come from the repo's config --list under the static prefix
-// (which executes nothing); a name that is not a bare token is skipped, as
-// git cannot address it either. A name containing "=" (filter.a=b.clean,
+// (which executes nothing). Git takes any name without a newline or NUL, so
+// none is skipped. A name containing "=" (filter.a=b.clean,
 // attribute filter=a=b) cannot ride -c, which git splits at the first "="
 // ("-c filter.a=b.clean=cat" sets filter.a), so it goes to envPins:
 // GIT_CONFIG_KEY_n=/GIT_CONFIG_VALUE_n= plus GIT_CONFIG_COUNT, whose values
@@ -119,19 +119,9 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		// name's spelling and fold only family/suffix, ASCII-only (Turkish İ
 		// never matches). The name is everything between the first and last
 		// dot, covering dotted drivers (filter.a.b.clean is driver "a.b",
-		// attribute filter=a.b); each component must be a bare token.
+		// attribute filter=a.b).
 		parts := strings.Split(key, ".")
 		if len(parts) < 3 {
-			continue
-		}
-		nameOK := true
-		for _, comp := range parts[1 : len(parts)-1] {
-			if !validDriverName(comp) {
-				nameOK = false
-				break
-			}
-		}
-		if !nameOK {
 			continue
 		}
 		family, name, suffix := parts[0], strings.Join(parts[1:len(parts)-1], "."), strings.ToLower(parts[len(parts)-1])
@@ -163,22 +153,6 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		envPins = append(envPins, fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(envPins)/2))
 	}
 	return overrides, envPins, nil
-}
-
-// validDriverName reports whether name is a bare token usable in a driver
-// override key: no whitespace, controls, ;#"\[] or leading dash. "=" is
-// allowed (driverOverrides routes it to the env tier). Case is kept: git
-// does not fold subsections.
-func validDriverName(name string) bool {
-	if name == "" || strings.HasPrefix(name, "-") {
-		return false
-	}
-	for _, r := range name {
-		if r < 0x21 || r == 0x7f || strings.ContainsRune(" \t\r\n;#\"\\[]", r) {
-			return false
-		}
-	}
-	return true
 }
 
 // configListArgs targets the driver listing at the -C dirs before the
