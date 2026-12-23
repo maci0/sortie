@@ -8,7 +8,7 @@ set -uo pipefail
 
 if [ -f .sortie/install.sh ]; then
   echo "toolchains: running the repository's .sortie/install.sh"
-  exec bash .sortie/install.sh
+  exec bash .sortie/install.sh </dev/null
 fi
 
 machine=$(uname -sm)
@@ -24,11 +24,12 @@ verify() {
   case $2 in *[!0-9a-f]* | "") echo "toolchains: bad checksum for $1" >&2; return 1 ;; *) ;; esac
   [ ${#2} -eq 64 ] && echo "$2  $1" | sha256sum -c --quiet -
 }
-# step NAME CMD...: run one install, record a failure and go on.
+# step NAME CMD...: run one install, record a failure and go on. A Grok Build pipes this script into bash, so
+# an install that reads its input would swallow the rest of it.
 step() {
   local name=$1
   shift
-  if "$@"; then echo "toolchains: $name ok"; else echo "toolchains: $name FAILED" >&2; failed+=("$name"); fi
+  if "$@" </dev/null; then echo "toolchains: $name ok"; else echo "toolchains: $name FAILED" >&2; failed+=("$name"); fi
 }
 
 # Go: any go >= 1.21 fetches the go.mod toolchain itself (checksum database), so only a missing go

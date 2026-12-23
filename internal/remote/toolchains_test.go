@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -232,6 +233,42 @@ esac
 			if want := "https://nodejs.org/dist/" + tc.want + "/node-" + tc.want + "-linux-x64.tar.xz"; first != want {
 				t.Errorf("pin %s, node %q: fetched %q, want %s\n%s", tc.pin, tc.node, first, want, out)
 			}
+		}
+	}
+}
+
+// A Grok Build pipes the script into bash, and npm and bun hand their input to the repository's own install
+// scripts. One that reads it took the rest of the script: later tools were skipped and the Build passed.
+func TestToolchainsPipedStepReadsNoScript(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("toolchains.sh runs only on Linux x86_64")
+	}
+	t.Parallel()
+	for name, repo := range map[string]map[string]string{
+		"step": {"package-lock.json": "{}", "Cargo.toml": "[package]\n"},
+		"hook": {".sortie/install.sh": "cat > \"$HOME/input\"\n"},
+	} {
+		home, dir, path := toolchainsEnv(t, repo, map[string]string{
+			"npm":    "#!/bin/sh\ncat > \"$HOME/input\"\n",
+			"rustup": "#!/bin/sh\n",
+			"cargo":  "#!/bin/sh\n: > \"$HOME/later-step\"\nexit 1\n",
+		})
+		cmd := exec.Command(filepath.Join(path, "bash"))
+		cmd.Dir = dir
+		cmd.Env = []string{"HOME=" + home, "PATH=" + path}
+		cmd.Stdin = bytes.NewReader(Toolchains())
+		out, err := cmd.CombinedOutput()
+		if input, readErr := os.ReadFile(filepath.Join(home, "input")); readErr != nil || len(input) > 0 {
+			t.Errorf("%s: the install read %d bytes of the script, %v", name, len(input), readErr)
+		}
+		if name == "hook" {
+			if err != nil {
+				t.Errorf("hook: %v\n%s", err, out)
+			}
+			continue
+		}
+		if _, statErr := os.Stat(filepath.Join(home, "later-step")); statErr != nil || err == nil {
+			t.Errorf("the step after npm: %v, exit %v, want it run and its failure reported\n%s", statErr, err, out)
 		}
 	}
 }
