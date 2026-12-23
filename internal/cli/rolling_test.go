@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -32,7 +33,11 @@ func TestComposeRollingReadiness(t *testing.T) {
 	t.Setenv("PATH", work+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("SHELL", "/bin/true")
 	manifest := func(label, check string, cap int) {
-		write("sortie.yaml", fmt.Sprintf("services:\n  worker:\n    backend: ssh\n    host: tester@%s\n    profile: ./worker.sh\n    replicas: 2\n    labels: {rolling: %q}\n    healthcheck:\n      command: %q\n      interval: 20ms\n      timeout: 250ms\nprovisioning:\n  max_sessions: %d\n", f.srv.Addr, label, check, cap))
+		limit := "1m"
+		if check == "false" {
+			limit = "250ms" // only this check runs until its limit
+		}
+		write("sortie.yaml", fmt.Sprintf("services:\n  worker:\n    backend: ssh\n    host: tester@%s\n    profile: ./worker.sh\n    replicas: 2\n    labels: {rolling: %q}\n    healthcheck:\n      command: %q\n      interval: 20ms\n      timeout: %s\nprovisioning:\n  max_sessions: %d\n", f.srv.Addr, label, check, limit, cap))
 	}
 	manifest("true", "true", 3)
 	if err := f.run("compose", "up"); err != nil {
@@ -126,4 +131,61 @@ func TestComposeRollingReadiness(t *testing.T) {
 		t.Fatalf("removal failure: %s", f.out)
 	}
 	run("resolve the retained predecessor", "--yes")
+}
+
+// The replacement can be removed as soon as its launch ends. Its record must not come back, and the
+// predecessor stays.
+func TestRollingUpdateKeepsPredecessorOfRemovedReplacement(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("runs Linux launch scripts")
+	}
+	f := newFixture(t)
+	now := time.Now()
+	f.app.Now = func() time.Time { return now }
+	work := t.TempDir()
+	t.Chdir(work)
+	for name, body := range map[string]string{
+		"tmux":        "#!/bin/sh\ncase $1 in new-session) shift; while [ $# -gt 2 ]; do case $1 in -d) shift ;; -s|-x|-y) shift 2 ;; *) exit 2 ;; esac; done; exec \"$@\" ;; esac\nexit 1\n",
+		"worker.sh":   "#!/bin/sh\nexit 0\n",
+		"sortie.yaml": fmt.Sprintf("services:\n  worker:\n    backend: ssh\n    host: tester@%s\n    profile: ./worker.sh\n    restart: on-failure\n    labels: {rolling: \"true\"}\n    healthcheck: {command: \"true\"}\n", f.srv.Addr),
+	} {
+		if err := os.WriteFile(name, []byte(body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", work+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("SHELL", "/bin/true")
+	oldExe := monitorExe
+	t.Cleanup(func() { monitorExe = oldExe })
+	monitorExe = func() (string, error) { return exec.LookPath("true") }
+	if err := f.run("compose", "up"); err != nil {
+		t.Fatalf("compose up: %v\n%s", err, f.err)
+	}
+	old, err := f.app.Store.Named("worker")
+	if err != nil || old == nil {
+		t.Fatalf("predecessor: %v, %v", old, err)
+	}
+	var removed string
+	monitorExe = func() (string, error) { // called between the launch and the replacement record
+		all, err := f.app.Store.List()
+		for _, s := range all {
+			if strings.HasPrefix(s.Name, rollingPrefix) {
+				removed = s.ID
+				err = errors.Join(err, f.app.remove(t.Context(), []string{s.ID}))
+			}
+		}
+		if err != nil {
+			t.Error(err)
+		}
+		return exec.LookPath("true")
+	}
+	if err := f.run("compose", "rolling-update", "--yes", "worker"); err == nil {
+		t.Error("rolling update succeeded without its replacement")
+	}
+	if removed == "" || f.app.Store.Exists(removed) {
+		t.Errorf("record of the removed replacement %q came back", removed)
+	}
+	if !f.app.Store.Exists(old.ID) {
+		t.Error("predecessor removed without a replacement")
+	}
 }

@@ -332,12 +332,6 @@ func (a *App) composeApply(ctx context.Context, cfg composeSpec, st fleetState, 
 		}
 	}
 	for _, j := range surplus {
-		if id := st.Retire[j.run.name]; id != "" {
-			if i := slices.IndexFunc(all, func(s *session.Session) bool { return s.ID == id && composeMember(j, s) }); i >= 0 {
-				remove = append(remove, composeSessionJob(j, all[i]))
-			}
-			continue
-		}
 		head, ambiguous := reconcileHead(j, current)
 		if ambiguous {
 			return fmt.Errorf("%s: conflicting worker records", j.run.name)

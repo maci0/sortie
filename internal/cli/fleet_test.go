@@ -300,3 +300,139 @@ func TestManagedRunOptions(t *testing.T) {
 		}
 	}
 }
+
+// A restart while its downloads are copied replaces the results. Those copies must not let a removal
+// delete the new ones.
+func TestRestartDuringCollectionLeavesNoReceipt(t *testing.T) {
+	tar, err := exec.LookPath("tar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, restart string
+		receipt       bool
+	}{
+		{"none", "true", true},
+		{"running", "rm exit-code", false},
+		{"finished again", "sleep 0.1 && echo 0 > next && mv next exit-code", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, s, _ := streamCmdFixture(t)
+			s.Profile = "bench"
+			if err := a.Store.SaveNew(s); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.streamCmd(t.Context(), s, "echo old > result && mkdir -p "+qSessionDir(s)+" && echo 7 > "+qSessionDir(s)+"/exit-code"); err != nil {
+				t.Fatal(err)
+			}
+			bin := t.TempDir()
+			stub := "#!/bin/sh\n(cd \"$HOME/.sortie/" + s.ID + "\" && " + tc.restart + ")\nexec " + tar + " \"$@\"\n"
+			if err := os.WriteFile(filepath.Join(bin, "tar"), []byte(stub), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			j := job{id: s.ID, downloads: []transfer{{local: filepath.Join(t.TempDir(), "result"), remote: "result"}}}
+			err := a.executeJob(t.Context(), j, "wait", nil)
+			if _, exited := errors.AsType[exitCode](err); exited != tc.receipt {
+				t.Errorf("wait = %v", err)
+			}
+			if _, err := os.Stat(a.collectionFile(s)); (err == nil) != tc.receipt {
+				t.Errorf("receipt = %v, want %v", err == nil, tc.receipt)
+			}
+		})
+	}
+}
+
+// One service can fail or be interrupted after another was collected. A second wait succeeds for the
+// collected one, unless its local results have changed since.
+func TestWaitAcceptsCollectedResults(t *testing.T) {
+	a, s, _ := streamCmdFixture(t)
+	s.Profile = "bench"
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.streamCmd(t.Context(), s, "echo done > result && mkdir -p "+qSessionDir(s)+" && echo 0 > "+qSessionDir(s)+"/exit-code"); err != nil {
+		t.Fatal(err)
+	}
+	local := filepath.Join(t.TempDir(), "result")
+	j := job{id: s.ID, downloads: []transfer{{local: local, remote: "result"}}}
+	for i := range 2 {
+		if err := a.executeJob(t.Context(), j, "wait", nil); err != exitCode(0) {
+			t.Fatalf("wait %d: %v", i+1, err)
+		}
+	}
+	if err := os.WriteFile(local, []byte("edited"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.executeJob(t.Context(), j, "wait", nil); err == exitCode(0) {
+		t.Error("wait took a changed copy for the collected results")
+	}
+}
+
+// When a later download fails, a second wait finishes the collection. It keeps a copy that equals the
+// remote result, and neither replaces nor accepts any other file at a destination.
+func TestWaitFinishesPartialCollection(t *testing.T) {
+	a, s, _ := streamCmdFixture(t)
+	s.Profile = "bench"
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	remotely := func(cmd string) {
+		t.Helper()
+		if err := a.streamCmd(t.Context(), s, cmd); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remotely("mkdir -p tree/sub " + qSessionDir(s) + " && echo one > tree/sub/a && echo log > log && echo 0 > " + qSessionDir(s) + "/exit-code")
+	dir := t.TempDir()
+	tree, late := filepath.Join(dir, "tree"), filepath.Join(dir, "late")
+	j := job{id: s.ID, downloads: []transfer{
+		{local: tree, remote: "tree"}, {local: filepath.Join(tree, "logs", "log"), remote: "log"}, {local: late, remote: "late"},
+	}}
+	wait := func() error { return a.executeJob(t.Context(), j, "wait", nil) }
+	if _, exited := errors.AsType[exitCode](wait()); exited {
+		t.Fatal("collected a missing file")
+	}
+	first, err := os.Stat(filepath.Join(tree, "sub", "a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	remotely("echo late > late")
+
+	for name, change := range map[string]string{late: "from another session", filepath.Join(tree, "sub", "a"): "edited", filepath.Join(tree, "mine"): "added"} {
+		old, _ := os.ReadFile(name)
+		if err := os.WriteFile(name, []byte(change), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, exited := errors.AsType[exitCode](wait()); exited {
+			t.Errorf("accepted %s with %q", name, change)
+		}
+		if b, err := os.ReadFile(name); err != nil || string(b) != change {
+			t.Errorf("replaced %s: %q, %v", name, b, err)
+		}
+		if old == nil {
+			err = os.Remove(name)
+		} else {
+			err = os.WriteFile(name, old, 0600)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := wait(); err != exitCode(0) {
+		t.Fatalf("second wait: %v", err)
+	}
+	if b, err := os.ReadFile(late); err != nil || string(b) != "late\n" {
+		t.Errorf("late = %q, %v", b, err)
+	}
+	if again, err := os.Stat(filepath.Join(tree, "sub", "a")); err != nil || !os.SameFile(first, again) {
+		t.Errorf("replaced the first copy: %v", err)
+	}
+	if err := a.checkCollection(t.Context(), s, j.downloads); err != nil {
+		t.Errorf("receipt: %v", err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".sortie-*")); len(left) != 0 {
+		t.Errorf("left %v", left)
+	}
+}

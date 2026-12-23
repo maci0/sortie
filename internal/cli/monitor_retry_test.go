@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/maci0/sortie/internal/session"
 )
 
 // keptWorkload saves the fixture's session as a running script workload whose stub tmux session ends when killed.
@@ -36,29 +38,33 @@ func keptWorkload(t *testing.T) *fixture {
 
 func TestMonitorHoldsTimedOutSessionUntilTTL(t *testing.T) {
 	f := keptWorkload(t)
-	expires := time.Now().Add(3 * time.Second)
-	plan := monitorPlan{Created: f.s.Created, Deadline: time.Now(), Remove: true, Expires: expires}
 	path := filepath.Join(f.app.Store.Dir, "supervisor", f.s.ID)
-	if err := writeMonitorJSON(path, plan); err != nil {
-		t.Fatal(err)
+	matches := func() bool { _, err := os.Stat(path); return err == nil }
+	monitor := func(ctx context.Context, ttl time.Duration) (int, time.Time) {
+		t.Helper()
+		expires := time.Now().Add(ttl)
+		plan := monitorPlan{Created: f.s.Created, Deadline: time.Now(), Remove: true, Expires: expires}
+		if err := writeMonitorJSON(path, plan); err != nil {
+			t.Fatal(err)
+		}
+		return runMonitor(ctx, f.app, f.s.ID, path, plan, matches), expires
 	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 	held := false
 	f.app.Sleep = func(ctx context.Context, _ time.Duration) error {
-		if _, err := os.Stat(filepath.Join(f.srv.Home, "stopped")); err == nil && f.app.Store.Exists(f.s.ID) {
-			held = true
-		}
-		<-ctx.Done()
+		_, err := os.Stat(filepath.Join(f.srv.Home, "stopped"))
+		held = err == nil && f.app.Store.Exists(f.s.ID)
+		cancel()
 		return ctx.Err()
 	}
-	matches := func() bool { _, err := os.Stat(path); return err == nil }
-	if status := runMonitor(t.Context(), f.app, f.s.ID, path, plan, matches); status != 0 || matches() {
-		t.Fatalf("monitor = %d, pending = %v", status, matches())
+	if status, _ := monitor(ctx, time.Hour); status == 0 || !matches() || !held {
+		t.Fatalf("monitor = %d, pending = %v, stopped and held = %v", status, matches(), held)
 	}
-	if !held {
-		t.Error("timed-out session was not stopped and held")
-	}
-	if time.Now().Before(expires) || f.app.Store.Exists(f.s.ID) {
-		t.Error("session not removed at its TTL")
+	// The TTL can pass at any point here, even before the first stop.
+	f.app.Sleep = func(ctx context.Context, _ time.Duration) error { <-ctx.Done(); return ctx.Err() }
+	if status, expires := monitor(t.Context(), 100*time.Millisecond); status != 0 || matches() || time.Now().Before(expires) || f.app.Store.Exists(f.s.ID) {
+		t.Fatalf("monitor = %d, pending = %v, session not removed at its TTL", status, matches())
 	}
 }
 
@@ -93,6 +99,36 @@ func TestForegroundTimeoutHandsTTLToMonitor(t *testing.T) {
 				t.Errorf("plan = %+v, %v", p, err)
 			}
 		})
+	}
+}
+
+// unlockedSink records removal messages written without a's lock.
+type unlockedSink struct {
+	a        *App
+	messages []string
+}
+
+func (w *unlockedSink) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), "removed") && w.a.writeMu.TryLock() {
+		w.a.writeMu.Unlock()
+		w.messages = append(w.messages, string(p))
+	}
+	return len(p), nil
+}
+
+// Port forwards still report errors while the session is removed, so both must take the same lock.
+func TestRunRemovalSharesErrorLock(t *testing.T) {
+	f := keptWorkload(t)
+	if err := os.WriteFile(filepath.Join(f.remoteD, "exit-code"), []byte("0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sink := &unlockedSink{a: f.app}
+	f.app.Err = sink
+	if err := f.app.finishRun(t.Context(), f.s, runFlags{autoRemove: true}); err != exitCode(0) || f.app.Store.Exists(f.s.ID) {
+		t.Fatalf("finishRun = %v", err)
+	}
+	if len(sink.messages) != 0 {
+		t.Errorf("written without the lock: %q", sink.messages)
 	}
 }
 
@@ -147,6 +183,67 @@ func TestMonitorEndsWithRemovedSession(t *testing.T) {
 			matches := func() bool { _, err := os.Stat(path); return err == nil }
 			if status := runMonitor(t.Context(), f.app, f.s.ID, path, plan, matches); status != 0 || matches() || waits != 1 {
 				t.Fatalf("monitor = %d after %d waits, pending = %v", status, waits, matches())
+			}
+		})
+	}
+}
+
+// A failed worker that reconcile replaced, or that is being removed, must not be started again: its work
+// would run twice, or run on after its session is gone.
+func TestMonitorLeavesSupersededWorker(t *testing.T) {
+	for _, name := range []string{"failed", "replaced", "removal during the backoff"} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.s.Profile, f.s.Base, f.s.Workdir, f.s.Keep = "custom", "", "", true
+			if err := f.app.Store.Save(f.s); err != nil {
+				t.Fatal(err)
+			}
+			bin := t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			if err := os.WriteFile(filepath.Join(f.remoteD, "launch.sh"), []byte("#!/bin/sh\ntouch started\necho 0 > exit-code\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if name == "replaced" {
+				next := &session.Session{ID: "1207-130000", Labels: []string{"compose-replaces=" + f.s.ID}, Backend: "ssh", Profile: "custom"}
+				if err := f.app.Store.SaveNew(next); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sleeps := 0
+			var removal *operationJournal
+			f.app.Sleep = func(ctx context.Context, _ time.Duration) error {
+				sleeps++
+				switch {
+				case name != "removal during the backoff":
+				case sleeps == 1:
+					op, _, err := f.app.lockOperation(f.s.ID)
+					if err != nil {
+						t.Fatal(err)
+					}
+					removal = op
+					if err := op.mark(f.s, opCleaning); err != nil {
+						t.Error(err)
+					}
+				case sleeps == 2: // the monitor waits for the removal, which stops halfway
+					removal.unlock()
+				}
+				return ctx.Err()
+			}
+			plan := monitorPlan{Created: f.s.Created, Retries: 1}
+			path := filepath.Join(f.app.Store.Dir, "supervisor", f.s.ID)
+			if err := writeMonitorJSON(path, plan); err != nil {
+				t.Fatal(err)
+			}
+			matches := func() bool { _, err := os.Stat(path); return err == nil }
+			if status := runMonitor(t.Context(), f.app, f.s.ID, path, plan, matches); status != 0 || matches() {
+				t.Errorf("monitor = %d, pending = %v", status, matches())
+			}
+			_, err := os.Stat(filepath.Join(f.remoteD, "started"))
+			if started := err == nil; started != (name == "failed") {
+				t.Errorf("workload started again: %v", started)
 			}
 		})
 	}

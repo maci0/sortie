@@ -244,9 +244,11 @@ func (cfg composeSpec) jobs(state fleetState) ([]job, error) { return cfg.plan(s
 // running services can still be read, collected and removed after those change.
 func (cfg composeSpec) plan(state fleetState, launch bool) ([]job, error) {
 	var jobs []job
+	total := 0
 	seen := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Services)) {
 		s := cfg.Services[name]
+		total += cfg.count(state, name)
 		count := max(1, cfg.count(state, name), state.High[name])
 		switch {
 		case !session.ValidName(name):
@@ -255,7 +257,7 @@ func (cfg composeSpec) plan(state fleetState, launch bool) ([]job, error) {
 			return nil, usageErrf("%s: timeout expects a nonnegative duration", name)
 		case s.replicas() < 0 || s.replicas() > 256:
 			return nil, usageErrf("%s: replicas expects 0-256", name)
-		case len(jobs)+count > 256:
+		case total > 256: // emptied slots do not count
 			return nil, usageErrf("the services have more than 256 replicas in total")
 		}
 		args := []string{"-d", "--name", name, "--label", cfg.project}
@@ -515,21 +517,23 @@ func (a *App) executeJob(ctx context.Context, j job, op string, args []string) e
 			}
 		}
 		if len(j.downloads) > 0 {
-			sum, err := collectionKey(ctx, j.downloads)
-			if err != nil {
+			if err := a.checkCollection(ctx, s, j.downloads); err != nil {
 				return err
-			}
-			receipt, err := readLocalFile(a.collectionFile(s))
-			if err != nil || string(receipt) != sum {
-				return errors.New("run compose wait to collect all declared downloads before removal")
 			}
 		}
 		return a.remove(ctx, []string{s.ID})
 	case "wait":
+		if len(j.downloads) > 0 && a.checkCollection(ctx, s, j.downloads) == nil {
+			j.downloads = nil // collected by an earlier wait
+		}
 		err := a.finishRun(ctx, s, runFlags{timeout: j.run.timeout, downloads: j.downloads})
 		if _, ok := errors.AsType[exitCode](err); ok && len(j.downloads) > 0 {
 			if saveErr := a.confirmCollection(ctx, s, j.downloads); saveErr != nil {
 				return saveErr
+			}
+			// Checked after the receipt is saved, so a later restart finds it and invalidates it.
+			if runErr := confirmSameRun(ctx, s); runErr != nil {
+				return errors.Join(runErr, a.invalidateCollection(s))
 			}
 		}
 		return err
@@ -559,6 +563,19 @@ func (a *App) collectionFile(s *session.Session) string {
 	return filepath.Join(a.Store.Dir, s.ID+".collected")
 }
 
+// checkCollection reports an error unless the local results still match s's receipt.
+func (a *App) checkCollection(ctx context.Context, s *session.Session, downloads []transfer) error {
+	sum, err := collectionKey(ctx, downloads)
+	if err != nil {
+		return err
+	}
+	receipt, err := readLocalFile(a.collectionFile(s))
+	if err != nil || string(receipt) != sum {
+		return errors.New("run compose wait to collect all declared downloads before removal")
+	}
+	return nil
+}
+
 func (a *App) invalidateCollection(s *session.Session) error {
 	err := os.Remove(a.collectionFile(s))
 	if errors.Is(err, os.ErrNotExist) {
@@ -581,6 +598,19 @@ func collectionKey(ctx context.Context, transfers []transfer) (string, error) {
 		}
 	}
 	return fmt.Sprintf("%x", h.Sum(nil)), nil
+}
+
+// confirmSameRun checks that no restart replaced the run whose results finishRun copied.
+func confirmSameRun(ctx context.Context, s *session.Session) error {
+	v, err := vm.Dial(ctx, connOf(s))
+	if err == nil {
+		defer v.Close()
+		err = v.RunCtx(ctx, "cd "+qSessionDir(s)+" && [ -f exit-code ] && [ -f .collecting ] && ! [ exit-code -nt .collecting ]", nil, nil, nil)
+	}
+	if err != nil {
+		return fmt.Errorf("session %s may have restarted while its results were copied; run compose wait again: %w", s.ID, err)
+	}
+	return nil
 }
 
 func (a *App) confirmCollection(ctx context.Context, s *session.Session, transfers []transfer) error {

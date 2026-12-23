@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -108,6 +109,18 @@ func (a *App) monitorRetry(ctx context.Context, matches func() bool, do func() e
 		}
 	}
 	return false
+}
+
+// superseded reports whether the workload of session id must stay stopped: a Compose replacement took over
+// its work, or its removal has begun.
+func (a *App) superseded(id string, phase operationPhase) bool {
+	if phase == opCleaning || phase == opDrained || phase == opReleased {
+		return true
+	}
+	all, _ := a.Store.List() // readable sessions, also beside a corrupt one
+	return slices.ContainsFunc(all, func(s *session.Session) bool {
+		return slices.Contains(s.Labels, "compose-replaces="+id)
+	})
 }
 
 func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, matches func() bool) int {
@@ -210,18 +223,37 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 				if a.sleep(wait, delay) != nil || !matches() {
 					continue
 				}
+				// Held until the workload runs, so a removal cannot begin meanwhile.
+				op, _, err := a.lockOperation(id)
+				for errors.Is(err, errOperationBusy) && a.sleep(wait, 2*time.Second) == nil {
+					op, _, err = a.lockOperation(id)
+				}
+				if err != nil {
+					if wait.Err() != nil {
+						continue
+					}
+					return 1
+				}
 				// Recheck after backoff so a manual restart can take precedence.
 				if current, err := runState(wait, s); err != nil || current != state {
+					op.unlock()
+					continue
+				}
+				if a.superseded(id, op.phase) {
+					op.unlock()
+					retries = p.Retries // ends like a workload without attempts left
 					continue
 				}
 				retries++
 				// Charge the attempt before SSH so an interrupted supervisor cannot reset its budget.
 				if writeMonitorJSON(retriesPath, retries) != nil {
+					op.unlock()
 					return 1
 				}
 				attempt, stop := context.WithTimeout(wait, time.Minute)
 				err = a.control(attempt, s, "start")
 				stop()
+				op.unlock()
 				if err != nil {
 					a.record(s, "restart_failed", nil)
 				}

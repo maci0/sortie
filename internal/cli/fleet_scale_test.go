@@ -135,3 +135,61 @@ func TestReconcileWatchOutlastsProjectLock(t *testing.T) {
 		t.Fatalf("watch ended after %d passes: %v\n%s", passes, err, out)
 	}
 }
+
+// A slot can become active again without a scale, for example when its pool minimum is raised. The worker
+// launched there is the one a later scale-down removes, and the one watch syncs to.
+func TestScaleRemovesWorkerLaunchedAfterRetirement(t *testing.T) {
+	body := "services:\n  worker:\n    backend: ssh\n    host: localhost\n    profile: bench\npools:\n  worker:\n    min: %d\n"
+	a, out, file := slotFixture(t, fmt.Sprintf(body, 2), "worker", "worker-2")
+	cfg, err := readCompose(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := newFleetState()
+	st.Desired["worker"], st.High["worker"] = 1, 2
+	st.Retire["worker-2"] = "20261222-100000" // removed by an earlier scale to 1
+	if err := a.saveFleetState(cfg, st); err != nil {
+		t.Fatal(err)
+	}
+	targets, err := a.composeWatchTargets(cfg, "worker")
+	if err != nil || len(targets) != 2 {
+		t.Errorf("watch syncs to %d of 2 active workers, %v", len(targets), err)
+	}
+	if err := os.WriteFile(file, fmt.Appendf(nil, body, 1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.dispatch(t.Context(), []string{"compose", "--file", file, "--dry-run", "scale", "worker=1"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "worker-2\twould rm") {
+		t.Errorf("worker-2 keeps running above the desired count:\n%s", out)
+	}
+}
+
+// Slots that a scale-down emptied do not count toward the replica limit.
+func TestReplicaLimitCountsActiveSlots(t *testing.T) {
+	a, out, file := slotFixture(t, "services:\n  a:\n    backend: ssh\n    host: localhost\n    profile: bench\n  b:\n    backend: ssh\n    host: localhost\n    profile: bench\n")
+	cfg, err := readCompose(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := newFleetState()
+	st.Desired["a"], st.High["a"] = 0, 200
+	if err := a.saveFleetState(cfg, st); err != nil {
+		t.Fatal(err)
+	}
+	scale := func(n int) error {
+		out.Reset()
+		return a.dispatch(t.Context(), []string{"compose", "--file", file, "--dry-run", "scale", fmt.Sprintf("b=%d", n)})
+	}
+	if err := scale(100); err != nil || strings.Count(out.String(), "would run") != 100 {
+		t.Errorf("100 replicas beside an emptied service: %v", err)
+	}
+	st.Desired["a"] = 200
+	if err := a.saveFleetState(cfg, st); err != nil {
+		t.Fatal(err)
+	}
+	if err := scale(100); err == nil {
+		t.Error("planned 300 replicas")
+	}
+}

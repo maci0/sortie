@@ -153,8 +153,18 @@ func (a *App) rollSlot(ctx context.Context, cfg composeSpec, st fleetState, l *l
 	if err := a.saveFleetState(cfg, st); err != nil {
 		return fmt.Errorf("save rolling-update state: %w", err)
 	}
-	s.Labels = append(slices.Clone(s.Labels), "compose-replaces="+old.ID)
-	if err := a.Store.Save(s); err != nil {
+	// The launch no longer holds the session: saving s would bring back a record removed since.
+	op, current, err := a.openCleanup(s)
+	if err != nil {
+		return fmt.Errorf("record ready replacement: %w", err)
+	}
+	if current == nil {
+		return fmt.Errorf("replacement %s was removed, kept predecessor %s", s.ID, old.ID)
+	}
+	current.Labels = append(slices.Clone(current.Labels), "compose-replaces="+old.ID)
+	err = a.Store.Save(current)
+	op.unlock()
+	if err != nil {
 		return fmt.Errorf("record ready replacement: %w", err)
 	}
 	removed := a.runFleet(ctx, []job{composeSessionJob(slot, old)}, "rm", nil, 1, false, nil)[0]
