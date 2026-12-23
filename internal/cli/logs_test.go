@@ -10,6 +10,7 @@ import (
 
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/sshtest"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 // logs() is tail -F over streamCmd and ends only on cancel (Ctrl-C): it
@@ -22,6 +23,7 @@ import (
 // session on that server.
 func streamCmdFixture(t *testing.T) (app *App, s *session.Session, out *bytes.Buffer) {
 	t.Helper()
+	vm.SetDialSleep(nil) // as in newFixture
 	client, server := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", client)
 	t.Setenv("SORTIE_SSH_KEY", "")

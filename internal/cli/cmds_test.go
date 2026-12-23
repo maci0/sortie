@@ -62,6 +62,7 @@ func noGhStub(t *testing.T) string {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	vm.SetDialSleep(nil) // dispatch leaves an earlier test's App.Sleep here, and a stub ends keepalives at once
 	client := noGhStub(t)
 	server, work := t.TempDir(), t.TempDir()
 	// Fixture sessions carry no DeployKeyID, so rm needs no token client.
