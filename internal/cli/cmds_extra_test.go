@@ -1,12 +1,16 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/maci0/sortie/internal/session"
 )
 
 func TestWaitGoneAndBadInterval(t *testing.T) {
@@ -55,5 +59,30 @@ func TestRemoveAllAndArgConflict(t *testing.T) {
 	}
 	if f.app.Store.Exists(f.s.ID) {
 		t.Error("rm --all kept the session")
+	}
+}
+
+// A template sees an absent field as empty: if is false for it, and eq compares it.
+func TestListFormatAbsentFields(t *testing.T) {
+	a := &App{Store: session.Store{Dir: t.TempDir()}, Err: io.Discard}
+	for _, s := range []*session.Session{
+		{ID: "1207-150000", Backend: "ssh", Transport: session.TransportSSH, Addr: "127.0.0.1:1", Profile: "bench"},
+		{ID: "1207-150001", Backend: "ssh", Transport: session.TransportSSH, Addr: "127.0.0.1:1", Profile: "bench", Name: "worker"},
+	} {
+		if err := a.Store.SaveNew(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for format, want := range map[string]string{
+		"{{.ID}}{{if .Name}} named ({{.Name}}){{end}}":        "1207-150000\n1207-150001 named (worker)\n",
+		`{{if eq .Name "worker"}}yes{{else}}no{{end}}`:        "no\nyes\n",
+		"[{{.Name}}{{.Repo}}{{.GauntletVersion}}]{{.Host}}":   "[]127.0.0.1:1\n[worker]127.0.0.1:1\n",
+		"{{with .Repo}}{{.}}{{else}}-{{end}} {{len .Labels}}": "- 0\n- 0\n",
+	} {
+		var out bytes.Buffer
+		a.Out = &out
+		if err := a.dispatch(t.Context(), []string{"ls", "--sort", "name", "--format", format}); err != nil || out.String() != want {
+			t.Errorf("%s wrote %q, %v; want %q", format, out.String(), err, want)
+		}
 	}
 }

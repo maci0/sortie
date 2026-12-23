@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -956,7 +957,7 @@ func (a *App) list(ctx context.Context, name string, args ...string) error {
 			return usageErrf("--format takes a Go template")
 		}
 		var err error
-		if tmpl, err = template.New(name).Parse(*format); err != nil {
+		if tmpl, err = template.New(name).Option("missingkey=error").Parse(*format); err != nil {
 			return usageErrf("%s --format: %v", name, err)
 		}
 	}
@@ -1182,10 +1183,6 @@ feed:
 		return nil
 	}
 	if a.json || tmpl != nil {
-		optional := optional
-		if tmpl != nil {
-			optional = func(s string) *string { return &s } // a template prints nil as <nil>
-		}
 		items := make([]lsItem, len(all))
 		for i, s := range all {
 			items[i] = lsItem{Name: optional(s.Name), Labels: append([]string{}, s.Labels...), ID: s.ID, Backend: s.Backend, Machine: string(states[i]), Repo: optional(s.Repo),
@@ -1195,9 +1192,8 @@ feed:
 				Dir: s.Dir, Host: sshHost(s)}
 		}
 		if tmpl != nil {
-			for i := range items {
-				items[i].Host = optional(*cmp.Or(items[i].Host, new(string)))
-				if err := tmpl.Execute(a.Out, items[i]); err != nil {
+			for _, item := range items {
+				if err := tmpl.Execute(a.Out, templateData(reflect.ValueOf(item))); err != nil {
 					return usageErrf("%s --format: %v", tmpl.Name(), err)
 				}
 				fmt.Fprintln(a.Out)
