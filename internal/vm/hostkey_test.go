@@ -70,7 +70,7 @@ func TestUsablePubKeyFromFile(t *testing.T) {
 	t.Setenv("SSH_AUTH_SOCK", "")
 	_ = sshtest.Start(t, client, server)
 
-	pub, err := UsablePubKey()
+	pub, err := UsablePubKey(t.Context())
 	if err != nil {
 		t.Fatalf("UsablePubKey: %v", err)
 	}

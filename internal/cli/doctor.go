@@ -167,7 +167,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	}
 	// Built before the key check so it matches the backend, as prepare does (it fails exactly
 	// when a launch would): a cloud VM accepts only the key file (FileKeyPubAndErr), an ssh server
-	// also ssh-agent keys (HasUsableKey).
+	// also ssh-agent keys (HasUsableKey), a provider's machine those but certificates (UsablePubKey).
 	b, berr := backend.New(f.backend, f.options())
 	// The checks that leave the machine (gh token, git repo and identity, the Grok agent list, an
 	// SSH probe) are independent, so they run while the local checks below are built: doctor then
@@ -210,8 +210,10 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	if cloud {
 		derivedPub, derivedErr = vm.FileKeyPubAndErr()
 		keyErr = derivedErr
+	} else if f.backend == "provider" {
+		_, keyErr = authorizedPubKey(func() (string, error) { return vm.UsablePubKey(ctx) })
 	} else {
-		keyErr = vm.HasUsableKey()
+		keyErr = vm.HasUsableKey(ctx)
 	}
 	// cacheDir is a launch/update precondition (a relative XDG_CACHE_HOME fails
 	// there), so doctor checks it too; success names where downloads land.
