@@ -96,7 +96,7 @@ func TestBootScriptNeedsAnnouncement(t *testing.T) {
 			const online = "[ ! -e \"$HOME/offline\" ] || [ -e \"$HOME/tried-${0##*/}\" ] || { : >\"$HOME/tried-${0##*/}\"; exit 1; }\n"
 			fakeTailcat := "#!/bin/sh\n" + online + "cp \"${2#--key=}\" \"$HOME/gate.json\"\necho \"$1 $3 $4\" >\"$HOME/served\"\nshift 4\n[ ! -s \"$HOME/message\" ] || \"$@\" <\"$HOME/message\" >\"$HOME/answer\"\nexec /bin/sleep 20\n"
 			for name, body := range map[string]string{
-				filepath.Join(bin, "bash"):                    "#!/bin/sh\ncat > \"$HOME/block\"\n",
+				filepath.Join(bin, "bash"):                    "#!/bin/sh\ncat > \"$HOME/block\"\ni=0; while [ ! -s \"$HOME/answer\" ] && [ $i -lt 1000 ]; do sleep; i=$((i + 1)); done\n", // the real one outlasts the answer
 				filepath.Join(bin, "sleep"):                   "#!/bin/sh\nexec /bin/sleep 0.01\n",
 				filepath.Join(bin, "sha256sum"):               "#!/bin/sh\n[ \"$1\" = -c ] || exec /usr/bin/sha256sum\ngrep -q '^" + tailcatSHA256 + "  tc.tgz$'\n",
 				filepath.Join(bin, "curl"):                    "#!/bin/sh\n" + online + "echo archive > tc.tgz\n",

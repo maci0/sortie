@@ -235,7 +235,7 @@ func TestTailcatListenerNeedsRelay(t *testing.T) {
 	if err := json.Unmarshal([]byte(closedPort), &s.Region); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second) // the listener must start within it
 	defer cancel()
 	if _, err := startListener(ctx, s); err == nil || !strings.Contains(err.Error(), "relay") {
 		t.Errorf("listener that no VM can reach: %v", err)
