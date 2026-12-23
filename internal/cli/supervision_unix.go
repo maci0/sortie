@@ -22,6 +22,9 @@ import (
 
 const monitorSupported = true
 
+// monitorPause is a test seam: the wait of a start that met a probe.
+var monitorPause = func() { time.Sleep(time.Millisecond) }
+
 // The child inherits the locked plan to prevent duplicate cleanup on concurrent starts.
 func startMonitor(path string, start bool) (bool, error) {
 	f, err := textbound.OpenNoFollowRegular(path)
@@ -42,7 +45,11 @@ func startMonitor(path string, start bool) (bool, error) {
 		if !start || errors.Is(syscall.Flock(fd, syscall.LOCK_SH|syscall.LOCK_NB), syscall.EWOULDBLOCK) {
 			return true, nil
 		}
-		time.Sleep(time.Millisecond)
+		// Held through the pause, the shared lock would keep out another start in this loop.
+		if err = syscall.Flock(fd, syscall.LOCK_UN); err != nil {
+			return false, err
+		}
+		monitorPause()
 	}
 	if err != nil || !start {
 		return false, err
