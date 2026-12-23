@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tailscale/tailcat"
 
 	"github.com/maci0/sortie/internal/ntfy"
 	"github.com/maci0/sortie/internal/session"
@@ -220,6 +223,22 @@ func TestProvisionCloudWithoutListener(t *testing.T) {
 	s = &session.Session{ID: "1207-150000", Backend: "agy", Agent: "agent-1", Topic: "sortie-" + strings.Repeat("0", 32)}
 	if err := provisionCloud(t.Context(), fakeCloud{}, s, env, 540, launch); err == nil || !strings.Contains(err.Error(), "launch again") {
 		t.Errorf("rerun: %v", err)
+	}
+}
+
+// tailcat's Listen succeeds without a relay. A VM started then had nowhere to report, and the launch waited
+// until it timed out.
+func TestTailcatListenerNeedsRelay(t *testing.T) {
+	t.Parallel()
+	s := &tailcat.Server{Logf: quietLog}
+	const closedPort = `{"RegionID":1,"Nodes":[{"Name":"1","RegionID":1,"HostName":"127.0.0.1","IPv4":"127.0.0.1","IPv6":"none","STUNPort":-1,"DERPPort":1}]}`
+	if err := json.Unmarshal([]byte(closedPort), &s.Region); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if _, err := startListener(ctx, s); err == nil || !strings.Contains(err.Error(), "relay") {
+		t.Errorf("listener that no VM can reach: %v", err)
 	}
 }
 

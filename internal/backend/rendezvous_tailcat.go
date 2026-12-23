@@ -81,19 +81,31 @@ func (l tailcatListener) shutdown(ctx context.Context) {
 
 func quietLog(string, ...any) {} // the tunnel's debug log is noise here
 
-func listenTailcat(ctx context.Context) (reportListener, error) {
-	var l tailcatListener
-	err := retry.Do(ctx, retry.Network, func() error {
+func listenTailcat(ctx context.Context) (ln reportListener, err error) {
+	err = retry.Do(ctx, retry.Network, func() error {
 		ctx, cancel := context.WithTimeout(ctx, listenTimeout)
 		defer cancel()
-		s := &tailcat.Server{Logf: quietLog}
-		ln, err := s.Listen(ctx, "tcp", fmt.Sprintf(":%d", reportPort))
-		if err == nil {
-			l = tailcatListener{ln, s}
-		}
+		ln, err = startListener(ctx, &tailcat.Server{Logf: quietLog})
 		return err
 	})
-	return l, err
+	return ln, err
+}
+
+// startListener starts s and pings it through its relay: Listen succeeds without one, and no VM could
+// report then.
+func startListener(ctx context.Context, s *tailcat.Server) (reportListener, error) {
+	ln, err := s.Listen(ctx, "tcp", fmt.Sprintf(":%d", reportPort))
+	if err != nil {
+		return nil, err
+	}
+	c := tailcat.NewClient(s.TailcatAddr())
+	c.Logf = quietLog
+	defer c.Close()
+	if _, err := c.Ping(ctx); err != nil {
+		_ = s.Close()
+		return nil, fmt.Errorf("no answer over the Tailscale relay: %w", err)
+	}
+	return tailcatListener{ln, s}, nil
 }
 
 func (*TailcatRendezvous) describe() string {
