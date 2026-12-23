@@ -10,7 +10,6 @@ import (
 
 	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/session"
-	"github.com/maci0/sortie/internal/textbound"
 )
 
 func init() {
@@ -258,7 +257,7 @@ func (a *App) note(text string) {
 func (a *App) readableSessions() ([]*session.Session, error) {
 	all, err := a.Store.List()
 	if len(all) > 0 && err != nil {
-		a.writeErrLocked("warning: " + textbound.SingleLine(textbound.RedactHome(err.Error())) + "\n")
+		a.writeErrLocked(unreadable(err) + "\n")
 		err = nil
 	}
 	return all, err

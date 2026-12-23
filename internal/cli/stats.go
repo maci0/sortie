@@ -87,12 +87,9 @@ func (a *App) stats(ctx context.Context, args []string) error {
 		})
 	}
 	for {
-		sessions, err := a.Store.List()
+		sessions, err := a.readableSessions()
 		if err != nil {
-			if len(sessions) == 0 {
-				return err
-			}
-			a.writeErrLocked(unreadable(err) + "\n")
+			return err
 		}
 		if len(sessions) == 0 {
 			a.note("no sessions")
