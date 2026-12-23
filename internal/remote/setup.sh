@@ -128,8 +128,10 @@ if [ -n "$HAVE_KEY" ]; then
   git remote set-url origin "git@sortie-github:$REPO.git"
   git config core.sshCommand "$GIT_SSH"
 fi
-git fetch -q origin "$BRANCH"
+git fetch -q origin "refs/heads/$BRANCH"
 git checkout -q "$BRANCH"
+# Grok's own checkout comes from an environment Build and can be behind the branch.
+git merge -q --ff-only FETCH_HEAD
 git config user.name "$GN"
 git config user.email "$GE"
 # Cloud VMs sign commits with the provider's key (global commit.gpgsign), shown by GitHub as
