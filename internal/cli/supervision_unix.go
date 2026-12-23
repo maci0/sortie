@@ -141,6 +141,15 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 			return 1
 		}
 		if wait.Err() != nil {
+	retry := func(ctx context.Context, do func() error) bool {
+		return a.monitorRetry(ctx, matches, func() error {
+			err := do()
+			if _, loadErr := a.Store.Load(id); errors.As(loadErr, new(session.NotFoundError)) {
+				return nil // removed meanwhile, so nothing is left to stop or remove
+			}
+			return err
+		})
+	}
 			if ctx.Err() != nil {
 				return 1
 			}
@@ -148,7 +157,7 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 				expiry, end := context.WithDeadline(ctx, p.Expires)
 				defer end() // reached once
 				wait, held = expiry, true
-				a.monitorRetry(expiry, matches, func() error { return a.control(expiry, s, "stop") })
+				retry(expiry, func() error { return a.control(expiry, s, "stop") })
 				a.record(s, "timed_out", nil)
 				continue
 			}
@@ -156,7 +165,7 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 			stop := func() error { return a.control(ctx, s, "stop") }
 			if p.Remove {
 				_ = stop()
-			} else if !a.monitorRetry(ctx, matches, stop) {
+			} else if !retry(ctx, stop) {
 				return 1
 			}
 			if !held {
@@ -201,7 +210,7 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 				continue
 			}
 		}
-		if p.Remove && !a.monitorRetry(ctx, matches, func() error { return a.remove(ctx, []string{id}) }) {
+		if p.Remove && !retry(ctx, func() error { return a.remove(ctx, []string{id}) }) {
 			return 1
 		}
 		break

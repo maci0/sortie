@@ -119,3 +119,35 @@ func TestMonitorRetriesUnreachableMachine(t *testing.T) {
 		t.Fatal("retried for a replaced plan")
 	}
 }
+
+func TestMonitorEndsWithRemovedSession(t *testing.T) {
+	for name, remove := range map[string]bool{"timeout": false, "ttl": true} {
+		t.Run(name, func(t *testing.T) {
+			f := keptWorkload(t)
+			// A tmux session that cannot be stopped fails both the stop and the removal.
+			bin := t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\n[ \"$1\" != kill-session ]\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			plan := monitorPlan{Created: f.s.Created, Deadline: time.Now(), Remove: remove}
+			path := filepath.Join(f.app.Store.Dir, "supervisor", f.s.ID)
+			if err := writeMonitorJSON(path, plan); err != nil {
+				t.Fatal(err)
+			}
+			waits := 0
+			f.app.Sleep = func(ctx context.Context, _ time.Duration) error {
+				if waits++; waits == 1 {
+					if err := f.app.Store.Remove(f.s.ID); err != nil { // sortie rm --force
+						t.Error(err)
+					}
+				}
+				return ctx.Err()
+			}
+			matches := func() bool { _, err := os.Stat(path); return err == nil }
+			if status := runMonitor(t.Context(), f.app, f.s.ID, path, plan, matches); status != 0 || matches() || waits != 1 {
+				t.Fatalf("monitor = %d after %d waits, pending = %v", status, waits, matches())
+			}
+		})
+	}
+}
