@@ -172,7 +172,7 @@ EXIT STATUS
   2    a usage error: a bad flag or argument, before anything ran
   3    update --check: a newer release is available
   124  wait --timeout expired, or a lifetime expired and cleanup completed
-  130  interrupted (Ctrl-C or SIGTERM)
+  130  interrupted (Ctrl-C, SIGTERM or a closed terminal)
   Managed run, wait, exec and ssh also pass through remote exit codes.
 
 Docs and issues: https://github.com/maci0/sortie
@@ -475,7 +475,11 @@ func (a *App) sleep(ctx context.Context, d time.Duration) error {
 
 // Main runs one command line and returns the process exit status.
 func Main(version string, args []string) int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ends := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) { // nohup
+		ends = append(ends, syscall.SIGHUP) // a closed terminal must not skip a launch's rollback
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), ends...)
 	defer stop()
 	if os.Args[0] == monitorName {
 		return monitorMain(ctx, args)
@@ -500,7 +504,7 @@ func (a *App) exit(ctx context.Context, err, werr error) int {
 			return a.report(kindIO, 1, "write stdout: "+textbound.RedactFSErr(werr).Error())
 		}
 		// status/ls render cancelled probes as "unknown" and return nil;
-		// Ctrl-C/SIGTERM still exits 130, never 0.
+		// an interrupt still exits 130, never 0.
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return a.report(kindInterrupted, 130, "interrupted")
 		}

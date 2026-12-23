@@ -42,7 +42,7 @@ var errorKinds = []schemaError{
 	{Kind: kindTTYRequired, ExitCode: 1, Description: "the command needs a terminal on stdin and stdout"},
 	{Kind: kindCheckFailed, ExitCode: 1, Description: "a doctor check failed; stdout lists the checks"},
 	{Kind: kindIO, ExitCode: 1, Description: "writing stdout failed"},
-	{Kind: kindInterrupted, ExitCode: 130, Description: "Ctrl-C or SIGTERM"},
+	{Kind: kindInterrupted, ExitCode: 130, Description: "Ctrl-C, SIGTERM or a closed terminal"},
 	{Kind: kindTimeout, ExitCode: 124, Description: "wait --timeout expired; the workload was not stopped"},
 	{Kind: kindInternal, ExitCode: 1, Description: "any other failure; the message names it"},
 }
