@@ -25,8 +25,8 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 - `--rendezvous=boot` no longer uses ntfy.sh. The first `boot` launch after the update installs a new terminal and goes through the agent.
 - With `--rendezvous=ntfy`, Sortie waits a minute after a rate limit reply. Quick retries led to bans. A long `Retry-After` no longer hides the VM's address or an ended agent until the launch times out.
-- Security: local `git` calls and `scripts/sortie-git-safe.sh` no longer run commands named by a crafted repository's config: hooks, oddly named filters, `ext::` transports, askpass, or an upload-pack command in a partial clone. The wrapper also pins aliases, proxies, editors and diff and merge tools, and refuses a repository that sets `remote.<name>.uploadpack` or `receivepack`.
-- Security: an exported `GIT_CONFIG` no longer lets a checkout's own filter commands run.
+- Security: local `git` calls and `scripts/sortie-git-safe.sh` no longer run commands named by a crafted repository's config: hooks, oddly named filters, `ext::` transports, askpass, or an upload-pack command in a partial clone. The wrapper also pins aliases, proxies, editors, diff and merge tools, signing keys, trailers, archive formats, submodule updates, help viewers, browsers, web servers and mail commands. It refuses a repository that sets `remote.<name>.uploadpack` or `receivepack`, `gc.recentObjectsHook` or `includeIf`.
+- Security: an exported `GIT_CONFIG` no longer lets a checkout's own filter commands run, in Sortie or in `sortie-git-safe.sh`.
 - Security: with `GH_HOST` set or only an Enterprise login, `gh`'s token for that server is no longer sent to api.github.com.
 - Security: a tailnet rendezvous accepts an address only from a Tailscale host.
 - Security: a tailcat or Tailscale download is cached in a Grok snapshot only after its checksum matches. A broken one stopped SSH on every VM of that snapshot. Each repository with Sortie's install command gets one new Build.
@@ -79,6 +79,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - `nomad stop` ends a server whose supervisor was killed, and `nomad start` refuses new TLS or ACL settings while the server runs.
 - `cp` and `sync` remove their staged files after a dropped connection if the machine can be reached again. Downloads from macOS hosts leave out extended attributes, which made them fail. `cp` downloads single files to drives without hard links.
 - `cp --resume` uploads into setgid directories and says when its destination exists or another copy is running.
+- `--rendezvous=gitref` works with a repository nothing was pushed to yet, and `rm` no longer fails on it. GitHub calls wait and retry on a secondary rate limit that arrives without a `Retry-After` header.
 - `--host` and provider addresses accept a bracketed IPv6 address without a port. `provider` launches use the first plain ssh-agent key and skip certificates.
 - Under `-o json`, every command reports a failed write to stdout as kind `io`. Most reported `internal`.
 - `doctor` fails for a repository whose name a Gauntlet launch refuses, and names the missing git `user.name` and `user.email` when neither is set.
