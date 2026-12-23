@@ -29,9 +29,12 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - `rm` names the directory it cannot delete on a server and shows the remote error.
 - A connection lost while a launch waits for its Nomad worker to register is dialed again. The launch failed and was rolled back.
 - Grok Builds no longer skip the remaining toolchains when a repository's npm or Bun install script reads its input.
-- Cloud VMs accept `.nvmrc` and `.node-version` files that name a release line, such as `22`, `22.x`, `latest`, `lts/*` or `lts-jod`, or that hold comments or settings. They failed the Grok Build.
-- Cloud VMs accept `.bun-version` pins with a leading `v`, a release line such as `1.2`, or `latest`. They failed the Grok Build.
+- Cloud VMs accept `.nvmrc` and `.node-version` files that name a release line or range, such as `22`, `22.x`, `>=20 <23`, `latest`, `lts/*` or `lts-jod`, or that hold comments or settings. They failed the Grok Build.
+- Cloud VMs accept `.bun-version` pins with a leading `v`, a release line or range such as `1.2` or `^1.2.3`, `latest` or `canary`. They failed the Grok Build.
 - Cloud VMs install the newest Go when `go.mod` names only a language version, such as `go 1.22`, or a version before 1.21. The install and the Grok Build failed.
+- Cloud VMs install a uv release that meets the repository's `required-version`. The newest uv refused every command there and the Grok Build failed.
+- Cloud VMs install Go for a repository that has `go.work` but no `go.mod` at its root.
+- The `docker` profile leaves a running Docker alone. On Debian it could upgrade it from apt.
 - Gauntlet launches treat `minimum_zig_version` as a minimum. A project that names a Zig development build failed setup.
 - A directory upload or build cache restore cancelled while the machine unpacks it no longer leaves a partial tree at the destination.
 - An upload cut off by cancellation or a lost connection leaves no partial file on the machine. `sync` left one until the machine closed the connection, and a machine whose login shell is zsh, dash or ash kept it.
