@@ -87,6 +87,7 @@ func TestErrorEnvelope(t *testing.T) {
 		code int
 	}{
 		{[]string{"-o", "json", "bogus"}, kindUsage, 2},
+		{[]string{"-o", "json", "", "rm"}, kindUsage, 2}, // a script's unset "$COMMAND"
 		{[]string{"-o", "json", "status", "0101-000000"}, kindNotFound, 1},
 		{[]string{"-o", "json", "ls", "extra"}, kindUsage, 2},
 		{[]string{"-o", "json", "schema", "nope"}, kindUsage, 2},

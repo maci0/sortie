@@ -728,6 +728,9 @@ func (a *App) dispatch(ctx context.Context, args []string) (err error) {
 	case "run":
 		return a.run(ctx, rest)
 	case "":
+		if len(args) > 0 { // an unset "$COMMAND" must not pass for success
+			return unknownCommandErr(cmd)
+		}
 		a.help()
 		return nil
 	}
