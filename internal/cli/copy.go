@@ -160,6 +160,19 @@ func (a *App) cp(ctx context.Context, args []string) error {
 	return nil
 }
 
+// ctxReader ends the copy of a file, which can take minutes, once ctx ends.
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (r ctxReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.r.Read(p)
+}
+
 // pack writes src to w as a tar without modification times: collectionKey needs equal bytes for equal
 // contents. A nil w only checks that every file can be packed and opened.
 func pack(ctx context.Context, w io.Writer, src string, recursive bool) error {
@@ -228,7 +241,7 @@ func packTree(ctx context.Context, w io.Writer, src string, recursive, dated boo
 		if err = tw.WriteHeader(h); err != nil {
 			return errors.Join(err, f.Close())
 		}
-		_, err = io.Copy(tw, io.LimitReader(f, st.Size()))
+		_, err = io.Copy(tw, ctxReader{ctx, io.LimitReader(f, st.Size())})
 		return errors.Join(err, f.Close())
 	})
 	return errors.Join(err, tw.Close())
@@ -266,7 +279,7 @@ func unpack(ctx context.Context, r io.Reader, dir, base string, recursive bool) 
 			if err != nil {
 				return err
 			}
-			_, err = io.Copy(f, tr)
+			_, err = io.Copy(f, ctxReader{ctx, tr})
 			if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
 				return err
 			}

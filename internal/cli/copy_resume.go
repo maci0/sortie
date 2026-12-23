@@ -58,9 +58,9 @@ func parseCopyFingerprint(out string) (copyFingerprint, error) {
 	return copyFingerprint{size, fields[1]}, nil
 }
 
-func copyHash(r io.Reader) (string, int64, error) {
+func copyHash(ctx context.Context, r io.Reader) (string, int64, error) {
 	h := sha256.New()
-	n, err := io.Copy(h, r)
+	n, err := io.Copy(h, ctxReader{ctx, r})
 	return hex.EncodeToString(h.Sum(nil)), n, err
 }
 
@@ -118,7 +118,7 @@ func resumeDownload(ctx context.Context, v *vm.VM, local, p, id string) error {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	sum, size, err := copyHash(f)
+	sum, size, err := copyHash(ctx, f)
 	if err != nil {
 		return err
 	}
@@ -167,7 +167,7 @@ func loadDownloadPrefix(ctx context.Context, v *vm.VM, regular, source, checkpoi
 		return 0, err
 	}
 	defer part.Close()
-	sum, n, err := copyHash(io.TeeReader(io.LimitReader(part, size), f))
+	sum, n, err := copyHash(ctx, io.TeeReader(io.LimitReader(part, size), f))
 	if err != nil || n == 0 {
 		return 0, err
 	}
@@ -208,7 +208,7 @@ func resumeUpload(ctx context.Context, v *vm.VM, local, p string) error {
 		return err
 	}
 	defer f.Close()
-	sum, size, err := copyHash(f)
+	sum, size, err := copyHash(ctx, f)
 	if err != nil {
 		return err
 	}
@@ -264,7 +264,7 @@ fingerprint() { wc -c < "$part" && ` + copySHA + ` < "$part"; }
 	}
 	offset := int64(0)
 	if partial.size <= size {
-		prefix, n, err := copyHash(io.NewSectionReader(f, 0, partial.size))
+		prefix, n, err := copyHash(ctx, io.NewSectionReader(f, 0, partial.size))
 		if err != nil {
 			return err
 		}
