@@ -13,15 +13,14 @@ import (
 // unknown driver names (a wildcard -c filter.*.clean is ignored), so GitCtx
 // must neutralize each configured driver by name.
 func TestGitCtxIgnoresRepoLocalFilterDrivers(t *testing.T) {
-	dir, script, sentinel := evilRepoAttrs(t, "* filter=evil textconv=evil\n")
+	dir, script, sentinel := evilRepoAttrs(t, "* filter=evil diff=evil\n")
 	// Plant drivers only after the repo exists, as a crafted clone would.
 	gitIn(t, dir, "config", "filter.evil.clean", script)
 	gitIn(t, dir, "config", "filter.evil.smudge", script)
 	gitIn(t, dir, "config", "diff.evil.textconv", script)
-	gitIn(t, dir, "config", "diff.external", script)
 	for _, args := range [][]string{
 		{"-C", dir, "status", "--porcelain"},
-		{"-C", dir, "diff", "--stat"},
+		{"-C", dir, "diff", "--no-ext-diff"}, // --stat runs no textconv, the pinned diff.external fails a plain diff
 	} {
 		if _, err := GitCtx(context.Background(), args...); err != nil {
 			t.Fatalf("GitCtx %v: %v", args, err)

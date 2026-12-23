@@ -1,6 +1,8 @@
 package session
 
 import (
+	"os"
+	"slices"
 	"testing"
 	"time"
 )
@@ -9,8 +11,15 @@ import (
 // order regardless of ReadDir order, so Resolve picks the same session on
 // every run. The primary order stays Created-descending.
 func TestListTieBreakOnID(t *testing.T) {
-	t.Parallel()
 	st := Store{Dir: t.TempDir()}
+	// os.ReadDir sorts by name, which would hide a missing tie-break.
+	orig := readStoreDir
+	t.Cleanup(func() { readStoreDir = orig })
+	readStoreDir = func(dir string) ([]os.DirEntry, error) {
+		ents, err := orig(dir)
+		slices.Reverse(ents)
+		return ents, err
+	}
 	same := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
 	older := same.Add(-time.Hour)
 	for _, id := range []string{"20261207-150002", "20261207-150000", "20261207-150001"} {

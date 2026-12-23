@@ -18,14 +18,16 @@ func TestLoadRejectsOversizedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(st.Dir, s.ID+".json")
-	big := make([]byte, maxSessionFileBytes+1)
-	for i := range big {
-		big[i] = 'x'
+	// Padding JSON ignores: only the size is wrong with the record.
+	record, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
 	}
+	big := append(record, strings.Repeat(" ", maxSessionFileBytes)...)
 	if err := os.WriteFile(path, big, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.Load(s.ID); err == nil || !strings.Contains(err.Error(), "corrupt") {
+	if _, err := st.Load(s.ID); err == nil || !strings.Contains(err.Error(), "corrupt: file exceeds") {
 		t.Errorf("Load(oversized) err = %v, want corrupt", err)
 	}
 	if _, err := st.List(); err == nil || len(mustList(t, st)) != 0 {

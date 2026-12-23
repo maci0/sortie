@@ -72,8 +72,8 @@ func TestLoadRejectsUnknownAndMismatched(t *testing.T) {
 	if _, err := st.Load("0102-000000"); err == nil || !strings.Contains(err.Error(), "corrupt") {
 		t.Errorf("unknown backend: err = %v, want corrupt", err)
 	}
-	write("0103-000000", `{"id":"other","backend":"grok"}`)
-	if _, err := st.Load("0103-000000"); err == nil || !strings.Contains(err.Error(), "corrupt") {
+	write("0103-000000", `{"id":"0104-000000","backend":"grok"}`)
+	if _, err := st.Load("0103-000000"); err == nil || !strings.Contains(err.Error(), "stored id does not match") {
 		t.Errorf("id mismatch: err = %v, want corrupt", err)
 	}
 	write("0104-000000", `{"id":"0104-000000","backend":"grok","transport":"carrier-pigeon"}`)
