@@ -1209,7 +1209,12 @@ func (a *App) refreshVersionsOn(ctx context.Context, v *vm.VM, s *session.Sessio
 		return
 	}
 	// Re-read: s was loaded before the probe, and saving that copy would undo a concurrent rm or
-	// session update. A session gone since is left gone.
+	// session update. A session gone since is left gone, and one a launch or rm holds is left to it.
+	op, _, err := a.lockOperation(s.ID)
+	if err != nil {
+		return
+	}
+	defer op.unlock()
 	fresh, err := a.Store.Load(s.ID)
 	if err != nil {
 		return

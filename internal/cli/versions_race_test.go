@@ -30,6 +30,17 @@ func TestRefreshVersionsKeepsConcurrentChanges(t *testing.T) {
 	defer v.Close()
 
 	stale := *f.s
+	// A running rm or launch owns the record: saving here could bring back what it is about to remove.
+	op, _, err := f.app.lockOperation(f.s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.app.refreshVersionsOn(ctx, v, &stale)
+	if got, err := f.app.Store.Load(f.s.ID); err != nil || got.GauntletVersion != f.s.GauntletVersion {
+		t.Errorf("refresh during another operation saved %+v, %v", got, err)
+	}
+	op.unlock()
+
 	fresh := *f.s
 	fresh.DeployKeyID = 42
 	if err := f.app.Store.Save(&fresh); err != nil {
