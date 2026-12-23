@@ -60,3 +60,28 @@ func TestConcurrentGrokPreparation(t *testing.T) {
 		t.Fatal("unexpected environment", err)
 	}
 }
+
+// Launches beside another one read the environment and usually change nothing. Queued on the lock,
+// 32 parallel replicas at 1.5 s a read exceed lockTimeout, and the last ones fail.
+func TestOverlappingLaunchReadsWithoutLock(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	const repo = "github.com/o/r"
+	old := lockTimeout
+	lockTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { lockTimeout = old })
+	lock, err := acquireGrokEnvLock(t.Context(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.release()
+
+	fakeGrokEnvServer(t, `{"install":"make deps"}`)
+	if _, err := prepareGrokEnv(t.Context(), repo, false, time.Now(), nil); err != nil {
+		t.Errorf("nothing to change: %v", err)
+	}
+	// A write still needs the lock.
+	fakeGrokEnvServer(t, `{"terminals":[{"name":"sortie-tailcat","command":"old"}]}`)
+	if _, err := prepareGrokEnv(t.Context(), repo, false, time.Now(), nil); err == nil {
+		t.Error("changed the environment beside another launch's write")
+	}
+}
