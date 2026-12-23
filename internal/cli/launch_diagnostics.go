@@ -98,7 +98,16 @@ func launchLog(v *vm.VM, s *session.Session, err error) error {
 	w := textbound.NewBoundedWriter(&output, textbound.ErrorSnippetBytes)
 	cmd := "tail -n 20 " + remote.Path(sessionDirPath(s)+"/run.log")
 	if v.RunCtx(ctx, cmd, nil, w, nil) == nil && output.Len() > 0 {
-		return fmt.Errorf("%w (recent profile log: %s)", err, output.String())
+		log := output.String()
+		// launchError cuts the end, which names the failure. Whole lines go: it cannot redact part of a secret.
+		for len(log) > launchDiagnosticBytes*3/4 {
+			_, rest, _ := strings.Cut(log, "\n")
+			if rest == "" {
+				break
+			}
+			log = rest
+		}
+		return fmt.Errorf("%w (recent profile log: %s)", err, log)
 	}
 	return err
 }

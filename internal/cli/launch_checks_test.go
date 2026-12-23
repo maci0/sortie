@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -16,6 +17,7 @@ import (
 	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 func TestPrepareAgyGitRefRejectsNonGitHubOrigin(t *testing.T) {
@@ -134,6 +136,24 @@ exec "$@"
 	}
 }
 
+// Rollback deletes the log, so the error must hold its last line, which names the failure.
+func TestLaunchErrorKeepsEndOfProfileLog(t *testing.T) {
+	f := newFixture(t)
+	log := strings.Repeat("[INFO] client.fingerprint_mgr: detected "+strings.Repeat("x", 300)+"\n", 19) + "Error starting agent: no key\n"
+	if err := os.WriteFile(filepath.Join(f.remoteD, "run.log"), []byte(log), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	v, err := vm.Dial(t.Context(), connOf(f.s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	msg := launchError(launchLog(v, f.s, errors.New("worker exited")), f.s, &launch{}).Error()
+	if !strings.HasPrefix(msg, "worker exited (recent profile log: [INFO]") || !strings.Contains(msg, "Error starting agent: no key") {
+		t.Errorf("launch error = %q, want the end of the log", msg)
+	}
+}
+
 func TestStopNomadWorkerAfterProfileExec(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("matches a Linux process command line")
@@ -169,6 +189,68 @@ func TestStopNomadWorkerAfterProfileExec(t *testing.T) {
 	}
 	if err := <-waited; err == nil || ctx.Err() != nil {
 		t.Fatalf("Nomad process was not stopped using its config path: %v", err)
+	}
+}
+
+// A custom script that ends in exec keeps its PID but loses the script's path, and a daemon that
+// reloads on SIGHUP outlives the tmux session.
+func TestStopScriptThatExecsDaemon(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads the profile's /proc entries; machines are Linux")
+	}
+	home, bin := t.TempDir(), t.TempDir()
+	s := &session.Session{ID: "1207-120000", Profile: remote.ProfileCustom}
+	dir := filepath.Join(home, ".sortie", s.ID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	vars := remote.Vars{ID: s.ID, Dir: "~/.sortie/" + s.ID}
+	for path, body := range map[string]string{
+		filepath.Join(bin, "tmux"):      "#!/bin/sh\nexit 1\n",
+		filepath.Join(dir, "launch.sh"): string(remote.Launch()),
+		filepath.Join(dir, "vars"):      string(vars.Render()),
+		filepath.Join(dir, "profile"):   "#!/bin/sh\ntrap '' HUP\nexec sleep 60\n",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := []string{"HOME=" + home, "PATH=" + bin + ":/usr/bin:/bin", "SHELL=/bin/true"}
+	run := exec.Command("bash", filepath.Join(dir, "launch.sh"), "run")
+	run.Env = env
+	if err := run.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- run.Wait() }()
+	pid := 0
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		b, _ := os.ReadFile(filepath.Join(dir, "profile.pid"))
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+		if b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); strings.HasPrefix(string(b), "sleep\x00") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the script did not start its daemon")
+		}
+	}
+	daemon, err := os.FindProcess(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = daemon.Kill() })
+	stop := exec.Command("sh", "-c", stopRunCmd(s))
+	stop.Env = env
+	if out, err := stop.CombinedOutput(); err != nil {
+		t.Fatalf("stop: %v, %s", err, out)
+	}
+	select {
+	case <-ended:
+	case <-time.After(15 * time.Second):
+		t.Fatal("stop left the daemon running")
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "exit-code")); err != nil || string(b) != "143\n" {
+		t.Errorf("exit-code = %q, %v; want the daemon ended by SIGTERM", b, err)
 	}
 }
 

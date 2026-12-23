@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -102,9 +103,15 @@ func (a *App) reconnecting(err error) {
 	a.writeErrLocked(fmt.Sprintf("\r\n==> %s; reconnecting\r\n", textbound.SingleLine(textbound.RedactHome(err.Error()))))
 }
 
-// streamCmd runs cmd until it ends or ctx is cancelled (Ctrl-C). On cancellation Close terminates
-// the session, then the goroutine is joined: it must not write to a.Out/a.Err after returning.
+// streamCmd runs cmd without input: this process's stdin may be a list the caller still reads, or a
+// terminal, which stops a background job that reads it.
 func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) error {
+	return a.streamInput(ctx, s, cmd, nil)
+}
+
+// streamInput runs cmd until it ends or ctx is cancelled (Ctrl-C). On cancellation Close terminates
+// the session, then the goroutine is joined: it must not write to a.Out/a.Err after returning.
+func (a *App) streamInput(ctx context.Context, s *session.Session, cmd string, stdin io.Reader) error {
 	v, err := vm.Dial(ctx, connOf(s))
 	if err != nil {
 		return err
@@ -119,7 +126,7 @@ func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) err
 	errW := textbound.NewOnceWriter(a.errWriter())
 	// Cancelling the caller's ctx closes the SSH connection (RunCtx's AfterFunc),
 	// so the stream ends promptly; the cancel branch joins it.
-	go func() { done <- v.RunCtx(ctx, cmd, os.Stdin, outW, errW) }()
+	go func() { done <- v.RunCtx(ctx, cmd, stdin, outW, errW) }()
 	select {
 	case err = <-done:
 	case <-ctx.Done():
@@ -269,7 +276,7 @@ func (a *App) ssh(ctx context.Context, args []string, requireCommand bool) error
 		err = v.Interactive(ctx, cmd)
 		return exitCodeForRemote(err)
 	}
-	err = a.streamCmd(ctx, s, cmd)
+	err = a.streamInput(ctx, s, cmd, os.Stdin)
 	return exitCodeForRemote(err)
 }
 
@@ -506,7 +513,7 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 			if err != nil {
 				return fmt.Errorf("bad exit status from the machine")
 			}
-			fmt.Fprintf(a.Err, "==> profile in session %s exited with %d\n", s.ID, code)
+			a.writeErrLocked(fmt.Sprintf("==> profile in session %s exited with %d\n", s.ID, code)) // port forwards also write
 			if code < 0 || code > 255 {
 				// A shell exit status is 0..255. Anything else is corrupt, and os.Exit
 				// could truncate it to success (256 -> 0).
@@ -1543,6 +1550,9 @@ func ensureLogDir(logDir string) error {
 // session from the machine, releases it, deletes the deploy key and forgets the
 // session. State goes last, so a failed step can be retried.
 func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Client, force bool, keys *keySweep) error {
+	if err := ctx.Err(); err != nil { // Ctrl-C also ends the removals after the interrupted one
+		return err
+	}
 	op, s, err := a.beginCleanup(s, gh)
 	if err != nil || s == nil {
 		return err
@@ -1581,6 +1591,8 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 			v, err := vm.Probe(pctx, connOf(s))
 			cancel()
 			switch {
+			case err != nil && ctx.Err() != nil: // interrupted: the machine may be reachable
+				return ctx.Err()
 			case err != nil && !force:
 				return fmt.Errorf("machine unreachable, so its files cannot be inspected (use --force to remove the session anyway): %w", err)
 			case err != nil && force:

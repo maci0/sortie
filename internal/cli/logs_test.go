@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +19,7 @@ import (
 // must propagate context.Canceled (Main maps it to exit 130), never nil
 // (exit 0). streamCmd runs the remote command on the caller's ctx, so a
 // long-running remote command and a cancellable ctx reach the cancel
-// branch hermetically (the fake server's exec does not use os.Stdin).
+// branch hermetically.
 
 // streamCmdFixture starts an in-process SSH server and returns an app writing to out, plus a
 // session on that server.
@@ -52,7 +54,7 @@ func TestStreamCmdRunsToCompletion(t *testing.T) {
 }
 
 // Cancelling the ctx mid-stream returns promptly with context.Canceled, neither
-// blocked on os.Stdin or the remote command nor swallowed to nil (logs
+// blocked on the remote command nor swallowed to nil (logs
 // delegates to streamCmd, so this is its propagation path). The remote command
 // sleeps far past the cancel, so only the ctx-close teardown ends it; `exec`
 // makes the server process the sleep itself, so the test server's
@@ -97,5 +99,49 @@ func TestLogSnapshot(t *testing.T) {
 		if err := app.dispatch(ctx, []string{"logs", "--tail", bad, s.ID}); !errors.As(err, &usage) {
 			t.Errorf("tail %q: %v", bad, err)
 		}
+	}
+}
+
+// In `while read id; do sortie logs --follow=false $id; done < list`, logs shares the list as its stdin
+// and must not read it. exec forwards it.
+func TestOnlyExecReadsStdin(t *testing.T) {
+	app, s, out := streamCmdFixture(t)
+	s.Profile = "bench"
+	if err := app.Store.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	dir := qSessionDir(s)
+	if err := app.streamCmd(t.Context(), s, "mkdir -p "+dir+"/artifacts && echo log > "+dir+"/run.log"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ args, left, out string }{
+		{"logs --follow=false " + s.ID, "next\n", "log\n"},
+		{"top " + s.ID, "next\n", ""},
+		{"artifacts ls " + s.ID, "next\n", ""},
+		{"exec " + s.ID + " cat", "", "next\n"},
+	} {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.WriteString("next\n"); err != nil {
+			t.Fatal(err)
+		}
+		w.Close()
+		out.Reset()
+		stdin := os.Stdin
+		os.Stdin = r
+		err = app.dispatch(t.Context(), strings.Fields(tc.args))
+		os.Stdin = stdin
+		if err != nil && !errors.Is(err, exitCode(0)) {
+			t.Errorf("%s: %v", tc.args, err)
+		}
+		if tc.out != "" && out.String() != tc.out {
+			t.Errorf("%s printed %q, want %q", tc.args, out, tc.out)
+		}
+		if left, err := io.ReadAll(r); err != nil || string(left) != tc.left {
+			t.Errorf("%s left %q of its stdin (%v), want %q", tc.args, left, err, tc.left)
+		}
+		r.Close()
 	}
 }
