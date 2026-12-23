@@ -2,8 +2,10 @@ package cli
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
+	"text/template"
 )
 
 func TestInspectFormat(t *testing.T) {
@@ -24,6 +26,33 @@ func TestInspectFormat(t *testing.T) {
 	var usage usageError
 	if err := a.dispatch(t.Context(), []string{"inspect", "--format=prefix {{.Nonexistent}}", s.ID}); !errors.As(err, &usage) || out.Len() != 0 {
 		t.Fatalf("failed template wrote %q, returned %v", out, err)
+	}
+}
+
+// A template sees an absent field as empty. A nil pointer printed as <nil> and eq refused every pointer.
+func TestInspectFormatAbsentFields(t *testing.T) {
+	a, s, out := streamCmdFixture(t)
+	s.Profile = "shell"
+	s.Repo, s.Branch = "", ""
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ format, want string }{
+		{"[{{.Name}}][{{.Repo}}][{{.Branch}}][{{.MachineError}}]", "[][][][]\n"},
+		{`{{if eq .Name "worker"}}yes{{else}}no{{end}}{{if .Repo}} repo{{end}}`, "no\n"},
+		{"{{.Name}}", ""},
+	} {
+		out.Reset()
+		if err := a.dispatch(t.Context(), []string{"inspect", "--format", tt.format, s.ID}); err != nil || out.String() != tt.want {
+			t.Errorf("%s wrote %q, %v; want %q", tt.format, out, err, tt.want)
+		}
+	}
+	// The inventory of a machine that did not answer.
+	out.Reset()
+	const cpus = "[{{.Inventory.LogicalCPUs}}]{{with .Inventory.LogicalCPUs}}{{.}}{{else}}unknown{{end}}"
+	data := templateData(reflect.ValueOf(statusOutput{Inventory: &inventory{}}))
+	if err := template.Must(template.New("").Parse(cpus)).Execute(out, data); err != nil || out.String() != "[]unknown" {
+		t.Errorf("%s wrote %q, %v", cpus, out, err)
 	}
 }
 

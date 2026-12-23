@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"flag"
+	"reflect"
 	"text/template"
 
 	"github.com/maci0/sortie/internal/session"
@@ -44,7 +45,7 @@ func (a *App) inspect(ctx context.Context, args []string) error {
 			return usageErrf("--format takes a Go template")
 		}
 		var err error
-		tmpl, err = template.New("inspect").Parse(*format)
+		tmpl, err = template.New("inspect").Option("missingkey=error").Parse(*format)
 		if err != nil {
 			return usageErrf("inspect --format: %v", err)
 		}
@@ -58,7 +59,7 @@ func (a *App) inspect(ctx context.Context, args []string) error {
 			return err
 		}
 		var rendered bytes.Buffer
-		if err := tmpl.Execute(&rendered, result); err != nil {
+		if err := tmpl.Execute(&rendered, templateData(reflect.ValueOf(result))); err != nil {
 			return usageErrf("inspect --format: %v", err)
 		}
 		if rendered.Len() > 0 && rendered.Bytes()[rendered.Len()-1] != '\n' {
