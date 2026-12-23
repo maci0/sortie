@@ -125,6 +125,13 @@ func acquireGrokEnvLock(ctx context.Context, repo string) (*trustLock, error) {
 // one in this launch's terminal, also with an error if that terminal was already there. Terminals of other launches stay, bootCommand or not: they open SSH only
 // when announced.
 func prepareGrokEnv(ctx context.Context, repo string, install bool, now time.Time, bootCommand bootCommandFunc) (seed string, err error) {
+	if !install && bootCommand == nil {
+		// Parallel replicas all come here, and rarely with anything to change. Queued on the lock, one slow
+		// read each, the last would time out.
+		if legacy, err := hasLegacyBoot(ctx, repo); err != nil || !legacy {
+			return "", err // expired terminals stay closed and can wait
+		}
+	}
 	lock, err := acquireGrokEnvLock(ctx, repo)
 	if err != nil {
 		return "", fmt.Errorf("lock the Grok environment of %s: %w", repo, err)
@@ -161,7 +168,7 @@ func prepareGrokEnv(ctx context.Context, repo string, install bool, now time.Tim
 			return "", err
 		}
 	} else if _, legacy := bootTerminals(current)[bootTerminal]; !install && !legacy {
-		return "", nil // expired terminals stay closed and can wait
+		return "", nil // another launch removed it
 	}
 	next, err := launchEnvironment(current, install, name, boot, expired)
 	if err != nil {
@@ -171,6 +178,15 @@ func prepareGrokEnv(ctx context.Context, repo string, install bool, now time.Tim
 		return found, err
 	}
 	return seed, nil
+}
+
+// hasLegacyBoot reports whether repo's environment holds the boot terminal of an older version.
+func hasLegacyBoot(ctx context.Context, repo string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, staleAfter/2) // as under the lock
+	defer cancel()
+	current, err := grokEnvJSON(ctx, repo)
+	_, legacy := bootTerminals(current)[bootTerminal]
+	return legacy, err
 }
 
 // PruneBootTerminals returns the names of the boot terminals in repo's Grok environment ("OWNER/NAME") and,
@@ -403,8 +419,9 @@ func jsonValuesEqual(a, b any) bool {
 	}
 }
 
-// downloadCache is where the Build keeps the tailcat and Tailscale tarballs; the bootstrap copies
-// them from there and still checks their SHA-256, so a stale or tampered file is refetched.
+// downloadCache is where the Build keeps the tailcat and Tailscale tarballs. The bootstrap copies them
+// from there and checks their SHA-256 again. A bad copy fails it without a new download, so prefetchCmd
+// caches only a file that matches.
 const downloadCache = `"$HOME/.cache/sortie"`
 
 func tailcatURL() string {
@@ -422,8 +439,10 @@ func fetchCmd(url, dst string) string {
 
 // prefetchCmd fills downloadCache during a Build. A failure only costs the boot a download.
 func prefetchCmd() string {
-	dl := func(url string) string {
-		return `curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o ` + downloadCache + `/` + path.Base(url) + ` ` + url
+	dl := func(url, sum string) string {
+		file := path.Base(url)
+		return `curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o ` + file + `.part ` + url +
+			` && echo "` + sum + `  ` + file + `.part" | sha256sum -c - && mv -f ` + file + `.part ` + file
 	}
-	return `{ mkdir -p ` + downloadCache + ` && ` + dl(tailcatURL()) + ` && ` + dl(tailscaleURL()) + `; } || true`
+	return `( mkdir -p ` + downloadCache + ` && cd ` + downloadCache + ` && ` + dl(tailcatURL(), tailcatSHA256) + ` && ` + dl(tailscaleURL(), tailscaleSHA256) + ` ) || true`
 }

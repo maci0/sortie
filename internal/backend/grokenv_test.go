@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -285,5 +286,45 @@ func TestGrokRetriesBootstrapWithoutReplayingUserMessage(t *testing.T) {
 	steps, err := os.ReadFile(log)
 	if err != nil || strings.Count(string(steps), "/AddAsyncFollowupBackgroundComposer") != 1 {
 		t.Fatalf("expected one follow-up, got %q (%v)", steps, err)
+	}
+}
+
+// A download that breaks off during the Build must not reach the cache: the bootstrap would copy
+// it, fail its checksum and never start SSH on any VM of that snapshot.
+func TestPrefetchCachesOnlyWholeTarballs(t *testing.T) {
+	for _, tc := range []struct {
+		name, curl, sum string
+		cached          bool
+	}{
+		{"complete", "exit 0", "exit 0", true},
+		{"broken off", "exit 18", "exit 0", false},
+		{"wrong content", "exit 0", "exit 1", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			bin := filepath.Join(home, "bin")
+			if err := os.Mkdir(bin, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for name, body := range map[string]string{
+				"curl":      "while [ \"$1\" != -o ]; do shift; done\necho data > \"$2\"\n" + tc.curl,
+				"sha256sum": "read -r sum file && [ ${#sum} -eq 64 ] && [ -s \"$file\" ] || exit 1\n" + tc.sum,
+			} {
+				if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.CommandContext(t.Context(), "sh", "-c", prefetchCmd())
+			cmd.Env = []string{"HOME=" + home, "PATH=" + bin + ":/usr/bin:/bin"}
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("a failed download fails the install command: %v %s", err, out)
+			}
+			for _, url := range []string{tailcatURL(), tailscaleURL()} {
+				_, err := os.Stat(filepath.Join(home, ".cache", "sortie", filepath.Base(url)))
+				if cached := err == nil; cached != tc.cached {
+					t.Errorf("%s cached = %v, want %v", filepath.Base(url), cached, tc.cached)
+				}
+			}
+		})
 	}
 }

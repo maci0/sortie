@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 
@@ -24,6 +25,9 @@ func (g grok) launch(ctx context.Context, s *session.Session, prompt string) err
 func (grok) launchAs(ctx context.Context, s *session.Session, prompt, id string) error {
 	if s.Agent != "" {
 		return nil
+	}
+	if err := ctx.Err(); err != nil { // Ctrl-C during the preparation: nothing was sent
+		return &ProvisionNotStarted{Err: fmt.Errorf("start Grok agent: %w", err)}
 	}
 	payload := grokStartPayload(s.Repo, s.Branch, prompt, id, grokRequestID(), grokRequestID())
 	err := rpcPayload(ctx, grokStartMethod, "application/proto", payload, func(r io.Reader) error {
@@ -51,6 +55,9 @@ func (grok) launchAs(ctx context.Context, s *session.Session, prompt, id string)
 	if status, ok := errors.AsType[*rpcStatusError](err); ok && (status.Code == http.StatusUnauthorized || status.Code == http.StatusForbidden) {
 		return &ProvisionNotStarted{Err: fmt.Errorf("start Grok agent: %w", err)}
 	}
+	if op, ok := errors.AsType[*net.OpError](err); ok && (op.Op == "dial" || op.Op == "proxyconnect") {
+		return &ProvisionNotStarted{Err: fmt.Errorf("start Grok agent: %w", err)} // no connection, so nothing was sent
+	}
 	// Ctrl-C can land after Grok accepted the request, so the lookup ignores it.
 	if live := context.WithoutCancel(ctx); ambiguousGrokMutation(live, err) {
 		// Never repeat the create. Keep a confirmed agent for rollback.
@@ -58,9 +65,10 @@ func (grok) launchAs(ctx context.Context, s *session.Session, prompt, id string)
 		defer cancel()
 		candidate := *s
 		candidate.Agent = id
-		if st, lookupErr := (grok{}).StatusErr(probe, &candidate); lookupErr == nil {
+		// Any answer proves the agent exists, one with an unrecognized status too.
+		if c, lookupErr := readGrokComposer(probe, &candidate); lookupErr == nil {
 			s.Agent = id
-			if st == Running && ctx.Err() == nil {
+			if st, _, _ := grokStatusOf(id, c.Status, c.IsArchived); st == Running && ctx.Err() == nil {
 				return nil
 			}
 		} else {

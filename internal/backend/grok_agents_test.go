@@ -93,6 +93,35 @@ func TestGrokSortieAgentsRefusesPartialList(t *testing.T) {
 	}
 }
 
+// An agent that another sortie rm deletes between the list and its prompt read holds no VM. It must
+// not hide the others.
+func TestGrokSortieAgentsSkipsDeletedAgent(t *testing.T) {
+	for _, tc := range []struct {
+		reply     string
+		wantError bool
+	}{{"Background composer not found.", false}, {"404 Not Found", true}} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/ListBackgroundComposers"):
+				fmt.Fprint(w, `{"composers":[
+					{"bcId":"bc-gone","name":"gauntlet o/r@main (20261209-153948)","status":"BACKGROUND_COMPOSER_STATUS_RUNNING"},
+					{"bcId":"bc-left","name":"gauntlet o/r@main (20261209-153000)","status":"BACKGROUND_COMPOSER_STATUS_RUNNING"}]}`)
+			case strings.Contains(string(b), "bc-gone"):
+				http.Error(w, tc.reply, http.StatusNotFound)
+			default:
+				fmt.Fprint(w, `{"conversation":[{"type":"MESSAGE_TYPE_HUMAN","text":"`+promptMark+`"}]}`)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		stubRPC(t, srv)
+		got, err := GrokSortieAgents(t.Context())
+		if (err != nil) != tc.wantError || !tc.wantError && (len(got) != 1 || got[0].ID != "bc-left") {
+			t.Errorf("%s: agents %+v, %v", tc.reply, got, err)
+		}
+	}
+}
+
 func TestDeleteGrokAgentArchivesOnlyLive(t *testing.T) {
 	for _, tc := range []struct {
 		status string
