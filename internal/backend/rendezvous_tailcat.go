@@ -101,11 +101,21 @@ func startListener(ctx context.Context, s *tailcat.Server) (reportListener, erro
 	c := tailcat.NewClient(s.TailcatAddr())
 	c.Logf = quietLog
 	defer c.Close()
-	if _, err := c.Ping(ctx); err != nil {
+	if err := pingRelay(ctx, c.Ping); err != nil {
 		_ = s.Close()
 		return nil, fmt.Errorf("no answer over the Tailscale relay: %w", err)
 	}
 	return tailcatListener{ln, s}, nil
+}
+
+// pingRelay repeats ping until ctx ends. One ping gives up after 10 seconds, too soon for a distant relay
+// where UDP is blocked: the server measures it over HTTPS before it joins.
+func pingRelay(ctx context.Context, ping func(context.Context) (tailcat.PingResult, error)) error {
+	for {
+		if _, err := ping(ctx); err == nil || ctx.Err() != nil || !errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+	}
 }
 
 func (*TailcatRendezvous) describe() string {
