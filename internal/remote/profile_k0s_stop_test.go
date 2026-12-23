@@ -106,7 +106,7 @@ fi`,
 			}
 			select {
 			case err = <-done:
-			case <-time.After(10 * time.Second):
+			case <-time.After(waitLimit):
 				t.Fatalf("profile did not exit; stderr: %s", stderr.String())
 			}
 			code := 0
@@ -147,10 +147,10 @@ fi`,
 	}
 }
 
-// waitFor polls path until it contains want, failing the test after 10s.
+// waitFor polls path until it contains want, failing the test after waitLimit.
 func waitFor(t *testing.T, path, want string) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for time.Now().Before(deadline) {
 		if b, err := os.ReadFile(path); err == nil && strings.Contains(string(b), want) {
 			return

@@ -40,7 +40,7 @@ func TestGrokHeadscaleForwardAddress(t *testing.T) {
 			writeStub(t, filepath.Join(dir, "tailcat"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$CALLS\"\nkill \"$PPID\"\n")
 			writeStub(t, filepath.Join(dir, "curl"), "#!/bin/sh\nexit 0\n")
 			writeStub(t, filepath.Join(dir, "sleep"), "#!/bin/sh\nexec /bin/sleep 0.1\n")
-			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, bash, script, filepath.Join(dir, "tailcat"), address)
 			cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "CALLS=" + calls}

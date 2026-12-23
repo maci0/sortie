@@ -56,7 +56,7 @@ func TestInterruptRecordsStatusAndReleases(t *testing.T) {
 func TestInterruptedInstallDoesNotStartGauntlet(t *testing.T) {
 	machineOnly(t)
 	for name, install := range map[string]string{
-		"install dies":   ": > \"$HOME/up\"\nsleep 30\n",
+		"install dies":   ": > \"$HOME/up\"\nsleep 300\n",
 		"install fails":  "trap 'exit 1' INT\n: > \"$HOME/up\"\nwhile :; do sleep 0.05; done\n",
 		"install passes": "trap 'exit 0' INT\n: > \"$HOME/up\"\nwhile :; do sleep 0.05; done\n",
 	} {
@@ -138,7 +138,7 @@ func interruptScript(t *testing.T, home string, argv ...string) string {
 		if err != nil {
 			t.Errorf("%s: %v", argv[0], err)
 		}
-	case <-time.After(20 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatalf("%s did not end after the interrupt", argv[0])
 	}
 	return out.String()
@@ -155,10 +155,10 @@ func assertInterrupted(t *testing.T, home, d, out string) {
 	}
 }
 
-// waitForFile polls for path, failing the test after 10s.
+// waitForFile polls for path, failing the test after waitLimit.
 func waitForFile(t *testing.T, path string) {
 	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(waitLimit); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if _, err := os.Stat(path); err == nil {
 			return
 		}

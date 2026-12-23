@@ -7,7 +7,12 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
+
+// waitLimit bounds a wait for something that takes milliseconds on an idle host. A run on a busy one has
+// needed more than 10 s, and a passing test never waits it out.
+const waitLimit = time.Minute
 
 // machineOnly skips a test that runs a machine script on this host: machines run Linux (bash 4.4+,
 // GNU tools), and stock macOS has bash 3.2 and BSD tools, so a failure there says nothing about a
