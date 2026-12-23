@@ -28,7 +28,7 @@ sortie supervisor start
 
 `enable` configures the current account and Sortie state directory. On Linux, it enables the `sortie-supervisor.service` systemd user unit. The user manager starts at login. To start it at boot without a login, separately enable lingering with `loginctl enable-linger "$USER"`, subject to local policy. On macOS, the LaunchAgent runs at the next login. `sortie supervisor status` lists running and pending monitors. After reboot or a failed stop or removal, inspect the session and run `sortie supervisor start` to retry pending plans immediately.
 
-The startup entry references the current executable by absolute path. Keep Sortie at that path, or disable and enable startup again when moving it or changing the state directory. Ensure the startup account can reach the worker and use its SSH key. An SSH agent from an interactive login may be unavailable. Failed cleanup leaves a pending plan for inspection and manual retry.
+The startup entry references the current executable by absolute path. Keep Sortie at that path, or disable and enable startup again when moving it or changing the state directory. The entry also records the current `PATH`, where a restored monitor finds `gh` and provider executables. Run `enable` again when it changes. A restored monitor sees no other variable that only your shell exports, such as `SORTIE_SSH_KEY`, `GH_TOKEN` or a provider setting. Ensure the startup account can reach the worker and use its SSH key. An SSH agent from an interactive login may be unavailable. Failed cleanup leaves a pending plan for inspection and manual retry.
 
 `sortie supervisor disable` removes startup registration. Running monitors and saved plans remain available.
 

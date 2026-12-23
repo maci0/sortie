@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -59,16 +60,19 @@ func (a *App) monitorStartup(ctx context.Context, enable bool) error {
 		if err != nil {
 			return err
 		}
-		stateHome := filepath.Dir(a.Store.Dir)
+		stateHome, search := filepath.Dir(a.Store.Dir), os.Getenv("PATH")
 		if !filepath.IsAbs(exe) || !filepath.IsAbs(stateHome) || filepath.Base(a.Store.Dir) != "sortie" || textbound.HasControl(exe+stateHome) {
 			return errors.New("supervisor startup needs an absolute, printable executable and Sortie state path")
 		}
-		content := startupConfig(runtime.GOOS, exe, stateHome)
-		if exists && !bytes.Equal(current, []byte(content)) {
+		if textbound.HasControl(search) {
+			return errors.New("supervisor startup needs a PATH without control characters")
+		}
+		content := startupConfig(runtime.GOOS, exe, stateHome, search)
+		if exists && startupPath.ReplaceAllString(string(current), "") != startupPath.ReplaceAllString(content, "") {
 			return errors.New("startup already points at a different installation or state directory; disable it before enabling again")
 		}
-		if !exists {
-			if err := createStartupFile(path, content); err != nil {
+		if string(current) != content {
+			if err := writeStartupFile(path, content, exists); err != nil {
 				return err
 			}
 		}
@@ -106,7 +110,12 @@ func startupHeader(goos string) string {
 	return "# " + startupMarker + "\n"
 }
 
-func startupConfig(goos, exe, stateHome string) string {
+// startupPath matches the PATH in a startup file. It can change between two enables, and older versions wrote none.
+var startupPath = regexp.MustCompile(`(?m)^Environment="PATH=.*\n|<key>PATH</key><string>[^<]*</string>`)
+
+// startupConfig records search as the PATH: that of a service manager is short, and a restored monitor needs
+// gh or the provider executable to remove a session.
+func startupConfig(goos, exe, stateHome, search string) string {
 	if goos == "darwin" {
 		var b strings.Builder
 		b.WriteString(startupHeader(goos))
@@ -117,6 +126,8 @@ func startupConfig(goos, exe, stateHome string) string {
 		b.WriteString(`</string><string>supervisor</string><string>start</string></array>
 <key>EnvironmentVariables</key><dict><key>XDG_STATE_HOME</key><string>`)
 		_ = xml.EscapeText(&b, []byte(stateHome))
+		b.WriteString(`</string><key>PATH</key><string>`)
+		_ = xml.EscapeText(&b, []byte(search))
 		b.WriteString(`</string></dict>
 <key>RunAtLoad</key><true/>
 <key>AbandonProcessGroup</key><true/>
@@ -134,6 +145,7 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=:/bin/sh -c "exec \"$1\" supervisor start" sortie-supervisor "` + quote.Replace(exe) + `"
 Environment="XDG_STATE_HOME=` + quote.Replace(stateHome) + `"
+Environment="PATH=` + quote.Replace(search) + `"
 
 [Install]
 WantedBy=default.target
@@ -146,10 +158,10 @@ func readStartupFile(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	return io.ReadAll(io.LimitReader(f, 16<<10))
+	return io.ReadAll(io.LimitReader(f, 1<<20))
 }
 
-func createStartupFile(path, body string) error {
+func writeStartupFile(path, body string, replace bool) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -163,7 +175,11 @@ func createStartupFile(path, body string) error {
 	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	if err := os.Link(f.Name(), path); err != nil {
+	publish := os.Link // fails if another enable has created path
+	if replace {
+		publish = os.Rename
+	}
+	if err := publish(f.Name(), path); err != nil {
 		return err
 	}
 	return textbound.SyncDir(dir)

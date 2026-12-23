@@ -225,8 +225,30 @@ func TestSupervisorLinuxStartupOptIn(t *testing.T) {
 	if err := a.monitorStartup(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := os.ReadFile(path); err != nil || !strings.HasPrefix(string(b), startupHeader("linux")) {
-		t.Fatalf("startup unit: %q, %v", b, err)
+	unit, err := os.ReadFile(path)
+	if err != nil || !strings.HasPrefix(string(unit), startupHeader("linux")) {
+		t.Fatalf("startup unit: %q, %v", unit, err)
+	}
+	// The service manager's own PATH lacks directories such as ~/.local/bin, so the unit names the caller's.
+	if want := "\nEnvironment=\"PATH=" + os.Getenv("PATH") + "\"\n"; !strings.Contains(string(unit), want) {
+		t.Fatalf("startup unit lacks %q: %s", want, unit)
+	}
+	// Enabling again records a changed PATH, also in a unit of an older version, which had none.
+	if err := os.WriteFile(path, startupPath.ReplaceAll(unit, nil), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"", "/new/bin:"} {
+		t.Setenv("PATH", dir+os.Getenv("PATH"))
+		if err := a.monitorStartup(t.Context(), true); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(path); err != nil || !strings.Contains(string(b), "\nEnvironment=\"PATH="+os.Getenv("PATH")+"\"\n") {
+			t.Fatalf("unit with an old PATH: %s, %v", b, err)
+		}
+	}
+	other := &App{Store: session.Store{Dir: filepath.Join(home, "other", "sortie")}}
+	if err := other.monitorStartup(t.Context(), true); err == nil {
+		t.Fatal("changed the state directory of an enabled unit")
 	}
 	if err := a.monitorStartup(t.Context(), false); err != nil {
 		t.Fatal(err)
@@ -234,7 +256,7 @@ func TestSupervisorLinuxStartupOptIn(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("startup unit should be removed: %v", err)
 	}
-	want := "--user enable " + startupUnit + "\n--user disable " + startupUnit + "\n"
+	want := strings.Repeat("--user enable "+startupUnit+"\n", 3) + "--user disable " + startupUnit + "\n"
 	if b, err := os.ReadFile(log); err != nil || string(b) != want {
 		t.Fatalf("systemctl calls: %q, %v", b, err)
 	}
