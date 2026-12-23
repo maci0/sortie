@@ -216,10 +216,17 @@ type service struct {
 	Backend, Host, Provider, Profile, Image string
 	Args, Upload, Download                  []string
 	Labels                                  map[string]string
-	Replicas                                int
+	Replicas                                *int
 	Timeout                                 manifestDuration
 	EnvFile                                 string `yaml:"env_file"`
 	Reconcile                               bool
+}
+
+func (s service) replicas() int {
+	if s.Replicas != nil {
+		return *s.Replicas
+	}
+	return 1
 }
 
 func manifest(file string) ([]job, error) {
@@ -241,7 +248,7 @@ func (cfg composeSpec) jobs(state fleetState) ([]job, error) {
 			return nil, usageErrf("invalid service name (%s)", nameRules)
 		case s.Timeout < 0:
 			return nil, usageErrf("%s: timeout expects a nonnegative duration", name)
-		case s.Replicas < 0 || s.Replicas > 256:
+		case s.replicas() < 0 || s.replicas() > 256:
 			return nil, usageErrf("%s: replicas expects 0-256", name)
 		case len(jobs)+count > 256:
 			return nil, usageErrf("the services have more than 256 replicas in total")
@@ -294,7 +301,7 @@ func (cfg composeSpec) jobs(state fleetState) ([]job, error) {
 		}
 		for i := 1; i <= count; i++ {
 			j := job{run: f, reconcile: s.Reconcile, service: name, index: i}
-			if s.Replicas > 1 || i > 1 {
+			if s.replicas() > 1 || i > 1 {
 				j.run.name = fmt.Sprintf("%s-%d", name, i)
 			}
 			if seen[j.run.name] || !session.ValidName(j.run.name) {
@@ -308,7 +315,7 @@ func (cfg composeSpec) jobs(state fleetState) ([]job, error) {
 				if err != nil {
 					return nil, err
 				}
-				if s.Replicas > 1 {
+				if s.replicas() > 1 {
 					t.local = filepath.Join(t.local, j.run.name)
 				} else if i > 1 {
 					t.local += "." + j.run.name

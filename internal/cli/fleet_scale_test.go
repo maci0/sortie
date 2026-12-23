@@ -62,3 +62,16 @@ func TestScaleRemovesSlotsAboveLoweredMaximum(t *testing.T) {
 		t.Errorf("scale touches desired replicas:\n%s", out)
 	}
 }
+
+func TestManifestZeroReplicasStartsNothing(t *testing.T) {
+	body := "services:\n  worker:\n    backend: ssh\n    host: localhost\n    profile: bench\n"
+	for replicas, want := range map[string]int{"": 1, "    replicas: 0\n": 0, "    replicas: 1\n": 1, "    replicas: 3\n": 3} {
+		a, out, file := slotFixture(t, body+replicas)
+		if err := a.dispatch(t.Context(), []string{"compose", "--file", file, "config"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Count(out.String(), "would run"); got != want {
+			t.Errorf("%q plans %d launches, want %d", replicas, got, want)
+		}
+	}
+}

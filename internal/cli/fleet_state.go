@@ -78,7 +78,7 @@ func readCompose(file string) (composeSpec, error) {
 		p := cfg.Pools[name]
 		s, ok := cfg.Services[name]
 		if !ok || p.Min < 0 || p.max() < p.Min || p.max() > 256 || p.replacements() < 0 || p.replacements() > 256 || p.IdleAfter < 0 ||
-			(p.IdleAfter > 0 && (p.Min != 0 || !s.Reconcile)) || (s.Replicas != 0 && (s.Replicas < p.Min || s.Replicas > p.max())) {
+			(p.IdleAfter > 0 && (p.Min != 0 || !s.Reconcile)) || (s.Replicas != nil && (*s.Replicas < p.Min || *s.Replicas > p.max())) {
 			return cfg, usageErrf("%s: invalid pool limits, replicas or idle policy", name)
 		}
 	}
@@ -126,7 +126,7 @@ func (cfg composeSpec) count(state fleetState, name string) int {
 	if n, ok := state.Desired[name]; ok {
 		return min(p.max(), max(p.Min, n))
 	}
-	return min(p.max(), max(1, p.Min, cfg.Services[name].Replicas))
+	return min(p.max(), max(p.Min, cfg.Services[name].replicas()))
 }
 
 func (cfg composeSpec) active(state fleetState, j job) bool {

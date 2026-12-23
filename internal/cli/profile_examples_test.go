@@ -56,7 +56,7 @@ func TestProfileExamples(t *testing.T) {
 			s, ok := cfg.Services[name]
 			if !ok || len(cfg.Services) != 1 || s.Backend != "ssh" ||
 				s.Host != "worker.example.invalid" || s.Profile != name ||
-				s.Replicas > 1 || s.Reconcile || len(s.Setup) != 0 {
+				s.replicas() > 1 || s.Reconcile || len(s.Setup) != 0 {
 				t.Fatalf("expected one explicit SSH workload for %s: %+v", name, cfg.Services)
 			}
 			out.Reset()

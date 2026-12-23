@@ -37,7 +37,7 @@ sortie compose --follow events
 
 Scale records the exact desired replica count in the local project state. Scale-up starts missing slots; scale-down selects the highest-numbered slots for ordinary removal, which checks for unpushed work and declared downloads. A partial scale-down retains the original session IDs so the same command can retry. Older generations remain available. `compose up` starts missing desired slots. To wake an idle pool, explicitly scale it above zero. Restart reruns the current script sessions in place, or all active script sessions when the service is omitted.
 
-A service without a pool can scale from 0 to 256. The manifest defaults to one replica unless `replicas` or a pool bound selects a different count. Keep the manifest path, service names and original `replicas` naming convention stable while those sessions exist. Compose accepts `--file PATH` before or after the action. The project is keyed by the absolute manifest path.
+A service without a pool can scale from 0 to 256. The manifest defaults to one replica unless `replicas` or a pool bound selects a different count; `replicas: 0` starts none until you scale up. Keep the manifest path, service names and original `replicas` naming convention stable while those sessions exist. Compose accepts `--file PATH` before or after the action. The project is keyed by the absolute manifest path.
 
 `compose events` prints a snapshot of the local event journal for the project, including events for sessions recorded before Compose scale-down or removal. `--follow` prints new records until interrupted. Use `-o json` before the command for one structured result per batch.
 

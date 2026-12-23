@@ -35,7 +35,7 @@ func TestReconcileTracksReplacementWithoutRemovingPredecessor(t *testing.T) {
 	a, old, out := streamCmdFixture(t)
 	j := job{run: runFlags{name: "worker", labels: []string{"compose=test", "compose-slot=worker"}, profile: "bench", backend: "ssh", host: "localhost"}, reconcile: true,
 		downloads: []transfer{{local: "results", remote: "artifacts"}}, service: "worker", index: 1}
-	cfg := composeSpec{Services: map[string]service{"worker": {Replicas: 1}}, project: "compose=test", Provisioning: provisionPolicy{MaxSessions: 10, MaxPerPass: 10, MaxParallel: 1}}
+	cfg := composeSpec{Services: map[string]service{"worker": {}}, project: "compose=test", Provisioning: provisionPolicy{MaxSessions: 10, MaxPerPass: 10, MaxParallel: 1}}
 	old.Name, old.Profile, old.Labels = j.run.name, j.run.profile, j.run.labels[:1]
 	if err := a.Store.SaveNew(old); err != nil {
 		t.Fatal(err)
