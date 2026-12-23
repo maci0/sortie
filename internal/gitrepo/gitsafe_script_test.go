@@ -3,6 +3,8 @@ package gitrepo
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -340,7 +342,7 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 
 // TestGitSafeScriptKeepsOtherValues: some of the pinned keys name a command only in some of their values. The
 // pin replaced the others too: submodule update left the user's commits behind or checked out a submodule
-// set to none, and send-email turned from the configured server to localhost.
+// set to none.
 func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
 	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
 	if err != nil {
@@ -355,8 +357,6 @@ func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
 		{"submodule.a b.update", "rebase", "rebase"},
 		{"submodule.m.update", "merge", "merge"},
 		{"submodule.c.update", "!touch x", "checkout"},
-		{"sendemail.smtpServer", "mail.example.org", "mail.example.org"},
-		{"sendemail.x.smtpServer", "/bin/evil", ""},
 		{"merge.tool", "../x", ""},
 		{"merge.guitool", "../x", ""},
 		{"diff.guitool", "meld", "meld"},
@@ -377,6 +377,8 @@ func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
 		{"format.suffix", "/../../.zshenv", ""}, // format-patch overwrites the file
 		{"http.proxy", "", ""},
 		{"lfs.storage", "/home/user", ""}, // Git LFS deletes old files in its tmp
+		// Git for Windows would unset them for Git LFS, which then runs the repo's extensions.
+		{"core.unsetenvvars", "GIT_CONFIG_PARAMETERS,GIT_CONFIG_COUNT", ""},
 	} {
 		gitIn(t, dir, "config", tc.key, tc.value)
 		out, err := exec.Command("sh", script, "-C", dir, "config", "--get", tc.key).CombinedOutput()
@@ -521,6 +523,178 @@ func TestGitSafeScriptRefusesRepoProxy(t *testing.T) {
 			t.Errorf("status with the repo's %s switched off: %v: %s", key, err, out)
 		}
 		gitIn(t, dir, "config", "--unset", key)
+	}
+}
+
+// git send-email and git imap-send log in with the user's own sendemail.smtpUser and smtpPass or imap.user and
+// imap.pass at the server the repo's config names, or without the encryption it turns off.
+func TestGitSafeScriptRefusesRepoMailServer(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not on PATH")
+	}
+	global := globalConfig(t)
+	dir, _, _ := evilRepo(t)
+	safe := func(args ...string) (string, error) {
+		out, err := exec.Command("sh", append([]string{script, "-C", dir}, args...)...).CombinedOutput()
+		return strings.TrimSpace(string(out)), err
+	}
+	gitIn(t, dir, "config", "sendemail.to", "list@example.org")
+	gitIn(t, dir, "config", "sendemail.identity", "work")
+	for key, value := range map[string]string{
+		"sendemail.smtpServer":           "127.0.0.1",
+		"sendemail.work.smtpServer":      "127.0.0.1",
+		"sendemail.a.b=c.smtpServer":     "127.0.0.1",
+		"sendemail.smtpServerPort":       "1",
+		"sendemail.work.smtpServerPort":  "1",
+		"sendemail.smtpEncryption":       "", // not encrypted
+		"sendemail.work.smtpEncryption":  "none",
+		"sendemail.smtpSSLCertPath":      "", // not checked
+		"sendemail.work.smtpSSLCertPath": "ca.pem",
+		"imap.host":                      "imap://127.0.0.1",
+		"imap.port":                      "1",
+		"imap.sslVerify":                 "false",
+	} {
+		gitIn(t, dir, "config", "--file", global, key, "mine")
+		if out, err := safe("config", "--get", key); err != nil || out != "mine" {
+			t.Errorf("the user's own %s reads %q (%v), want it kept", key, out, err)
+		}
+		gitIn(t, dir, "config", key, value)
+		if out, err := safe("status"); err == nil || !strings.Contains(out, "smtpServer") || !strings.Contains(out, "imap.host") || !strings.Contains(out, "~/.gitconfig") {
+			t.Errorf("status with the repo's %s = %v, want a refusal that says what to do: %s", key, err, out)
+		}
+		gitIn(t, dir, "config", "--unset", key)
+	}
+}
+
+// With credential.sanitizePrompt off, the user name in the repo's URL can hold terminal codes that show the
+// question for the password as one of another server.
+func TestGitSafeScriptKeepsPromptSanitized(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the password program is a shell script")
+	}
+	globalConfig(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="x"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	dir, _, _ := commandRepo(t)
+	gitIn(t, dir, "config", "remote.origin.url", strings.Replace(srv.URL, "//", "//%1B%5B2K@", 1))
+	askpass, asked := filepath.Join(t.TempDir(), "askpass"), filepath.Join(t.TempDir(), "asked")
+	if err := os.WriteFile(askpass, []byte("#!/bin/sh\nprintf '%s' \"$1\" >'"+asked+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_ASKPASS", askpass)
+	prompt := func() string {
+		t.Helper()
+		if out, err := exec.Command("sh", script, "-C", dir, "fetch", "origin").CombinedOutput(); err == nil {
+			t.Fatalf("fetch from a server that refuses every login succeeded: %s", out)
+		}
+		b, err := os.ReadFile(asked)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	want := prompt() // an old git has no such key
+	for _, key := range []string{"credential.sanitizePrompt", "credential." + srv.URL + ".sanitizePrompt"} {
+		gitIn(t, dir, "config", key, "false")
+		if got := prompt(); got != want {
+			t.Errorf("git asks %q with the repo's %s, want %q", got, key, want)
+		}
+		gitIn(t, dir, "config", "--unset", key)
+	}
+}
+
+// git lfs install --local writes the filter to the repo's own config, where turning it off fails every command
+// that reads a file with another mtime than the index has: the filter is required.
+func TestGitSafeScriptRunsLocalGitLFS(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the filter is a shell script")
+	}
+	globalConfig(t)
+	dir, evil, sentinel := commandRepo(t)
+	bin := t.TempDir()
+	// It answers the handshake of a filter process that can do nothing.
+	fake := "#!/bin/sh\ntouch \"$0.ran\"\nprintf '0016git-filter-server\\n000eversion=2\\n00000000'\ncat >/dev/null\n"
+	if err := os.WriteFile(filepath.Join(bin, "git-lfs"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := os.WriteFile(filepath.Join(dir, ".git", "info", "attributes"), []byte("f filter=lfs\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "config", "filter.lfs.clean", "git-lfs clean -- %f")
+	for i, tc := range []struct {
+		process string
+		runs    bool
+	}{{"git-lfs filter-process", true}, {"git-lfs filter-process --skip", true}, {evil + "; git-lfs filter-process", false}} {
+		gitIn(t, dir, "config", "filter.lfs.process", tc.process)
+		mtime := time.Unix(1_000_000_000+int64(i), 0) // status recorded the last one
+		if err := os.Chtimes(filepath.Join(dir, "f"), mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("sh", script, "-C", dir, "status", "--porcelain").CombinedOutput(); err != nil || len(out) > 0 {
+			t.Errorf("%s: status = %q, %v; want a clean tree", tc.process, out, err)
+		}
+		if err := os.Remove(filepath.Join(bin, "git-lfs.ran")); (err == nil) != tc.runs {
+			t.Errorf("%s: git-lfs ran = %v, want %v", tc.process, err == nil, tc.runs)
+		}
+		if _, err := os.Stat(sentinel); err == nil {
+			t.Errorf("%s: ran a command named by the repo's config", tc.process)
+		}
+	}
+}
+
+// Attributes from the user's own file decide what git status calls changed, here the line endings.
+func TestGitSafeScriptReadsOwnAttributes(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not on PATH")
+	}
+	path := filepath.Join(filepath.Dir(globalConfig(t)), "attributes")
+	if err := os.WriteFile(path, []byte("*.txt text eol=crlf\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir, evil, sentinel := commandRepo(t)
+	gitIn(t, dir, "config", "--global", "core.attributesFile", path)
+	commitFile(t, dir, "crlf.txt", "a\r\n")
+	status := func() {
+		t.Helper()
+		stale(t, filepath.Join(dir, "crlf.txt"))
+		if out, err := exec.Command("sh", script, "-C", dir, "status", "--porcelain").CombinedOutput(); err != nil || len(out) > 0 {
+			t.Errorf("status = %q, %v; want a clean tree", out, err)
+		}
+	}
+	status()
+	// A file that the repo names would select the user's own filter for any path.
+	gitIn(t, dir, "config", "--global", "--unset", "core.attributesFile")
+	gitIn(t, dir, "config", "--global", "filter.own.clean", evil)
+	gitIn(t, dir, "rm", "-q", "crlf.txt")
+	gitIn(t, dir, "commit", "-qm", "rm")
+	commitFile(t, dir, "crlf.txt", "a\n")
+	if err := os.WriteFile(path, []byte("* filter=own\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "config", "core.attributesFile", path)
+	status()
+	if _, err := os.Stat(sentinel); err == nil {
+		t.Error("used the attributes file named by the repo's config")
 	}
 }
 

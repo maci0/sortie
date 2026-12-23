@@ -2,16 +2,20 @@
 # sortie-git-safe: run your own interactive git with sortie's hardened -c prefix, so a crafted .git/config
 # in an untrusted checkout cannot execute code, replace or delete your other files, or redirect a login.
 # The prefix: core.fsmonitor off, pager cat, hooks /dev/null, sshCommand batch-mode ssh, credential helper
-# cleared, protocol.allow=user without ext:: or autocorrection to it, fetch.bundleURI and diff.external
-# cleared, attributes file /dev/null, git's own signature programs.
-# It adds a pin for each key the repo config sets for filter/textconv/merge drivers, Git LFS extensions,
-# transfers and storage, config hooks, aliases, core.gitProxy, askpass, saved cookies, editors, rebase
-# instruction formats, diff and merge tools, remote helpers and patch suffixes given as a path, signing
-# keys, trailers, archive formats, submodule update commands, help viewers, browsers, web servers, git svn
-# and mail commands. git before 2.31 ignores these pins, so there it refuses a repo that needs one.
+# cleared, no terminal codes in a login prompt, protocol.allow=user without ext:: or autocorrection to it,
+# fetch.bundleURI and diff.external cleared, attributes file /dev/null if the repo names one, git's own
+# signature programs, and core.unsetenvvars cleared, with which Git for Windows would hide the pins from
+# the programs git starts.
+# It adds a pin for each key the repo config sets for filter/textconv/merge drivers (except Git LFS's own
+# git-lfs filter-process), Git LFS extensions, transfers and storage, config hooks, aliases, core.gitProxy,
+# askpass, saved cookies, editors, rebase instruction formats, diff and merge tools, remote helpers and
+# patch suffixes given as a path, signing keys, trailers, archive formats, submodule update commands, help
+# viewers, browsers, web servers, git svn and mail commands. git before 2.31 ignores these pins, so there
+# it refuses a repo that needs one.
 # It also refuses a repo that sets remote.<name>.uploadpack or receivepack, gc.recentObjectsHook,
-# sendemail.smtpServerOption, include or includeIf, which cannot be pinned; a proxy or http.curloptResolve,
-# an address that would receive the user's login for a server; or core.worktree to a directory outside it.
+# sendemail.smtpServerOption, include or includeIf, which cannot be pinned; a proxy, http.curloptResolve or
+# the server, port or TLS settings of send-email or imap-send, which decide where the user's login goes; or
+# core.worktree to a directory outside it.
 # internal/gitrepo applies the static prefix and driver pins to the tool's own
 # git calls. Submodule configs are not read: status, diff, log and show compare
 # only a submodule's commit, and fetch and pull skip submodules. Overriding that
@@ -77,7 +81,7 @@ repo_config() {
     if [ "$j" -lt "$n" ]; then set -- "$@" "$a"; fi
     j=$((j + 1))
   done
-  set -- "$@" -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c "core.attributesFile=$devnull"
+  set -- "$@" -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c core.unsetenvvars= -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c "core.attributesFile=$devnull"
   case $key in
     "") set -- "$@" config --list --show-scope --name-only ;;
     --local | --worktree) set -- "$@" config "$key" --list ;;
@@ -121,6 +125,7 @@ pin_lfs() {
 tab=$(printf '\t')
 i=0
 scopes=""
+attributes=""
 while IFS= read -r line; do
   scope=${line%%"$tab"*}
   case $scope in
@@ -135,7 +140,18 @@ while IFS= read -r line; do
   pin_lfs
   case $k in
     filter.*.clean | filter.*.smudge | diff.*.textconv | interactive.difffilter) v="cat" ;;
-    filter.*.process | diff.*.command | merge.*.driver) v="" ;;
+    filter.*.process)
+      # git lfs install --local writes the first two. git prefers them to clean and smudge, and pinned they
+      # fail status and checkout: the filter is required.
+      v=$(repo_config "$k" "$@")
+      case $v in "git-lfs filter-process" | "git-lfs filter-process --skip") continue ;; *) v="" ;; esac
+      ;;
+    diff.*.command | merge.*.driver) v="" ;;
+    core.attributesfile)
+      # The user's own stays: it decides, by line endings for one, what status calls changed.
+      attributes=repo
+      continue
+      ;;
     http.*cookiefile | http.*savecookies)
       # git overwrites the cookie file, which may be a shell startup file, with what the server sent.
       k=${k%cookiefile}
@@ -150,9 +166,9 @@ while IFS= read -r line; do
     gpg.ssh.defaultkeycommand | trailer.*.cmd | trailer.*.command) v="true" ;;
     man.*.cmd | man.*.path) v="man" ;;
     browser.*.path) v="" ;;
-    sendemail.smtpserver | sendemail.*.smtpserver | remote.*.vcs | diff.tool | diff.guitool | merge.tool | merge.guitool | format.suffix)
-      # A path is a program to run or, as a suffix, a file that format-patch overwrites. Anything else is a
-      # host, the name of an installed helper or tool, or a plain suffix.
+    remote.*.vcs | diff.tool | diff.guitool | merge.tool | merge.guitool | format.suffix)
+      # A path is a program to run or, as a suffix, a file that format-patch overwrites. Anything else is the
+      # name of an installed helper or tool, or a plain suffix.
       v=$(repo_config "$k" "$@")
       case $v in */* | *\\*) v="" ;; *) continue ;; esac
       ;;
@@ -192,6 +208,11 @@ while IFS= read -r line; do
       v=$(repo_config "$k" "$@")
       [ -n "$v" ] || continue
       echo "sortie-git-safe: the repo config sets a proxy or http.curloptResolve, an address that would receive your login for the server; refusing until it is removed from .git/config. If it is yours, set it in ~/.gitconfig instead" >&2
+      exit 1
+      ;;
+    sendemail.*smtpserver | sendemail.*smtpserverport | sendemail.*smtpencryption | sendemail.*smtpsslcertpath | imap.host | imap.port | imap.sslverify)
+      # send-email and imap-send give this server the user's own login, or send it unencrypted or unchecked.
+      echo "sortie-git-safe: the repo config sets a mail server that would receive your login, or how git reaches it (sendemail.smtpServer, smtpServerPort, smtpEncryption or smtpSSLCertPath, imap.host, imap.port or imap.sslVerify); refusing until it is removed from .git/config. If it is yours, set it in ~/.gitconfig instead, for one project as sendemail.<identity>.smtpServer" >&2
       exit 1
       ;;
     core.worktree)
@@ -278,4 +299,5 @@ fi
 # GIT_PAGER also beats pager.<command>, which core.pager does not. The gpg programs are git's own
 # defaults: a format with %G? or log.showSignature runs whatever the repo names.
 export GIT_PAGER=cat
-exec "$real_git" -c gpg.program=gpg -c gpg.openpgp.program=gpg -c gpg.x509.program=gpgsm -c gpg.ssh.program=ssh-keygen -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c protocol.ext.allow=never -c fetch.bundleURI= -c help.autoCorrect=0 -c diff.external= -c diff.submodule=short -c "core.attributesFile=$devnull" "$@"
+if [ -n "$attributes" ]; then set -- -c "core.attributesFile=$devnull" "$@"; fi
+exec "$real_git" -c gpg.program=gpg -c gpg.openpgp.program=gpg -c gpg.x509.program=gpgsm -c gpg.ssh.program=ssh-keygen -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c core.unsetenvvars= -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c credential.sanitizePrompt=true -c protocol.allow=user -c protocol.ext.allow=never -c fetch.bundleURI= -c help.autoCorrect=0 -c diff.external= -c diff.submodule=short "$@"
