@@ -1,6 +1,8 @@
 package gitrepo
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +19,10 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 		t.Skip("git not on PATH")
 	}
 	ctx := t.Context()
+	fetch := func(t *testing.T, dir, bundle string) error {
+		_, err := GitCtx(ctx, "-C", dir, "fetch", "-q", bundle, "+refs/heads/*:refs/remotes/pulled/*")
+		return err
+	}
 	status := func(_ *testing.T, dir, _ string) error {
 		_, err := GitCtx(ctx, "-C", dir, "status", "--porcelain=v2")
 		return err
@@ -39,6 +45,29 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 			_, err := GitStdinCtx(ctx, strings.NewReader("create refs/remotes/pulled/x HEAD\n"), "-C", dir, "update-ref", "--stdin")
 			return err
 		}, false},
+		{"ext transport", func(t *testing.T, dir, bundle, script string) {
+			gitIn(t, dir, "config", "url.ext::"+script+" #.insteadOf", bundle)
+			gitIn(t, dir, "config", "protocol.ext.allow", "always")
+		}, fetch, true},
+		{"git proxy", func(t *testing.T, dir, bundle, script string) {
+			gitIn(t, dir, "config", "url.git://127.0.0.1:9/x.insteadOf", bundle)
+			gitIn(t, dir, "config", "core.gitProxy", script)
+		}, fetch, true},
+		{"askpass", func(t *testing.T, dir, bundle, script string) {
+			t.Setenv("GIT_ASKPASS", "")
+			if err := os.Unsetenv("GIT_ASKPASS"); err != nil {
+				t.Fatal(err)
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("WWW-Authenticate", `Basic realm="x"`)
+				w.WriteHeader(http.StatusUnauthorized)
+			}))
+			t.Cleanup(srv.Close)
+			t.Setenv("GIT_TERMINAL_PROMPT", "0")
+			gitIn(t, dir, "config", "url."+srv.URL+"/x.insteadOf", bundle)
+			gitIn(t, dir, "config", "core.askPass", script)
+			gitIn(t, dir, "config", "credential."+srv.URL+".helper", "!"+script)
+		}, fetch, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, script, sentinel := commandRepo(t)

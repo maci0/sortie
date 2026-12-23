@@ -38,8 +38,10 @@ func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 // core.pager, credential helpers, core.sshCommand and hooks (fetch/log
 // paths). -c beats local config and GIT_CONFIG_* env, so a crafted
 // .git/config cannot run code when the operator only inspects a checkout.
-// protocol.allow=user keeps local path transports but blocks ext:: command
-// execution. diff.external and core.attributesFile cover attribute-driven
+// url.<base>.insteadOf can turn the path a fetch names into any URL, so
+// ext:: (a command) and git:// (core.gitProxy, where the repo's value wins
+// over -c) are refused, and core.askPass is cleared. protocol.allow=user
+// keeps local path transports. diff.external and core.attributesFile cover attribute-driven
 // external diff. Per-driver commands (filter.<name>.clean on status/add,
 // diff.<name>.textconv on diff) need a concrete name, since git 2.43
 // ignores a wildcard "-c filter.*.clean=": GitCtx appends driverOverrides.
@@ -52,7 +54,10 @@ var safeGitConfig = []string{
 	"-c", "core.hooksPath=" + os.DevNull,
 	"-c", "core.sshCommand=ssh -oBatchMode=yes",
 	"-c", "credential.helper=",
+	"-c", "core.askPass=",
 	"-c", "protocol.allow=user",
+	"-c", "protocol.ext.allow=never",
+	"-c", "protocol.git.allow=never",
 	"-c", "diff.external=",
 	"-c", "core.attributesFile=" + os.DevNull,
 }
