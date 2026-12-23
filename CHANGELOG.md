@@ -2,6 +2,21 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Fixed
+
+- Security: local `git` calls and `scripts/sortie-git-safe.sh` no longer run commands that a crafted repository's config names through Git LFS extensions and transfers, a remote helper given as a path, or `help.autoCorrect`, which reached the refused `ext::` transport. They no longer save a server's cookies to a file the config names, such as a shell startup file. Sortie's own calls also ignore the repository's aliases, which git could run as a remote helper.
+- Security: `scripts/sortie-git-safe.sh` also pins diff and merge tools given as a path, merge tool layouts, rebase instruction formats, `git instaweb` and `git svn` settings. It refuses a repository that sets `sendemail.smtpServerOption` or `include.path`.
+- `stop` and `restart` keep the VM of a cloud session started without `--keep`. A profile that ended quickly could request the VM's release first, and its files were lost.
+- `health` reports a running profile as ready or starting. It reported every one as stopped.
+- A connection lost while a launch waits for a service healthcheck is dialed again. The launch timed out and was rolled back.
+- `cp --resume` continues an upload after a dropped network. It was refused for up to two hours because another copy was running.
+- `rm --all`, `prune`, `batch rm` and `compose down` ask GitHub for a repository's deploy keys once, also when the request fails. During a rate limit or an outage each session waited up to 4 minutes for the same answer.
+- `update`, `rm` and launches give up on an unreachable GitHub after about 3 minutes per request. They could hang for 11 to 25 minutes.
+- Grok Builds no longer fail for a repository that pins Rust at its root and keeps its crates in subdirectories.
+- `sync` and `cache-save` say which path they refuse and why, such as a symlinked `/tmp` on macOS.
+
 ## 0.33.0
 
 ### Breaking
