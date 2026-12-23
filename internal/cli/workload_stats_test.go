@@ -1,13 +1,18 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/maci0/sortie/internal/session"
 )
 
 func TestStatsAllSnapshot(t *testing.T) {
@@ -69,5 +74,54 @@ func TestStatsAllStream(t *testing.T) {
 	err := a.stats(ctx, []string{"--all"})
 	if !errors.Is(err, context.Canceled) || strings.Count(out.String(), "CPU ") != 2 {
 		t.Fatalf("stats stream: %q, %v", out, err)
+	}
+}
+
+// writeNewerRecord saves a session record with a field this version refuses.
+func writeNewerRecord(t *testing.T, store session.Store, id string) {
+	t.Helper()
+	if err := os.MkdirAll(store.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(store.Dir, id+".json"), []byte(`{"id":"`+id+`","backend":"ssh","field_of_a_newer_version":"x"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// As in ls, a record that cannot be read is named and hides no other session.
+func TestStatsAllBesideUnreadableRecord(t *testing.T) {
+	const newer = "1207-155554"
+	a, s, out := streamCmdFixture(t)
+	errOut := &bytes.Buffer{}
+	a.Err = errOut
+	writeNewerRecord(t, a.Store, newer)
+	size := func() (int, int, error) { return 200, 5, nil }
+	for name, err := range map[string]error{"stats": a.stats(t.Context(), []string{"--all", "--no-stream"}), "dashboard": a.watchStats(t.Context(), a.Store.List, size)} {
+		if err == nil || !strings.Contains(err.Error(), newer) {
+			t.Errorf("%s without a readable record: %v", name, err)
+		}
+	}
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	a.Sleep = func(ctx context.Context, _ time.Duration) error { cancel(); return ctx.Err() }
+	out.Reset()
+	if err := a.watchStats(ctx, a.Store.List, size); !errors.Is(err, context.Canceled) ||
+		!strings.Contains(out.String(), "\r\n"+s.ID+"  ") || !strings.Contains(out.String(), "\r\nwarning: session "+newer) {
+		t.Errorf("dashboard: %q, %v", out, err)
+	}
+
+	if runtime.GOOS != "linux" { // the samples need /proc
+		return
+	}
+	out.Reset()
+	if err := a.stats(t.Context(), []string{"--all", "--no-stream"}); err != nil || !strings.HasPrefix(out.String(), s.ID+"  CPU ") {
+		t.Errorf("stats: %q, %v", out, err)
+	}
+	if got := errOut.String(); !strings.HasPrefix(got, "warning: session "+newer) || strings.Count(got, "\n") != 1 {
+		t.Errorf("stats warned %q, want one line that names %s", got, newer)
 	}
 }

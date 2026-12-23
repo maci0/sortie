@@ -16,6 +16,8 @@ network byte counters excluding loopback over SSH. Watch mode refreshes an
 in-place dashboard on a compatible terminal and marks failed samples as
 unavailable. With `--all`, each refresh checks the current list of saved
 sessions. Press Ctrl-C to stop and return to the previous terminal screen.
+`stats --all` names session records it cannot read in a warning and samples the
+others.
 
 With redirected output, an unset or dumb `TERM`, or `-o json`, watch mode
 streams ordinary samples without terminal escapes. JSON emits one object per

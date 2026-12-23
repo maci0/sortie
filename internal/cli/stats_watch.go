@@ -60,9 +60,13 @@ func (a *App) watchStats(ctx context.Context, targets func() ([]*session.Session
 		if err = ctx.Err(); err != nil {
 			return err
 		}
+		var rows []string
 		sessions, err := targets()
 		if err != nil {
-			return err
+			if len(sessions) == 0 {
+				return err
+			}
+			rows = append(rows, unreadable(err))
 		}
 		lines := make(map[string]string, len(sessions))
 		err = statsRound(ctx, sessions, func(id, raw string, sampleErr error) error {
@@ -81,7 +85,6 @@ func (a *App) watchStats(ctx context.Context, targets func() ([]*session.Session
 		if err != nil {
 			return err
 		}
-		rows := make([]string, 0, len(sessions))
 		for _, s := range sessions {
 			rows = append(rows, lines[s.ID])
 		}
