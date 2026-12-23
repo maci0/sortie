@@ -15,3 +15,6 @@ func winchSignal() (c chan os.Signal, stop func()) {
 	signal.Notify(ch, syscall.SIGWINCH)
 	return ch, func() { signal.Stop(ch) }
 }
+
+// rawOutput does nothing: term.MakeRaw sets a terminal's output too.
+func rawOutput(*os.File) (restore func()) { return func() {} }

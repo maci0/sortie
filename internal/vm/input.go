@@ -3,6 +3,7 @@ package vm
 import (
 	"io"
 	"os"
+	"runtime"
 	"sync"
 )
 
@@ -17,7 +18,25 @@ type inputPump struct {
 	rest []byte
 }
 
-var terminalInput = sync.OnceValue(func() *inputPump { return newInputPump(os.Stdin) })
+var terminalInput = sync.OnceValue(func() *inputPump {
+	if runtime.GOOS == "windows" {
+		return newInputPump(consoleInput{os.Stdin})
+	}
+	return newInputPump(os.Stdin)
+})
+
+// consoleInput reads a Windows console, where os.File reports a typed Ctrl-Z as io.EOF and drops it. A closed
+// console gives another error.
+type consoleInput struct{ r io.Reader }
+
+func (c consoleInput) Read(b []byte) (int, error) {
+	n, err := c.r.Read(b)
+	if n == 0 && err == io.EOF && len(b) > 0 {
+		b[0] = 0x1a
+		return 1, nil
+	}
+	return n, err
+}
 
 func newInputPump(r io.Reader) *inputPump {
 	p := &inputPump{chunks: make(chan []byte)}

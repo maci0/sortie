@@ -16,7 +16,7 @@ import (
 	"github.com/maci0/sortie/internal/sshtest"
 )
 
-// heldReader keeps its upload open until the server has refused another session.
+// heldReader keeps its upload open until the server has refused the others more often than a lone session tries.
 type heldReader struct {
 	srv  *sshtest.Server
 	stop time.Time
@@ -24,7 +24,7 @@ type heldReader struct {
 }
 
 func (h *heldReader) Read(p []byte) (int, error) {
-	for h.srv.Refused() == 0 && time.Now().Before(h.stop) {
+	for h.srv.Refused() <= 2*sessionTries && time.Now().Before(h.stop) {
 		time.Sleep(time.Millisecond)
 	}
 	return h.r.Read(p)
@@ -33,6 +33,7 @@ func (h *heldReader) Read(p []byte) (int, error) {
 // A launch uploads its files at once over one connection. sshd refuses the sessions over MaxSessions, which
 // hardened servers set below the number of files.
 func TestUploadsOverMaxSessions(t *testing.T) {
+	setVar(t, &sessionWait, time.Millisecond)
 	srv, s := setup(t)
 	srv.MaxSessions.Store(1)
 	v := dialTest(t, s)
@@ -48,8 +49,8 @@ func TestUploadsOverMaxSessions(t *testing.T) {
 	if err := errors.Join(errs...); err != nil {
 		t.Errorf("uploads = %v", err)
 	}
-	if srv.Refused() == 0 {
-		t.Error("the server refused no session")
+	if n := srv.Refused(); n <= 2*sessionTries {
+		t.Errorf("the server refused %d sessions, too few to outlast a lone session's tries", n)
 	}
 	for i := range errs {
 		if b, err := os.ReadFile(filepath.Join(srv.Home, fmt.Sprint(i))); err != nil || string(b) != "data" {

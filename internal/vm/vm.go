@@ -1306,6 +1306,7 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 		return err
 	}
 	defer term.Restore(fd, old) // nothing useful to do if restoring fails at exit
+	defer rawOutput(os.Stdout)()
 	done := make(chan struct{})
 	// Join the resize goroutine before the deferred s.Close/term.Restore,
 	// or it could call s.WindowChange on a closed session or race the next
