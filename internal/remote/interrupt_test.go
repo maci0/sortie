@@ -20,18 +20,32 @@ func TestInterruptRecordsStatusAndReleases(t *testing.T) {
 	machineOnly(t)
 	// The workload prints after the signal, so a log pipe that died with it would lose the line.
 	const workload = "#!/bin/bash\ntrap 'sleep 0.2; echo cleaned; trap - INT; kill -INT $$' INT\n: > \"$HOME/up\"\nwhile :; do sleep 0.05; done\n"
-	for script, args := range map[string][]string{"launch.sh": {"run"}, "run.sh": nil} {
-		t.Run(script, func(t *testing.T) {
-			vars := Vars{ID: "id1", Dir: "~/.sortie/id1", Workdir: "~/work", Cloud: true, Release: "~/.sortie-release"}
+	for _, tc := range []struct {
+		name, image string
+		argv        []string
+	}{
+		{name: "gauntlet", argv: []string{"run.sh"}},
+		{name: "profile", argv: []string{"launch.sh", "run"}},
+		{name: "profile in an image", argv: []string{"launch.sh", "run"}, image: "img"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vars := Vars{ID: "id1", Dir: "~/.sortie/id1", Workdir: "~/work", Image: tc.image, Cloud: true, Release: "~/.sortie-release"}
 			home, d := sessionHome(t, vars, workload, map[string][]byte{
 				".sortie/id1/launch.sh":     Launch(),
 				".sortie/id1/profile":       []byte(workload),
 				".sortie/id1/toolchains.sh": []byte("exit 0\n"),
+				// The log pipe is still starting when the signal arrives.
+				"stub/tee":    []byte("#!/bin/bash\nuntil [ -e \"$HOME/signalled\" ]; do sleep 0.05; done\nexec /usr/bin/tee \"$@\"\n"),
+				"stub/docker": []byte("#!/bin/sh\n[ \"$1\" = info ] || exec \"$HOME/.sortie/id1/profile\"\n"),
+				"stub/shell":  []byte("#!/bin/bash\ntrap 'echo shell interrupted' INT\nkill -INT $$\n"),
 			})
-			out := interruptScript(t, home, append([]string{filepath.Join(d, script)}, args...)...)
+			out := interruptScript(t, home, append([]string{filepath.Join(d, tc.argv[0])}, tc.argv[1:]...)...)
 			assertInterrupted(t, home, d, out)
 			if !strings.Contains(out, "cleaned") {
 				t.Errorf("output after the interrupt was lost: %q", out)
+			}
+			if !strings.Contains(out, "shell interrupted") {
+				t.Errorf("Ctrl-C is ignored in the shell the pane ends in: %q", out)
 			}
 		})
 	}
@@ -96,11 +110,12 @@ func TestFailedInstallStartsGauntlet(t *testing.T) {
 }
 
 // interruptScript runs a session script in its own process group, signals the group as Ctrl-C does once
-// the script's child has created ~/up, and returns the output after the script ends.
+// the script's child has created ~/up, creates ~/signalled and returns the output after the script ends.
+// Commands in ~/stub come first on PATH, and ~/stub/shell is the login shell the script ends in.
 func interruptScript(t *testing.T, home string, argv ...string) string {
 	t.Helper()
 	cmd := exec.Command("bash", argv...)
-	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
+	cmd.Env = []string{"HOME=" + home, "PATH=" + filepath.Join(home, "stub") + ":/usr/bin:/bin", "SHELL=" + filepath.Join(home, "stub", "shell")}
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -111,6 +126,9 @@ func interruptScript(t *testing.T, home string, argv ...string) string {
 	t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
 	waitForFile(t, filepath.Join(home, "up"))
 	if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "signalled"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
