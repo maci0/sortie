@@ -122,7 +122,7 @@ func TestProfileArgsRefusedOnEveryPath(t *testing.T) {
 // Arguments a profile refuses stop a launch, not the services that already run.
 func TestProfileArgsOfRunningFleet(t *testing.T) {
 	a, out, stderr := fleetCLI(t, "services:\n  web: {backend: ssh, host: box, profile: redis, args: [x], replicas: 2}\n")
-	a.Sleep = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
+	fakeSleep(t, a, func(ctx context.Context, _ time.Duration) error { return ctx.Err() })
 	cfg, err := readCompose("sortie.yaml")
 	if err != nil {
 		t.Fatal(err)

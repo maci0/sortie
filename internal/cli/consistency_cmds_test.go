@@ -97,7 +97,7 @@ func TestWaitTimeoutKind(t *testing.T) {
 	}
 	ctx, cancel = context.WithCancel(t.Context())
 	defer cancel()
-	a.Sleep = func(ctx context.Context, _ time.Duration) error { cancel(); return ctx.Err() }
+	fakeSleep(t, a, func(ctx context.Context, _ time.Duration) error { cancel(); return ctx.Err() })
 	if kind, code := errorKindOf(a.dispatch(ctx, args)); kind != kindInterrupted || code != 130 {
 		t.Errorf("cancelled wait = %s, %d", kind, code)
 	}

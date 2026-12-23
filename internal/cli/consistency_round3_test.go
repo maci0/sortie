@@ -162,7 +162,7 @@ func TestSchemaRequiredArgs(t *testing.T) {
 		"archive": {"save"}, "artifacts": {"pull"}, "job": {"stop"}, "recover": {},
 	}
 	a, _, _ := emptyApp(t)
-	a.Sleep = func(context.Context, time.Duration) error { return context.Canceled } // events follows until stopped
+	fakeSleep(t, a, func(context.Context, time.Duration) error { return context.Canceled }) // events follows until stopped
 	for _, c := range schemaCommands {
 		required := slices.ContainsFunc(c.Args, func(arg schemaArg) bool { return arg.Required })
 		i := slices.IndexFunc(c.Args, func(arg schemaArg) bool { return arg.Name == "ID" })
