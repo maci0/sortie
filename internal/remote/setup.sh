@@ -146,7 +146,7 @@ zig_v=$(sed -n '/^[[:space:]]*\/\//d; s/.*minimum_zig_version *= *"\([^"]*\)".*/
 # curl/jq input: accept only a plain version token (no "..", leading dot, shell/URL metachars).
 case $zig_v in
   "") ;;
-  *[!0-9A-Za-z._-]* | .* | *..*) echo "build.zig.zon: bad minimum_zig_version: $zig_v" >&2; exit 1 ;;
+  *[!0-9A-Za-z._+-]* | .* | *..*) echo "build.zig.zon: bad minimum_zig_version: $zig_v" >&2; exit 1 ;;
   *) ;;
 esac
 if [ -n "$zig_v" ]; then
@@ -156,6 +156,20 @@ if [ -n "$zig_v" ]; then
     # No redirects off ziglang.org: the index supplies the tarball URL and
     # shasum, so an attacker host would defeat the checks below.
     idx=$(curl -fsS --proto '=https' --tlsv1.2 -m 60 https://ziglang.org/download/index.json)
+    # The pin is a minimum, and ziglang.org deletes development builds (0.17.0-dev.657+2faf8debf): take the
+    # lowest release of its line that meets it or, before there is one, the current build of that version.
+    zig_got=$(jq -r --arg v "${zig_v%%-dev.*}" '
+      def n: split(".") | map(tonumber);
+      def release: test("^[0-9]+([.][0-9]+){2}$");
+      if $v | release | not then "" else
+        ([keys[] | select(release) | select(n[:2] == ($v | n[:2]) and n >= ($v | n))] | min_by(n)) //
+        (.master.version // "" | select(startswith($v + "-dev.") and test("^[0-9.]+-dev[.][0-9]+[+][0-9a-f]+$"))) // ""
+      end' <<<"$idx")
+    [ -n "$zig_got" ] || { echo "ziglang.org has no Zig $zig_v" >&2; exit 1; }
+    z=$HOME/.sortie/zig/$zig_got
+    case $zig_got in *-dev.*) zig_index_key=master ;; *) zig_index_key=$zig_got ;; esac
+  fi
+  if [ ! -x "$z/zig" ]; then
     # Map uname onto the index key, failing loudly on an unknown arch/OS. The
     # platform gate above leaves only x86_64-linux; this keeps a loosened gate
     # from fetching a wrong tarball.
@@ -170,8 +184,8 @@ if [ -n "$zig_v" ]; then
       *) echo "unsupported machine OS: $zig_os" >&2; exit 1 ;;
     esac
     zig_key="$zig_arch-$zig_os"
-    url=$(jq -r --arg v "$zig_v" --arg k "$zig_key" '.[$v][$k].tarball' <<<"$idx")
-    sha=$(jq -r --arg v "$zig_v" --arg k "$zig_key" '.[$v][$k].shasum' <<<"$idx")
+    url=$(jq -r --arg v "$zig_index_key" --arg k "$zig_key" '.[$v][$k].tarball' <<<"$idx")
+    sha=$(jq -r --arg v "$zig_index_key" --arg k "$zig_key" '.[$v][$k].shasum' <<<"$idx")
     if [ "$url" = null ] || [ "$url" = "" ]; then echo "ziglang.org has no Zig $zig_v for $zig_key" >&2; exit 1; fi
     # Require an https://ziglang.org/ URL and a 64-hex digest, so a poisoned
     # entry cannot point curl at another host (or pass a leading-dash URL as a
