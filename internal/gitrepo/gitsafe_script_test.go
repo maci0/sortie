@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -432,5 +433,50 @@ func TestGitSafeScriptPinsKeysInsideOthers(t *testing.T) {
 		if v, ok := got[key]; !ok || v != value {
 			t.Errorf("Git LFS reads %s = %q through sortie-git-safe, want %q", key, v, value)
 		}
+	}
+}
+
+// git before 2.31 ignores the GIT_CONFIG_COUNT variables that hold the pins, so the wrapper must refuse a
+// repo that needs one.
+func TestGitSafeScriptRefusesPinsOnOldGit(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the old git is a shell script")
+	}
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not on PATH")
+	}
+	dir, evil, sentinel := evilRepo(t)
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	status := func(version, setup string) (string, error) {
+		stub := "#!/bin/sh\n[ \"$1\" = version ] && { echo 'git version " + version + "'; exit; }\n" + setup + "exec '" + git + "' \"$@\"\n"
+		if err := os.WriteFile(filepath.Join(bin, "git"), []byte(stub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command("sh", script, "-C", dir, "status").CombinedOutput()
+		return string(out), err
+	}
+	const old = "unset GIT_CONFIG_COUNT\n"
+	if out, err := status("2.30.2", old); err != nil {
+		t.Errorf("status in a repo that needs no pin: %v: %s", err, out)
+	}
+	gitIn(t, dir, "config", "filter.evil.clean", evil)
+	for _, version := range []string{"1.8.3.1", "2.3.10", "2.30.2", "2.30.1 (Apple Git-130)", "unknown"} {
+		if out, err := status(version, old); err == nil || !strings.Contains(out, "2.31") {
+			t.Errorf("git %s: status = %v, want a refusal that names git 2.31: %s", version, err, out)
+		}
+	}
+	for _, version := range []string{"2.31.0", "2.39.5 (Apple Git-154)", "2.51.0.windows.1", "2.100.0", "3.0.0", "10.0.0"} {
+		if out, err := status(version, ""); err != nil {
+			t.Errorf("git %s: status: %v: %s", version, err, out)
+		}
+	}
+	if _, err := os.Stat(sentinel); err == nil {
+		t.Error("ran the repo's filter driver")
 	}
 }

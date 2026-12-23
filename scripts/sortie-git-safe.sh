@@ -11,6 +11,7 @@
 # web servers, git svn and mail commands.
 # It refuses a repo that sets remote.<name>.uploadpack or receivepack,
 # gc.recentObjectsHook, sendemail.smtpServerOption, include or includeIf, which cannot be pinned.
+# git before 2.31 ignores the pins, so there it refuses every repo that needs one.
 # internal/gitrepo applies the static prefix and driver pins to the tool's own
 # git calls. Submodule configs are not read: status, diff, log and show compare
 # only a submodule's commit, and fetch and pull skip submodules. Overriding that
@@ -207,6 +208,14 @@ $lines
 EOF
 done
 if [ "$i" -gt 0 ]; then
+  version=$("$real_git" version)
+  case ${version#git version } in
+    2.3[1-9]* | 2.[4-9][0-9]* | 2.[1-9][0-9][0-9]* | [3-9].* | [1-9][0-9]*) ;;
+    *)
+      echo "sortie-git-safe: the repo config sets a key that has to be turned off, which needs git 2.31 or later; refusing until git is updated or the key (a filter, hook, alias, merge or diff tool, Git LFS setting, ...) is removed from .git/config" >&2
+      exit 1
+      ;;
+  esac
   GIT_CONFIG_COUNT=$i
   export GIT_CONFIG_COUNT
 fi
