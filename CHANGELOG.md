@@ -10,6 +10,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - Security: local `git` calls no longer send a `~/.netrc` login to a proxy a crafted repository names or through a bundle URI, or run its upload-pack command on git before 2.39.4.
 - Security: local `git` calls ignore the Git LFS storage directory a repository names. Git LFS deleted old files in its `tmp`.
 - Security: local `git` calls no longer run a Git LFS extension hidden in another config key, which Git LFS before 3.8.1 reads.
+- Security: on Windows, local `git` calls no longer run a repository's Git LFS extension when its config sets `core.unsetenvvars`, which hid sortie's settings from Git LFS.
 - Security: a repository that names a command in a config section with `=` is refused on git before 2.31, which ignores the variables that turn it off.
 - Security: keep the password of a proxy set in `HTTPS_PROXY` out of the output of cloud launches and connections.
 - Security: `scripts/sortie-git-safe.sh` also pins diff and merge tools given as a path, merge tool layouts, rebase instruction formats, `git instaweb` and `git svn` settings. It refuses a repository that sets `sendemail.smtpServerOption` or `include.path`.
