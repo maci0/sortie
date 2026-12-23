@@ -380,3 +380,57 @@ func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
 		}
 	}
 }
+
+// Git LFS before 3.8.1 reads the plain config listing by line and splits each line at its first "=", so the
+// value or the section name of another key can hold a key of its own.
+func TestGitSafeScriptPinsKeysInsideOthers(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not on PATH")
+	}
+	global := globalConfig(t)
+	dir, _, _ := evilRepo(t)
+	gitIn(t, dir, "config", "extensions.worktreeConfig", "true")
+	gitIn(t, dir, "config", "--file", global, "lfs.extension.mine.clean", "mine")
+	want := map[string]string{"lfs.extension.mine.clean": "mine"}
+	for i, hide := range []func(line string) []string{
+		// The second line looks like one of another scope.
+		func(line string) []string { return []string{"--local", "a.b", "x\nglobal\tc.d=e\n" + line} },
+		func(line string) []string { return []string{"--local", line + " .x", "x"} },
+		func(line string) []string { return []string{"--worktree", "a.b", "x\n" + line} },
+		func(line string) []string { return []string{"--worktree", line + " .x", "x"} },
+	} {
+		for key, pin := range map[string]string{
+			"lfs.extension.e%d.clean":     "cat",
+			"lfs.extension.e%d.smudge":    "cat",
+			"lfs.customtransfer.e%d.path": "false",
+			"lfs.customtransfer.e%d.args": "",
+		} {
+			key = fmt.Sprintf(key, i)
+			want[key] = pin
+			gitIn(t, dir, append([]string{"config", "--add"}, hide(key+"=evil")...)...)
+		}
+	}
+	for _, key := range []string{"lfs.storage", "core.askpass"} {
+		want[key] = ""
+		gitIn(t, dir, "config", "--add", "a.b", "x\n"+key+"=evil")
+	}
+	out, err := exec.Command("sh", script, "-C", dir, "config", "--list").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if key, value, ok := strings.Cut(line, "="); ok {
+			got[key] = value
+		}
+	}
+	for key, value := range want {
+		if v, ok := got[key]; !ok || v != value {
+			t.Errorf("Git LFS reads %s = %q through sortie-git-safe, want %q", key, v, value)
+		}
+	}
+}

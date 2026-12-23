@@ -61,8 +61,9 @@ for a in "$@"; do
   n=$((n + 1))
 done
 
-# repo_config KEY ARGS... prints the value of KEY in the repo the first n ARGS select, or with an empty KEY
-# every key with its scope. The rotation keeps "$@" quoting in array-less POSIX sh.
+# repo_config KEY ARGS... prints the value of KEY in the repo the first n ARGS select, with an empty KEY
+# every key with its scope, or with --local or --worktree the keys and values of that scope. The
+# rotation keeps "$@" quoting in array-less POSIX sh.
 repo_config() {
   key=$1
   shift
@@ -75,7 +76,11 @@ repo_config() {
     j=$((j + 1))
   done
   set -- "$@" -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c "core.attributesFile=$devnull" config
-  if [ -n "$key" ]; then set -- "$@" --get "$key"; else set -- "$@" --list --show-scope --name-only; fi
+  case $key in
+    "") set -- "$@" --list --show-scope --name-only ;;
+    --*) set -- "$@" "$key" --list ;;
+    *) set -- "$@" --get "$key" ;;
+  esac
   # git without the pins would run the repo's drivers, so a failure here ends the wrapper.
   if ! "$real_git" "$@"; then
     echo "sortie-git-safe: cannot list the repo's config drivers; refusing to run git unpinned" >&2
@@ -84,6 +89,27 @@ repo_config() {
 }
 listing=$(repo_config "" "$@")
 
+# pin sets key k to v. The variable names are a fixed prefix and a counter; k and v are values, never
+# parsed as shell.
+pin() {
+  export "GIT_CONFIG_KEY_$i=$k" "GIT_CONFIG_VALUE_$i=$v"
+  i=$((i + 1))
+}
+
+# pin_lfs pins k if the user's own Git LFS filter acts on it.
+pin_lfs() {
+  case $k in
+    lfs.extension.*.clean | lfs.extension.*.smudge) v="cat" ;;
+    # Git LFS ignores the case of "customtransfer", before 3.8.1 also what surrounds the key, and passes the
+    # arguments to a shell unquoted.
+    *lfs.[Cc][Uu][Ss][Tt][Oo][Mm][Tt][Rr][Aa][Nn][Ss][Ff][Ee][Rr].*.path*) v="false" ;;
+    # It deletes the old files in the tmp of lfs.storage, on status too.
+    lfs.*.args | lfs.storage | core.askpass) v="" ;;
+    *) return 0 ;;
+  esac
+  pin
+}
+
 # Pin the repo's own keys (local and worktree scope) that name a command, whatever the name in the
 # middle: git runs filter "a;b" or hook "a b" like any other. --name-only prints one key per line
 # and a key holds no newline, so a value can neither forge nor hide one. Pins ride the
@@ -91,22 +117,21 @@ listing=$(repo_config "" "$@")
 # caller's argv stays verbatim.
 tab=$(printf '\t')
 i=0
+scopes=""
 while IFS= read -r line; do
-  case $line in
-    local"$tab"* | worktree"$tab"*) ;;
+  scope=${line%%"$tab"*}
+  case $scope in
+    local | worktree) ;;
     *) continue ;;
   esac
+  case $scopes in
+    *"$scope"*) ;;
+    *) scopes="$scopes $scope" ;;
+  esac
   k=${line#*"$tab"}
+  pin_lfs
   case $k in
     filter.*.clean | filter.*.smudge | diff.*.textconv | interactive.difffilter) v="cat" ;;
-    # The user's own Git LFS filter runs these, status included.
-    lfs.extension.*.clean | lfs.extension.*.smudge) v="cat" ;;
-    # Git LFS ignores the case of "customtransfer", before 3.8.1 also what surrounds the key, and passes the
-    # arguments to a shell unquoted.
-    *lfs.[Cc][Uu][Ss][Tt][Oo][Mm][Tt][Rr][Aa][Nn][Ss][Ff][Ee][Rr].*.path*) v="false" ;;
-    lfs.*.args) v="" ;;
-    # Git LFS deletes the old files in the tmp of this directory, on status too.
-    lfs.storage) v="" ;;
     filter.*.process | diff.*.command | merge.*.driver) v="" ;;
     http.*cookiefile | http.*savecookies)
       # git overwrites the cookie file, which may be a shell startup file, with what the server sent.
@@ -114,7 +139,7 @@ while IFS= read -r line; do
       k=${k%savecookies}savecookies
       v="false"
       ;;
-    alias.* | core.askpass | difftool.*.path | mergetool.*.path) v="" ;;
+    alias.* | difftool.*.path | mergetool.*.path) v="" ;;
     difftool.*.cmd | mergetool.*.cmd) v="false" ;;
     # git evaluates the layout as shell, and a %n in the format starts a rebase instruction such as exec.
     mergetool.*.layout | rebase.instructionformat) v="" ;;
@@ -165,12 +190,22 @@ while IFS= read -r line; do
       ;;
     *) continue ;;
   esac
-  # Variable names are a fixed prefix and a counter; k and v are values, never parsed as shell.
-  export "GIT_CONFIG_KEY_$i=$k" "GIT_CONFIG_VALUE_$i=$v"
-  i=$((i + 1))
+  pin
 done <<EOF
 $listing
 EOF
+# Git LFS before 3.8.1 reads the plain listing by line and splits each line at its first "=", so the
+# value or the section name of another key can hold a key of its own. The last line counts, and the pin
+# of a name with "=" is such a line too: these pins come after it.
+for scope in $scopes; do
+  lines=$(repo_config "--$scope" "$@")
+  while IFS= read -r line; do
+    k=${line%%=*}
+    pin_lfs
+  done <<EOF
+$lines
+EOF
+done
 if [ "$i" -gt 0 ]; then
   GIT_CONFIG_COUNT=$i
   export GIT_CONFIG_COUNT
