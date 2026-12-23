@@ -3,12 +3,13 @@
 # in an untrusted checkout cannot execute code, replace or delete your other files, or redirect a login.
 # The prefix: core.fsmonitor off, pager cat, hooks /dev/null, sshCommand batch-mode ssh, credential helper
 # cleared, protocol.allow=user without ext:: or autocorrection to it, fetch.bundleURI and diff.external
-# cleared, git's own signature programs.
-# It adds a pin for each key the repo config sets for filter/textconv/merge drivers (Git LFS's own
-# filter-process stays), an attributes file, Git LFS extensions, transfers and storage, config hooks, aliases, core.gitProxy, askpass, saved cookies, editors, rebase
-# instruction formats, diff and merge tools, remote helpers and patch suffixes given as a path, signing
-# keys, trailers, archive formats, submodule update commands, help viewers, browsers, web servers, git svn
-# and mail commands. git before 2.31 ignores these pins, so there it refuses a repo that needs one.
+# cleared, attributes file /dev/null if the repo names one, git's own signature programs.
+# It adds a pin for each key the repo config sets for filter/textconv/merge drivers (except Git LFS's own
+# git-lfs filter-process), Git LFS extensions, transfers and storage, config hooks, aliases, core.gitProxy,
+# askpass, saved cookies, editors, rebase instruction formats, diff and merge tools, remote helpers and
+# patch suffixes given as a path, signing keys, trailers, archive formats, submodule update commands, help
+# viewers, browsers, web servers, git svn and mail commands. git before 2.31 ignores these pins, so there
+# it refuses a repo that needs one.
 # It also refuses a repo that sets remote.<name>.uploadpack or receivepack, gc.recentObjectsHook,
 # sendemail.smtpServerOption, include or includeIf, which cannot be pinned; a proxy, http.curloptResolve or
 # the server, port or TLS settings of send-email or imap-send, which decide where the user's login goes; or
