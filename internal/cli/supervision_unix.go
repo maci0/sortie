@@ -251,10 +251,12 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 					return 1
 				}
 				attempt, stop := context.WithTimeout(wait, time.Minute)
-				err = a.control(attempt, s, "start")
+				err = a.control(attempt, s, opRetry)
 				stop()
 				op.unlock()
-				if err != nil {
+				if errors.Is(err, errWorkloadStopped) {
+					retries = p.Retries // the user's stop ends the retries
+				} else if err != nil {
 					a.record(s, "restart_failed", nil)
 				}
 				continue
