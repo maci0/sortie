@@ -1,64 +1,76 @@
 package github
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/maci0/sortie/internal/retry"
 )
 
-func shrinkAssetStall(t *testing.T, d time.Duration) {
-	t.Helper()
-	old := assetStall
-	assetStall = d
-	t.Cleanup(func() { assetStall = old })
+// pipeClient answers the request on each new connection with a 200 of the given length, whose body
+// send writes. The connection is in memory, so in a synctest bubble only the fake clock moves the
+// timeouts, however late a busy host schedules either side.
+func pipeClient(attempts, length int, send func(net.Conn)) *Client {
+	c := New("")
+	c.retryPolicy = &retry.Policy{Attempts: attempts}
+	c.http = &http.Client{Transport: &http.Transport{DialTLSContext: func(context.Context, string, string) (net.Conn, error) {
+		client, server := net.Pipe()
+		go func() {
+			defer server.Close()
+			if _, err := http.ReadRequest(bufio.NewReader(server)); err != nil {
+				return
+			}
+			_, _ = fmt.Fprintf(server, "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: %d\r\n\r\n", length)
+			send(server)
+		}()
+		return client, nil
+	}}}
+	return c
 }
 
 // A download still moving outlives both the client's total timeout and the stall limit.
 func TestSlowAssetDownloadOutlivesTimeouts(t *testing.T) {
-	shrinkAssetStall(t, 2*time.Second)
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		for range 50 {
-			_, _ = w.Write([]byte("x"))
-			_ = http.NewResponseController(w).Flush()
-			time.Sleep(50 * time.Millisecond)
+	synctest.Test(t, func(t *testing.T) {
+		const size = 10
+		c := pipeClient(1, size, func(conn net.Conn) {
+			for range size {
+				time.Sleep(assetStall - time.Second)
+				_, _ = io.WriteString(conn, "x")
+			}
+		})
+		c.http.Timeout = assetStall / 2
+		sum, err := c.downloadTo(t.Context(), "https://github.com/x", filepath.Join(t.TempDir(), "f"))
+		if err != nil || sum != sha256Hex([]byte(strings.Repeat("x", size))) {
+			t.Fatalf("downloadTo = %q, %v", sum, err)
 		}
-	}))
-	defer srv.Close()
-	c := tlsTestClient(srv, "")
-	c.http.Timeout = 500 * time.Millisecond
-	c.retryPolicy = &retry.Policy{Attempts: 1}
-	sum, err := c.downloadTo(t.Context(), "https://github.com/x", filepath.Join(t.TempDir(), "f"))
-	if err != nil || sum != sha256Hex([]byte(strings.Repeat("x", 50))) {
-		t.Fatalf("downloadTo = %q, %v", sum, err)
-	}
+	})
 }
 
 func TestStalledAssetDownloadRetriesThenTimesOut(t *testing.T) {
-	shrinkAssetStall(t, 100*time.Millisecond)
-	hits := make(chan struct{}, 10)
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits <- struct{}{}
-		// Without a length, the end of this handler could complete the body while the client closes.
-		w.Header().Set("Content-Length", "2")
-		_, _ = w.Write([]byte("x"))
-		_ = http.NewResponseController(w).Flush()
-		<-r.Context().Done()
-	}))
-	defer srv.Close()
-	c := tlsTestClient(srv, "")
-	c.retryPolicy = &retry.Policy{Attempts: 2}
-	_, err := c.downloadTo(t.Context(), "https://github.com/x", filepath.Join(t.TempDir(), "f"))
-	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-		t.Fatalf("err = %v", err)
-	}
-	if len(hits) != 2 {
-		t.Fatalf("attempts = %d, want 2", len(hits))
-	}
+	synctest.Test(t, func(t *testing.T) {
+		hits := make(chan struct{}, 10)
+		c := pipeClient(2, 2, func(conn net.Conn) {
+			hits <- struct{}{}
+			_, _ = io.WriteString(conn, "x")
+			_, _ = io.Copy(io.Discard, conn) // until the client hangs up
+		})
+		start := time.Now()
+		_, err := c.downloadTo(t.Context(), "https://github.com/x", filepath.Join(t.TempDir(), "f"))
+		if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v", err)
+		}
+		if len(hits) != 2 || time.Since(start) != 2*assetStall {
+			t.Fatalf("attempts = %d in %v, want 2 of %v each", len(hits), time.Since(start), assetStall)
+		}
+	})
 }

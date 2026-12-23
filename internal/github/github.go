@@ -32,10 +32,6 @@ import (
 	"github.com/maci0/sortie/internal/version"
 )
 
-// assetStall bounds a release download without progress, never the whole download.
-// A var so tests can shrink it.
-var assetStall = time.Minute
-
 // Tests override apiBase to use a local server.
 var apiBase = "https://api.github.com"
 
@@ -51,6 +47,8 @@ const (
 	maxAssetBytes = 512 << 20
 	// maxSumsBytes caps a checksums file (one short line per asset).
 	maxSumsBytes = 16 << 20
+	// assetStall bounds a release download without progress, never the whole download.
+	assetStall = time.Minute
 	// httpTimeout bounds one whole API call.
 	httpTimeout = 5 * time.Minute
 	// tokenTimeout bounds the local `gh auth token` call.
