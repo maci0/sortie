@@ -300,3 +300,45 @@ func TestManagedRunOptions(t *testing.T) {
 		}
 	}
 }
+
+// A restart while its downloads are copied replaces the results. Those copies must not let a removal
+// delete the new ones.
+func TestRestartDuringCollectionLeavesNoReceipt(t *testing.T) {
+	tar, err := exec.LookPath("tar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, restart string
+		receipt       bool
+	}{
+		{"none", "true", true},
+		{"running", "rm exit-code", false},
+		{"finished again", "sleep 0.1 && echo 0 > next && mv next exit-code", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, s, _ := streamCmdFixture(t)
+			s.Profile = "bench"
+			if err := a.Store.SaveNew(s); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.streamCmd(t.Context(), s, "echo old > result && mkdir -p "+qSessionDir(s)+" && echo 7 > "+qSessionDir(s)+"/exit-code"); err != nil {
+				t.Fatal(err)
+			}
+			bin := t.TempDir()
+			stub := "#!/bin/sh\n(cd \"$HOME/.sortie/" + s.ID + "\" && " + tc.restart + ")\nexec " + tar + " \"$@\"\n"
+			if err := os.WriteFile(filepath.Join(bin, "tar"), []byte(stub), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			j := job{id: s.ID, downloads: []transfer{{local: filepath.Join(t.TempDir(), "result"), remote: "result"}}}
+			err := a.executeJob(t.Context(), j, "wait", nil)
+			if _, exited := errors.AsType[exitCode](err); exited != tc.receipt {
+				t.Errorf("wait = %v", err)
+			}
+			if _, err := os.Stat(a.collectionFile(s)); (err == nil) != tc.receipt {
+				t.Errorf("receipt = %v, want %v", err == nil, tc.receipt)
+			}
+		})
+	}
+}

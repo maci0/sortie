@@ -533,6 +533,10 @@ func (a *App) executeJob(ctx context.Context, j job, op string, args []string) e
 			if saveErr := a.confirmCollection(ctx, s, j.downloads); saveErr != nil {
 				return saveErr
 			}
+			// Checked after the receipt is saved, so a later restart finds it and invalidates it.
+			if runErr := confirmSameRun(ctx, s); runErr != nil {
+				return errors.Join(runErr, a.invalidateCollection(s))
+			}
 		}
 		return err
 	default:
@@ -583,6 +587,19 @@ func collectionKey(ctx context.Context, transfers []transfer) (string, error) {
 		}
 	}
 	return fmt.Sprintf("%x", h.Sum(nil)), nil
+}
+
+// confirmSameRun checks that no restart replaced the run whose results finishRun copied.
+func confirmSameRun(ctx context.Context, s *session.Session) error {
+	v, err := vm.Dial(ctx, connOf(s))
+	if err == nil {
+		defer v.Close()
+		err = v.RunCtx(ctx, "cd "+qSessionDir(s)+" && [ -f exit-code ] && [ -f .collecting ] && ! [ exit-code -nt .collecting ]", nil, nil, nil)
+	}
+	if err != nil {
+		return fmt.Errorf("session %s may have restarted while its results were copied; move the local copies aside and run compose wait again: %w", s.ID, err)
+	}
+	return nil
 }
 
 func (a *App) confirmCollection(ctx context.Context, s *session.Session, transfers []transfer) error {

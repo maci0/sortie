@@ -242,6 +242,7 @@ func (a *App) finishRun(ctx context.Context, s *session.Session, f runFlags) err
 			return err
 		}
 		defer v.Close()
+		_ = v.RunCtx(ctx, "touch "+qSessionDir(s)+"/.collecting", nil, nil, nil) // confirmSameRun fails without it
 		for _, t := range f.downloads {
 			if err = copyPath(ctx, v, t, true, true); err != nil {
 				return fmt.Errorf("download failed, kept session %s: %w", s.ID, err)
