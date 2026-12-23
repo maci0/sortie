@@ -30,6 +30,19 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 		_, err := GitCtx(ctx, "-C", dir, "status", "--porcelain=v2")
 		return err
 	}
+	updateRef := func(_ *testing.T, dir, _ string) error {
+		_, err := GitStdinCtx(ctx, strings.NewReader("create refs/remotes/pulled/x HEAD\n"), "-C", dir, "update-ref", "--stdin")
+		return err
+	}
+	// hookFile links script as a hook that every ref update runs.
+	hookFile := func(t *testing.T, hooks, script string) {
+		if err := os.MkdirAll(hooks, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(script, filepath.Join(hooks, "reference-transaction")); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+	}
 	for _, tc := range []struct {
 		name  string
 		plant func(t *testing.T, dir, bundle, script string)
@@ -44,10 +57,40 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 		{"hook on update-ref", func(t *testing.T, dir, _, script string) {
 			gitIn(t, dir, "config", "hook.e=vil.event", "reference-transaction")
 			gitIn(t, dir, "config", "hook.e=vil.command", script)
+		}, updateRef, false},
+		{"hook file", func(t *testing.T, dir, _, script string) {
+			hookFile(t, filepath.Join(dir, ".git", "hooks"), script)
+		}, updateRef, false},
+		{"hooks directory", func(t *testing.T, dir, _, script string) {
+			hooks := t.TempDir()
+			hookFile(t, hooks, script)
+			gitIn(t, dir, "config", "core.hooksPath", hooks)
+		}, updateRef, false},
+		{"external diff", func(t *testing.T, dir, _, script string) {
+			gitIn(t, dir, "config", "diff.external", script)
+			if err := os.WriteFile(filepath.Join(dir, "f"), []byte("changed"), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}, func(_ *testing.T, dir, _ string) error {
-			_, err := GitStdinCtx(ctx, strings.NewReader("create refs/remotes/pulled/x HEAD\n"), "-C", dir, "update-ref", "--stdin")
+			_, err := GitCtx(ctx, "-C", dir, "diff")
 			return err
-		}, false},
+		}, true},
+		{"ssh command", func(t *testing.T, dir, bundle, script string) {
+			// Both beat the config, and the pin runs ssh: a stub keeps the test off the network.
+			for _, k := range []string{"GIT_SSH_COMMAND", "GIT_SSH"} {
+				t.Setenv(k, "")
+				if err := os.Unsetenv(k); err != nil {
+					t.Fatal(err)
+				}
+			}
+			bin := t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			gitIn(t, dir, "config", "url.ssh://127.0.0.1/x.insteadOf", bundle)
+			gitIn(t, dir, "config", "core.sshCommand", script)
+		}, fetch, true},
 		{"ext transport", func(t *testing.T, dir, bundle, script string) {
 			gitIn(t, dir, "config", "url.ext::"+script+" #.insteadOf", bundle)
 			gitIn(t, dir, "config", "protocol.ext.allow", "always")

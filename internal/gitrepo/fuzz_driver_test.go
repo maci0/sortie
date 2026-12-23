@@ -25,6 +25,7 @@ func FuzzDriverOverrides(f *testing.F) {
 		{"filter.EvilDrv.clean", "evil-cmd"},
 		{"filter.evil.smudge", "evil-cmd"},
 		{"diff.MyDiff.textconv", "evil-cmd"},
+		{"diff.MyDiff.command", "evil-cmd"},
 		{"merge.mymerge.driver", "evil-cmd"},
 		{"filter.a.b.clean", "evil-cmd"},
 		{"filter.a=b.clean", "evil-cmd"},
