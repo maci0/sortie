@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/textbound"
 )
 
@@ -63,6 +64,33 @@ func TestCopyReportsRemoteError(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("cp %s: %v, want the remote command's error", name, err)
 		}
+	}
+}
+
+// macOS tar puts a file's extended attributes in a "._" member before it, unless COPYFILE_DISABLE is set.
+func TestCopyDownloadFromMacOSOmitsMetadata(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX remote tools")
+	}
+	a, s, _ := streamCmdFixture(t)
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	dir, bin := t.TempDir(), t.TempDir()
+	tarTool := remote.Quote(copyTestTool(t, "tar"))
+	copyTestWrite(t, filepath.Join(bin, "tar"), `#!/bin/sh
+case $1 in --hard-dereference) exit 1 ;; esac
+test -n "$COPYFILE_DISABLE" || touch "$4/._$6"
+cd "$4" && if test -e "._$6"; then exec `+tarTool+` -cf - "._$6" "$6"; else exec `+tarTool+` -cf - "$6"; fi
+`, 0700)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	copyTestWrite(t, filepath.Join(dir, "source"), "contents", 0600)
+	dst := filepath.Join(dir, "download")
+	if err := a.dispatch(t.Context(), []string{"cp", s.ID + ":" + filepath.Join(dir, "source"), dst}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "contents" {
+		t.Fatalf("download = %q, %v", got, err)
 	}
 }
 

@@ -356,6 +356,7 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 	defer os.RemoveAll(tmp)
 	// Unlink the archive before tar runs so cancellation needs no follow-up SSH command.
 	// GNU tar stores a second hard link as a link member, which unpack refuses.
+	// macOS tar adds "._" members for extended attributes unless COPYFILE_DISABLE is set.
 	cmd := `(umask 077; stage=$(mktemp -d /tmp/.sortie-XXXXXXXXXX) || exit
 trap 'rm -rf "$stage"' EXIT
 exec 3>"$stage/archive" 4<"$stage/archive" 5<"$stage/archive" || exit
@@ -363,7 +364,7 @@ rm "$stage/archive" && rmdir "$stage" || exit
 trap - EXIT
 h=
 if tar --hard-dereference --version >/dev/null 2>&1; then h=--hard-dereference; fi
-tar $h -cf - -C ` + remote.Path(parent) + " -- " + remote.Quote(path.Base(p)) + " >&3 && " + copySHA + " <&4 && cat <&5)"
+COPYFILE_DISABLE=1 tar $h -cf - -C ` + remote.Path(parent) + " -- " + remote.Quote(path.Base(p)) + " >&3 && " + copySHA + " <&4 && cat <&5)"
 	digest := &copyDigestWriter{body: w}
 	if err = runTransfer(ctx, v, cmd, digest); err != nil {
 		return err
