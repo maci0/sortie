@@ -3,9 +3,12 @@ package vm
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/crypto/ssh"
 )
 
 // errReader fails after one chunk, simulating a broken upload stream.
@@ -39,5 +42,28 @@ func TestUploadFailureCleansTemp(t *testing.T) {
 	}
 	if left, err := filepath.Glob(filepath.Join(srv.Home, "x/z.sortie-upload-*")); err != nil || len(left) != 0 {
 		t.Fatalf("clean upload left temp: %v, %v", left, err)
+	}
+}
+
+// The network ends a connection without Close, up to a minute before the keepalive notices.
+func TestCleanupRedialsLostConnection(t *testing.T) {
+	srv, s := setup(t)
+	v := dialTest(t, s)
+	_ = v.ssh.Close()
+	left := filepath.Join(srv.Home, "left")
+	if err := os.WriteFile(left, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.CleanupCtx(t.Context(), "rm ~/left"); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Stat(left); err == nil {
+		t.Error("file left behind")
+	}
+	// The machine's own answer is final: no second connection for a command that failed.
+	conns := srv.Conns()
+	var exit *ssh.ExitError
+	if err := dialTest(t, s).CleanupCtx(t.Context(), "exit 3"); !errors.As(err, &exit) || srv.Conns() != conns+1 {
+		t.Errorf("failed cleanup = %v over %d connections", err, srv.Conns()-conns)
 	}
 }

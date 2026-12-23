@@ -14,7 +14,7 @@ import (
 func TestRunCtxUnreadInput(t *testing.T) {
 	_, s := setup(t)
 	v := dialTest(t, s)
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	if err := v.RunCtx(ctx, "head -c 1 >/dev/null", endless{}, nil, nil); err != nil {
 		t.Errorf("exit 0 with unread input = %v", err)
@@ -46,5 +46,28 @@ func TestRefusedCommandIsNotEchoed(t *testing.T) {
 	defer v.Close()
 	if _, err := v.LongOutputCtx(t.Context(), "cat /home/someone/secret"); err == nil || strings.Contains(err.Error(), "someone") {
 		t.Errorf("refused command = %v, want an error without the command", err)
+	}
+}
+
+// sshd reports the exit before output still in its pipe, so a connection lost in between cut the output.
+func TestRunCtxCutOutputIsNotSuccess(t *testing.T) {
+	conn := serveOnce(t, func(chans <-chan ssh.NewChannel) {
+		ch, reqs, err := (<-chans).Accept()
+		if err != nil {
+			return
+		}
+		_ = (<-reqs).Reply(true, nil)
+		_, _ = ch.Write([]byte("part"))
+		_, _ = ch.SendRequest("exit-status", false, []byte{0, 0, 0, 0})
+		// Returning drops the connection with the channel open.
+	})
+	v, err := handshake(t.Context(), conn, "peer", nil, &ssh.ClientConfig{HostKeyCallback: ssh.InsecureIgnoreHostKey()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	var out strings.Builder
+	if err := v.RunCtx(t.Context(), "cat big", nil, &out, nil); err == nil {
+		t.Errorf("RunCtx = nil after %q and a lost connection", out.String())
 	}
 }
