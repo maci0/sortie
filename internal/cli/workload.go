@@ -78,11 +78,13 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 	defer v.Close()
 	d := qSessionDir(s)
 	// The kernel drops the flock when its holder dies. Without flock, a reboot or SIGKILL leaves the directory.
+	// After a lost connection the shell's own message raises SIGPIPE. Only bash runs an EXIT trap for that signal
+	// and SIGHUP, so the second trap makes them an exit.
 	const busy = "another stop, start or restart of this session is running"
 	cmd := "cd " + d + " && command -v tmux >/dev/null && (if command -v flock >/dev/null; then exec 9>|.control.lock || exit 1; " +
 		"flock -n 9 || { echo " + remote.Quote(busy) + " >&2; exit 1; }; " +
 		"else mkdir .control || { echo " + remote.Quote(busy+"; if none is, remove "+sessionDirPath(s)+"/.control on the machine") + " >&2; exit 1; }; " +
-		"trap 'rmdir .control' EXIT; fi; "
+		"trap 'rmdir .control' EXIT; trap 'exit 1' HUP PIPE TERM; fi; "
 	if retry {
 		cmd += "[ ! -e .stopped ] || exit " + strconv.Itoa(stoppedStatus) + "; "
 	}

@@ -83,11 +83,11 @@ func TestControlExcludesLiveOperation(t *testing.T) {
 	}
 }
 
-// Without flock a killed operation leaves its lock directory. The error says how to go on.
-func TestControlWithoutFlockNamesStaleLock(t *testing.T) {
-	f := controlFixture(t, ":")
+// pathWithoutFlock leaves only what control needs on PATH.
+func pathWithoutFlock(t *testing.T) {
+	t.Helper()
 	bin := t.TempDir()
-	for _, tool := range []string{"bash", "sh", "zsh", "cat", "grep", "mkdir", "mv", "rm", "rmdir", "sleep", "tmux"} {
+	for _, tool := range []string{"bash", "sh", "zsh", "dash", "cat", "grep", "mkdir", "mv", "rm", "rmdir", "sleep", "tmux"} {
 		p, err := exec.LookPath(tool)
 		if err != nil {
 			continue
@@ -97,6 +97,12 @@ func TestControlWithoutFlockNamesStaleLock(t *testing.T) {
 		}
 	}
 	t.Setenv("PATH", bin)
+}
+
+// Without flock a killed operation leaves its lock directory. The error says how to go on.
+func TestControlWithoutFlockNamesStaleLock(t *testing.T) {
+	f := controlFixture(t, ":")
+	pathWithoutFlock(t)
 	lock := filepath.Join(f.remoteD, ".control")
 	if err := os.Mkdir(lock, 0o700); err != nil {
 		t.Fatal(err)
@@ -112,6 +118,43 @@ func TestControlWithoutFlockNamesStaleLock(t *testing.T) {
 	}
 	if _, err := os.Stat(lock); !os.IsNotExist(err) {
 		t.Errorf("lock directory left: %v", err)
+	}
+}
+
+// A lost connection closes stderr too, so the shell's own message raises SIGPIPE. Only bash runs an EXIT trap for
+// that signal, and another shell left the lock directory behind.
+func TestControlWithoutFlockAfterLostConnection(t *testing.T) {
+	old := stopGrace
+	t.Cleanup(func() { stopGrace = old })
+	stopGrace = 0
+	f := controlFixture(t, ":")
+	pathWithoutFlock(t)
+	startPIDFile(t, f.remoteD, exec.Command("sleep", "60"))
+	if err := f.app.control(t.Context(), f.s, "stop"); err == nil || !strings.Contains(err.Error(), "profile still running") {
+		t.Fatalf("stop: %v", err)
+	}
+	cmds := f.srv.Commands()
+	for _, shell := range []string{"bash", "zsh", "dash"} {
+		t.Run(shell, func(t *testing.T) {
+			if _, err := exec.LookPath(shell); err != nil {
+				t.Skipf("%s not installed", shell)
+			}
+			c := exec.Command(shell, "-c", cmds[len(cmds)-1])
+			c.Dir, c.Env = f.srv.Home, []string{"HOME=" + f.srv.Home, "PATH=" + os.Getenv("PATH")}
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer w.Close()
+			r.Close()
+			c.Stderr = w
+			if err := c.Run(); err == nil {
+				t.Error("stop succeeded beside a running profile")
+			}
+			if err := os.Remove(filepath.Join(f.remoteD, ".control")); !os.IsNotExist(err) {
+				t.Errorf("lock directory left: %v", err)
+			}
+		})
 	}
 }
 
