@@ -145,7 +145,7 @@ func FuzzDriverOverrides(f *testing.F) {
 			case strings.HasPrefix(k, "GIT_CONFIG_VALUE_"):
 				n := strings.TrimPrefix(k, "GIT_CONFIG_VALUE_")
 				got[envKeys["GIT_CONFIG_KEY_"+n]+"="+v] = envKeys["GIT_CONFIG_KEY_"+n] + "=" + v
-			case k == "GIT_CONFIG_COUNT":
+			case k == "GIT_CONFIG_COUNT", kv == noLazyFetch:
 			default:
 				t.Fatalf("driverOverrides(%q=%q) emitted unexpected env pin %q", key, val, kv)
 			}

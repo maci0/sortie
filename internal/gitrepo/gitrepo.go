@@ -68,11 +68,17 @@ var safeGitConfig = []string{
 	"-c", "core.attributesFile=" + os.DevNull,
 }
 
+// noLazyFetch stops git fetching a partial clone's missing objects.
+const noLazyFetch = "GIT_NO_LAZY_FETCH=1"
+
 // driverOverrides returns overrides neutralizing every filter, diff
 // textconv/command and merge driver command and every hook configured in the
 // repo args touch (filters run on status/add, textconv on diff, merge drivers
 // on merge). core.hooksPath covers hook files only: git also runs
 // hook.<name>.command, on status (post-index-change) and on any ref update.
+// A partial clone fetches missing objects on any read and runs
+// remote.<name>.uploadpack for a local URL; the repo's value wins over -c, so
+// a repo that names one gets no such fetch.
 // Names come from the repo's config --list under the static prefix
 // (which executes nothing). Git takes any name without a newline or NUL, so
 // none is skipped. A name containing "=" (filter.a=b.clean,
@@ -95,6 +101,7 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		return nil, nil, fmt.Errorf("list repo config drivers: %w", err)
 	}
 	seen := map[string]bool{}
+	lazyFetch := true
 	add := func(family, name, suffix, val string) {
 		// The key keeps the subsection's exact (case-sensitive) spelling;
 		// family/suffix are lowercased only to dedup.
@@ -164,10 +171,17 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 			if suffix == "command" {
 				add(family, name, "enabled", "false")
 			}
+		case isFamily("REMOTE"):
+			if suffix == "uploadpack" {
+				lazyFetch = false
+			}
 		}
 	}
 	if len(envPins) > 0 {
 		envPins = append(envPins, fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(envPins)/2))
+	}
+	if !lazyFetch {
+		envPins = append(envPins, noLazyFetch)
 	}
 	return overrides, envPins, nil
 }
@@ -244,7 +258,9 @@ func gitCmd(ctx context.Context, limit time.Duration, stdin io.Reader, args ...s
 	// --list` process (three of a launch's CheckCtx calls are driver-free).
 	sub := gitSubcommand(args)
 	var overrides, envPins []string
-	if !driverFreeSubcommand(sub) {
+	if driverFreeSubcommand(sub) {
+		envPins = []string{noLazyFetch} // they read commits and refs, which every partial clone has
+	} else {
 		var err error
 		if overrides, envPins, err = driverOverrides(ctx, args); err != nil {
 			return "", fmt.Errorf("git %s: %w", textbound.SingleLine(sub), err)
@@ -318,7 +334,7 @@ func gitSubcommand(args []string) string {
 // driverFreeSubcommand reports whether sub runs no repo-configured filter,
 // textconv, merge driver or hook (rev-parse/rev-list resolve refs and ids, config
 // reads settings, remote/for-each-ref list refs, cat-file reads objects by
-// hash), so it needs no driverOverrides. Deliberately narrow: only
+// hash, and gitCmd forbids lazy fetches), so it needs no driverOverrides. Deliberately narrow: only
 // subcommands callers run on driver-free paths. Anything else (status, diff,
 // add, log, checkout, unknown) pays the listing.
 func driverFreeSubcommand(sub string) bool {

@@ -100,6 +100,11 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 				gitIn(t, dir, "hash-object", "-w", p)
 			}
 		}, fetch, false},
+		{"lazy fetch on rev-list", plantLazyFetch, func(_ *testing.T, dir, _ string) error {
+			_, err := GitCtx(ctx, "-C", dir, "rev-list", "--count", "HEAD")
+			return err
+		}, true},
+		{"lazy fetch on status", plantLazyFetch, status, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, script, sentinel := commandRepo(t)
@@ -116,6 +121,22 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 				t.Errorf("git call failed: %v", err)
 			}
 		})
+	}
+}
+
+// plantLazyFetch drops HEAD's commit from a repo that claims to be a partial clone: git then asks
+// the promisor remote for it with the upload-pack command the repo names.
+func plantLazyFetch(t *testing.T, dir, _, script string) {
+	head := gitRun(t, dir, "rev-parse", "HEAD")
+	origin := t.TempDir()
+	gitIn(t, origin, "clone", "-q", "--bare", dir, "o.git")
+	gitIn(t, dir, "config", "core.repositoryFormatVersion", "1")
+	gitIn(t, dir, "config", "extensions.partialClone", "origin")
+	gitIn(t, dir, "config", "remote.origin.promisor", "true")
+	gitIn(t, dir, "config", "remote.origin.url", filepath.Join(origin, "o.git"))
+	gitIn(t, dir, "config", "remote.origin.uploadpack", script)
+	if err := os.Remove(filepath.Join(dir, ".git", "objects", head[:2], head[2:])); err != nil {
+		t.Fatal(err)
 	}
 }
 
