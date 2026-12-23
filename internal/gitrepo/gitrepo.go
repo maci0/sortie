@@ -285,20 +285,20 @@ func gitCmd(ctx context.Context, limit time.Duration, stdin io.Reader, args ...s
 	return strings.TrimSuffix(strings.TrimSuffix(out.String(), "\n"), "\r"), nil
 }
 
-// maxConfigValueBytes caps one config value configGet buffers: a remote URL
+// maxConfigValueBytes caps one config value configRead buffers: a remote URL
 // is a few hundred bytes, and .git/config is repo-controlled (a restored or
 // moved clone), so a planted value must not allocate without limit.
 const maxConfigValueBytes = 64 << 10
 
-// configGet runs `git -C dir config --get key` and returns the trimmed
-// value, with the static safe-config pins (a config read runs no drivers),
-// sanitized env, its own output cap and a 10s deadline instead of gitTimeout.
-func configGet(dir, key string) (string, error) {
+// configRead runs `git -C dir args`, which must only read config, and returns
+// the trimmed output, with the static safe-config pins (a config read runs no
+// drivers), sanitized env, its own output cap and a 10s deadline instead of
+// gitTimeout.
+func configRead(dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	args := append([]string{"-C", dir}, safeGitConfig...)
-	args = append(args, "config", "--get", key)
-	cmd := execctx.Command(ctx, "git", args...)
+	label := "git " + strings.Join(args, " ") + " in " + textbound.DisplayPath(dir)
+	cmd := execctx.Command(ctx, "git", append(append([]string{"-C", dir}, safeGitConfig...), args...)...)
 	cmd.Env = sanitizedGitEnv()
 	// Not cmd.Output: it would buffer an unbounded value before the deadline.
 	var out bytes.Buffer
@@ -306,10 +306,10 @@ func configGet(dir, key string) (string, error) {
 	cmd.Stdout = outW
 	cmd.Stderr = io.Discard
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git config --get %s in %s: %w", key, textbound.DisplayPath(dir), err)
+		return "", fmt.Errorf("%s: %w", label, err)
 	}
 	if err := outW.Err(); err != nil {
-		return "", fmt.Errorf("git config --get %s in %s: output exceeds %d bytes: %w", key, textbound.DisplayPath(dir), maxConfigValueBytes, err)
+		return "", fmt.Errorf("%s: output exceeds %d bytes: %w", label, maxConfigValueBytes, err)
 	}
 	return strings.TrimSpace(out.String()), nil
 }
@@ -370,11 +370,12 @@ func ParseGitHubRemote(url string) (string, bool) {
 }
 
 // RepoOfDir returns owner/name of dir's GitHub origin remote, else "": the
-// identity of a checkout found by path (session's restore fallback). A plain
-// config read fires no hooks or filters.
+// identity of a checkout found by path (session's restore fallback). It asks
+// for the fetch URL as CheckCtx does, which applies insteadOf and takes the
+// first of several. Neither read fires hooks or filters.
 func RepoOfDir(dir string) string {
-	for _, key := range []string{"remote.origin.url", "remote.origin.pushurl"} {
-		out, err := configGet(dir, key)
+	for _, args := range [][]string{{"remote", "get-url", "origin"}, {"config", "--get", "remote.origin.pushurl"}} {
+		out, err := configRead(dir, args...)
 		if err != nil || out == "" {
 			continue
 		}
@@ -522,7 +523,9 @@ func CheckCtx(ctx context.Context) (Info, error) {
 	if !st.upstreamRef {
 		return r, fmt.Errorf("branch %s has no upstream; push it first", r.Branch)
 	}
-	if st.ahead > 0 {
+	// The machine clones origin's branch of this name, so another upstream proves nothing either way.
+	ownUpstream := st.upstream == "origin/"+r.Branch
+	if ownUpstream && st.ahead > 0 {
 		return r, fmt.Errorf("branch %s has unpushed commits; the VM clones the remote, push first", r.Branch)
 	}
 	origin, err := GitCtx(ctx, "-C", top, "remote", "get-url", "origin")
@@ -534,8 +537,7 @@ func CheckCtx(ctx context.Context) (Info, error) {
 		return r, errors.New("origin is not a GitHub repo")
 	}
 	r.Repo = repo
-	// The machine clones origin, so an upstream on another remote or branch proves nothing.
-	if st.upstream != "origin/"+r.Branch {
+	if !ownUpstream {
 		n, err := GitCtx(ctx, "-C", top, "rev-list", "--count", "refs/remotes/origin/"+r.Branch+"..HEAD")
 		if err != nil {
 			return r, fmt.Errorf("branch %s is not known on origin; push it there first: %w", r.Branch, err)

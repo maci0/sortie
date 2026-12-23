@@ -311,6 +311,24 @@ func TestCheckUpstreamOnOtherRemote(t *testing.T) {
 	}
 }
 
+// A branch started from origin/main tracks it, so its commits stay ahead of the upstream after a
+// push to a branch of its own name. The machine clones that branch: only it decides.
+func TestCheckBranchTrackingMain(t *testing.T) {
+	local := newRepo(t, "", "clean")
+	gitRun(t, local, "checkout", "-q", "-b", "feature", "--track", "origin/main")
+	gitRun(t, local, "commit", "-q", "--allow-empty", "-m", "work")
+	gitRun(t, local, "push", "-q", "origin", "feature")
+	gitRun(t, local, "remote", "set-url", "origin", "git@github.com:maci0/zos.git")
+	inRepo(t, local)
+	if info, err := CheckCtx(t.Context()); err != nil || info.Branch != "feature" {
+		t.Errorf("pushed branch: %+v, %v", info, err)
+	}
+	gitRun(t, local, "commit", "-q", "--allow-empty", "-m", "local only")
+	if _, err := CheckCtx(t.Context()); err == nil || !strings.Contains(err.Error(), "origin lacks") {
+		t.Errorf("commit missing on origin: %v", err)
+	}
+}
+
 // CheckCtx reads branch state from one porcelain v2 status; a user's
 // status.aheadBehind=false must not hide an unpushed branch.
 func TestCheckAheadBehindConfig(t *testing.T) {
@@ -374,5 +392,27 @@ func TestGitSubcommandLabel(t *testing.T) {
 		if got := textbound.SingleLine(gitSubcommand(args)); got != want {
 			t.Errorf("gitSubcommand(%v) = %q, want %q", args, got, want)
 		}
+	}
+}
+
+// A session records the repo of the URL git uses for origin, so finding a restored session by its
+// checkout must read the same one: the first of several, with insteadOf applied.
+func TestRepoOfDirReadsOriginAsCheck(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	if err := os.WriteFile(os.Getenv("GIT_CONFIG_GLOBAL"), []byte("[url \"git@github.com:\"]\n\tinsteadOf = gh:\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	gitRun(t, dir, "init", "-q")
+	if got := RepoOfDir(dir); got != "" {
+		t.Errorf("no origin: RepoOfDir = %q, want none", got)
+	}
+	gitRun(t, dir, "remote", "add", "origin", "gh:maci0/zos")
+	if got := RepoOfDir(dir); got != "maci0/zos" {
+		t.Errorf("insteadOf: RepoOfDir = %q, want maci0/zos", got)
+	}
+	gitRun(t, dir, "remote", "set-url", "--add", "origin", "https://gitlab.com/maci0/mirror.git")
+	if got := RepoOfDir(dir); got != "maci0/zos" {
+		t.Errorf("second URL: RepoOfDir = %q, want maci0/zos", got)
 	}
 }

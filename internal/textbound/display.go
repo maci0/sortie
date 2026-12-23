@@ -107,10 +107,9 @@ func HomeDir() (string, error) {
 // SyncDir fsyncs dir so a create/rename/link inside it survives power loss,
 // for every durable publish (session store, release cache, CLI logs, backend
 // trust files). Callers wrap the error with their own context and surface
-// it: a rejected directory sync must not pass as saved. On Windows
-// syncDirHandle (syncdir_windows.go) uses FlushFileBuffers.
+// it: a rejected directory sync must not pass as saved.
 func SyncDir(dir string) error {
-	d, err := os.Open(dir)
+	d, err := openSyncDir(dir)
 	if err != nil {
 		return err
 	}
