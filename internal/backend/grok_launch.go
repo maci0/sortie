@@ -65,9 +65,10 @@ func (grok) launchAs(ctx context.Context, s *session.Session, prompt, id string)
 		defer cancel()
 		candidate := *s
 		candidate.Agent = id
-		if st, lookupErr := (grok{}).StatusErr(probe, &candidate); lookupErr == nil {
+		// Any answer proves the agent exists, one with an unrecognized status too.
+		if c, lookupErr := readGrokComposer(probe, &candidate); lookupErr == nil {
 			s.Agent = id
-			if st == Running && ctx.Err() == nil {
+			if st, _, _ := grokStatusOf(id, c.Status, c.IsArchived); st == Running && ctx.Err() == nil {
 				return nil
 			}
 		} else {

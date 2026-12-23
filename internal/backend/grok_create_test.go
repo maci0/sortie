@@ -25,6 +25,7 @@ func TestGrokCreateReconciliation(t *testing.T) {
 		{"gateway", 502, "", "RUNNING", true, true, false},
 		{"truncated", 200, "bad", "QUEUED", true, true, false},
 		{"ended", 503, "", "ERROR", false, true, false},
+		{"unrecognized state", 502, "", "SOME_FUTURE_STATE", false, true, false},
 		{"not found", 502, "", "missing", false, false, false},
 		{"refused", 429, "reached the limit", "", false, false, true},
 		{"logged out", 401, "", "", false, false, true},
