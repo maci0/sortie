@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -316,11 +317,16 @@ func runState(ctx context.Context, s *session.Session) (string, error) {
 	return runStateOn(ctx, s, v)
 }
 
+// runStateOn reports a workload that stop, start or restart is working on as running: neither its tmux
+// session nor its exit status need exist until that operation ends. Its lock (see control) tells. A lock
+// directory outlives a killed operation, so an old one counts for nothing.
 func runStateOn(ctx context.Context, s *session.Session, v *vm.VM) (string, error) {
-	ec := remote.Path(sessionDirPath(s) + "/exit-code")
-	return v.OutputCtx(ctx, fmt.Sprintf(`if [ -f %[1]s ]; then echo "exited $(cat %[1]s)"; `+
-		`elif tmux has-session -t %[2]s 2>/dev/null; then echo running; else echo gone; fi`,
-		ec, tmuxTarget(s)))
+	return v.OutputCtx(ctx, fmt.Sprintf(`state() { if [ -f %[1]s/exit-code ]; then echo "exited $(cat %[1]s/exit-code)"; `+
+		`elif tmux has-session -t %[2]s 2>/dev/null; then echo running; else return 1; fi; }; `+
+		`controlled() { if command -v flock >/dev/null; then [ -f %[1]s/.control.lock ] || return 1; flock -sn %[1]s/.control.lock true; [ $? = 1 ]; `+
+		`else [ -n "$(find %[1]s/.control -prune -mmin -5 2>/dev/null)" ]; fi; }; `+
+		`state || if controlled; then echo running; else state || echo gone; fi`, // the operation may have just ended
+		qSessionDir(s), tmuxTarget(s)))
 }
 
 func (a *App) status(ctx context.Context, s *session.Session, allowResume bool) error {
@@ -494,6 +500,16 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 		if err != nil {
 			closeProbe()
 		}
+		recorded := false
+		if err != nil || st == "gone" {
+			code, known, removed := a.removedExit(s)
+			if removed && !known {
+				return fmt.Errorf("session %s was removed before wait read its exit status", s.ID)
+			}
+			if recorded = known; known {
+				st, err = fmt.Sprintf("exited %d", code), nil
+			}
+		}
 		switch {
 		case err != nil:
 			if !triedResume {
@@ -519,7 +535,9 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 				// could truncate it to success (256 -> 0).
 				return fmt.Errorf("profile exit status out of range: %d", code)
 			}
-			a.record(s, "exited", &code)
+			if !recorded {
+				a.record(s, "exited", &code)
+			}
 			if emit && a.json {
 				if err := a.emit(struct {
 					ID       string `json:"id"`
@@ -547,6 +565,22 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 			return err
 		}
 	}
+}
+
+// removedExit looks for the end of a run whose machine no longer shows it: a monitor with a TTL removes the
+// session as soon as it recorded the exit status, which can fall between two polls. removed reports that s
+// is no longer stored. code is known if s is removed, or being removed, and the local history has it.
+func (a *App) removedExit(s *session.Session) (code int, known, removed bool) {
+	_, err := a.Store.Load(s.ID)
+	removed = errors.As(err, new(session.NotFoundError))
+	if !removed {
+		r, err := readOperation(filepath.Join(a.journalDir(), s.ID+".json"), s.ID)
+		if err != nil || r.Phase != opCleaning && r.Phase != opDrained && r.Phase != opReleased {
+			return 0, false, false
+		}
+	}
+	code, known = a.lastExit(s.ID)
+	return code, known, removed
 }
 
 // dropPulledRefs deletes s's refs/remotes/sortie-ID/* when the machine has nothing past the base:
@@ -923,7 +957,7 @@ func (a *App) list(ctx context.Context, name string, args ...string) error {
 			return usageErrf("--format takes a Go template")
 		}
 		var err error
-		if tmpl, err = template.New(name).Parse(*format); err != nil {
+		if tmpl, err = template.New(name).Option("missingkey=error").Parse(*format); err != nil {
 			return usageErrf("%s --format: %v", name, err)
 		}
 	}
@@ -1149,10 +1183,6 @@ feed:
 		return nil
 	}
 	if a.json || tmpl != nil {
-		optional := optional
-		if tmpl != nil {
-			optional = func(s string) *string { return &s } // a template prints nil as <nil>
-		}
 		items := make([]lsItem, len(all))
 		for i, s := range all {
 			items[i] = lsItem{Name: optional(s.Name), Labels: append([]string{}, s.Labels...), ID: s.ID, Backend: s.Backend, Machine: string(states[i]), Repo: optional(s.Repo),
@@ -1162,9 +1192,8 @@ feed:
 				Dir: s.Dir, Host: sshHost(s)}
 		}
 		if tmpl != nil {
-			for i := range items {
-				items[i].Host = optional(*cmp.Or(items[i].Host, new(string)))
-				if err := tmpl.Execute(a.Out, items[i]); err != nil {
+			for _, item := range items {
+				if err := tmpl.Execute(a.Out, templateData(reflect.ValueOf(item))); err != nil {
 					return usageErrf("%s --format: %v", tmpl.Name(), err)
 				}
 				fmt.Fprintln(a.Out)
@@ -1767,6 +1796,9 @@ func sessionGone(ctx context.Context, v *vm.VM, s *session.Session) (bool, error
 // Reruns converge: when the session dir is already gone, drain succeeds without
 // re-saving the log (which would truncate the only copy) or checking a gone checkout.
 // A cloud machine is told to release each time.
+//
+// An interrupt ends drain before the wipe, also under force: a command it cut short proves nothing about the
+// machine.
 func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, force bool) error {
 	gone, err := sessionGone(ctx, v, s)
 	if err != nil {
@@ -1783,6 +1815,9 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		return err
 	}
 	if err := v.RunCtx(ctx, stopRunCmd(s), nil, nil, nil); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		// A dead docker daemon fails the container check; --force must still get past it.
 		if !force {
 			return fmt.Errorf("stop the remote run before saving its files: %w (nothing was removed; --force removes it anyway)", err)
@@ -1791,6 +1826,9 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 	}
 	logPath := filepath.Join(logDir, s.ID+".log")
 	if err := a.saveRunLog(ctx, v, logDir, logPath, s); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if !force {
 			if errors.Is(err, errLogUnchanged) {
 				// The saved log is intact and nothing was wiped: report
@@ -1819,6 +1857,13 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 	if checkErr == nil && out != "" && workCheckLines(out) > maxDrainCheckLines {
 		checkErr = fmt.Errorf("machine work check lists more than %d lines", maxDrainCheckLines)
 	}
+	var unsaved string
+	if checkErr == nil {
+		unsaved = notLocalCtx(ctx, s.Dir, out)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if checkErr != nil {
 		if !force {
 			return fmt.Errorf("check the machine for work that is neither on GitHub nor pulled: %w (nothing was removed; --force drops it)", checkErr)
@@ -1828,7 +1873,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 			return fmt.Errorf("record unchecked dropped work for session %s: %w (nothing was removed)", s.ID, err)
 		}
 		fmt.Fprintf(a.Err, "==> %s: cannot check for unsaved work (%s); removing anyway (--force); recorded in %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(checkErr.Error())), textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
-	} else if unsaved := notLocalCtx(ctx, s.Dir, out); unsaved != "" {
+	} else if unsaved != "" {
 		if !force {
 			// Count only: subjects are free-form personal text, kept out
 			// of shareable stderr (--force records them in the 0600 .dropped file).

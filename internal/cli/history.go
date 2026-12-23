@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -67,6 +68,31 @@ func (a *App) record(s *session.Session, action string, code *int) {
 	if err != nil {
 		a.writeErrLocked("warning: could not save lifecycle event\n")
 	}
+}
+
+// lastExit returns the exit status recorded for the latest run of session id. A later start has none yet.
+func (a *App) lastExit(id string) (code int, ok bool) {
+	dir := filepath.Join(a.Store.Dir, "events")
+	files, _ := os.ReadDir(dir) // named by time
+	for _, entry := range slices.Backward(files) {
+		if !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		var e event
+		b, err := textbound.ReadCappedFile(filepath.Join(dir, entry.Name()), 4096)
+		if err != nil || json.Unmarshal(b, &e) != nil || e.ID != id {
+			continue
+		}
+		switch e.Action {
+		case "exited":
+			if e.Code != nil {
+				return *e.Code, true
+			}
+		case "started", "start", "restart":
+			return 0, false
+		}
+	}
+	return 0, false
 }
 
 func (a *App) history(ctx context.Context, args []string, follow bool) error {
