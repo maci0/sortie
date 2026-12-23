@@ -127,14 +127,23 @@ func redactedFS(err error, disp string) error {
 
 // HasUsableKey reports whether authFor could offer at least one key for the
 // ssh transport: the key file parses as an unencrypted private key, or an
-// ssh-agent answers.
-func HasUsableKey() error {
-	if _, done, err := authFor(context.Background(), transportSSH); err == nil {
-		done()
-		return nil
-	} else {
-		return fmt.Errorf("no usable SSH key at %s and no answering ssh-agent (set SORTIE_SSH_KEY, or start ssh-agent with a key): %w", textbound.DisplayPath(KeyPath()), err)
+// ssh-agent answers before ctx ends.
+func HasUsableKey(ctx context.Context) error {
+	_, done, err := usableSigners(ctx)
+	if err != nil {
+		return err
 	}
+	done()
+	return nil
+}
+
+// usableSigners is sshSigners with an error that names the ways to supply a key.
+func usableSigners(ctx context.Context) ([]ssh.Signer, func(), error) {
+	signers, done, err := sshSigners(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("no usable SSH key at %s and no answering ssh-agent (set SORTIE_SSH_KEY, or start ssh-agent with a key): %w", textbound.DisplayPath(KeyPath()), err)
+	}
+	return signers, done, nil
 }
 
 // FileKeyPubAndErr derives, in one signer load, the file key's public half
@@ -154,31 +163,23 @@ func FileKeyPubAndErr() (pub string, err error) {
 // for a direct-SSH provider to install on a new machine: the unencrypted key
 // file's (derived from the private key, never the sibling .pub), else the first
 // ssh-agent key's that is no certificate.
-func UsablePubKey() (string, error) {
+func UsablePubKey(ctx context.Context) (string, error) {
 	if s, err := fileKeySigner(); err == nil {
 		return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey()))), nil
 	}
 	if err := AgentSockErr(); err != nil {
 		return "", err
 	}
-	sock := strings.Trim(os.Getenv("SSH_AUTH_SOCK"), " \t\r\n")
-	if sock != "" {
-		d := net.Dialer{Timeout: dialTimeout}
-		if conn, err := d.Dial("unix", sock); err == nil {
-			defer conn.Close()
-			if err := conn.SetDeadline(time.Now().Add(dialTimeout)); err == nil {
-				signers, _ := agent.NewClient(conn).Signers() // HasUsableKey below names a failure
-				for _, s := range signers {
-					pub, err := ssh.ParsePublicKey(s.PublicKey().Marshal())
-					if _, cert := pub.(*ssh.Certificate); err == nil && !cert {
-						return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub))), nil
-					}
-				}
-			}
-		}
-	}
-	if err := HasUsableKey(); err != nil {
+	signers, done, err := usableSigners(ctx)
+	if err != nil {
 		return "", err
+	}
+	defer done()
+	for _, s := range signers {
+		pub, err := ssh.ParsePublicKey(s.PublicKey().Marshal())
+		if _, cert := pub.(*ssh.Certificate); err == nil && !cert {
+			return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub))), nil
+		}
 	}
 	return "", errors.New("the ssh-agent offers only certificates, which a new machine cannot authorize (set SORTIE_SSH_KEY, or add a key to the agent)")
 }
@@ -243,12 +244,23 @@ func authFor(ctx context.Context, transport string) (ssh.AuthMethod, func(), err
 	}
 }
 
-// auth offers the unencrypted key file and every ssh-agent key; a passphrase-protected key file
-// works only through the agent. Agent signers sign over the agent connection (ssh/agent
+// auth offers every key of sshSigners.
+func auth(ctx context.Context) (ssh.AuthMethod, func(), error) {
+	signers, done, err := sshSigners(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+		return signers, nil
+	}), done, nil
+}
+
+// sshSigners returns the unencrypted key file's signer and every ssh-agent key's; a passphrase-protected
+// key file works only through the agent. Agent signers sign over the agent connection (ssh/agent
 // delegates Sign to the client), so it must stay open through the handshake: callers call the
 // returned closer once their Dial finishes. Closing earlier makes signers fail with "use of
 // closed network connection", so agent-only logins never authenticate.
-func auth(ctx context.Context) (ssh.AuthMethod, func(), error) {
+func sshSigners(ctx context.Context) ([]ssh.Signer, func(), error) {
 	var signers []ssh.Signer
 	var reasons []string
 	keyPath, disp := KeyPath(), ""
@@ -274,7 +286,7 @@ func auth(ctx context.Context) (ssh.AuthMethod, func(), error) {
 	if sock := strings.Trim(os.Getenv("SSH_AUTH_SOCK"), " \t\r\n"); sock != "" && !filepath.IsAbs(sock) {
 		reasons = append(reasons, "ssh-agent: path in $SSH_AUTH_SOCK is relative (set an absolute path or unset it)")
 	} else if sock != "" {
-		// Bounded: auth() runs before dial's retry loop, so an agent that
+		// Bounded: this runs before dial's retry loop, so an agent that
 		// accepts but never replies would hang every command (doctor's
 		// HasUsableKey included).
 		d := net.Dialer{Timeout: dialTimeout}
@@ -305,9 +317,7 @@ func auth(ctx context.Context) (ssh.AuthMethod, func(), error) {
 	if closeAgent == nil {
 		closeAgent = func() {}
 	}
-	return ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
-		return signers, nil
-	}), closeAgent, nil
+	return signers, closeAgent, nil
 }
 
 const agentTimeout = dialTimeout

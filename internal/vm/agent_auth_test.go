@@ -66,7 +66,7 @@ func TestDialViaAgentOnlyKey(t *testing.T) {
 	// No usable key file: auth must come from the agent alone.
 	t.Setenv("SORTIE_SSH_KEY", filepath.Join(t.TempDir(), "no-such-key"))
 	t.Setenv("SSH_AUTH_SOCK", sock)
-	if err := HasUsableKey(); err != nil {
+	if err := HasUsableKey(t.Context()); err != nil {
 		t.Fatalf("HasUsableKey via agent: %v", err)
 	}
 	v, err := Dial(context.Background(), Conn{ID: "t", Transport: transportSSH, Addr: s.Addr, User: "tester"})

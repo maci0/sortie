@@ -294,10 +294,10 @@ func (l *launch) checkLocal(ctx context.Context) (err error) {
 			return err
 		}
 	} else if f.backend == "provider" {
-		if l.pubKey, err = authorizedPubKey(vm.UsablePubKey); err != nil {
+		if l.pubKey, err = authorizedPubKey(func() (string, error) { return vm.UsablePubKey(ctx) }); err != nil {
 			return err
 		}
-	} else if err := vm.HasUsableKey(); err != nil {
+	} else if err := vm.HasUsableKey(ctx); err != nil {
 		// The ssh backend offers the key file plus ssh-agent keys: require at least one before
 		// downloads and machine work, not at the first dial.
 		return err

@@ -23,7 +23,7 @@ func TestKeyAndKnownHostsErrorsCollapseHome(t *testing.T) {
 	t.Setenv("SORTIE_SSH_KEY", key)
 	for name, err := range map[string]error{
 		"FileKeyPubAndErr": func() error { _, e := FileKeyPubAndErr(); return e }(),
-		"HasUsableKey":     HasUsableKey(),
+		"HasUsableKey":     HasUsableKey(t.Context()),
 	} {
 		if err == nil {
 			t.Fatalf("%s(missing key) = nil, want error", name)

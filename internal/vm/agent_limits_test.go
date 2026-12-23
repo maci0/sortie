@@ -176,14 +176,14 @@ func TestUsablePubKeySkipsAgentCertificates(t *testing.T) {
 		t.Fatal(err)
 	}
 	useAgent(t, func(c net.Conn) { _ = agent.ServeAgent(keys, c) })
-	if pub, err := UsablePubKey(); err == nil || !strings.Contains(err.Error(), "certificates") {
+	if pub, err := UsablePubKey(t.Context()); err == nil || !strings.Contains(err.Error(), "certificates") {
 		t.Errorf("only a certificate: %q, %v", pub, err)
 	}
 	if err := keys.Add(agent.AddedKey{PrivateKey: key}); err != nil {
 		t.Fatal(err)
 	}
 	want := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
-	if pub, err := UsablePubKey(); err != nil || pub != want {
+	if pub, err := UsablePubKey(t.Context()); err != nil || pub != want {
 		t.Errorf("UsablePubKey = %q, %v, want %q", pub, err, want)
 	}
 }

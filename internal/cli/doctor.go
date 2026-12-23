@@ -211,7 +211,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		derivedPub, derivedErr = vm.FileKeyPubAndErr()
 		keyErr = derivedErr
 	} else {
-		keyErr = vm.HasUsableKey()
+		keyErr = vm.HasUsableKey(ctx)
 	}
 	// cacheDir is a launch/update precondition (a relative XDG_CACHE_HOME fails
 	// there), so doctor checks it too; success names where downloads land.
