@@ -1,10 +1,12 @@
 package github
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -29,6 +31,29 @@ func TestRateLimited403Retries(t *testing.T) {
 			t.Errorf("%s: %s made %d calls, want %d (%v)", tc.header, tc.value, calls, tc.want, err)
 		}
 		srv.Close()
+	}
+}
+
+// GitHub names a secondary rate limit in the message, and Retry-After can be missing. Its docs ask for
+// a wait of at least a minute then. Taken as final, one ended the wait for a machine already starting.
+func TestSecondaryRateLimitWithoutHeadersRetries(t *testing.T) {
+	calls := 0
+	c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.Header().Set("X-RateLimit-Remaining", "4000")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}`))
+	}))
+	var waits []time.Duration
+	c.retryPolicy = &retry.Policy{Attempts: 2, Base: time.Second, Sleep: func(_ context.Context, d time.Duration) error {
+		waits = append(waits, d)
+		return nil
+	}}
+	if _, err := c.SortieRefMessage(t.Context(), "o/r", "sortie-abc"); err == nil || retry.IsPermanent(err) {
+		t.Errorf("secondary rate limit = %v, want an error the poll retries", err)
+	}
+	if calls != 2 || !slices.Equal(waits, []time.Duration{time.Minute}) {
+		t.Errorf("%d calls with waits %v, want 2 with one of 1m", calls, waits)
 	}
 }
 

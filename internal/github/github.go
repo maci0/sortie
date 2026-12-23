@@ -176,9 +176,14 @@ func transient(code int) bool {
 }
 
 // rateLimited reports a 403 that only asks to wait.
-func rateLimited(resp *http.Response) bool {
+func rateLimited(resp *http.Response, body string) bool {
 	return resp.StatusCode == http.StatusForbidden &&
-		(resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0")
+		(resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0" || secondaryLimit(body))
+}
+
+// secondaryLimit reports the limit GitHub may name only in the message, without a header.
+func secondaryLimit(body string) bool {
+	return strings.Contains(strings.ToLower(body), "secondary rate limit")
 }
 
 // statusError is a non-2xx response. Callers match Code via errors.As, not
@@ -249,10 +254,14 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 		if resp.StatusCode/100 != 2 {
 			body, rerr := textbound.StatusSnippet(resp.Body)
 			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: body, Err: rerr,
-				Retryable: transient(resp.StatusCode) || rateLimited(resp)}
+				Retryable: transient(resp.StatusCode) || rateLimited(resp, body)}
 			if err.Retryable {
 				// Honor the server's Retry-After (429 rate limits, 503).
-				return retry.After(err, retry.ParseRetryAfter(resp.Header, c.nowTime()))
+				wait := retry.ParseRetryAfter(resp.Header, c.nowTime())
+				if wait == 0 && secondaryLimit(body) {
+					wait = time.Minute // the least GitHub's docs ask for without the header
+				}
+				return retry.After(err, wait)
 			}
 			return retry.Permanent(err)
 		}
@@ -1045,8 +1054,9 @@ func emptyRepo(se *statusError) bool {
 	return se.Code == http.StatusConflict && strings.Contains(se.Body, "Git Repository is empty")
 }
 
-// refErr maps a 404 or an empty repository (no ref yet) to nil and marks other non-retryable statuses permanent. A
-// retryable one is not: api may have run out of ctx, not attempts, and the caller polls again.
+// refErr maps a 404 or an empty repository (no ref yet) to nil and marks other non-retryable
+// statuses permanent. A retryable one is not: api may have run out of ctx, not attempts, and the
+// caller polls again.
 func refErr(err error) error {
 	se, ok := errors.AsType[*statusError](err)
 	switch {
