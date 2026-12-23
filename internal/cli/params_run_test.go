@@ -381,6 +381,43 @@ func TestRunHelpLayout(t *testing.T) {
 	}
 }
 
+// helpEntry returns the lines that describe option in a help text, whose entries start at a line's first "-".
+func helpEntry(text, option string) string {
+	var entry []string
+	for line := range strings.SplitSeq(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "-") && len(line)-len(trimmed) <= 2 {
+			if len(entry) > 0 {
+				break
+			}
+			if !strings.HasPrefix(trimmed, option) {
+				continue
+			}
+		} else if len(entry) == 0 {
+			continue
+		}
+		entry = append(entry, trimmed)
+	}
+	return strings.Join(entry, " ")
+}
+
+// A TTL removes the session, and the files on its machine, as soon as the workload ends. Help that names only
+// the deadline makes users expect the files until then.
+func TestTTLHelpNamesCompletion(t *testing.T) {
+	out, _, err := tryCLI(t, "run --help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry := helpEntry(out, "--ttl="); !strings.Contains(entry, "completion") {
+		t.Errorf("run --help: %q", entry)
+	}
+	run := schemaCommands[schemaIndex("run")]
+	i := slices.IndexFunc(run.Args, func(arg schemaArg) bool { return arg.Name == "--ttl" })
+	if !strings.Contains(run.Args[i].Description, "completion") {
+		t.Errorf("schema: %q", run.Args[i].Description)
+	}
+}
+
 func TestCompletionAfterGroupedShorts(t *testing.T) {
 	a := &App{Store: session.Store{Dir: t.TempDir()}}
 	for _, words := range []string{"run -dp 80:80", "run -dl a=b", "run -dp80:80", "run -dit", "run -p 80:80 -p 81:81"} {

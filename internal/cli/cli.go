@@ -206,7 +206,7 @@ These limits end at readiness and do not limit the workload or attached session.
   -p, --publish=LOCAL:REMOTE
                        forward a local loopback port to a remote one while waiting
                        (repeatable, distinct local ports)
-  --ttl=DUR            deadline from launch, request safe removal on expiry,
+  --ttl=DUR            deadline from launch, request safe removal on completion or expiry,
                        also after an earlier --timeout
   --timeout=DUR        wait at most DUR for the workload, then request a stop
   --rm                 wait and remove after completion and successful downloads

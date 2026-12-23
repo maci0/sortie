@@ -118,7 +118,7 @@ var schemaCommands = []schemaCommand{
 			{Name: "--connect-attempts", Type: "integer", Default: 5, Description: "initial SSH attempts, 1-20"},
 			{Name: "--restart", Type: "string", Enum: []string{"no", "on-failure"}, Default: "no", Description: "restart a failed detached script"},
 			{Name: "--supervise", Type: "boolean", Description: "monitor one detached workload locally (Unix)"},
-			{Name: "--ttl", Type: "duration", Description: "deadline from launch, request safe removal on expiry, also after an earlier --timeout"},
+			{Name: "--ttl", Type: "duration", Description: "deadline from launch, request safe removal on completion or expiry, also after an earlier --timeout"},
 			{Name: "--upload", Type: "string[]", Description: "LOCAL:REMOTE file or directory to stage before launch (repeatable, new paths only)"},
 			{Name: "--setup", Type: "string[]", Description: "local Bash script to run on the machine after uploads and before the profile (repeatable, in order; failure ends the launch)"},
 			{Name: "--download", Type: "string[]", Description: "REMOTE:LOCAL results to copy after waiting (repeatable, in order, new paths only; keeps the VM)"},
