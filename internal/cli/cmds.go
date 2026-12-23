@@ -1680,25 +1680,32 @@ func (a *App) recordUnverifiedDrop(s *session.Session, reason, notice string) er
 // listings, each O(every key in the repo). Titles are unique per session and only
 // sessions doomed before the listing are swept, so one snapshot per repo stays
 // correct; a key deleted out from under it 404s, which DeleteDeployKey counts as
-// deleted.
+// deleted. A failure also holds for the command: it comes after the client's own
+// retries, minutes under a rate limit.
 type keySweep struct {
-	byTitle map[string]map[string][]int64 // repo -> NFC title -> ids
+	repos map[string]keyListing
 }
 
-// titleIDs returns the ids titled title in repo, listing repo on first use.
+type keyListing struct {
+	byTitle map[string][]int64 // NFC title -> ids
+	err     error
+}
+
+// titleIDs returns the ids titled title in repo, listing repo on first use. An interrupted listing says
+// nothing about repo and is not kept.
 func (k *keySweep) titleIDs(ctx context.Context, gh *github.Client, repo, title string) ([]int64, error) {
-	byTitle, ok := k.byTitle[repo]
+	l, ok := k.repos[repo]
 	if !ok {
-		var err error
-		if byTitle, err = gh.DeployKeyIDsByTitle(ctx, repo); err != nil {
-			return nil, err
+		l.byTitle, l.err = gh.DeployKeyIDsByTitle(ctx, repo)
+		if l.err != nil && ctx.Err() != nil {
+			return nil, l.err
 		}
-		if k.byTitle == nil {
-			k.byTitle = map[string]map[string][]int64{}
+		if k.repos == nil {
+			k.repos = map[string]keyListing{}
 		}
-		k.byTitle[repo] = byTitle
+		k.repos[repo] = l
 	}
-	return byTitle[title], nil
+	return l.byTitle[title], l.err
 }
 
 // skipKeySweep reports whether s can be forgotten although listing its repository's deploy keys failed
