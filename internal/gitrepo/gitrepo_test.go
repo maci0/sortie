@@ -394,3 +394,25 @@ func TestGitSubcommandLabel(t *testing.T) {
 		}
 	}
 }
+
+// A session records the repo of the URL git uses for origin, so finding a restored session by its
+// checkout must read the same one: the first of several, with insteadOf applied.
+func TestRepoOfDirReadsOriginAsCheck(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	if err := os.WriteFile(os.Getenv("GIT_CONFIG_GLOBAL"), []byte("[url \"git@github.com:\"]\n\tinsteadOf = gh:\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	gitRun(t, dir, "init", "-q")
+	if got := RepoOfDir(dir); got != "" {
+		t.Errorf("no origin: RepoOfDir = %q, want none", got)
+	}
+	gitRun(t, dir, "remote", "add", "origin", "gh:maci0/zos")
+	if got := RepoOfDir(dir); got != "maci0/zos" {
+		t.Errorf("insteadOf: RepoOfDir = %q, want maci0/zos", got)
+	}
+	gitRun(t, dir, "remote", "set-url", "--add", "origin", "https://gitlab.com/maci0/mirror.git")
+	if got := RepoOfDir(dir); got != "maci0/zos" {
+		t.Errorf("second URL: RepoOfDir = %q, want maci0/zos", got)
+	}
+}
