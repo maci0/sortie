@@ -129,8 +129,9 @@ dir=$HOME/.sortie/nomad/$NOMAD_VERSION
 if [ ! -x "$dir/nomad" ]; then
   if ! command -v unzip >/dev/null; then
     echo "nomad profile: unzip is missing; installing it with apt-get"
-    as_root apt-get -qq update
-    as_root apt-get -qq install -y unzip
+    # needrestart's question about services, asked on the pane's terminal, would hold the launch.
+    as_root apt-get -qq update </dev/null
+    as_root env DEBIAN_FRONTEND=noninteractive apt-get -qq install -y unzip </dev/null
   fi
   mkdir -p "$HOME/.sortie/nomad"
   # Per-process temp beside the destination; mv -T refuses a non-empty target, so the

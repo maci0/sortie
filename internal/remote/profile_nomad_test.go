@@ -1,7 +1,9 @@
 package remote
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -212,5 +214,51 @@ func TestNomadProfileAgentUmask(t *testing.T) {
 	}
 	if fi, err := os.Stat(filepath.Join(r.d, "nomad-client.hcl")); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("the client configuration is not private: %v, %v", fi, err)
+	}
+}
+
+// The profile's stdin is the pane's terminal. There needrestart, which Ubuntu runs after every install,
+// asks which services to restart and waits, unless debconf is told that nobody answers.
+func TestNomadProfileUnzipInstallAsksNothing(t *testing.T) {
+	machineOnly(t)
+	stub := bashStubDir(t, map[string]string{
+		"id":    "echo 1000",
+		"uname": "echo 'Linux x86_64'\n",
+		"sudo":  "shift\nexec \"$@\"\n",
+		"apt-get": `[[ " $* " != *" install "* ]] || echo "${DEBIAN_FRONTEND:-asks}" > "$HOME/frontend"
+[ ! -t 0 ] || echo terminal >> "$HOME/frontend"
+[[ " $* " != *" install "* ]] || exit 7
+`,
+	})
+	// A PATH without unzip: only the tools the profile uses before the install.
+	for _, tool := range []string{"bash", "env", "curl", "sha256sum", "mktemp", "mkdir"} {
+		p, err := exec.LookPath(tool)
+		if err != nil {
+			t.Skipf("%s not on PATH", tool)
+		}
+		if err := os.Symlink(p, filepath.Join(stub, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	terminal, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer terminal.Close()
+	script, err := filepath.Abs("profile_nomad.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	cmd := exec.Command(filepath.Join(stub, "bash"), script)
+	cmd.Dir = home
+	cmd.Env = []string{"HOME=" + home, "PATH=" + stub, "NOMAD_SERVERS=10.0.0.1:4647"}
+	cmd.Stdin = terminal
+	out, err := cmd.CombinedOutput()
+	if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 7 {
+		t.Fatalf("profile ended with %v, want the stub's 7\n%s", err, out)
+	}
+	if b, err := os.ReadFile(filepath.Join(home, "frontend")); err != nil || string(b) != "noninteractive\n" {
+		t.Errorf("apt-get install ran with frontend and stdin %q, %v", b, err)
 	}
 }
