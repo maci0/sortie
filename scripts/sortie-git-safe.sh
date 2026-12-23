@@ -3,13 +3,14 @@
 # prefix, so a crafted .git/config in an untrusted checkout cannot execute
 # code while you inspect it (core.fsmonitor off, pager cat, hooks /dev/null,
 # sshCommand batch-mode ssh, credential helper cleared, protocol.allow=user
-# without ext::, diff.external cleared, attributes file /dev/null, git's own
-# signature programs), plus a pin for each key the repo config sets for
-# filter/textconv/merge drivers, config hooks, aliases, proxy, askpass,
-# editors, diff and merge tools, signing keys, trailers, archive formats,
-# submodule update commands, help viewers, browsers, web servers and mail commands.
+# without ext:: or autocorrection to it, diff.external cleared, attributes
+# file /dev/null, git's own signature programs), plus a pin for each key the repo config sets for
+# filter/textconv/merge drivers, Git LFS extensions and transfers, config hooks, aliases, proxy, askpass,
+# saved cookies, editors, rebase instruction formats, diff and merge tools, remote helpers given as a
+# path, signing keys, trailers, archive formats, submodule update commands, help viewers, browsers,
+# web servers, git svn and mail commands.
 # It refuses a repo that sets remote.<name>.uploadpack or receivepack,
-# gc.recentObjectsHook or includeIf, which cannot be pinned.
+# gc.recentObjectsHook, sendemail.smtpServerOption, include or includeIf, which cannot be pinned.
 # internal/gitrepo applies the static prefix and driver pins to the tool's own
 # git calls. Submodule configs are not read: status, diff, log and show compare
 # only a submodule's commit, and fetch and pull skip submodules. Overriding that
@@ -98,19 +99,34 @@ while IFS= read -r line; do
   k=${line#*"$tab"}
   case $k in
     filter.*.clean | filter.*.smudge | diff.*.textconv | interactive.difffilter) v="cat" ;;
+    # The user's own Git LFS filter runs these, status included.
+    lfs.extension.*.clean | lfs.extension.*.smudge) v="cat" ;;
+    # Git LFS ignores the case of "customtransfer" and reads no other lfs key ending in path.
+    lfs.*.path) v="false" ;;
     filter.*.process | diff.*.command | merge.*.driver) v="" ;;
+    http.*cookiefile | http.*savecookies)
+      # git overwrites the cookie file, which may be a shell startup file, with what the server sent.
+      k=${k%cookiefile}
+      k=${k%savecookies}savecookies
+      v="false"
+      ;;
     alias.* | core.askpass | difftool.*.path | mergetool.*.path) v="" ;;
     difftool.*.cmd | mergetool.*.cmd) v="false" ;;
+    # git evaluates the layout as shell, and a %n in the format starts a rebase instruction such as exec.
+    mergetool.*.layout | rebase.instructionformat) v="" ;;
     hook.*.command | core.alternaterefscommand) v="true" ;;
     gpg.ssh.defaultkeycommand | trailer.*.cmd | trailer.*.command) v="true" ;;
     man.*.cmd | man.*.path) v="man" ;;
     browser.*.path) v="" ;;
-    sendemail.smtpserver | sendemail.*.smtpserver)
-      # A path is a program to run, anything else a host.
+    sendemail.smtpserver | sendemail.*.smtpserver | remote.*.vcs | diff.tool | diff.guitool | merge.tool | merge.guitool)
+      # A path is a program to run, anything else a host or the name of an installed helper or tool.
       v=$(repo_config "$k" "$@")
       case $v in */* | *\\*) v="" ;; *) continue ;; esac
       ;;
     browser.*.cmd | guitool.*.cmd | imap.tunnel | instaweb.httpd) v="false" ;;
+    # A port is spliced into Perl, the directories hold the server's CGI program and modules, and a
+    # Subversion config directory names tunnel commands.
+    instaweb.port | instaweb.gitwebdir | instaweb.modulepath | svn.configdir) v="" ;;
     sendemail.*cmd | svn.authorsprog | tar.*.command) v="false" ;;
     submodule.*.update)
       # Only !command runs one. none, merge and rebase protect the submodule's commits from a checkout.
@@ -128,14 +144,19 @@ while IFS= read -r line; do
       echo "sortie-git-safe: the repo config sets remote.<name>.uploadpack or receivepack, a command git would run; refusing until it is removed from .git/config" >&2
       exit 1
       ;;
+    sendemail.smtpserveroption | sendemail.*.smtpserveroption)
+      # git passes every value to the mail program, and some options name a command (msmtp --passwordeval).
+      echo "sortie-git-safe: the repo config sets sendemail.smtpServerOption, which can name a command for the mail program; refusing until it is removed from .git/config" >&2
+      exit 1
+      ;;
     gc.recentobjectshook)
       # git runs every value, and fetch, commit and merge can start a collection.
       echo "sortie-git-safe: the repo config sets gc.recentObjectsHook, a command git would run; refusing until it is removed from .git/config" >&2
       exit 1
       ;;
-    includeif.*.path)
-      # The listing misses a file whose condition holds only later, as onbranch does after a checkout.
-      echo "sortie-git-safe: the repo config sets includeIf, which can add commands after this check; refusing until it is removed from .git/config" >&2
+    include.path | includeif.*.path)
+      # A checkout or merge can fill the file after the listing, and an onbranch condition can start to hold.
+      echo "sortie-git-safe: the repo config sets include or includeIf, which can add commands after this check; refusing until it is removed from .git/config" >&2
       exit 1
       ;;
     *) continue ;;
@@ -184,4 +205,4 @@ fi
 # GIT_PAGER also beats pager.<command>, which core.pager does not. The gpg programs are git's own
 # defaults: a format with %G? or log.showSignature runs whatever the repo names.
 export GIT_PAGER=cat
-exec "$real_git" -c gpg.program=gpg -c gpg.openpgp.program=gpg -c gpg.x509.program=gpgsm -c gpg.ssh.program=ssh-keygen -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c protocol.ext.allow=never -c diff.external= -c diff.submodule=short -c "core.attributesFile=$devnull" "$@"
+exec "$real_git" -c gpg.program=gpg -c gpg.openpgp.program=gpg -c gpg.x509.program=gpgsm -c gpg.ssh.program=ssh-keygen -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c protocol.ext.allow=never -c help.autoCorrect=0 -c diff.external= -c diff.submodule=short -c "core.attributesFile=$devnull" "$@"

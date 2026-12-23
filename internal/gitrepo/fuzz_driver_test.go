@@ -31,6 +31,14 @@ func FuzzDriverOverrides(f *testing.F) {
 		{"filter.a=b.clean", "evil-cmd"},
 		{"diff.a.b.c.textconv", "evil-cmd"},
 		{"filter.lfs.process", "evil-cmd"},
+		{"lfs.extension.evil.clean", "evil-cmd"},
+		{"lfs.CustomTransfer.evil.path", "evil-cmd"},
+		{"remote.evil.vcs", "x/evil"},
+		{"remote.evil.vcs", "hg"},
+		{"alias.remote-evil", "!evil-cmd"},
+		{"alias.remote-Evil.command", "!evil-cmd"},
+		{"http.cookieFile", "/evil"},
+		{"http.https://h/a=b.saveCookies", "true"},
 		{"filter.evil.required", "true"},
 		{"filter.evil.clean", ""},
 		{"core.fsmonitor", "evil-cmd"},
@@ -85,11 +93,19 @@ func FuzzDriverOverrides(f *testing.F) {
 			if fields[i] != "local" {
 				continue
 			}
-			k, _, ok := strings.Cut(fields[i+1], "\n")
+			k, v, ok := strings.Cut(fields[i+1], "\n")
 			if !ok {
 				k = fields[i+1]
 			}
 			parts := strings.Split(k, ".")
+			if parts[0] == "alias" {
+				want[k+"="] = ""
+				continue
+			}
+			if last := parts[len(parts)-1]; parts[0] == "http" && (last == "cookiefile" || last == "savecookies") {
+				want[strings.TrimSuffix(k, last)+"savecookies=false"] = "false"
+				continue
+			}
 			if len(parts) < 3 {
 				continue
 			}
@@ -108,6 +124,12 @@ func FuzzDriverOverrides(f *testing.F) {
 				neutral = ""
 			case isFamily("MERGE") && suffix == "driver":
 				neutral = ""
+			case isFamily("LFS") && (suffix == "clean" || suffix == "smudge"):
+				neutral = "cat"
+			case isFamily("LFS") && suffix == "path":
+				neutral = "false"
+			case isFamily("REMOTE") && suffix == "vcs" && strings.ContainsAny(v, `/\`):
+				neutral = ""
 			default:
 				continue
 			}
@@ -123,12 +145,12 @@ func FuzzDriverOverrides(f *testing.F) {
 				t.Fatalf("driverOverrides(%q=%q) emitted unsafe override %q", key, val, kv)
 			}
 			got[kv] = kv
-			// Every emitted override must parse as family.name.suffix=value.
+			// Every emitted override must parse as family.name.suffix=value, alias.name= or http.name=value.
 			k, _, ok := strings.Cut(kv, "=")
 			if !ok {
 				t.Fatalf("driverOverrides(%q=%q) emitted %q without =", key, val, kv)
 			}
-			if strings.Count(k, ".") < 2 {
+			if strings.Count(k, ".") < 2 && !strings.HasPrefix(k, "alias.") && !strings.HasPrefix(k, "http.") {
 				t.Fatalf("driverOverrides(%q=%q) emitted malformed key %q", key, val, kv)
 			}
 		}

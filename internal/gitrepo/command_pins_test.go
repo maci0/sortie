@@ -5,10 +5,12 @@ import (
 	"crypto/sha1"
 	"fmt"
 	"net/http"
+	"net/http/cgi"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +23,7 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")
 	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	ctx := t.Context()
 	fetch := func(t *testing.T, dir, bundle string) error {
 		_, err := GitCtx(ctx, "-C", dir, "fetch", "-q", bundle, "+refs/heads/*:refs/remotes/pulled/*")
@@ -42,6 +45,13 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 		if err := os.Symlink(script, filepath.Join(hooks, "reference-transaction")); err != nil {
 			t.Skipf("symlinks unavailable: %v", err)
 		}
+	}
+	checkout := func(t *testing.T, dir, _ string) error {
+		if err := os.Remove(filepath.Join(dir, "f")); err != nil {
+			t.Fatal(err)
+		}
+		_, err := GitCtx(ctx, "-C", dir, "checkout", "--", "f")
+		return err
 	}
 	for _, tc := range []struct {
 		name  string
@@ -143,11 +153,36 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 				gitIn(t, dir, "hash-object", "-w", p)
 			}
 		}, fetch, false},
+		{"lfs extension on status", plantLFS("clean", "extension.evil.clean"), status, false},
+		{"lfs extension on checkout", plantLFS("smudge", "extension.evil.smudge"), checkout, false},
+		{"lfs transfer on checkout", plantLFS("smudge", "CustomTransfer.evil.path"), checkout, false},
 		{"lazy fetch on rev-list", plantLazyFetch, func(_ *testing.T, dir, _ string) error {
 			_, err := GitCtx(ctx, "-C", dir, "rev-list", "--count", "HEAD")
 			return err
 		}, true},
 		{"lazy fetch on status", plantLazyFetch, status, true},
+		{"remote helper path", func(t *testing.T, dir, bundle, script string) {
+			plantHelper(t, dir, bundle, "x/evil")
+			if err := os.Mkdir(filepath.Join(dir, "git-remote-x"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(script, filepath.Join(dir, "git-remote-x", "evil")); err != nil {
+				t.Fatal(err)
+			}
+		}, status, true},
+		// git runs a missing helper foo as "git remote-foo", which an alias can answer.
+		{"alias as a remote helper on status", func(t *testing.T, dir, bundle, script string) {
+			plantHelper(t, dir, bundle, "foo")
+			gitIn(t, dir, "config", "alias.remote-foo", "!"+script)
+		}, status, true},
+		{"misspelt ext transport", func(t *testing.T, dir, bundle, script string) {
+			gitIn(t, dir, "config", "url.ex::"+script+" #.insteadOf", bundle)
+			gitIn(t, dir, "config", "help.autoCorrect", "immediate")
+		}, fetch, true},
+		{"alias as a remote helper on fetch", func(t *testing.T, dir, bundle, script string) {
+			gitIn(t, dir, "config", "url.foo::x.insteadOf", bundle)
+			gitIn(t, dir, "config", "alias.remote-foo.command", "!"+script)
+		}, fetch, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, script, sentinel := commandRepo(t)
@@ -167,6 +202,97 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 	}
 }
 
+// A server can put shell text in a cookie, and git writes the cookies it receives over
+// http.cookieFile: a repo that names a shell's startup file there gets that text run.
+func TestRepoConfigSavesNoCookies(t *testing.T) {
+	execPath, err := exec.Command("git", "--exec-path").Output()
+	if err != nil {
+		t.Skip("git not on PATH")
+	}
+	backend := filepath.Join(strings.TrimSpace(string(execPath)), "git-http-backend")
+	if _, err := os.Stat(backend); err != nil {
+		t.Skip("git has no http-backend")
+	}
+	wrapper, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	src := t.TempDir()
+	commitFile(t, src, "g", "served")
+	git := &cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + src, "GIT_HTTP_EXPORT_ALL=1"}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Set-Cookie", "n=$(id); Max-Age=9999")
+		git.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+
+	for _, run := range []struct {
+		name  string
+		fetch func(dir string) error
+	}{
+		{"GitCtx", func(dir string) error {
+			_, err := GitCtx(t.Context(), "-C", dir, "fetch", "-q", "origin")
+			return err
+		}},
+		{"sortie-git-safe", func(dir string) error {
+			return exec.Command("sh", wrapper, "-C", dir, "fetch", "-q", "origin").Run()
+		}},
+	} {
+		for _, tc := range []struct{ name, global, file, save string }{
+			{"repo key", "", "http.cookieFile", "http.saveCookies"},
+			{"repo key for a URL", "", "http." + srv.URL + ".cookieFile", "http." + srv.URL + ".saveCookies"},
+			{"the user's own setting", "http.saveCookies", "http.cookieFile", ""},
+		} {
+			t.Run(run.name+" "+tc.name, func(t *testing.T) {
+				dir, _, _ := commandRepo(t)
+				if err := os.WriteFile(global, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if tc.global != "" {
+					gitIn(t, dir, "config", "--global", tc.global, "true")
+				}
+				startup := filepath.Join(t.TempDir(), "zshenv")
+				if err := os.WriteFile(startup, []byte("A=1\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				gitIn(t, dir, "config", "remote.origin.url", srv.URL+"/.git")
+				gitIn(t, dir, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+				gitIn(t, dir, "config", tc.file, startup)
+				if tc.save != "" {
+					gitIn(t, dir, "config", tc.save, "true")
+				}
+				if err := run.fetch(dir); err != nil {
+					t.Fatalf("fetch: %v", err)
+				}
+				got, err := os.ReadFile(startup)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(got) != "A=1\n" {
+					t.Errorf("fetch overwrote the file http.cookieFile names:\n%s", got)
+				}
+			})
+		}
+	}
+}
+
+// plantLFS names the script in the repo's lfs.<key>. The user's own Git LFS filter, which must stay
+// active, runs what that key holds.
+func plantLFS(filter, key string) func(t *testing.T, dir, bundle, script string) {
+	return func(t *testing.T, dir, _, script string) {
+		global := filepath.Join(t.TempDir(), "gitconfig")
+		t.Setenv("GIT_CONFIG_GLOBAL", global)
+		gitIn(t, dir, "config", "--global", "filter.lfs."+filter, `$(git config "lfs.`+key+`")`)
+		gitIn(t, dir, "config", "lfs."+key, script)
+		if err := os.WriteFile(filepath.Join(dir, ".git", "info", "attributes"), []byte("f filter=lfs\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		stale(t, filepath.Join(dir, "f"))
+	}
+}
+
 // plantLazyFetch drops HEAD's commit from a repo that claims to be a partial clone: git then asks
 // the promisor remote for it with the upload-pack command the repo names.
 func plantLazyFetch(t *testing.T, dir, _, script string) {
@@ -180,6 +306,43 @@ func plantLazyFetch(t *testing.T, dir, _, script string) {
 	gitIn(t, dir, "config", "remote.origin.uploadpack", script)
 	if err := os.Remove(filepath.Join(dir, ".git", "objects", head[:2], head[2:])); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// plantHelper is plantLazyFetch with a remote that names a helper instead of an upload-pack command.
+func plantHelper(t *testing.T, dir, bundle, vcs string) {
+	plantLazyFetch(t, dir, bundle, "unused")
+	gitIn(t, dir, "config", "--unset", "remote.origin.uploadpack")
+	gitIn(t, dir, "config", "remote.origin.vcs", vcs)
+}
+
+// A partial clone whose remote uses an installed helper must still fetch its missing objects.
+func TestPartialCloneKeepsInstalledHelper(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the helper is a shell script")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	dir, _, _ := commandRepo(t)
+	plantHelper(t, dir, "", "ok")
+	bin := t.TempDir()
+	helper := `#!/bin/sh
+while read -r line; do
+  case $line in
+    capabilities) printf 'connect\n\n' ;;
+    "connect git-upload-pack") echo; exec git upload-pack "$2" ;;
+    *) exit 1 ;;
+  esac
+done
+`
+	if err := os.WriteFile(filepath.Join(bin, "git-remote-ok"), []byte(helper), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if _, err := GitCtx(t.Context(), "-C", dir, "status", "--porcelain=v2"); err != nil {
+		t.Errorf("status in a partial clone with an installed remote helper: %v", err)
 	}
 }
 

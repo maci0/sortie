@@ -40,12 +40,12 @@ func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 // .git/config cannot run code when the operator only inspects a checkout.
 // url.<base>.insteadOf can turn the path a fetch names into any URL, so
 // ext:: (a command) and git:// (core.gitProxy, where the repo's value wins
-// over -c) are refused, and core.askPass is cleared. protocol.allow=user
-// keeps local path transports. A fetch also asks core.alternateRefsCommand
-// for refs, starts maintenance (gc.recentObjectsHook, and gc.pruneExpire
-// decides what it deletes) and fetches in submodules, whose own config
-// driverOverrides does not list. diff.external and core.attributesFile cover attribute-driven
-// external diff. Per-driver commands (filter.<name>.clean on status/add,
+// over -c) are refused, help.autoCorrect may not turn ex:: into ext::, and
+// core.askPass is cleared. protocol.allow=user keeps local path transports. A
+// fetch also asks core.alternateRefsCommand for refs, starts maintenance
+// (gc.recentObjectsHook, and gc.pruneExpire decides what it deletes) and
+// fetches in submodules, whose own config driverOverrides does not list.
+// diff.external and core.attributesFile cover attribute-driven external diff. Per-driver commands (filter.<name>.clean on status/add,
 // diff.<name>.textconv on diff) need a concrete name, since git 2.43
 // ignores a wildcard "-c filter.*.clean=": GitCtx appends driverOverrides.
 // hooksPath/attributesFile use os.DevNull (NUL on Windows): a literal
@@ -61,6 +61,7 @@ var safeGitConfig = []string{
 	"-c", "protocol.allow=user",
 	"-c", "protocol.ext.allow=never",
 	"-c", "protocol.git.allow=never",
+	"-c", "help.autoCorrect=0",
 	"-c", "core.alternateRefsCommand=true",
 	"-c", "maintenance.auto=false",
 	"-c", "fetch.recurseSubmodules=false",
@@ -72,13 +73,18 @@ var safeGitConfig = []string{
 const noLazyFetch = "GIT_NO_LAZY_FETCH=1"
 
 // driverOverrides returns overrides neutralizing every filter, diff
-// textconv/command and merge driver command and every hook configured in the
-// repo args touch (filters run on status/add, textconv on diff, merge drivers
-// on merge). core.hooksPath covers hook files only: git also runs
-// hook.<name>.command, on status (post-index-change) and on any ref update.
+// textconv/command and merge driver command, every Git LFS extension and
+// transfer command and every hook configured in the repo args touch (filters
+// run on status/add, textconv on diff, merge drivers on merge). core.hooksPath
+// covers hook files only: git also runs hook.<name>.command, on status
+// (post-index-change) and on any ref update.
 // A partial clone fetches missing objects on any read and runs
 // remote.<name>.uploadpack for a local URL; the repo's value wins over -c, so
-// a repo that names one gets no such fetch.
+// a repo that names one gets no such fetch. The same fetch runs the helper
+// that remote.<name>.vcs or the URL names, or without an installed one the
+// alias remote-<helper>, so aliases are cleared. Over HTTP it writes the
+// server's cookies over http.cookieFile, which may be a shell startup file, so
+// a repo that names one gets no saved cookies.
 // Names come from the repo's config --list under the static prefix
 // (which executes nothing). Git takes any name without a newline or NUL, so
 // none is skipped. A name containing "=" (filter.a=b.clean,
@@ -102,15 +108,12 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 	}
 	seen := map[string]bool{}
 	lazyFetch := true
-	add := func(family, name, suffix, val string) {
-		// The key keeps the subsection's exact (case-sensitive) spelling;
-		// family/suffix are lowercased only to dedup.
-		key := strings.ToLower(family) + "." + name + "." + suffix
+	addKey := func(key, val string) {
 		if seen[key] {
 			return
 		}
 		seen[key] = true
-		if strings.Contains(name, "=") {
+		if strings.Contains(key, "=") {
 			n := len(envPins) / 2
 			envPins = append(envPins,
 				fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", n, key),
@@ -118,6 +121,11 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 			return
 		}
 		overrides = append(overrides, "-c", key+"="+val)
+	}
+	add := func(family, name, suffix, val string) {
+		// The key keeps the subsection's exact (case-sensitive) spelling;
+		// family/suffix are lowercased only to dedup.
+		addKey(strings.ToLower(family)+"."+name+"."+suffix, val)
 	}
 	// Fields alternate scope, key\nvalue; a valueless key has no "\n" (an
 	// empty value keeps it). A trailing scope with no key field ends the walk.
@@ -127,8 +135,8 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		if scope != "local" && scope != "worktree" {
 			continue
 		}
-		// The key ends at the first newline; the value is never parsed.
-		key, _, ok := strings.Cut(keyField, "\n")
+		// The key ends at the first newline.
+		key, value, ok := strings.Cut(keyField, "\n")
 		if !ok {
 			// Valueless key: still a configured driver, so neutralize it.
 			key = keyField
@@ -141,6 +149,15 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		// dot, covering dotted drivers (filter.a.b.clean is driver "a.b",
 		// attribute filter=a.b).
 		parts := strings.Split(key, ".")
+		if asciiFoldEq(parts[0], "ALIAS") {
+			addKey(key, "") // alias.<name> or alias.<name>.command
+			continue
+		}
+		// http.<key> or http.<url>.<key>.
+		if last := strings.ToLower(parts[len(parts)-1]); asciiFoldEq(parts[0], "HTTP") && (last == "cookiefile" || last == "savecookies") {
+			addKey(key[:len(key)-len(last)]+"savecookies", "false")
+			continue
+		}
 		if len(parts) < 3 {
 			continue
 		}
@@ -167,13 +184,29 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 			if suffix == "driver" {
 				add(family, name, suffix, "")
 			}
+		case isFamily("LFS"):
+			// The user's own Git LFS filter runs lfs.extension.<name>.clean and smudge and
+			// lfs.customtransfer.<name>.path. It ignores the case of "customtransfer".
+			switch suffix {
+			case "clean", "smudge":
+				add(family, name, suffix, "cat")
+			case "path":
+				add(family, name, suffix, "false")
+			}
 		case isFamily("HOOK"):
 			if suffix == "command" {
 				add(family, name, "enabled", "false")
 			}
 		case isFamily("REMOTE"):
-			if suffix == "uploadpack" {
+			switch suffix {
+			case "uploadpack":
 				lazyFetch = false
+			case "vcs":
+				// git runs git-remote-<value>: a path is a file of the checkout, a bare
+				// name an installed helper.
+				if strings.ContainsAny(value, `/\`) {
+					add(family, name, suffix, "")
+				}
 			}
 		}
 	}

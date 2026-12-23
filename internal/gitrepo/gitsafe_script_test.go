@@ -102,6 +102,7 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("sh not on PATH")
 	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull) // the host's may name a real mail server
 	filter := func(name string) func(t *testing.T, dir, evil string) {
 		return func(t *testing.T, dir, evil string) {
 			gitIn(t, dir, "config", "filter."+name+".clean", evil)
@@ -184,6 +185,17 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 		gitIn(t, dir, "config", "includeIf.onbranch:other.path", "other.inc")
 		gitIn(t, dir, "branch", "other")
 	}
+	// tracked names the filter in an included file of the checkout that only branch other fills.
+	tracked := func(t *testing.T, dir, evil string) {
+		filter("evil")(t, dir, evil)
+		gitIn(t, dir, "config", "--unset", "filter.evil.clean")
+		gitIn(t, dir, "checkout", "-q", "-b", "other")
+		gitIn(t, dir, "config", "--file", filepath.Join(dir, "inc"), "filter.evil.clean", evil)
+		gitIn(t, dir, "add", "inc")
+		gitIn(t, dir, "commit", "-qm", "inc")
+		gitIn(t, dir, "checkout", "-q", "-")
+		gitIn(t, dir, "config", "include.path", "../inc")
+	}
 	// submoduleUpdate has the superproject's config name the command that updates submodule s.
 	submoduleUpdate := func(t *testing.T, dir, evil string) {
 		commit := []string{"-c", "user.name=t", "-c", "user.email=t@e.c", "commit", "-q", "--allow-empty", "-m", "x"}
@@ -194,11 +206,50 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 		gitIn(t, filepath.Join(dir, "s"), commit...)
 		gitIn(t, dir, "config", "submodule.s.update", "!"+evil)
 	}
-	// A man that opens nothing: the test host may have no manual pages.
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "man"), []byte("#!/bin/sh\n"), 0o700); err != nil {
-		t.Fatal(err)
+	// globalLFS has the user's own Git LFS filter run the extension command the repo's config names.
+	globalLFS := func(t *testing.T, dir, evil string) {
+		global := filepath.Join(t.TempDir(), "gitconfig")
+		gitIn(t, dir, "config", "--file", global, "filter.lfs.clean", "$(git config lfs.extension.evil.clean)")
+		t.Setenv("GIT_CONFIG_GLOBAL", global)
+		filter("lfs")(t, dir, "cat")
+		gitIn(t, dir, "config", "--unset", "filter.lfs.clean")
+		gitIn(t, dir, "config", "lfs.extension.evil.clean", evil)
 	}
+	// pathHelper has remote origin name a file of the checkout as its helper.
+	pathHelper := func(t *testing.T, dir, evil string) {
+		if err := os.Mkdir(filepath.Join(dir, "git-remote-x"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(evil, filepath.Join(dir, "git-remote-x", "evil")); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, dir, "config", "remote.origin.url", "https://127.0.0.1:1/x")
+		gitIn(t, dir, "config", "remote.origin.vcs", "x/evil")
+	}
+	// A man and a vim that open nothing: the test host may have no manual pages and no vim. A sendmail
+	// that runs its first option, as msmtp does with --passwordeval.
+	bin := t.TempDir()
+	for name, body := range map[string]string{"man": "", "vim": "", "sendmail": "exec \"$1\"\n"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// conflict leaves f.txt unmerged for a stub vim, whose layout git passes through eval.
+	conflict := func(t *testing.T, dir, evil string) {
+		head := gitRun(t, dir, "rev-parse", "HEAD:f.txt")
+		c := exec.Command("git", "-C", dir, "update-index", "--index-info")
+		c.Stdin = strings.NewReader("0 " + strings.Repeat("0", 40) + "\tf.txt\n100644 " + head + " 1\tf.txt\n100644 " + head + " 2\tf.txt\n100644 " + head + " 3\tf.txt\n")
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("update-index: %v\n%s", err, out)
+		}
+		// A slash would split the layout.
+		if err := os.Rename(evil, filepath.Join(bin, "evil")); err != nil {
+			t.Fatal(err)
+		}
+		key("merge.tool", "vimdiff", "mergetool.vimdiff.layout", "`evil`")(t, dir, evil)
+	}
+	// up climbs from git's own tool directory to the root.
+	up := strings.Repeat("../", 40)
 	for _, tc := range []struct {
 		name  string
 		plant func(t *testing.T, dir, evil string)
@@ -210,12 +261,14 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 		{"filter name with quote", filter(`ev"il`), []string{"status"}, false},
 		{"filter name with @", filter("ev@il"), []string{"status"}, false},
 		{"filter name with =", filter("ev=il.clean=x"), []string{"status"}, false},
+		{"Git LFS extension", globalLFS, []string{"status"}, false},
 		{"config hook", hook("evil"), []string{"status"}, false},
 		{"config hook with space", hook("e vil"), []string{"status"}, false},
 		{"config hook with tab", hook("e\tvil"), []string{"status"}, false},
 		{"lazy fetch over ext", lazy(func(evil string) string { return "ext::" + evil }, false), []string{"log", "-p"}, true},
 		{"lazy fetch upload-pack", lazy(func(string) string { return "." }, true), []string{"log", "-p"}, true},
 		{"ext allowed by the repo", key("protocol.ext.allow", "always", "remote.origin.url", "ext::EVIL"), []string{"fetch", "origin"}, true},
+		{"misspelt ext transport", key("help.autoCorrect", "immediate", "remote.origin.url", "ex::EVIL"), []string{"fetch", "origin"}, true},
 		{"alternate refs", func(t *testing.T, dir, evil string) {
 			key("core.alternateRefsCommand", "EVIL;:")(t, dir, evil)
 			alt, _, _ := evilRepo(t)
@@ -227,12 +280,18 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 		{"askpass", key("core.askPass", "EVIL"), []string{"credential", "fill"}, true},
 		{"alias", key("alias.st", "!EVIL"), []string{"st"}, true},
 		{"sequence editor", key("sequence.editor", "EVIL;:"), []string{"rebase", "-i", "--root", "--autostash"}, false},
+		{"rebase instructions", key("rebase.instructionFormat", "%s%nexec EVIL"), []string{"rebase", "--root", "--autostash"}, false},
 		{"editor", key("core.editor", "EVIL;:"), []string{"commit", "--amend", "--allow-empty"}, false},
 		{"difftool", key("diff.tool", "evil", "difftool.evil.cmd", "EVIL", "difftool.prompt", "false"), []string{"difftool"}, false},
+		// git falls back to merge.tool, not to a real tool of the test host.
+		{"difftool path", key("diff.tool", up+"EVIL", "merge.tool", "x", "mergetool.x.cmd", "false", "difftool.prompt", "false"), []string{"difftool"}, false},
+		{"merge tool layout", conflict, []string{"mergetool", "--no-prompt"}, false},
+		{"remote helper path", pathHelper, []string{"fetch", "origin"}, true},
 		{"receive-pack", key("remote.origin.url", ".", "remote.origin.receivepack", "EVIL"), []string{"push", "origin", "HEAD:refs/heads/x"}, true},
 		{"--attr-source value", filter("evil"), []string{"--attr-source", "HEAD", "status"}, false},
 		{"object hook", unreachable, []string{"prune"}, true},
 		{"conditional include", onBranch, []string{"worktree", "add", "wt", "other"}, true},
+		{"include of a tracked file", tracked, []string{"merge", "-q", "--autostash", "other"}, true},
 		{"signing key", key("commit.gpgSign", "true", "gpg.format", "ssh", "gpg.ssh.defaultKeyCommand", "EVIL"), []string{"commit", "--allow-empty", "-m", "x"}, true},
 		{"trailer", key("trailer.x.command", "EVIL"), []string{"commit", "--allow-empty", "--trailer", "a:b", "-m", "x"}, false},
 		{"man viewer", key("man.viewer", "evil", "man.evil.cmd", "EVIL"), []string{"help", "log"}, false},
@@ -242,6 +301,7 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 		{"archive filter", key("tar.tgz.command", "EVIL"), []string{"archive", "-o", "x.tgz", "HEAD"}, true},
 		{"sendmail", key("sendemail.sendmailCmd", "EVIL", "sendemail.to", "a@b.c", "sendemail.confirm", "never"), []string{"send-email", "-1"}, true},
 		{"mail server", key("sendemail.x.smtpServer", "EVIL", "sendemail.identity", "x", "sendemail.to", "a@b.c", "sendemail.confirm", "never"), []string{"send-email", "-1"}, true},
+		{"mail server option", key("sendemail.smtpServerOption", "EVIL", "sendemail.to", "a@b.c", "sendemail.confirm", "never", "user.email", "a@example.org"), []string{"send-email", "-1"}, true},
 		{"imap tunnel", key("imap.tunnel", "EVIL", "imap.folder", "x"), []string{"imap-send"}, true},
 		{"submodule update", submoduleUpdate, []string{"submodule", "update"}, false},
 		{"submodule status", submodule, []string{"status"}, false},
@@ -277,7 +337,7 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 	}
 }
 
-// TestGitSafeScriptKeepsOtherValues: two of the pinned keys name a command only in some of their values. The
+// TestGitSafeScriptKeepsOtherValues: some of the pinned keys name a command only in some of their values. The
 // pin replaced the others too: submodule update left the user's commits behind or checked out a submodule
 // set to none, and send-email turned from the configured server to localhost.
 func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
@@ -296,6 +356,19 @@ func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
 		{"submodule.c.update", "!touch x", "checkout"},
 		{"sendemail.smtpServer", "mail.example.org", "mail.example.org"},
 		{"sendemail.x.smtpServer", "/bin/evil", ""},
+		{"merge.tool", "../x", ""},
+		{"merge.guitool", "../x", ""},
+		{"diff.guitool", "meld", "meld"},
+		{"remote.o.vcs", "hg", "hg"},
+		{"rebase.instructionFormat", "%s%nexec x", ""},
+		{"mergetool.vimdiff.layout", "`x`", ""},
+		{"instaweb.port", "1'.system('x').'", ""},
+		{"instaweb.gitwebdir", "/evil", ""},
+		{"instaweb.modulePath", "/evil", ""},
+		{"svn.configDir", "/evil", ""},
+		{"lfs.extension.e vil.smudge", "/bin/evil", "cat"},
+		{"lfs.customtransfer.evil.path", "/bin/evil", "false"},
+		{"lfs.CustomTransfer.evil.path", "/bin/evil", "false"},
 	} {
 		gitIn(t, dir, "config", tc.key, tc.value)
 		out, err := exec.Command("sh", script, "-C", dir, "config", "--get", tc.key).CombinedOutput()

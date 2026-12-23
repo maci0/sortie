@@ -74,3 +74,30 @@ func TestStalledAssetDownloadRetriesThenTimesOut(t *testing.T) {
 		}
 	})
 }
+
+// A network that drops packets, or a proxy that accepts and then says nothing, must not hold a call for
+// the whole httpTimeout on each of its attempts.
+func TestSilentConnectionFailsSoon(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tr := defaultHTTPClient.Transport.(*http.Transport).Clone()
+		dials := 0
+		tr.DialContext = func(context.Context, string, string) (net.Conn, error) {
+			dials++
+			client, server := net.Pipe()
+			go func() {
+				defer server.Close()
+				_, _ = io.Copy(io.Discard, server)
+			}()
+			return client, nil
+		}
+		c := New("")
+		c.http = &http.Client{Timeout: defaultHTTPClient.Timeout, Transport: tr}
+		start := time.Now()
+		if _, err := c.LatestRelease(t.Context(), "o/r"); err == nil {
+			t.Fatal("LatestRelease over a silent connection = nil error")
+		}
+		if took := time.Since(start); dials != retry.Network.Attempts || took > 3*time.Minute+time.Second {
+			t.Errorf("gave up after %d attempts in %v", dials, took)
+		}
+	})
+}

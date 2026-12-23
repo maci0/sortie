@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	neturl "net/url"
 	"os"
@@ -38,7 +39,8 @@ var apiBase = "https://api.github.com"
 // defaultHTTPClient is shared by New and the zero-value fallbacks, so one
 // Transport pools connections for every API call and release download.
 // apiClient and assetClient copy it before setting CheckRedirect; never mutate it.
-var defaultHTTPClient = &http.Client{Timeout: httpTimeout, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConns: 4, MaxIdleConnsPerHost: 2, IdleConnTimeout: 90 * time.Second}}
+var defaultHTTPClient = &http.Client{Timeout: httpTimeout, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConns: 4, MaxIdleConnsPerHost: 2, IdleConnTimeout: 90 * time.Second,
+	DialContext: (&net.Dialer{Timeout: connectTimeout}).DialContext, TLSHandshakeTimeout: connectTimeout, ForceAttemptHTTP2: true}}
 
 const (
 	// HostKey pins github.com's ed25519 SSH host key for the VM's deploy-key alias.
@@ -51,6 +53,9 @@ const (
 	assetStall = time.Minute
 	// httpTimeout bounds one whole API call.
 	httpTimeout = 5 * time.Minute
+	// connectTimeout bounds the TCP connection and the TLS handshake, each. The system gives up on a
+	// network that drops packets only after two minutes.
+	connectTimeout = 30 * time.Second
 	// limitWait is the least GitHub's docs ask for after a secondary rate limit without Retry-After, and
 	// the most a call waits for one retry.
 	limitWait = time.Minute
