@@ -201,8 +201,8 @@ func TestProvisionCloudOverTailcat(t *testing.T) {
 	if err != nil || s.Addr != testVMAddr || !open || s.Topic != "" {
 		t.Errorf("session %+v, reachable before the launch %v, %v", s, open, err)
 	}
-	if c, err := net.Dial("tcp", rv.ln.Addr().String()); err == nil {
-		c.Close()
+	// Not a dial: a child that a parallel test forks holds the socket open until it execs.
+	if err := rv.ln.Close(); !errors.Is(err, net.ErrClosed) {
 		t.Error("still listening after the launch")
 	}
 }
