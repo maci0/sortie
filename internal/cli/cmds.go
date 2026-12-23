@@ -316,11 +316,16 @@ func runState(ctx context.Context, s *session.Session) (string, error) {
 	return runStateOn(ctx, s, v)
 }
 
+// runStateOn reports a workload that stop, start or restart is working on as running: neither its tmux
+// session nor its exit status need exist until that operation ends. Its lock (see control) tells. A lock
+// directory outlives a killed operation, so an old one counts for nothing.
 func runStateOn(ctx context.Context, s *session.Session, v *vm.VM) (string, error) {
-	ec := remote.Path(sessionDirPath(s) + "/exit-code")
-	return v.OutputCtx(ctx, fmt.Sprintf(`if [ -f %[1]s ]; then echo "exited $(cat %[1]s)"; `+
-		`elif tmux has-session -t %[2]s 2>/dev/null; then echo running; else echo gone; fi`,
-		ec, tmuxTarget(s)))
+	return v.OutputCtx(ctx, fmt.Sprintf(`state() { if [ -f %[1]s/exit-code ]; then echo "exited $(cat %[1]s/exit-code)"; `+
+		`elif tmux has-session -t %[2]s 2>/dev/null; then echo running; else return 1; fi; }; `+
+		`controlled() { if command -v flock >/dev/null; then [ -f %[1]s/.control.lock ] || return 1; flock -sn %[1]s/.control.lock true; [ $? = 1 ]; `+
+		`else [ -n "$(find %[1]s/.control -prune -mmin -5 2>/dev/null)" ]; fi; }; `+
+		`state || if controlled; then echo running; else state || echo gone; fi`, // the operation may have just ended
+		qSessionDir(s), tmuxTarget(s)))
 }
 
 func (a *App) status(ctx context.Context, s *session.Session, allowResume bool) error {
