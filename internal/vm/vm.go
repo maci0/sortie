@@ -1159,6 +1159,17 @@ func hasBadTermChars(s string) bool {
 	return !utf8.ValidString(s) || textbound.HasControl(s) || strings.ContainsFunc(s, unicode.IsSpace)
 }
 
+// terminalSize returns the width and height of the terminal on in, else on out (a Windows console
+// reports them on its output handle only), else 80 by 24.
+func terminalSize(in, out *os.File) (w, h int) {
+	for _, f := range []*os.File{in, out} {
+		if w, h, err := term.GetSize(int(f.Fd())); err == nil {
+			return w, h
+		}
+	}
+	return 80, 24
+}
+
 // Interactive runs cmd on a remote PTY wired to this terminal in raw mode, forwarding resizes. It returns
 // nil only when the remote command exits 0 (a tmux detach included), *ssh.ExitError on a nonzero
 // remote exit so callers map it to their own exit status, and ErrLost when the connection drops.
@@ -1189,10 +1200,7 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 	defer s.Close()
 	winch, stopWinch := winchSignal() // before the size is read, or a resize during the setup is lost
 	defer stopWinch()
-	w, h, err := term.GetSize(fd)
-	if err != nil {
-		w, h = 80, 24
-	}
+	w, h := terminalSize(os.Stdin, os.Stdout)
 	// Trim padding (BOM, Unicode spaces included); a TERM still not a
 	// terminfo name would fail the pty request with a cryptic remote
 	// error, so use the documented default.

@@ -188,3 +188,23 @@ func TestInteractiveForwardsResizeDuringSetup(t *testing.T) {
 		t.Error("the resize never reached the machine")
 	}
 }
+
+// A Windows console reports its size on the output handle only, so stdin alone gave 80x24 there.
+func TestTerminalSizeFallsBackToOutput(t *testing.T) {
+	master, tty := openPTY(t)
+	resizePTY(t, master, 50, 132)
+	noSize, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer noSize.Close()
+	defer w.Close()
+	for _, in := range []*os.File{tty, noSize} {
+		if w, h := terminalSize(in, tty); w != 132 || h != 50 {
+			t.Errorf("size = %dx%d, want 132x50", w, h)
+		}
+	}
+	if w, h := terminalSize(noSize, noSize); w != 80 || h != 24 {
+		t.Errorf("size without a terminal = %dx%d, want 80x24", w, h)
+	}
+}
