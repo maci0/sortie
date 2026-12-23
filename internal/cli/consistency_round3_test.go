@@ -228,6 +228,16 @@ func TestJSONPreviewsAreMarked(t *testing.T) {
 	if err := a.Store.SaveNew(&session.Session{ID: "1207-150000", Name: "web", Backend: "ssh", Transport: session.TransportSSH, Addr: "127.0.0.1:1", User: "u", Profile: "bench", Labels: []string{cfg.project, "compose-slot=web", "a=1"}}); err != nil {
 		t.Fatal(err)
 	}
+	// run --dry-run checks the SSH key.
+	key, _, err := newDeployKey("1207-150000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPath := filepath.Join(t.TempDir(), "id_ed25519")
+	if err := os.WriteFile(keyPath, key, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SORTIE_SSH_KEY", keyPath)
 	const opted = "services:\n  roll:\n    backend: ssh\n    host: box\n    profile: bench\n    reconcile: true\n    labels: {rolling: \"true\"}\n    healthcheck: {command: \"true\"}\n"
 	for _, file := range []string{"reconcile.yaml", "rolling.yaml"} {
 		if err := os.WriteFile(file, []byte(opted), 0o600); err != nil {

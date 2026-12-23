@@ -201,6 +201,7 @@ func TestSavedLogs(t *testing.T) {
 }
 
 func TestCopyOptionsAfterPaths(t *testing.T) {
+	requireSyncTools(t)
 	a, s, _ := streamCmdFixture(t)
 	s.Name, s.Profile = "worker", "bench"
 	if err := a.Store.SaveNew(s); err != nil {
