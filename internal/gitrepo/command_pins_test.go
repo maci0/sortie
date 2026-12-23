@@ -1,6 +1,9 @@
 package gitrepo
 
 import (
+	"context"
+	"crypto/sha1"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -68,6 +71,35 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 			gitIn(t, dir, "config", "core.askPass", script)
 			gitIn(t, dir, "config", "credential."+srv.URL+".helper", "!"+script)
 		}, fetch, true},
+		{"alternate refs", func(t *testing.T, dir, _, script string) {
+			alt := t.TempDir()
+			gitIn(t, alt, "init", "-q")
+			if err := os.WriteFile(filepath.Join(dir, ".git", "objects", "info", "alternates"), []byte(filepath.Join(alt, ".git", "objects")+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			gitIn(t, dir, "config", "core.alternateRefsCommand", script)
+		}, fetch, false},
+		{"gc hook", func(t *testing.T, dir, _, script string) {
+			for k, v := range map[string]string{
+				"gc.auto": "1", "gc.autoDetach": "false", "gc.pruneExpire": "now", "gc.recentObjectsHook": script,
+				"maintenance.autoDetach": "false", "maintenance.strategy": "gc",
+			} {
+				gitIn(t, dir, "config", k, v)
+			}
+			// git samples objects/17 to decide whether to collect.
+			for i, found := 0, 0; found < 3; i++ {
+				body := fmt.Sprint(i)
+				if sha1.Sum(fmt.Appendf(nil, "blob %d\x00%s", len(body), body))[0] != 0x17 {
+					continue
+				}
+				found++
+				p := filepath.Join(t.TempDir(), "blob")
+				if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				gitIn(t, dir, "hash-object", "-w", p)
+			}
+		}, fetch, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, script, sentinel := commandRepo(t)
@@ -120,5 +152,34 @@ func stale(t *testing.T, path string) {
 	old := time.Unix(1_000_000_000, 0)
 	if err := os.Chtimes(path, old, old); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A pulled commit that moves a submodule must not make git fetch inside the submodule: its own
+// config names the upload-pack command, and the listing never reads it.
+func TestFetchIgnoresSubmoduleConfig(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	lib, script, sentinel := commandRepo(t)
+	src := t.TempDir()
+	commitFile(t, src, "f", "base")
+	gitIn(t, src, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", lib, "sub")
+	gitIn(t, src, "commit", "-qm", "sub")
+	dir := filepath.Join(t.TempDir(), "clone")
+	gitIn(t, src, "-c", "protocol.file.allow=always", "clone", "-q", "--recurse-submodules", src, dir)
+	gitIn(t, filepath.Join(dir, "sub"), "config", "remote.origin.uploadpack", script)
+	gitIn(t, dir, "config", "submodule.sub.fetchRecurseSubmodules", "true")
+
+	commitFile(t, lib, "f", "moved")
+	gitIn(t, filepath.Join(src, "sub"), "-c", "protocol.file.allow=always", "pull", "-q")
+	gitIn(t, src, "commit", "-qam", "move sub")
+	bundle := filepath.Join(t.TempDir(), "b.bundle")
+	gitIn(t, src, "bundle", "create", "-q", bundle, "--all")
+	if _, err := GitCtx(context.Background(), "-C", dir, "fetch", "-q", bundle, "+refs/heads/*:refs/remotes/pulled/*"); err != nil {
+		t.Errorf("fetch: %v", err)
+	}
+	if _, err := os.Stat(sentinel); err == nil {
+		t.Error("fetch ran the submodule's upload-pack command")
 	}
 }

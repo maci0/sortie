@@ -41,7 +41,10 @@ func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 // url.<base>.insteadOf can turn the path a fetch names into any URL, so
 // ext:: (a command) and git:// (core.gitProxy, where the repo's value wins
 // over -c) are refused, and core.askPass is cleared. protocol.allow=user
-// keeps local path transports. diff.external and core.attributesFile cover attribute-driven
+// keeps local path transports. A fetch also asks core.alternateRefsCommand
+// for refs, starts maintenance (gc.recentObjectsHook, and gc.pruneExpire
+// decides what it deletes) and fetches in submodules, whose own config
+// driverOverrides does not list. diff.external and core.attributesFile cover attribute-driven
 // external diff. Per-driver commands (filter.<name>.clean on status/add,
 // diff.<name>.textconv on diff) need a concrete name, since git 2.43
 // ignores a wildcard "-c filter.*.clean=": GitCtx appends driverOverrides.
@@ -58,6 +61,9 @@ var safeGitConfig = []string{
 	"-c", "protocol.allow=user",
 	"-c", "protocol.ext.allow=never",
 	"-c", "protocol.git.allow=never",
+	"-c", "core.alternateRefsCommand=true",
+	"-c", "maintenance.auto=false",
+	"-c", "fetch.recurseSubmodules=false",
 	"-c", "diff.external=",
 	"-c", "core.attributesFile=" + os.DevNull,
 }
