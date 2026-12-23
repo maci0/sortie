@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -133,5 +134,57 @@ func TestInteractiveRefusalIsNotLost(t *testing.T) {
 				t.Fatalf("refused %s = %v, want an error other than ErrLost", step, err)
 			}
 		})
+	}
+}
+
+func resizePTY(t *testing.T, master *os.File, h, w uint16) {
+	t.Helper()
+	if err := unix.IoctlSetWinsize(int(master.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Row: h, Col: w}); err != nil {
+		t.Error(err)
+	}
+}
+
+// A resize while the remote terminal is being set up must reach it.
+func TestInteractiveForwardsResizeDuringSetup(t *testing.T) {
+	quiet, _ := io.Pipe()
+	master := onTerminal(t, quiet)
+	resizePTY(t, master, 24, 80)
+	sizes := make(chan [2]uint32, 8)
+	v := sessionVM(t, func(nc ssh.NewChannel) {
+		ch, reqs, err := nc.Accept()
+		if err != nil {
+			return
+		}
+		started, resized := false, false
+		for req := range reqs {
+			switch req.Type {
+			case "pty-req":
+				resizePTY(t, master, 50, 132)
+				_ = syscall.Kill(os.Getpid(), syscall.SIGWINCH)
+				time.Sleep(50 * time.Millisecond) // the signal arrives before the reply
+			case "window-change":
+				resized = true
+				sizes <- [2]uint32{binary.BigEndian.Uint32(req.Payload[4:]), binary.BigEndian.Uint32(req.Payload)}
+			case "exec":
+				started = true
+				defer time.AfterFunc(5*time.Second, func() { exit(ch, 0) }).Stop()
+			}
+			_ = req.Reply(true, nil)
+			if started && resized {
+				exit(ch, 0)
+				return
+			}
+		}
+	})
+	if err := v.Interactive(t.Context(), "shell"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-sizes:
+		if got != [2]uint32{50, 132} {
+			t.Errorf("remote size = %v, want 50x132", got)
+		}
+	default:
+		t.Error("the resize never reached the machine")
 	}
 }

@@ -1143,6 +1143,8 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 		return fmt.Errorf("%w: %w", ErrLost, err)
 	}
 	defer s.Close()
+	winch, stopWinch := winchSignal() // before the size is read, or a resize during the setup is lost
+	defer stopWinch()
 	w, h, err := term.GetSize(fd)
 	if err != nil {
 		w, h = 80, 24
@@ -1168,13 +1170,12 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 		return err
 	}
 	defer term.Restore(fd, old) // nothing useful to do if restoring fails at exit
-	winch, stopWinch := winchSignal()
 	done := make(chan struct{})
 	// Join the resize goroutine before the deferred s.Close/term.Restore,
 	// or it could call s.WindowChange on a closed session or race the next
 	// Interactive's raw-mode window across Attach's reconnect loop.
 	winchDone := make(chan struct{})
-	defer func() { stopWinch(); close(done); <-winchDone }()
+	defer func() { close(done); <-winchDone }()
 	go func() {
 		defer close(winchDone)
 		for {
