@@ -2,7 +2,11 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +16,10 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/sshtest"
 	"github.com/maci0/sortie/internal/vm"
 )
 
@@ -150,7 +158,7 @@ func TestRunSetup(t *testing.T) {
 	if err := v.RunCtx(t.Context(), "tail -n 1 order", nil, &out, nil); err != nil || out.String() != "three\n" {
 		t.Fatalf("setup skipped the lines after a command that reads stdin: %q, %v", out.String(), err)
 	}
-	if err := (&serviceCheck{Command: "cat >/dev/null\nfalse", Timeout: manifestDuration(time.Second), Interval: manifestDuration(time.Minute)}).wait(t.Context(), v, ""); err == nil {
+	if err := (&serviceCheck{Command: "cat >/dev/null\nfalse", Timeout: manifestDuration(time.Second), Interval: manifestDuration(time.Minute)}).wait(t.Context(), v, connOf(s), ""); err == nil {
 		t.Error("healthcheck passed without its last line")
 	}
 	f.setup = [][]byte{[]byte("echo no-such-package >&2; false; echo unreachable")}
@@ -192,6 +200,74 @@ func TestCutOffScriptRunsNothing(t *testing.T) {
 	}
 	if err := runLaunchCommand(t.Context(), v, runScript, bytes.NewReader(whole)); err != nil || ran() != "one\ntwo\n" {
 		t.Fatalf("whole script ran %q: %v", ran(), err)
+	}
+}
+
+// The profile already runs while its healthcheck waits, so a lost connection must not end or hide the check.
+func TestHealthcheckAfterLostConnection(t *testing.T) {
+	_, other, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name      string
+		command   string
+		lose      bool           // the connection before the first check
+		change    func(*vm.Conn) // what a new connection meets
+		interrupt bool           // between two dials
+		dials     int64
+		want      []string // in the error, none for a passed check
+	}{
+		{name: "machine answers again", command: "true", lose: true, dials: 2},
+		{name: "killed check", command: "[ -e tried ] || { touch tried; kill -9 $$; }", dials: 1},
+		{name: "another host key", command: "true", lose: true, dials: 2, want: []string{"lost the connection", "host key"},
+			change: func(c *vm.Conn) { c.HostKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey()))) }},
+		{name: "interrupt", command: "true", lose: true, interrupt: true, dials: 1, want: []string{"lost the connection", "context canceled"},
+			change: func(c *vm.Conn) { c.Addr = "127.0.0.1:1" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, server := t.TempDir(), t.TempDir()
+			t.Setenv("HOME", client)
+			t.Setenv("SORTIE_SSH_KEY", "")
+			t.Setenv("SSH_AUTH_SOCK", "")
+			srv := sshtest.Start(t, client, server)
+			conn := vm.Conn{ID: "1207-150000", Transport: session.TransportSSH, Addr: srv.Addr, User: "tester"}
+			vm.SetDialSleep(nil)
+			v, err := vm.Dial(t.Context(), conn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer v.Close()
+			if tc.lose {
+				v.Close()
+			}
+			if tc.change != nil {
+				tc.change(&conn)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.interrupt { // only here: the keepalive of a new connection would call it too
+				t.Cleanup(func() { vm.SetDialSleep(nil) })
+				vm.SetDialSleep(func(ctx context.Context, _ time.Duration) error { cancel(); return ctx.Err() })
+			}
+			check := &serviceCheck{Command: tc.command, Interval: manifestDuration(10 * time.Millisecond), Timeout: manifestDuration(20 * time.Second)}
+			err = check.wait(ctx, v, conn, "")
+			if len(tc.want) == 0 && err != nil || len(tc.want) != 0 && (err == nil || errors.Is(err, context.DeadlineExceeded)) {
+				t.Errorf("wait = %v", err)
+			}
+			for _, want := range tc.want {
+				if err != nil && !strings.Contains(err.Error(), want) {
+					t.Errorf("wait = %v, want %q", err, want)
+				}
+			}
+			if n := srv.Conns(); n != tc.dials {
+				t.Errorf("%d connections, want %d", n, tc.dials)
+			}
+		})
 	}
 }
 

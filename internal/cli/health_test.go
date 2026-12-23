@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -40,6 +41,37 @@ func TestHealthCommandReadiness(t *testing.T) {
 		t.Fatal(err)
 	}
 	probe("paseo", "exited 17")
+}
+
+// Driven against a real tmux server on a private socket: a stub accepts any target.
+func TestHealthFindsPane(t *testing.T) {
+	tmux, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Skip("tmux not installed")
+	}
+	a, s, _ := streamCmdFixture(t)
+	s.Profile = "custom"
+	dir, err := os.MkdirTemp("", "tmx") // short: a socket path is limited to about 100 bytes
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	stub := "#!/bin/sh\nexec " + tmux + " -f /dev/null -S " + filepath.Join(dir, "s") + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte(stub), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	pane, err := exec.Command(filepath.Join(dir, "tmux"), "new-session", "-d", "-P", "-F", "#{pane_pid}", "-s", "sortie-"+s.ID, "sleep 60").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = exec.Command(filepath.Join(dir, "tmux"), "kill-server").Run() })
+	if err := a.streamCmd(t.Context(), s, "mkdir -p "+qSessionDir(s)+" && echo "+strings.TrimSpace(string(pane))+" > "+qSessionDir(s)+"/profile.pid"); err != nil {
+		t.Fatal(err)
+	}
+	if h, err := probeHealth(t.Context(), s); err != nil || h.Status != "ready" || h.Check != "process" {
+		t.Errorf("running profile: %+v, %v", h, err)
+	}
 }
 
 func TestHealthAndInspectJSON(t *testing.T) {
