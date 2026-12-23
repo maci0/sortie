@@ -752,7 +752,8 @@ func (a *App) rollback(op *operationJournal, s *session.Session, l *launch) erro
 }
 
 // stopRunCmd stops the run: a script profile first, then the tmux session and any container it started.
-// launch.sh records the profile PID. Match its command line before signalling a possibly stale PID.
+// launch.sh records the profile PID. Match its command line, or its parent's when the profile replaced
+// itself with exec, before signalling a possibly stale PID.
 // Nomad needs SIGTERM because it treats tmux's SIGHUP as a config reload.
 func stopRunCmd(s *session.Session) string {
 	target := tmuxTarget(s)
@@ -766,7 +767,9 @@ func stopRunCmd(s *session.Session) string {
 		kill += ` || { ! grep -qF ` + matches + ` "/proc/$pid/cmdline" 2>/dev/null || sudo -n kill -TERM "$pid"; }`
 		next = " && "
 	}
-	stop := fmt.Sprintf(`if [ ! -e %[1]s/exit-code ] && pid=$(cat %[1]s/profile.pid 2>/dev/null) && grep -qF %[2]s "/proc/$pid/cmdline" 2>/dev/null; then %[3]s; fi`, d, matches, kill) + next +
+	stop := fmt.Sprintf(`if [ ! -e %[1]s/exit-code ] && pid=$(cat %[1]s/profile.pid 2>/dev/null) && { grep -qF %[2]s "/proc/$pid/cmdline" 2>/dev/null || `+
+		`{ parent=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$pid/status" 2>/dev/null) && grep -qF %[3]s "/proc/$parent/cmdline" 2>/dev/null; }; }; then %[4]s; fi`,
+		d, matches, remote.Quote(marker+"/launch.sh"), kill) + next +
 		fmt.Sprintf("if tmux has-session -t %s 2>/dev/null; then tmux kill-session -t %s; fi", target, target)
 	if s.Image == "" {
 		return stop
