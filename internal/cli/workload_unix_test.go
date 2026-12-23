@@ -3,9 +3,11 @@
 package cli
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -129,5 +131,36 @@ func TestControlRepeatsUnderNoclobber(t *testing.T) {
 		if err := f.app.control(t.Context(), f.s, "stop"); err != nil {
 			t.Errorf("stop %d: %v", i+1, err)
 		}
+	}
+}
+
+// A profile that outlives launch.sh becomes a child of PID 1. In a container whose PID 1 reaps nothing it stays
+// a zombie, which must not count as running.
+func TestStopPassesZombieProfile(t *testing.T) {
+	old := stopGrace
+	t.Cleanup(func() { stopGrace = old })
+	stopGrace = time.Second
+	f := controlFixture(t, ":")
+	profile := exec.Command("sh", "-c", "exit 0")
+	out, err := profile.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := profile.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = profile.Wait() })
+	if _, err := io.ReadAll(out); err != nil { // the pipe closes as the process exits
+		t.Fatal(err)
+	}
+	pid := strconv.Itoa(profile.Process.Pid)
+	if err := os.WriteFile(filepath.Join(f.remoteD, "profile.pid"), []byte(pid+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.app.control(t.Context(), f.s, "stop"); err != nil {
+		t.Errorf("stop: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(f.remoteD, "exit-code")); err != nil || strings.TrimSpace(string(b)) != "143" {
+		t.Errorf("exit-code = %q, %v", b, err)
 	}
 }

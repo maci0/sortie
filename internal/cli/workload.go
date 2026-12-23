@@ -90,10 +90,12 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 		cmd += "if tmux has-session -t " + tmuxTarget(s) + " 2>/dev/null && [ ! -f exit-code ]; then echo 'workload still running' >&2; exit 1; fi; "
 	}
 	cmd += "{ " + stopRunCmd(s) + "; } || exit 1; "
+	// In a container whose PID 1 reaps nothing, an ended profile stays a zombie.
 	cmd += `if [ -s profile.pid ] && [ ! -e exit-code ]; then
  p=$(cat profile.pid); case "$p" in ""|*[!0-9]*) exit 1;; esac
- i=0; while kill -0 "$p" 2>/dev/null && [ "$i" -lt ` + strconv.Itoa(int(stopGrace/time.Second)) + ` ]; do sleep 1; i=$((i+1)); done
- if kill -0 "$p" 2>/dev/null; then echo "profile still running" >&2; exit 1; fi
+ alive() { kill -0 "$p" 2>/dev/null && ! ps -o stat= -p "$p" 2>/dev/null | grep -q Z; }
+ i=0; while alive && [ "$i" -lt ` + strconv.Itoa(int(stopGrace/time.Second)) + ` ]; do sleep 1; i=$((i+1)); done
+ if alive; then echo "profile still running" >&2; exit 1; fi
  fi; `
 	if op != "stop" {
 		if err := a.invalidateCollection(s); err != nil {
