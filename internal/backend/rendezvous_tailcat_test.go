@@ -12,11 +12,13 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/tailscale/tailcat"
 
 	"github.com/maci0/sortie/internal/ntfy"
+	"github.com/maci0/sortie/internal/retry"
 	"github.com/maci0/sortie/internal/session"
 )
 
@@ -239,6 +241,47 @@ func TestTailcatListenerNeedsRelay(t *testing.T) {
 	defer cancel()
 	if _, err := startListener(ctx, s); err == nil || !strings.Contains(err.Error(), "relay") {
 		t.Errorf("listener that no VM can reach: %v", err)
+	}
+}
+
+// tailcat ends a ping after 10 seconds. Behind a firewall that drops UDP the server joins a relay with a
+// round trip of a second later than that, and every launch stopped although SSH worked.
+func TestPingRelayWaitsForSlowRelay(t *testing.T) {
+	t.Parallel()
+	broken := errors.New("no network stack")
+	for name, tc := range map[string]struct {
+		joins time.Duration // when the server is on the relay
+		fails error         // the ping's own failure
+		want  error
+		after time.Duration
+	}{
+		"near relay":    {joins: 4 * time.Second, after: 4 * time.Second},
+		"distant relay": {joins: 14 * time.Second, after: 14 * time.Second},
+		"no relay":      {joins: time.Hour, want: context.DeadlineExceeded, after: listenTimeout},
+		"cannot ping":   {fails: broken, want: broken},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				ping := func(ctx context.Context) (tailcat.PingResult, error) {
+					if tc.fails != nil {
+						return tailcat.PingResult{}, tc.fails
+					}
+					ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+					defer cancel()
+					return tailcat.PingResult{}, retry.Sleep(ctx, tc.joins-time.Since(start))
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), listenTimeout)
+				defer cancel()
+				if err := pingRelay(ctx, ping); !errors.Is(err, tc.want) {
+					t.Errorf("pingRelay = %v, want %v", err, tc.want)
+				}
+				if d := time.Since(start); d != tc.after {
+					t.Errorf("ended after %s, want %s", d, tc.after)
+				}
+			})
+		})
 	}
 }
 
