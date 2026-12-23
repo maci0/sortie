@@ -6,6 +6,10 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ### Breaking
 
+- Cloud VMs report their address straight to the launcher over tailcat instead of ntfy.sh, which limits each IP address and bans busy ones. `--rendezvous=ntfy` selects the old channel. A launch that stops before the address arrives cannot be resumed: remove the session and launch again. Older Sortie versions refuse the new session records.
+- `--rendezvous=ntfy` with the `ssh` or `provider` backend is a usage error, like the other channels.
+- `gauntlet` starts from the pushed commit when the VM's checkout is older. A diverged checkout, or local edits that conflict, fails the launch.
+- `logs`, `top`, `artifacts ls` and `diff` no longer read standard input.
 - `replicas: 0` in a Compose service starts no machine; it started one. It is refused with a pool `min` above 0.
 - An empty command name, as in `sortie "$UNSET"`, is a usage error (exit 2). It printed help and exited 0.
 - Setup scripts and healthchecks run with an empty standard input.
@@ -13,12 +17,16 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ### Added
 
+- `--rendezvous=tailcat`, the new default for Grok and Antigravity. It needs no account or setup, and parallel launches share no request allowance.
 - `profile_name` in a Compose service names a script profile. `ls`, `inspect`, `history` and other output show it instead of `custom`, and `ls -f profile=NAME` selects by it. Older Sortie versions refuse the record of a session that has one.
 - `sortie journal --no-resource ID` records that you checked the backend and an interrupted launch left no machine there, so `rm` can remove the session. Nothing could remove it before.
 
 ### Fixed
 
+- `--rendezvous=boot` no longer uses ntfy.sh. The first `boot` launch after the update installs a new terminal and goes through the agent.
+- With `--rendezvous=ntfy`, Sortie waits a minute after a rate limit reply. Quick retries led to bans. A long `Retry-After` no longer hides the VM's address or an ended agent until the launch times out.
 - Security: local `git` calls and `scripts/sortie-git-safe.sh` no longer run commands named by a crafted repository's config: hooks, oddly named filters, `ext::` transports, askpass, or an upload-pack command in a partial clone. The wrapper also pins aliases, proxies, editors and diff and merge tools, and refuses a repository that sets `remote.<name>.uploadpack` or `receivepack`.
+- Security: an exported `GIT_CONFIG` no longer lets a checkout's own filter commands run.
 - Security: with `GH_HOST` set or only an Enterprise login, `gh`'s token for that server is no longer sent to api.github.com.
 - Security: a tailnet rendezvous accepts an address only from a Tailscale host.
 - Security: a tailcat or Tailscale download is cached in a Grok snapshot only after its checksum matches. A broken one stopped SSH on every VM of that snapshot. Each repository with Sortie's install command gets one new Build.
@@ -55,6 +63,26 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - GitHub origins with user info, a port or another host case are recognized. Branch names that git refuses, blank filler characters in names, hosts and users, and cache paths that are not UTF-8 are refused before launch.
 - Errors redact a quoted home path and stay readable with `HOME=/`. A FIFO given as a key, script or import file is refused instead of hanging.
 - `scripts/grok-headscale-forward.sh` accepts an address file without a final newline.
+- `exec`, `ssh COMMAND`, `logs` and `diff` fail when the connection is lost before the end of the output. They could return 0 with the output cut off.
+- Ctrl-C during `rm` no longer forgets sessions whose machine was not checked. `rm` and `stop` end a script that replaced itself with `exec`, and `rm` finishes after a failed provider launch whose machine is already gone.
+- `rm` of a `k0s` session runs `k0s reset` even when the worker is still stopping. `k0s` and `ghrunner` with `--workdir` keep the join token, log and runner name in the session.
+- `exec` tasks run on workers of the `nomad` profile, which installs `unzip` without waiting for an answer.
+- Ctrl-C in the first moment of a script profile no longer leaves the cloud VM running without an exit status. A failed launch shows the end of a long profile log.
+- Repositories with `Cargo.toml` and no `rust-toolchain` file get the stable Rust toolchain.
+- Grok: the agent ID is saved before the VM is requested, so `sortie rm --force ID` releases a launch that crashed or lost Grok's reply. A launch that Grok refuses no longer leaves a session that holds a Compose or budget slot.
+- A command without a session ID stays in the current repository when git is missing, interrupted or refuses the repository. It could pick another repository's only session, also for `rm`. Outside a repository it refuses when a session file cannot be read.
+- Launches accept a pushed branch whose upstream is another branch, such as `origin/main`. Restored sessions are found from checkouts whose origin uses `insteadOf` or several URLs.
+- Saving sessions works on Windows. Errors about stray files in the session store name the file.
+- `compose wait` no longer confirms a collection if the session restarted while its results were copied, skips results it already collected and finishes a partial collection when run again.
+- `compose rolling-update` keeps the old worker if its replacement is removed before it is recorded. `compose scale` and `compose watch` handle a worker launched in a slot that was scaled down before, and the 256 replica limit counts only active replicas.
+- `--restart=on-failure` no longer restarts a worker that was replaced or is being removed. `stop`, `start` and `restart` work again after a reboot or kill interrupted one of them.
+- `nomad stop` ends a server whose supervisor was killed, and `nomad start` refuses new TLS or ACL settings while the server runs.
+- `cp` and `sync` remove their staged files after a dropped connection if the machine can be reached again. Downloads from macOS hosts leave out extended attributes, which made them fail. `cp` downloads single files to drives without hard links.
+- `cp --resume` uploads into setgid directories and says when its destination exists or another copy is running.
+- `--host` and provider addresses accept a bracketed IPv6 address without a port. `provider` launches use the first plain ssh-agent key and skip certificates.
+- Under `-o json`, every command reports a failed write to stdout as kind `io`. Most reported `internal`.
+- `doctor` fails for a repository whose name a Gauntlet launch refuses, and names the missing git `user.name` and `user.email` when neither is set.
+- An Antigravity shell launch that runs out of time says where to read the agent's reply. `scripts/grok-keepalive.sh` stops on Ctrl-C during a poll.
 
 ## 0.32.0
 
