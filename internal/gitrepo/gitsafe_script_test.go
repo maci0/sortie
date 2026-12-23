@@ -194,6 +194,15 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 		gitIn(t, filepath.Join(dir, "s"), commit...)
 		gitIn(t, dir, "config", "submodule.s.update", "!"+evil)
 	}
+	// globalLFS has the user's own Git LFS filter run the extension command the repo's config names.
+	globalLFS := func(t *testing.T, dir, evil string) {
+		global := filepath.Join(t.TempDir(), "gitconfig")
+		gitIn(t, dir, "config", "--file", global, "filter.lfs.clean", "$(git config lfs.extension.evil.clean)")
+		t.Setenv("GIT_CONFIG_GLOBAL", global)
+		filter("lfs")(t, dir, "cat")
+		gitIn(t, dir, "config", "--unset", "filter.lfs.clean")
+		gitIn(t, dir, "config", "lfs.extension.evil.clean", evil)
+	}
 	// A man that opens nothing: the test host may have no manual pages.
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "man"), []byte("#!/bin/sh\n"), 0o700); err != nil {
@@ -210,6 +219,7 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 		{"filter name with quote", filter(`ev"il`), []string{"status"}, false},
 		{"filter name with @", filter("ev@il"), []string{"status"}, false},
 		{"filter name with =", filter("ev=il.clean=x"), []string{"status"}, false},
+		{"Git LFS extension", globalLFS, []string{"status"}, false},
 		{"config hook", hook("evil"), []string{"status"}, false},
 		{"config hook with space", hook("e vil"), []string{"status"}, false},
 		{"config hook with tab", hook("e\tvil"), []string{"status"}, false},
@@ -296,6 +306,8 @@ func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
 		{"submodule.c.update", "!touch x", "checkout"},
 		{"sendemail.smtpServer", "mail.example.org", "mail.example.org"},
 		{"sendemail.x.smtpServer", "/bin/evil", ""},
+		{"lfs.extension.e vil.smudge", "/bin/evil", "cat"},
+		{"lfs.customtransfer.evil.path", "/bin/evil", "false"},
 	} {
 		gitIn(t, dir, "config", tc.key, tc.value)
 		out, err := exec.Command("sh", script, "-C", dir, "config", "--get", tc.key).CombinedOutput()

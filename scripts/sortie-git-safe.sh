@@ -5,7 +5,7 @@
 # sshCommand batch-mode ssh, credential helper cleared, protocol.allow=user
 # without ext::, diff.external cleared, attributes file /dev/null, git's own
 # signature programs), plus a pin for each key the repo config sets for
-# filter/textconv/merge drivers, config hooks, aliases, proxy, askpass,
+# filter/textconv/merge drivers, Git LFS extensions and transfers, config hooks, aliases, proxy, askpass,
 # editors, diff and merge tools, signing keys, trailers, archive formats,
 # submodule update commands, help viewers, browsers, web servers and mail commands.
 # It refuses a repo that sets remote.<name>.uploadpack or receivepack,
@@ -98,6 +98,9 @@ while IFS= read -r line; do
   k=${line#*"$tab"}
   case $k in
     filter.*.clean | filter.*.smudge | diff.*.textconv | interactive.difffilter) v="cat" ;;
+    # The user's own Git LFS filter runs these, status included.
+    lfs.extension.*.clean | lfs.extension.*.smudge) v="cat" ;;
+    lfs.customtransfer.*.path) v="false" ;;
     filter.*.process | diff.*.command | merge.*.driver) v="" ;;
     alias.* | core.askpass | difftool.*.path | mergetool.*.path) v="" ;;
     difftool.*.cmd | mergetool.*.cmd) v="false" ;;
