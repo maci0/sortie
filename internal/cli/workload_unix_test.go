@@ -164,3 +164,42 @@ func TestStopPassesZombieProfile(t *testing.T) {
 		t.Errorf("exit-code = %q, %v", b, err)
 	}
 }
+
+// After a reboot profile.pid can name an unrelated process. Without a boot ID to tell, a live PID counts as the profile.
+func TestStopPassesPIDOfAnotherBoot(t *testing.T) {
+	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		t.Skip("needs a boot ID")
+	}
+	old := stopGrace
+	t.Cleanup(func() { stopGrace = old })
+	stopGrace = time.Second
+	for name, tc := range map[string]struct {
+		boot  string
+		stops bool
+	}{
+		"another boot": {"00000000-0000-4000-8000-000000000000\n", true},
+		"this boot":    {string(boot), false},
+		"no boot ID":   {"", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := controlFixture(t, ":")
+			done := startPIDFile(t, f.remoteD, exec.Command("sleep", "60"))
+			if err := os.WriteFile(filepath.Join(f.remoteD, "profile.boot"), []byte(tc.boot), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			err := f.app.control(t.Context(), f.s, "stop")
+			if tc.stops && err != nil || !tc.stops && (err == nil || !strings.Contains(err.Error(), "profile still running")) {
+				t.Errorf("stop: %v, want success %v", err, tc.stops)
+			}
+			if _, err := os.Stat(filepath.Join(f.remoteD, "exit-code")); (err == nil) != tc.stops {
+				t.Errorf("exit-code: %v, want one %v", err, tc.stops)
+			}
+			select {
+			case err := <-done:
+				t.Errorf("stop signalled the unrelated process: %v", err)
+			default:
+			}
+		})
+	}
+}

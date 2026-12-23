@@ -90,8 +90,11 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 		cmd += "if tmux has-session -t " + tmuxTarget(s) + " 2>/dev/null && [ ! -f exit-code ]; then echo 'workload still running' >&2; exit 1; fi; "
 	}
 	cmd += "{ " + stopRunCmd(s) + "; } || exit 1; "
+	// After a reboot profile.pid can name an unrelated process. Without both boot IDs it counts as the profile.
 	// In a container whose PID 1 reaps nothing, an ended profile stays a zombie.
-	cmd += `if [ -s profile.pid ] && [ ! -e exit-code ]; then
+	cmd += `rebooted() { was=$(cat profile.boot 2>/dev/null) && now=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null) &&
+ [ -n "$was" ] && [ -n "$now" ] && [ "$was" != "$now" ]; }
+ if [ -s profile.pid ] && [ ! -e exit-code ] && ! rebooted; then
  p=$(cat profile.pid); case "$p" in ""|*[!0-9]*) exit 1;; esac
  alive() { kill -0 "$p" 2>/dev/null && ! ps -o stat= -p "$p" 2>/dev/null | grep -q Z; }
  i=0; while alive && [ "$i" -lt ` + strconv.Itoa(int(stopGrace/time.Second)) + ` ]; do sleep 1; i=$((i+1)); done
