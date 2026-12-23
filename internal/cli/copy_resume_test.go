@@ -322,3 +322,38 @@ func TestCopyResumeUploadReportsRemoteError(t *testing.T) {
 		}
 	}
 }
+
+// A default ACL, common on group storage, applies to new directories instead of the umask.
+func TestCopyResumeUploadUnderDefaultACL(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires Linux remote tools")
+	}
+	copyTestTool(t, "flock")
+	setfacl := copyTestTool(t, "setfacl")
+	a, s, _ := streamCmdFixture(t)
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	src, shared := filepath.Join(t.TempDir(), "source"), t.TempDir()
+	copyTestWrite(t, src, "contents", 0600)
+	if out, err := exec.Command(setfacl, "-d", "-m", "u::rwx,g::rwx,o::-", shared).CombinedOutput(); err != nil {
+		t.Skipf("no ACL support: %v: %s", err, out)
+	}
+	dst, stage := filepath.Join(shared, "upload"), filepath.Join(shared, copyCheckpoint("upload"))
+	args := []string{"cp", "--resume", src, s.ID + ":" + dst}
+	if err := os.Mkdir(stage, 0770); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.dispatch(t.Context(), args); err == nil || !strings.Contains(err.Error(), "is not private") {
+		t.Fatalf("upload through a checkpoint open to the group: %v", err)
+	}
+	if err := os.Remove(stage); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.dispatch(t.Context(), args); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(dst); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("upload = %v, %v, want mode 0600", info, err)
+	}
+}
