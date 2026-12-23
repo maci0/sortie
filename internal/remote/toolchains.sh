@@ -25,9 +25,9 @@ verify() {
   [ ${#2} -eq 64 ] && echo "$2  $1" | sha256sum -c --quiet -
 }
 # pin FILE: the version a pin file names, without what version managers skip: comments, NAME=VALUE settings,
-# blank lines and space, a leading v and a trailing .x.
+# blank lines and space, a byte order mark, a leading v and a trailing .x.
 pin() {
-  sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d; /^[A-Za-z_]*=/d; s/^v\([0-9]\)/\1/; s/\(\.x\)*$//' "$1" | head -n 1
+  sed -e $'1s/^\357\273\277//' -e 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d; /^[A-Za-z_]*=/d; s/^v\([0-9]\)/\1/; s/\(\.x\)*$//' "$1" | head -n 1
 }
 # newest RANGE: of the X.Y.Z releases on stdin, one per line, the newest that meets RANGE as npm or uv writes it:
 # 22, 22.x, ^1.2, ~1.2.3, >=20 <23, ~=0.8.0, !=1.2.3, alternatives with ||. Prints nothing if none does or RANGE
@@ -127,8 +127,8 @@ install_uv() {
   return "$rc"
 }
 
-# bun from its GitHub release, checked against the release's SHASUMS256.txt. A .bun-version can name a release
-# line (1.2): its newest release is installed unless a bun of that line is present. latest is no pin.
+# bun from its GitHub release, checked against the release's SHASUMS256.txt. A .bun-version can name a range
+# (1.2, ^1.2.3): its newest release is installed unless a present bun meets it. latest is no pin.
 install_bun() {
   local tmp sha v='' want current='' base=https://github.com/oven-sh/bun/releases
   if [ -f .bun-version ]; then v=$(pin .bun-version); fi
@@ -137,14 +137,20 @@ install_bun() {
   if [ -z "$v" ] || [ "$v" = latest ]; then
     [ -z "$current" ] || return 0
     base="$base/latest/download"
+  elif [ "$v" = canary ]; then
+    # Only --revision tells a canary build (1.4.4-canary.1+963452075) from a release.
+    if [ -n "$current" ]; then current=$(bun --revision); fi
+    case $current in *-canary.*) return 0 ;; *) ;; esac
+    base="$base/download/canary"
   else
-    case $current. in "$v".*) return 0 ;; *) ;; esac
-    if [[ $v =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    current=$(newest "$v" <<<"$current")
+    [ -z "$current" ] || return 0
+    if ! [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
       # The tag list Git reads: GitHub's API limits requests per address, which cloud VMs share.
       v=$(fetch "https://github.com/oven-sh/bun.git/info/refs?service=git-upload-pack" |
-        sed -n "s|.*refs/tags/bun-v\(${v//./\\.}\.[0-9.]*\)\$|\1|p" | sort -V | tail -n 1) || return 1
+        sed -n 's|.*refs/tags/bun-v\([0-9.]*\)$|\1|p' | newest "$v") || return 1
     fi
-    [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo ".bun-version: want a Bun version (1.2 or 1.2.23), got: $want" >&2; return 1; }
+    [ -n "$v" ] || { echo ".bun-version: want a Bun version (1.2.23, or a range such as 1.2 or ^1.2.3), got: $want" >&2; return 1; }
     base="$base/download/bun-v$v"
   fi
   tmp=$(mktemp -d) || return 1
@@ -157,29 +163,29 @@ install_bun() {
 }
 
 # Node at the .nvmrc/.node-version pin from nodejs.org, checked against its SHASUMS256.txt. A pin can name a
-# release line (22, 22.x, lts/*, lts/jod, node): its newest release is installed unless a node of a numbered
-# line is present.
+# range (22, 22.x, >=20 <23), an LTS line (lts/*, lts/jod, jod) or the newest release (node): the newest release
+# of it is installed unless a present node meets the range or is that release.
 install_node() {
-  local v want tmp sha f current=''
+  local v want tmp sha f lts='' current='' kept
   want=$(pin "$1")
   v=$want
   case $v in
-    latest) v=node ;;
-    lts | lts-latest | lts/latest) v='lts/*' ;;
-    lts-*) v=lts/${v#lts-} ;;
+    node | latest | current | stable) v='*' ;;
+    lts | lts-latest | lts/latest) v='*' lts='*' ;;
+    [A-Za-z]*) lts=${v#lts[-/]} v='*' ;;
     *) ;;
   esac
   if command -v node >/dev/null; then current=$(node --version); fi
-  case $current. in "v$v".*) return 0 ;; *) ;; esac
+  if [ "$v" != '*' ]; then
+    kept=$(newest "$v" <<<"$current")
+    [ -z "$kept" ] || return 0
+  fi
   if ! [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     command -v jq >/dev/null || { echo "$1: finding a Node release for $want needs jq" >&2; return 1; }
-    # The index lists the newest release first.
-    v=$(fetch https://nodejs.org/dist/index.json | jq -r --arg v "$v" '
-      map(select(.version | test("^v[0-9.]+$")) | select(
-        (.version | startswith("v\($v).")) or $v == "node" or $v == "stable" or
-        ($v == "lts/*" and .lts) or ($v | ascii_downcase) == ("lts/\(.lts)" | ascii_downcase)
-      ))[0].version // "" | ltrimstr("v")') || return 1
-    [ -n "$v" ] || { echo "$1: want a Node version (22 or 22.11.0) or lts/NAME, got: $want" >&2; return 1; }
+    v=$(fetch https://nodejs.org/dist/index.json | jq -r --arg lts "$lts" '
+      .[] | select($lts == "" or (.lts and ($lts == "*" or (.lts | ascii_downcase) == ($lts | ascii_downcase)))) | .version' |
+      newest "$v") || return 1
+    [ -n "$v" ] || { echo "$1: want a Node version (22.11.0, or a range such as 22 or ^22.11.0) or lts/NAME, got: $want" >&2; return 1; }
     [ "$current" != "v$v" ] || return 0
   fi
   f=node-v$v-linux-x64.tar.xz

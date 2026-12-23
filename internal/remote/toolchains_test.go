@@ -223,11 +223,19 @@ esac
 		{"latest", "", "latest/download"},
 		{"9", "1.4.5", "none"},
 		{"1.4.5/../x", "1.4.5", "none"},
-		{">=1.2", "1.4.5", "none"},
+		{"\ufeff1.4.5", "1.4.5", ""},
+		{">=1.2", "1.4.5", ""},
+		{"^1.2.3", "", "download/bun-v1.5.0"},
+		{"~1.2.3", "1.4.5", "download/bun-v1.2.23"},
+		{">=12", "1.4.5", "none"},
+		{"canary", "1.4.5", "download/canary"},
+		{"canary", "1.4.6-canary.1+abc123", ""},
 	} {
 		stubs := map[string]string{"curl": curl}
 		if tc.bun != "" {
-			stubs["bun"] = "#!/bin/sh\n[ \"$1\" != --version ] || echo " + tc.bun + "\n"
+			// Like bun, --version leaves out what only --revision shows.
+			version, _, _ := strings.Cut(tc.bun, "-")
+			stubs["bun"] = "#!/bin/sh\ncase $1 in --version) echo " + version + " ;; --revision) echo " + tc.bun + " ;; esac\n"
 		}
 		home, dir, path := toolchainsEnv(t, map[string]string{".bun-version": tc.pin + "\n"}, stubs)
 		out, err := runToolchains(t, home, dir, path)
@@ -291,6 +299,7 @@ esac
 		{"lts/*", "v24.12.0", ""},
 		{"node", "v26.2.0", ""},
 		{"99", "v22.11.0", "none"},
+		{"lts/nosuch", "v22.11.0", "none"},
 		{"../22", "v22.11.0", "none"},
 		// nvm skips comments, blank lines, blank space and settings.
 		{"# latest lts version\r\n\r\nlts/*\r", "v22.11.0", "v24.12.0"},
@@ -303,6 +312,15 @@ esac
 		{"latest", "v22.11.0", "v26.2.0"},
 		{"lts-latest", "v22.11.0", "v24.12.0"},
 		{"lts-jod", "", "v22.21.0"},
+		{"current", "v22.11.0", "v26.2.0"},
+		{"jod", "", "v22.21.0"},
+		{"\ufeff22", "v22.11.0", ""},
+		{">=20", "v22.11.0", ""},
+		{">=20 <23", "", "v22.21.0"},
+		{"^22.12.0", "v22.11.0", "v22.21.0"},
+		{"~22.11.0 || ^24", "", "v24.12.0"},
+		{">=27", "v22.11.0", "none"},
+		{"22.11.0-rc.1", "v22.11.0", "none"},
 	} {
 		stubs := map[string]string{"curl": curl}
 		if tc.node != "" {
