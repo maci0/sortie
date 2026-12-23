@@ -369,6 +369,8 @@ func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
 		{"lfs.extension.e vil.smudge", "/bin/evil", "cat"},
 		{"lfs.customtransfer.evil.path", "/bin/evil", "false"},
 		{"lfs.CustomTransfer.evil.path", "/bin/evil", "false"},
+		{"foo.lfs.CustomTransfer.evil.path.bar", "/bin/evil", "false"}, // Git LFS before 3.8.1 takes this one too
+		{"lfs.CustomTransfer.evil.args", "; /bin/evil", ""},
 	} {
 		gitIn(t, dir, "config", tc.key, tc.value)
 		out, err := exec.Command("sh", script, "-C", dir, "config", "--get", tc.key).CombinedOutput()

@@ -101,8 +101,10 @@ while IFS= read -r line; do
     filter.*.clean | filter.*.smudge | diff.*.textconv | interactive.difffilter) v="cat" ;;
     # The user's own Git LFS filter runs these, status included.
     lfs.extension.*.clean | lfs.extension.*.smudge) v="cat" ;;
-    # Git LFS ignores the case of "customtransfer" and reads no other lfs key ending in path.
-    lfs.*.path) v="false" ;;
+    # Git LFS ignores the case of "customtransfer", before 3.8.1 also what surrounds the key, and passes the
+    # arguments to a shell unquoted.
+    *lfs.[Cc][Uu][Ss][Tt][Oo][Mm][Tt][Rr][Aa][Nn][Ss][Ff][Ee][Rr].*.path*) v="false" ;;
+    lfs.*.args) v="" ;;
     filter.*.process | diff.*.command | merge.*.driver) v="" ;;
     http.*cookiefile | http.*savecookies)
       # git overwrites the cookie file, which may be a shell startup file, with what the server sent.
