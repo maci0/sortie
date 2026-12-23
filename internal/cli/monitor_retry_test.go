@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/maci0/sortie/internal/session"
 )
 
 // keptWorkload saves the fixture's session as a running script workload whose stub tmux session ends when killed.
@@ -181,6 +183,67 @@ func TestMonitorEndsWithRemovedSession(t *testing.T) {
 			matches := func() bool { _, err := os.Stat(path); return err == nil }
 			if status := runMonitor(t.Context(), f.app, f.s.ID, path, plan, matches); status != 0 || matches() || waits != 1 {
 				t.Fatalf("monitor = %d after %d waits, pending = %v", status, waits, matches())
+			}
+		})
+	}
+}
+
+// A failed worker that reconcile replaced, or that is being removed, must not be started again: its work
+// would run twice, or run on after its session is gone.
+func TestMonitorLeavesSupersededWorker(t *testing.T) {
+	for _, name := range []string{"failed", "replaced", "removal during the backoff"} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.s.Profile, f.s.Base, f.s.Workdir, f.s.Keep = "custom", "", "", true
+			if err := f.app.Store.Save(f.s); err != nil {
+				t.Fatal(err)
+			}
+			bin := t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			if err := os.WriteFile(filepath.Join(f.remoteD, "launch.sh"), []byte("#!/bin/sh\ntouch started\necho 0 > exit-code\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if name == "replaced" {
+				next := &session.Session{ID: "1207-130000", Labels: []string{"compose-replaces=" + f.s.ID}, Backend: "ssh", Profile: "custom"}
+				if err := f.app.Store.SaveNew(next); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sleeps := 0
+			var removal *operationJournal
+			f.app.Sleep = func(ctx context.Context, _ time.Duration) error {
+				sleeps++
+				switch {
+				case name != "removal during the backoff":
+				case sleeps == 1:
+					op, _, err := f.app.lockOperation(f.s.ID)
+					if err != nil {
+						t.Fatal(err)
+					}
+					removal = op
+					if err := op.mark(f.s, opCleaning); err != nil {
+						t.Error(err)
+					}
+				case sleeps == 2: // the monitor waits for the removal, which stops halfway
+					removal.unlock()
+				}
+				return ctx.Err()
+			}
+			plan := monitorPlan{Created: f.s.Created, Retries: 1}
+			path := filepath.Join(f.app.Store.Dir, "supervisor", f.s.ID)
+			if err := writeMonitorJSON(path, plan); err != nil {
+				t.Fatal(err)
+			}
+			matches := func() bool { _, err := os.Stat(path); return err == nil }
+			if status := runMonitor(t.Context(), f.app, f.s.ID, path, plan, matches); status != 0 || matches() {
+				t.Errorf("monitor = %d, pending = %v", status, matches())
+			}
+			_, err := os.Stat(filepath.Join(f.remoteD, "started"))
+			if started := err == nil; started != (name == "failed") {
+				t.Errorf("workload started again: %v", started)
 			}
 		})
 	}
