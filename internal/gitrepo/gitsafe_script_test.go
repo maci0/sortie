@@ -3,6 +3,8 @@ package gitrepo
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -561,6 +563,50 @@ func TestGitSafeScriptRefusesRepoMailServer(t *testing.T) {
 		gitIn(t, dir, "config", key, value)
 		if out, err := safe("status"); err == nil || !strings.Contains(out, "smtpServer") || !strings.Contains(out, "imap.host") || !strings.Contains(out, "~/.gitconfig") {
 			t.Errorf("status with the repo's %s = %v, want a refusal that says what to do: %s", key, err, out)
+		}
+		gitIn(t, dir, "config", "--unset", key)
+	}
+}
+
+// With credential.sanitizePrompt off, the user name in the repo's URL can hold terminal codes that show the
+// question for the password as one of another server.
+func TestGitSafeScriptKeepsPromptSanitized(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the password program is a shell script")
+	}
+	globalConfig(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="x"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	dir, _, _ := commandRepo(t)
+	gitIn(t, dir, "config", "remote.origin.url", strings.Replace(srv.URL, "//", "//%1B%5B2K@", 1))
+	askpass, asked := filepath.Join(t.TempDir(), "askpass"), filepath.Join(t.TempDir(), "asked")
+	if err := os.WriteFile(askpass, []byte("#!/bin/sh\nprintf '%s' \"$1\" >'"+asked+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_ASKPASS", askpass)
+	prompt := func() string {
+		t.Helper()
+		if out, err := exec.Command("sh", script, "-C", dir, "fetch", "origin").CombinedOutput(); err == nil {
+			t.Fatalf("fetch from a server that refuses every login succeeded: %s", out)
+		}
+		b, err := os.ReadFile(asked)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	want := prompt() // an old git has no such key
+	for _, key := range []string{"credential.sanitizePrompt", "credential." + srv.URL + ".sanitizePrompt"} {
+		gitIn(t, dir, "config", key, "false")
+		if got := prompt(); got != want {
+			t.Errorf("git asks %q with the repo's %s, want %q", got, key, want)
 		}
 		gitIn(t, dir, "config", "--unset", key)
 	}
