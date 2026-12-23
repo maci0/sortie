@@ -633,6 +633,17 @@ var nestedCmd = `nested() { l=$(git -C "$1" -c core.quotePath=false ls-tree -r "
 // notLocalCtx keeps the line.
 const nestedPrefix = "submodule "
 
+// lfsCmd defines lfs, which lists the Git LFS files on the machine whose pointers the raw diff printed by
+// command "$@" adds, for rm's check: pull brings only the pointers. It needs worktreeCmd before it in the
+// same shell.
+const lfsCmd = `store=$(git rev-parse --git-common-dir)/lfs/objects; lfs() { [ -d "$store" ] || return 0; l=$("$@") || return 1; ` +
+	`printf '%s\n' "$l" | sed -n 's/^:.* \([0-9a-f]\{40,64\}\) [A-Z]*[0-9]*[[:space:]].*/\1/p' | sort -u | git cat-file --batch | ` +
+	`LC_ALL=C sed -n 's,^oid sha256:\(..\)\(..\)\([0-9a-f]\{60\}\)$,\1/\2/\1\2\3,p' | sort -u | ` +
+	`while IFS= read -r o; do [ ! -e "$store/$o" ] || printf '` + lfsPrefix + `%s\n' "${o##*/}"; done; }`
+
+// lfsPrefix starts each line lfsCmd prints. Like nestedPrefix, it is no object ID.
+const lfsPrefix = "Git LFS file "
+
 // pull copies the commits made on the machine since the run started (plus a
 // detached HEAD, stashes, uncommitted work and linked worktrees, snapshotted under refs/sortie/) into the local repo as
 // refs/remotes/sortie-ID/*, via a git bundle streamed over SSH, with no GitHub push.
@@ -1873,12 +1884,16 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 	}
 	// git log --stdin stops at a blank line, which $stashes is when empty, so it comes last.
 	// -n maxDrainCheckLines+1 bounds the transfer; the extra line proves the
-	// listing exceeded the cap.
+	// listing exceeded the cap. A merge's combined diff leaves out what a parent already has.
 	base := remote.Quote(s.Base)
-	out, checkErr := v.LongOutputCtx(ctx, worktreeCmd(s)+` && `+nestedCmd+` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; } && nested . "$t" `+base+` "" && `+
-		linkedCmd(`[ "$t" = "$(git -C "$w" rev-parse -q --verify 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; nested "$w" "$t" `+base+` "" || exit 1`)+` && `+
-		stashesCmd+` && { git worktree list --porcelain | sed -n '/^HEAD 0*$/d; s/^HEAD //p'; printf '%s\n' "$stashes"; } | `+
-		fmt.Sprintf("git log -n %d --format='%%H %%s' --stdin HEAD --branches --not --remotes", maxDrainCheckLines+1))
+	const heads = `{ git worktree list --porcelain | sed -n '/^HEAD 0*$/d; s/^HEAD //p'; printf '%s\n' "$stashes"; }`
+	const unsavedRevs = ` --stdin HEAD --branches --not --remotes`
+	out, checkErr := v.LongOutputCtx(ctx, worktreeCmd(s)+` && `+nestedCmd+` && `+lfsCmd+` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; } && `+
+		`nested . "$t" `+base+` "" && lfs git diff-tree -r HEAD "$t" && `+
+		linkedCmd(`[ "$t" = "$(git -C "$w" rev-parse -q --verify 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; nested "$w" "$t" `+base+` "" || exit 1; `+
+			`lfs git diff-tree -r "${h:-$(git hash-object -t tree /dev/null)}" "$t" || exit 1`)+` && `+
+		stashesCmd+` && `+heads+` | lfs git -c log.showRoot=true log --format= --raw --no-abbrev --no-renames -c`+unsavedRevs+` && `+
+		heads+` | `+fmt.Sprintf("git log -n %d --format='%%H %%s'", maxDrainCheckLines+1)+unsavedRevs)
 	// Over the cap is a failed check (.dropped records "unchecked:").
 	if checkErr == nil && out != "" && workCheckLines(out) > maxDrainCheckLines {
 		checkErr = fmt.Errorf("machine work check lists more than %d lines", maxDrainCheckLines)
@@ -1908,6 +1923,9 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 			if _, nested, ok := strings.Cut("\n"+unsaved, "\n"+nestedPrefix); ok {
 				path, _, _ := strings.Cut(nested, ": ")
 				hint += ", but not those in submodule " + textbound.Snippet(path) + ": push or copy them from the machine"
+			}
+			if strings.Contains("\n"+unsaved, "\n"+lfsPrefix) {
+				hint += ", but not the content of Git LFS files: push or copy it from the machine"
 			}
 			return fmt.Errorf("the machine has %d line(s) of work that is neither on GitHub nor pulled (%s; --force drops it)", n, hint)
 		}
