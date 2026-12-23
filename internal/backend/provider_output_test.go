@@ -126,3 +126,53 @@ func TestProviderHandleSurvivesProtocolError(t *testing.T) {
 		})
 	}
 }
+
+// Cancelling kills the child, whose own error is only "signal: killed". The context's error must
+// come with it: it maps Ctrl-C to exit 130 and names a timeout.
+func TestCancelledCommandsReportTheContext(t *testing.T) {
+	for name, run := range map[string]func(context.Context, providerBackend) error{
+		"provision": func(ctx context.Context, b providerBackend) error {
+			return b.Provision(ctx, &session.Session{ID: "1207-150000"}, Env{})
+		},
+		"status": func(ctx context.Context, b providerBackend) error {
+			_, err := b.StatusErr(ctx, &session.Session{Agent: "h1"})
+			return err
+		},
+		"release": func(ctx context.Context, b providerBackend) error {
+			return b.Release(ctx, &session.Session{Agent: "h1"})
+		},
+		"tmux": func(ctx context.Context, _ providerBackend) error { return tmux(ctx, "has-session") },
+		"agy launch": func(ctx context.Context, _ providerBackend) error {
+			return agy{}.launch(ctx, &session.Session{ID: "1207-150000", Dir: t.TempDir()}, "prompt")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			started := filepath.Join(t.TempDir(), "started")
+			body := "touch " + started + "\nsleep 30\n"
+			b := fakeProvider(t, body)
+			dir := t.TempDir()
+			for _, bin := range []string{"tmux", "agy"} {
+				if err := os.WriteFile(filepath.Join(dir, bin), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("XDG_CACHE_HOME", t.TempDir())
+			writeHomeFile(t, ".gemini/antigravity-cli/settings.json", "{}")
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			go func() {
+				for ctx.Err() == nil {
+					if _, err := os.Stat(started); err == nil {
+						cancel()
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+			}()
+			if err := run(ctx, b); !errors.Is(err, context.Canceled) {
+				t.Errorf("err = %v; want context.Canceled", err)
+			}
+		})
+	}
+}

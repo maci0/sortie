@@ -174,6 +174,7 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 		if adoptLaunchedSession(ctx, s) {
 			return nil
 		}
+		err = withCtx(lctx, err)
 		if oerr := outW.Err(); oerr != nil {
 			err = errors.Join(err, oerr)
 		}
@@ -337,6 +338,7 @@ func tmux(ctx context.Context, args ...string) error {
 	w := textbound.NewBoundedWriter(io.Discard, maxTmuxOutputBytes)
 	c.Stdout = w
 	if err := c.Run(); err != nil {
+		err = withCtx(ctx, err)
 		if werr := w.Err(); werr != nil {
 			return errors.Join(err, werr)
 		}

@@ -225,7 +225,7 @@ func (b providerBackend) Provision(ctx context.Context, s *session.Session, env 
 	if err := cmd.Start(); err != nil {
 		return &ProvisionNotStarted{Err: fmt.Errorf("%s provision: start: %w", ProviderBinary(b.name), err)}
 	}
-	waitErr := providerWait(cmd.Wait())
+	waitErr := withCtx(ctx, providerWait(cmd.Wait()))
 	_ = errLines.flush()
 	flushErr := stdout.flush()
 	parseErr := cmp.Or(reportErr, flushErr)
@@ -282,7 +282,7 @@ func (b providerBackend) StatusErr(ctx context.Context, s *session.Session) (Sta
 	var outBuf bytes.Buffer
 	outW := textbound.NewBoundedWriter(&outBuf, maxProviderLineBytes)
 	cmd.Stdout = outW
-	if msg, err := runProvider(cmd); err != nil {
+	if msg, err := runProvider(ctx, cmd); err != nil {
 		if msg != "" {
 			return Unknown, fmt.Errorf("%s status: %s (%w)", ProviderBinary(b.name), msg, err)
 		}
@@ -315,7 +315,7 @@ func (b providerBackend) Release(ctx context.Context, s *session.Session) error 
 	}
 	cmd := execctx.Command(ctx, binPath, "release", s.Agent)
 	cmd.WaitDelay = providerWaitDelay
-	if msg, err := runProvider(cmd); err != nil {
+	if msg, err := runProvider(ctx, cmd); err != nil {
 		if msg != "" {
 			return fmt.Errorf("%s release: %s (%w)", ProviderBinary(b.name), msg, err)
 		}
@@ -417,11 +417,11 @@ func (e *providerStderr) add(line string) error {
 }
 
 // runProvider runs cmd and returns the last line of its stderr with its error.
-func runProvider(cmd *exec.Cmd) (string, error) {
+func runProvider(ctx context.Context, cmd *exec.Cmd) (string, error) {
 	e := &providerStderr{}
 	w := &lineWriter{line: e.add}
 	cmd.Stderr = w
-	err := providerWait(cmd.Run())
+	err := withCtx(ctx, providerWait(cmd.Run()))
 	_ = w.flush()
 	return e.last, err
 }
