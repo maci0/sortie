@@ -103,8 +103,10 @@ const fetchLocal = "GIT_ALLOW_PROTOCOL=file"
 // login for a host to the proxy or address the repo names, so such a repo gets
 // fetchLocal. A fetch from a private promisor remote needs the user's own
 // credential helper and core.sshCommand. The helper stays off for a repo that
-// names one, lets a URL forge the request to it or changes how git checks the
-// server's certificate.
+// changes how git checks the server's certificate, sends a header (one that
+// replaces the login makes the server refuse it and git erase it) or sets a
+// credential or trace2 key: git takes a helper from it, or Git Credential
+// Manager the file for its log or the directory for logins.
 // Names come from the repo's config --list under the static prefix
 // (which executes nothing). Git takes any name without a newline or NUL, so
 // none is skipped. A name containing "=" (filter.a=b.clean,
@@ -220,14 +222,19 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 				addKey(key[:len(key)-len(last)]+"savecookies", "false")
 			case "proxy", "curloptresolve":
 				rerouted = rerouted || value != ""
-			case "sslverify", "sslcainfo", "sslcapath":
+			case "sslverify", "sslcainfo", "sslcapath", "extraheader":
 				addKey("credential.helper", "")
 			}
 			continue
 		}
+		if asciiFoldEq(parts[0], "TRACE2") { // git ignores a repo's, the manager does not
+			addKey("credential.helper", "")
+			continue
+		}
 		if asciiFoldEq(parts[0], "CREDENTIAL") { // credential.<key> or credential.<url>.<key>
 			switch strings.ToLower(parts[len(parts)-1]) {
-			case "helper", "protectprotocol":
+			case "username", "usehttppath": // only choose the login to ask for
+			default:
 				addKey("credential.helper", "")
 			}
 			continue

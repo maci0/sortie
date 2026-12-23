@@ -54,6 +54,9 @@ func FuzzDriverOverrides(f *testing.F) {
 		{"credential.https://h/a=b.helper", "evil-cmd"},
 		{"credential.protectProtocol", "false"},
 		{"credential.username", "me"},
+		{"credential.trace", "/evil"},
+		{"trace2.normalTarget", "/evil"},
+		{"http.extraHeader", "Authorization: Basic eA=="},
 		{"core.attributesFile", "/evil"},
 		{"filter.evil.required", "true"},
 		{"filter.evil.clean", ""},
@@ -153,8 +156,8 @@ func FuzzDriverOverrides(f *testing.F) {
 				want[k+"="+os.DevNull] = os.DevNull
 				continue
 			}
-			if last := parts[len(parts)-1]; parts[0] == "http" && (last == "sslverify" || last == "sslcainfo" || last == "sslcapath") ||
-				parts[0] == "credential" && (last == "helper" || last == "protectprotocol") {
+			if last := parts[len(parts)-1]; parts[0] == "http" && (last == "sslverify" || last == "sslcainfo" || last == "sslcapath" || last == "extraheader") ||
+				parts[0] == "trace2" || parts[0] == "credential" && last != "username" && last != "usehttppath" {
 				want["credential.helper="] = ""
 				continue
 			}

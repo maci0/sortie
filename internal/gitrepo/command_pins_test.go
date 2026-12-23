@@ -441,7 +441,9 @@ func TestPartialCloneUsesOwnLogin(t *testing.T) {
 		return path
 	}
 	// A git that may ask on the terminal would stop there: it runs in a background process group.
-	helper := tool("helper", `[ "$1" != get ] || [ "$GIT_TERMINAL_PROMPT" != 0 ] || printf 'username=me\npassword=s3cret\n'`+"\n")
+	erased := filepath.Join(tools, "erased")
+	helper := tool("helper", `[ "$1" != erase ] || touch "`+erased+`"
+[ "$1" != get ] || [ "$GIT_TERMINAL_PROMPT" != 0 ] || printf 'username=me\npassword=s3cret\n'`+"\n")
 	ssh := tool("ssh", `for arg; do
   case $arg in
     -G) exit 0 ;;
@@ -460,6 +462,9 @@ done
 		{"repo's helper for a URL", "http", "credential.helper", helper, "credential.http://127.0.0.1.helper", "", false},
 		{"repo lets a URL forge the request", "http", "credential.helper", helper, "credential.protectProtocol", "false", false},
 		{"repo skips the certificate check", "http", "credential.helper", helper, "http.sslVerify", "false", false},
+		{"repo names a file the helper writes", "http", "credential.helper", helper, "credential.trace", "/evil", false},
+		{"repo names a trace file for the helper", "http", "credential.helper", helper, "trace2.normalTarget", "/evil", false},
+		{"repo's header replaces the login", "http", "credential.helper", helper, "http.extraHeader", "Authorization: Basic eA==", false},
 		{"own ssh command", "ssh", "core.sshCommand", ssh, "", "", true},
 		{"own ssh command beside the repo's", "ssh", "core.sshCommand", ssh, "core.sshCommand", "", true},
 	} {
@@ -500,6 +505,9 @@ done
 			}
 			if !tc.ok && login.Load() {
 				t.Error("the user's login was sent")
+			}
+			if os.Remove(erased) == nil {
+				t.Error("git told the user's helper to erase the login")
 			}
 			if _, err := os.Stat(sentinel); err == nil {
 				t.Error("ran a command named by the repo's config")
