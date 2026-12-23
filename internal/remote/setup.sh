@@ -48,6 +48,14 @@ if [ -z "$workdir_safe" ]; then
   echo "refusing unsafe WORKDIR: $WORKDIR" >&2
   exit 1
 fi
+# A repository named like one of the session's own files would replace it with the checkout.
+case "${WORKDIR#"$D"/}" in
+  bin | vars | env | setup.sh | run.sh | toolchains.sh | known_hosts | deploy_key | microagent.toml | run.log | running | exit-code)
+    echo "cannot check out a repository named ${WORKDIR##*/}: sortie uses that name in the session directory" >&2
+    exit 1
+    ;;
+  *) ;;
+esac
 
 # The deploy key is used through core.sshCommand under host alias sortie-github: a cloud VM's gitconfig
 # rewrites github.com URLs to a short-lived token, and the alias matches none of those rewrites.
