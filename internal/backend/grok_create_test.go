@@ -26,10 +26,13 @@ func TestGrokCreateReconciliation(t *testing.T) {
 		{"truncated", 200, "bad", "QUEUED", true, true, false},
 		{"ended", 503, "", "ERROR", false, true, false},
 		{"unrecognized state", 502, "", "SOME_FUTURE_STATE", false, true, false},
-		{"not found", 502, "", "missing", false, false, false},
+		{"not found", 502, "", "missing", false, true, false},
 		{"refused", 429, "reached the limit", "", false, false, true},
 		{"logged out", 401, "", "", false, false, true},
-		{"unrelated error", 400, "invalid request", "", false, false, false},
+		{"rate limited", 429, "slow down", "unknown agent", false, false, true},
+		{"refused, lookup fails", 400, "invalid request", "missing", false, true, false},
+		{"timed out", 408, "", "unknown agent", false, true, false},
+		{"lost reply, not visible yet", 502, "", "unknown agent", false, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var requested string
@@ -47,8 +50,12 @@ func TestGrokCreateReconciliation(t *testing.T) {
 					if !ValidGrokAgentID(requested) || !strings.Contains(string(body), requested) {
 						t.Error("did not look up the requested agent")
 					}
-					if tc.status == "missing" {
+					switch tc.status {
+					case "missing":
 						http.NotFound(w, r)
+						return
+					case "unknown agent":
+						http.Error(w, "Background composer not found.", http.StatusNotFound)
 						return
 					}
 					fmt.Fprintf(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_%s"}}}`, tc.status)
@@ -126,6 +133,42 @@ func TestGrokCancelBeforeCreate(t *testing.T) {
 	}
 	if s.Agent != "" || len(*calls) != 0 {
 		t.Fatalf("agent %q, calls %v", s.Agent, *calls)
+	}
+}
+
+// A launcher that dies while Grok answers the create request must leave the agent's ID behind: the VM
+// may run, and before nameAgent nothing else tells it from the account's other agents.
+func TestGrokSavesAgentBeforeCreate(t *testing.T) {
+	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+	saved, creates := "", 0
+	fakeGrokRPC(t, func(method, body string) string {
+		if method == grokStartMethod {
+			creates++
+			if requested := string(protoBytesField([]byte(body), 22)); saved != requested {
+				t.Errorf("requested agent %q with %q saved", requested, saved)
+			}
+		}
+		return `{}`
+	})
+	provision := func(persist func(*session.Session) error) (*session.Session, error) {
+		s := &session.Session{Backend: "grok", Repo: "o/r", Branch: "main"}
+		err := (grok{}).Provision(t.Context(), s, Env{PubKey: key, Rendezvous: NtfyRendezvous{ntfy.Default()}, Persist: persist})
+		return s, err
+	}
+	s, err := provision(func(s *session.Session) error { saved = s.Agent; return nil })
+	if err == nil || creates != 1 || s.Agent != saved {
+		t.Fatalf("agent %q, saved %q, creates %d, %v", s.Agent, saved, creates, err)
+	}
+	// Without the record there must be no agent.
+	full := errors.New("disk full")
+	s, err = provision(func(s *session.Session) error {
+		if s.Agent != "" {
+			return full
+		}
+		return nil
+	})
+	if _, ok := errors.AsType[*ProvisionNotStarted](err); !ok || !errors.Is(err, full) || s.Agent != "" || creates != 1 {
+		t.Fatalf("agent %q, creates %d, %v; want a launch that never started", s.Agent, creates, err)
 	}
 }
 

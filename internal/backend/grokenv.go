@@ -125,11 +125,17 @@ func acquireGrokEnvLock(ctx context.Context, repo string) (*trustLock, error) {
 // one in this launch's terminal, also with an error if that terminal was already there. Terminals of other launches stay, bootCommand or not: they open SSH only
 // when announced.
 func prepareGrokEnv(ctx context.Context, repo string, install bool, now time.Time, bootCommand bootCommandFunc) (seed string, err error) {
-	if !install && bootCommand == nil {
+	if !install {
 		// Parallel replicas all come here, and rarely with anything to change. Queued on the lock, one slow
 		// read each, the last would time out.
-		if legacy, err := hasLegacyBoot(ctx, repo); err != nil || !legacy {
-			return "", err // expired terminals stay closed and can wait
+		rctx, cancel := context.WithTimeout(ctx, staleAfter/2) // as under the lock
+		current, err := grokEnvJSON(rctx, repo)
+		cancel()
+		if err != nil {
+			return "", err
+		}
+		if next, seed, _, err := planGrokEnv(current, install, now, bootCommand); err == nil && next == "" {
+			return seed, nil
 		}
 	}
 	lock, err := acquireGrokEnvLock(ctx, repo)
@@ -143,14 +149,27 @@ func prepareGrokEnv(ctx context.Context, repo string, install bool, now time.Tim
 	if err != nil {
 		return "", err
 	}
+	next, seed, found, err := planGrokEnv(current, install, now, bootCommand)
+	if err == nil && next != "" { // "" if another launch wrote it first
+		err = deployGrokEnvFrom(ctx, repo, next, current)
+	}
+	if err != nil {
+		return found, err
+	}
+	return seed, nil
+}
+
+// planGrokEnv returns the environment prepareGrokEnv writes over current, or "" if current fits, and the
+// seed of this launch's boot terminal in it. found is the seed if current already holds that terminal.
+func planGrokEnv(current string, install bool, now time.Time, bootCommand bootCommandFunc) (next, seed, found string, err error) {
 	expired := func(command string) bool {
 		_, written, ok := parseBoot(command)
 		return !ok || now.Sub(written) > bootExpiry
 	}
-	name, boot, found := "", "", ""
+	name, boot := "", ""
 	if bootCommand != nil {
 		if name, err = bootTerminalName(bootCommand); err != nil {
-			return "", err
+			return "", "", "", err
 		}
 		seed = newBootSeed()
 		date := now
@@ -165,28 +184,16 @@ func prepareGrokEnv(ctx context.Context, repo string, install bool, now time.Tim
 			}
 		}
 		if boot, err = bootCommand(seed, date); err != nil {
-			return "", err
+			return "", "", "", err
 		}
 	} else if _, legacy := bootTerminals(current)[bootTerminal]; !install && !legacy {
-		return "", nil // another launch removed it
+		return "", "", "", nil // expired terminals stay closed and can wait
 	}
-	next, err := launchEnvironment(current, install, name, boot, expired)
-	if err != nil {
-		return found, err
+	next, err = launchEnvironment(current, install, name, boot, expired)
+	if err == nil && sameJSON(current, next) {
+		next = ""
 	}
-	if err := deployGrokEnvFrom(ctx, repo, next, current); err != nil {
-		return found, err
-	}
-	return seed, nil
-}
-
-// hasLegacyBoot reports whether repo's environment holds the boot terminal of an older version.
-func hasLegacyBoot(ctx context.Context, repo string) (bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, staleAfter/2) // as under the lock
-	defer cancel()
-	current, err := grokEnvJSON(ctx, repo)
-	_, legacy := bootTerminals(current)[bootTerminal]
-	return legacy, err
+	return next, seed, found, err
 }
 
 // PruneBootTerminals returns the names of the boot terminals in repo's Grok environment ("OWNER/NAME") and,

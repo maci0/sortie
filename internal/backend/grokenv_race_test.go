@@ -85,3 +85,36 @@ func TestOverlappingLaunchReadsWithoutLock(t *testing.T) {
 		t.Error("changed the environment beside another launch's write")
 	}
 }
+
+// Replicas with the boot rendezvous find their terminal already there and must not queue either. The
+// last ones would lose their boot start.
+func TestBootLaunchReadsWithoutLock(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	const repo = "github.com/o/r"
+	fakeGrokEnvServer(t, `{"install":"make deps"}`)
+	command := func(seed string, date time.Time) (string, error) {
+		return bootTestRendezvous().bootCommand(seed, date, bootTestKey)
+	}
+	seed, err := prepareGrokEnv(t.Context(), repo, false, bootTestDate, command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := lockTimeout
+	lockTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { lockTimeout = old })
+	lock, err := acquireGrokEnvLock(t.Context(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.release()
+	if got, err := prepareGrokEnv(t.Context(), repo, false, bootTestDate, command); err != nil || got != seed {
+		t.Errorf("a current terminal: seed %q, want %q, %v", got, seed, err)
+	}
+	// A renewal and an install refresh write, so they need the lock.
+	if _, err := prepareGrokEnv(t.Context(), repo, false, bootTestDate.Add(bootRenew), command); err == nil {
+		t.Error("renewed the terminal beside another launch's write")
+	}
+	if _, err := prepareGrokEnv(t.Context(), repo, true, bootTestDate, command); err == nil {
+		t.Error("refreshed the install beside another launch's write")
+	}
+}

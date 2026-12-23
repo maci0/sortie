@@ -95,6 +95,14 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 			}
 			fallback = "Retry the SSH bootstrap once. Do not repeat any prior setup instructions.\n" + retryPrompt
 		}
+		if env.Persist != nil {
+			// The VM may run before the reply arrives, and a launcher that dies in between leaves only this record.
+			requested := *s
+			requested.Agent = agentID
+			if err := env.Persist(&requested); err != nil {
+				return "", fmt.Errorf("record agent %s: %w", agentID, err)
+			}
+		}
 		attempted = true
 		return fallback, g.launchAs(ctx, s, prompt, agentID)
 	})
