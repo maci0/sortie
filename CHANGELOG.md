@@ -40,6 +40,8 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - A directory upload or build cache restore cancelled while the machine unpacks it no longer leaves a partial tree at the destination.
 - An upload cut off by cancellation or a lost connection leaves no partial file on the machine. `sync` left one until the machine closed the connection, and a machine whose login shell is zsh, dash or ash kept it.
 - Without `flock` on the machine, a connection lost during `stop` or `restart` no longer blocks later ones when the login shell is zsh or dash.
+- On Windows, Ctrl-Z in `attach`, `ssh` and `exec -t` reaches the machine. It ended the keyboard input until the terminal was closed.
+- `attach`, `ssh` and `exec -t` show colors and full-screen programs in the classic Windows console. It printed the escape sequences as text.
 - `top` works on macOS and BusyBox machines. BusyBox shows CPU time and memory size instead of percentages.
 - One session record that cannot be read, such as one a newer Sortie version wrote, no longer stops `info`, `stats --all`, session name completion, `run --dry-run` or `run --replicas`.
 - The `prune` preview lists eligible sessions even when another session's agent cannot be read.
