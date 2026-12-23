@@ -39,8 +39,11 @@ var apiBase = "https://api.github.com"
 // defaultHTTPClient is shared by New and the zero-value fallbacks, so one
 // Transport pools connections for every API call and release download.
 // apiClient and assetClient copy it before setting CheckRedirect; never mutate it.
+// After a network change an HTTP/2 connection never answers and stays in the pool, so an unanswered ping
+// closes it, sooner than assetStall ends the download that waits on it.
 var defaultHTTPClient = &http.Client{Timeout: httpTimeout, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConns: 4, MaxIdleConnsPerHost: 2, IdleConnTimeout: 90 * time.Second,
-	DialContext: (&net.Dialer{Timeout: connectTimeout}).DialContext, TLSHandshakeTimeout: connectTimeout, ForceAttemptHTTP2: true}}
+	DialContext: (&net.Dialer{Timeout: connectTimeout}).DialContext, TLSHandshakeTimeout: connectTimeout, ForceAttemptHTTP2: true,
+	HTTP2: &http.HTTP2Config{SendPingTimeout: 20 * time.Second, PingTimeout: 20 * time.Second}}}
 
 const (
 	// HostKey pins github.com's ed25519 SSH host key for the VM's deploy-key alias.

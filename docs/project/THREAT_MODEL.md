@@ -158,7 +158,7 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
 
 ### 2.3 Optional listeners and services
 
-The Go CLI ships no HTTP or RPC server, webhook, cron job, admin or debug endpoint. `port` and `--publish` open local loopback listeners for SSH forwarding. Anyone who can reach those ports can use the forwarded service. On Unix, a local supervisor can hold a detached run's published port open after the initiating CLI exits and can stop or clean up workloads on a deadline. `internal/sshtest` is test-only.
+The Go CLI ships no HTTP or RPC server, webhook, cron job, admin or debug endpoint. `port` and `--publish` open local loopback listeners for SSH forwarding. Anyone who can reach those ports can use the forwarded service. On Unix, a local supervisor can hold a detached run's published port open after the initiating CLI exits and can stop or clean up workloads on a deadline. `internal/sshtest` and `internal/deadnet` are test-only.
 
 Managed Nomad runs a separate, checksum-pinned server binary under the local account. Its HTTP API and gossip bind to loopback. RPC binds to a selected private or loopback address. HTTP and RPC use mutual TLS only with `SORTIE_NOMAD_TLS_DIR`, and ACLs only with `SORTIE_NOMAD_TOKEN_FILE`. Protect the host, network and persistent state. Job submission grants execution on clients. The Nomad supervisor uses a file lock and a detached process. See [Nomad](../profiles/nomad.md). The [Paseo](../profiles/paseo.md) worker binds its daemon to loopback and disables relay.
 

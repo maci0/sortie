@@ -178,7 +178,10 @@ var (
 	// keep-alive connections pool across calls and retries instead of one
 	// TCP+TLS+HTTP/2 handshake per ls Status poll. Tests replace the whole
 	// pointer (srv.Client()).
-	rpcHTTPClient  = &http.Client{Timeout: rpcTimeout, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConns: 4, MaxIdleConnsPerHost: 2, IdleConnTimeout: 90 * time.Second}}
+	// After a network change an HTTP/2 connection never answers and stays in the pool, so an unanswered
+	// ping closes it, sooner than rpcTimeout ends the call that waits on it.
+	rpcHTTPClient = &http.Client{Timeout: rpcTimeout, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConns: 4, MaxIdleConnsPerHost: 2, IdleConnTimeout: 90 * time.Second,
+		HTTP2: &http.HTTP2Config{SendPingTimeout: 10 * time.Second, PingTimeout: 10 * time.Second}}}
 	rpcBackoffBase = retry.Network.Base
 	// rpcSleep waits between Connect retries; nil is retry's real timer. A
 	// simulator sets it (SetRPCSleep) so backoff steps virtual time.
