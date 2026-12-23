@@ -509,6 +509,8 @@ func (a *App) exit(ctx context.Context, err, werr error) int {
 	switch {
 	case kind == kindInterrupted && !errors.As(err, &warning):
 		msg = "interrupted"
+	case kind == kindInternal && werr != nil && errors.Is(err, werr):
+		kind = kindIO
 	case kind == kindInternal && errors.Is(ctx.Err(), context.Canceled):
 		// A child process killed by Ctrl-C returns its exit state, not ctx's error. Keep the
 		// message: it may name a failure the interrupt did not cause.
