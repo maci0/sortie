@@ -13,6 +13,10 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - Security: a repository that names a command in a config section with `=` is refused on git before 2.31, which ignores the variables that turn it off.
 - Security: keep the password of a proxy set in `HTTPS_PROXY` out of the output of cloud launches and connections.
 - Security: `scripts/sortie-git-safe.sh` also pins diff and merge tools given as a path, merge tool layouts, rebase instruction formats, `git instaweb` and `git svn` settings. It refuses a repository that sets `sendemail.smtpServerOption` or `include.path`.
+- Security: `scripts/sortie-git-safe.sh` refuses a repository that names a proxy or `http.curloptResolve`, which received your login. Set your own proxy in `~/.gitconfig`.
+- Security: `scripts/sortie-git-safe.sh` refuses a repository whose `core.worktree` is outside it, where git replaced files, and ignores a `format.suffix` that is a path.
+- Security: `scripts/sortie-git-safe.sh` no longer runs a command from a repository's Git LFS transfer arguments, ignores `lfs.storage`, where Git LFS deleted old files, and turns off Git LFS settings hidden in other keys, which Git LFS before 3.8.1 reads.
+- Security: with git before 2.31, `scripts/sortie-git-safe.sh` refuses every repository whose config it has to override.
 - `stop` and `restart` keep the VM of a cloud session started without `--keep`. A profile that ended quickly could request the VM's release first, and its files were lost.
 - `health` reports a running profile as ready or starting. It reported every one as stopped.
 - A connection lost while a launch waits for a service healthcheck is dialed again. The launch timed out and was rolled back.
@@ -37,6 +41,9 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - The `prune` preview lists eligible sessions even when another session's agent cannot be read.
 - `run --dry-run`, `run --replicas` and Compose accept an upload inside a directory that an earlier upload of the same worker creates.
 - A `--ttl` or `--timeout` that passes while the computer sleeps applies when it wakes, in detached and foreground runs, `batch wait`, `compose wait` and `wait --timeout`. Before, it ran longer by the time asleep.
+- `rm` refuses when a submodule or nested repository on the machine has work that is not on its remote. It checked only the checkout around it and deleted the work.
+- `rm` refuses when the content of a Git LFS file is only on the machine. `pull` fetches just the pointer, and `rm` then deleted the file.
+- `prune --yes` forgets a session whose `rm` was refused, as its preview says. A session with a pending release no longer appears in the preview.
 - Launches work on SSH servers that set a low `MaxSessions`. The parallel uploads were refused with "open failed" and the launch was rolled back.
 - `pull` into a partial clone of a private repository uses your own credential helper and SSH command. It failed, or waited for a user name.
 - Launches work in a repository set up with `git lfs install --local`. They failed after a checkout.
