@@ -193,7 +193,8 @@ func (a *App) lockFleet(cfg composeSpec) (func(), error) {
 		}
 		return nil, fmt.Errorf("lock Compose project: %w", err)
 	}
-	return func() { _ = os.Remove(p) }, nil
+	stop := outliveReader() // the results are printed under the lock
+	return func() { _ = os.Remove(p); stop() }, nil
 }
 
 func publishFleetFile(p string, b []byte, exclusive bool) error {
