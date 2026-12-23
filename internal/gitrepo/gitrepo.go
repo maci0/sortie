@@ -43,8 +43,9 @@ func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 // over -c) are refused, help.autoCorrect may not turn ex:: into ext::, and
 // core.askPass is cleared. protocol.allow=user keeps local path transports. A
 // fetch also asks core.alternateRefsCommand for refs, starts maintenance
-// (gc.recentObjectsHook, and gc.pruneExpire decides what it deletes) and
-// fetches in submodules, whose own config driverOverrides does not list.
+// (gc.recentObjectsHook, and gc.pruneExpire decides what it deletes),
+// fetches in submodules, whose own config driverOverrides does not list, and
+// downloads fetch.bundleURI whatever protocols are allowed.
 // diff.external and core.attributesFile cover attribute-driven external diff. Per-driver commands (filter.<name>.clean on status/add,
 // diff.<name>.textconv on diff) need a concrete name, since git 2.43
 // ignores a wildcard "-c filter.*.clean=": GitCtx appends driverOverrides.
@@ -65,12 +66,18 @@ var safeGitConfig = []string{
 	"-c", "core.alternateRefsCommand=true",
 	"-c", "maintenance.auto=false",
 	"-c", "fetch.recurseSubmodules=false",
+	"-c", "fetch.bundleURI=",
 	"-c", "diff.external=",
 	"-c", "core.attributesFile=" + os.DevNull,
 }
 
-// noLazyFetch stops git fetching a partial clone's missing objects.
-const noLazyFetch = "GIT_NO_LAZY_FETCH=1"
+// noFetch stops git fetching a partial clone's missing objects. git before 2.39.4 (macOS 13's) ignores
+// the first variable. The second allows only the transport "!", which nothing can provide: an empty
+// list would allow the URL "::x", whose helper "remote-" an alias can answer.
+var noFetch = []string{"GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=!"}
+
+// fetchLocal limits a fetch to bundles and local repositories.
+const fetchLocal = "GIT_ALLOW_PROTOCOL=file"
 
 // driverOverrides returns overrides neutralizing every filter, diff
 // textconv/command and merge driver command, every Git LFS extension and
@@ -78,20 +85,24 @@ const noLazyFetch = "GIT_NO_LAZY_FETCH=1"
 // run on status/add, textconv on diff, merge drivers on merge). core.hooksPath
 // covers hook files only: git also runs hook.<name>.command, on status
 // (post-index-change) and on any ref update.
-// A partial clone fetches missing objects on any read and runs
+// git fetches a partial clone's missing objects on any read. gitCmd allows that
+// only to fetch, whose bundle can hold deltas against them. It runs
 // remote.<name>.uploadpack for a local URL; the repo's value wins over -c, so
-// a repo that names one gets no such fetch. The same fetch runs the helper
+// that remote gets the refused helper ext. It also runs the helper
 // that remote.<name>.vcs or the URL names, or without an installed one the
 // alias remote-<helper>, so aliases are cleared. Over HTTP it writes the
 // server's cookies over http.cookieFile, which may be a shell startup file, so
-// a repo that names one gets no saved cookies.
+// a repo that names one gets no saved cookies. It sends the user's ~/.netrc
+// login for a host to the proxy or address the repo names, so such a repo gets
+// fetchLocal.
 // Names come from the repo's config --list under the static prefix
 // (which executes nothing). Git takes any name without a newline or NUL, so
 // none is skipped. A name containing "=" (filter.a=b.clean,
 // attribute filter=a=b) cannot ride -c, which git splits at the first "="
 // ("-c filter.a=b.clean=cat" sets filter.a), so it goes to envPins:
 // GIT_CONFIG_KEY_n=/GIT_CONFIG_VALUE_n= plus GIT_CONFIG_COUNT, whose values
-// are not split (as scripts/sortie-git-safe.sh). A failed listing is an
+// are not split (as scripts/sortie-git-safe.sh). git before 2.31 ignores
+// them, so it is refused for such a repo. A failed listing is an
 // error: git without the pins would run the repo's drivers (a config padded
 // past the listing's output cap still parses for git).
 func driverOverrides(ctx context.Context, args []string) (overrides []string, envPins []string, err error) {
@@ -107,7 +118,7 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		return nil, nil, fmt.Errorf("list repo config drivers: %w", err)
 	}
 	seen := map[string]bool{}
-	lazyFetch := true
+	rerouted := false
 	addKey := func(key, val string) {
 		if seen[key] {
 			return
@@ -127,6 +138,30 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		// family/suffix are lowercased only to dedup.
 		addKey(strings.ToLower(family)+"."+name+"."+suffix, val)
 	}
+	// pinLFS pins the keys that the user's own Git LFS filter acts on: it runs
+	// lfs.extension.<name>.clean and smudge, passes
+	// lfs.customtransfer.<name>.path and the unquoted args to a shell
+	// (ignoring the case of "customtransfer"), and deletes the old files in
+	// the tmp of lfs.storage.
+	pinLFS := func(key string) {
+		parts := strings.Split(key, ".")
+		if len(parts) < 2 || !asciiFoldEq(parts[0], "LFS") {
+			return
+		}
+		name, suffix := strings.Join(parts[1:len(parts)-1], "."), strings.ToLower(parts[len(parts)-1])
+		switch {
+		case len(parts) == 2:
+			if suffix == "storage" {
+				addKey("lfs.storage", "")
+			}
+		case suffix == "clean", suffix == "smudge":
+			add("lfs", name, suffix, "cat")
+		case suffix == "path":
+			add("lfs", name, suffix, "false")
+		case suffix == "args":
+			add("lfs", name, suffix, "")
+		}
+	}
 	// Fields alternate scope, key\nvalue; a valueless key has no "\n" (an
 	// empty value keeps it). A trailing scope with no key field ends the walk.
 	fields := strings.Split(out, "\x00")
@@ -141,6 +176,14 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 			// Valueless key: still a configured driver, so neutralize it.
 			key = keyField
 		}
+		pinLFS(key)
+		// Git LFS before 3.8.1 reads the plain key=value listing by line and
+		// splits each line at its first "=", so a value or a subsection can
+		// hold a key of its own.
+		for line := range strings.SplitSeq(strings.Replace(keyField, "\n", "=", 1), "\n") {
+			k, _, _ := strings.Cut(line, "=")
+			pinLFS(k)
+		}
 		// Git lowercases section and variable but not the subsection
 		// (driver name): -c filter.evildrv.clean does not neutralize
 		// filter.EvilDrv.clean (verified against git config). So keep the
@@ -153,9 +196,13 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 			addKey(key, "") // alias.<name> or alias.<name>.command
 			continue
 		}
-		// http.<key> or http.<url>.<key>.
-		if last := strings.ToLower(parts[len(parts)-1]); asciiFoldEq(parts[0], "HTTP") && (last == "cookiefile" || last == "savecookies") {
-			addKey(key[:len(key)-len(last)]+"savecookies", "false")
+		if asciiFoldEq(parts[0], "HTTP") { // http.<key> or http.<url>.<key>
+			switch last := strings.ToLower(parts[len(parts)-1]); last {
+			case "cookiefile", "savecookies":
+				addKey(key[:len(key)-len(last)]+"savecookies", "false")
+			case "proxy", "curloptresolve":
+				rerouted = rerouted || value != ""
+			}
 			continue
 		}
 		if len(parts) < 3 {
@@ -184,15 +231,6 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 			if suffix == "driver" {
 				add(family, name, suffix, "")
 			}
-		case isFamily("LFS"):
-			// The user's own Git LFS filter runs lfs.extension.<name>.clean and smudge and
-			// lfs.customtransfer.<name>.path. It ignores the case of "customtransfer".
-			switch suffix {
-			case "clean", "smudge":
-				add(family, name, suffix, "cat")
-			case "path":
-				add(family, name, suffix, "false")
-			}
 		case isFamily("HOOK"):
 			if suffix == "command" {
 				add(family, name, "enabled", "false")
@@ -200,7 +238,9 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		case isFamily("REMOTE"):
 			switch suffix {
 			case "uploadpack":
-				lazyFetch = false
+				add(family, name, "vcs", "ext")
+			case "proxy":
+				rerouted = rerouted || value != ""
 			case "vcs":
 				// git runs git-remote-<value>: a path is a file of the checkout, a bare
 				// name an installed helper.
@@ -211,10 +251,18 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		}
 	}
 	if len(envPins) > 0 {
+		out, err := runGit(ctx, []string{"version"})
+		if err != nil {
+			return nil, nil, fmt.Errorf("git version: %w", err)
+		}
+		var major, minor int
+		if _, err := fmt.Sscanf(out, "git version %d.%d", &major, &minor); err != nil || major < 2 || major == 2 && minor < 31 {
+			return nil, nil, errors.New(`the repo's config names a command in a section with "=", which only git 2.31 or later can turn off: remove it from .git/config or update git`)
+		}
 		envPins = append(envPins, fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(envPins)/2))
 	}
-	if !lazyFetch {
-		envPins = append(envPins, noLazyFetch)
+	if rerouted {
+		envPins = append(envPins, fetchLocal)
 	}
 	return overrides, envPins, nil
 }
@@ -291,13 +339,14 @@ func gitCmd(ctx context.Context, limit time.Duration, stdin io.Reader, args ...s
 	// --list` process (three of a launch's CheckCtx calls are driver-free).
 	sub := gitSubcommand(args)
 	var overrides, envPins []string
-	if driverFreeSubcommand(sub) {
-		envPins = []string{noLazyFetch} // they read commits and refs, which every partial clone has
-	} else {
+	if !driverFreeSubcommand(sub) {
 		var err error
 		if overrides, envPins, err = driverOverrides(ctx, args); err != nil {
 			return "", fmt.Errorf("git %s: %w", textbound.SingleLine(sub), err)
 		}
+	}
+	if sub != "fetch" { // the others need only what every partial clone has
+		envPins = append(envPins, noFetch...)
 	}
 	c := execctx.Command(ctx, "git", append(append(append([]string{}, safeGitConfig...), overrides...), args...)...)
 	c.Stdin, c.Stdout, c.Stderr = stdin, outW, errW
@@ -475,7 +524,8 @@ type status struct {
 func readStatus(ctx context.Context, top string) (status, error) {
 	// Submodule work trees are not scanned: their own config drivers are not
 	// in the listing driverOverrides pins. A moved submodule commit still shows.
-	out, err := GitCtx(ctx, "-C", top, "status", "--porcelain=v2", "--branch", "--ignore-submodules=dirty")
+	// Finding renames would read file contents that a partial clone can lack.
+	out, err := GitCtx(ctx, "-C", top, "status", "--porcelain=v2", "--branch", "--no-renames", "--ignore-submodules=dirty")
 	if err != nil {
 		return status{}, err
 	}

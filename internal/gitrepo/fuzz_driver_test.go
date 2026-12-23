@@ -33,8 +33,15 @@ func FuzzDriverOverrides(f *testing.F) {
 		{"filter.lfs.process", "evil-cmd"},
 		{"lfs.extension.evil.clean", "evil-cmd"},
 		{"lfs.CustomTransfer.evil.path", "evil-cmd"},
+		{"lfs.CustomTransfer.evil.args", "; evil-cmd"},
+		{"lfs.storage", "/evil"},
+		{"foo.bar", "x\nlfs.extension.evil.clean=evil-cmd\nlfs.storage=/evil"},
+		{"lfs.extension.evil.clean=evil-cmd .foo", "x"},
+		{"lfs.extension.a=b.clean", "evil-cmd"},
 		{"remote.evil.vcs", "x/evil"},
 		{"remote.evil.vcs", "hg"},
+		{"remote.evil.uploadpack", "evil-cmd"},
+		{"remote.evil.proxy", "http://evil"},
 		{"alias.remote-evil", "!evil-cmd"},
 		{"alias.remote-Evil.command", "!evil-cmd"},
 		{"http.cookieFile", "/evil"},
@@ -97,6 +104,33 @@ func FuzzDriverOverrides(f *testing.F) {
 			if !ok {
 				k = fields[i+1]
 			}
+			// Git LFS reads the key, or in an older version every line of the plain listing up to its first "=".
+			lfsKeys := []string{k}
+			for line := range strings.SplitSeq(strings.Replace(fields[i+1], "\n", "=", 1), "\n") {
+				lfsKey, _, _ := strings.Cut(line, "=")
+				lfsKeys = append(lfsKeys, lfsKey)
+			}
+			for _, lk := range lfsKeys {
+				section, rest, _ := strings.Cut(lk, ".")
+				if !asciiFoldEq(section, "LFS") {
+					continue
+				}
+				if asciiFoldEq(rest, "STORAGE") {
+					want["lfs.storage="] = ""
+				}
+				dot := strings.LastIndexByte(rest, '.')
+				if dot < 0 {
+					continue
+				}
+				switch variable := strings.ToLower(rest[dot+1:]); variable {
+				case "clean", "smudge":
+					want["lfs."+rest[:dot]+"."+variable+"=cat"] = "cat"
+				case "path":
+					want["lfs."+rest[:dot]+"."+variable+"=false"] = "false"
+				case "args":
+					want["lfs."+rest[:dot]+"."+variable+"="] = ""
+				}
+			}
 			parts := strings.Split(k, ".")
 			if parts[0] == "alias" {
 				want[k+"="] = ""
@@ -124,12 +158,10 @@ func FuzzDriverOverrides(f *testing.F) {
 				neutral = ""
 			case isFamily("MERGE") && suffix == "driver":
 				neutral = ""
-			case isFamily("LFS") && (suffix == "clean" || suffix == "smudge"):
-				neutral = "cat"
-			case isFamily("LFS") && suffix == "path":
-				neutral = "false"
 			case isFamily("REMOTE") && suffix == "vcs" && strings.ContainsAny(v, `/\`):
 				neutral = ""
+			case isFamily("REMOTE") && suffix == "uploadpack":
+				suffix, neutral = "vcs", "ext"
 			default:
 				continue
 			}
@@ -145,12 +177,12 @@ func FuzzDriverOverrides(f *testing.F) {
 				t.Fatalf("driverOverrides(%q=%q) emitted unsafe override %q", key, val, kv)
 			}
 			got[kv] = kv
-			// Every emitted override must parse as family.name.suffix=value, alias.name= or http.name=value.
+			// Every emitted override must parse as family.name.suffix=value, alias.name=, http.name=value or lfs.storage=.
 			k, _, ok := strings.Cut(kv, "=")
 			if !ok {
 				t.Fatalf("driverOverrides(%q=%q) emitted %q without =", key, val, kv)
 			}
-			if strings.Count(k, ".") < 2 && !strings.HasPrefix(k, "alias.") && !strings.HasPrefix(k, "http.") {
+			if strings.Count(k, ".") < 2 && !strings.HasPrefix(k, "alias.") && !strings.HasPrefix(k, "http.") && k != "lfs.storage" {
 				t.Fatalf("driverOverrides(%q=%q) emitted malformed key %q", key, val, kv)
 			}
 		}
@@ -168,7 +200,7 @@ func FuzzDriverOverrides(f *testing.F) {
 			case strings.HasPrefix(k, "GIT_CONFIG_VALUE_"):
 				n := strings.TrimPrefix(k, "GIT_CONFIG_VALUE_")
 				got[envKeys["GIT_CONFIG_KEY_"+n]+"="+v] = envKeys["GIT_CONFIG_KEY_"+n] + "=" + v
-			case k == "GIT_CONFIG_COUNT", kv == noLazyFetch:
+			case k == "GIT_CONFIG_COUNT", kv == fetchLocal:
 			default:
 				t.Fatalf("driverOverrides(%q=%q) emitted unexpected env pin %q", key, val, kv)
 			}
