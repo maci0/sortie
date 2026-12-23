@@ -6,7 +6,7 @@
 # without ext::, diff.external cleared, attributes file /dev/null, git's own
 # signature programs), plus a pin for each key the repo config sets for
 # filter/textconv/merge drivers, Git LFS extensions and transfers, config hooks, aliases, proxy, askpass,
-# editors, diff and merge tools, signing keys, trailers, archive formats,
+# editors, diff and merge tools, remote helpers given as a path, signing keys, trailers, archive formats,
 # submodule update commands, help viewers, browsers, web servers and mail commands.
 # It refuses a repo that sets remote.<name>.uploadpack or receivepack,
 # gc.recentObjectsHook or includeIf, which cannot be pinned.
@@ -108,8 +108,8 @@ while IFS= read -r line; do
     gpg.ssh.defaultkeycommand | trailer.*.cmd | trailer.*.command) v="true" ;;
     man.*.cmd | man.*.path) v="man" ;;
     browser.*.path) v="" ;;
-    sendemail.smtpserver | sendemail.*.smtpserver)
-      # A path is a program to run, anything else a host.
+    sendemail.smtpserver | sendemail.*.smtpserver | remote.*.vcs | diff.tool | diff.guitool | merge.tool | merge.guitool)
+      # A path is a program to run, anything else a host or the name of an installed helper or tool.
       v=$(repo_config "$k" "$@")
       case $v in */* | *\\*) v="" ;; *) continue ;; esac
       ;;

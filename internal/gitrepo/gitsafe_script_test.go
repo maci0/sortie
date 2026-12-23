@@ -203,6 +203,19 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 		gitIn(t, dir, "config", "--unset", "filter.lfs.clean")
 		gitIn(t, dir, "config", "lfs.extension.evil.clean", evil)
 	}
+	// pathHelper has remote origin name a file of the checkout as its helper.
+	pathHelper := func(t *testing.T, dir, evil string) {
+		if err := os.Mkdir(filepath.Join(dir, "git-remote-x"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(evil, filepath.Join(dir, "git-remote-x", "evil")); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, dir, "config", "remote.origin.url", "https://127.0.0.1:1/x")
+		gitIn(t, dir, "config", "remote.origin.vcs", "x/evil")
+	}
+	// up climbs from git's own tool directory to the root.
+	up := strings.Repeat("../", 40)
 	// A man that opens nothing: the test host may have no manual pages.
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "man"), []byte("#!/bin/sh\n"), 0o700); err != nil {
@@ -239,6 +252,9 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 		{"sequence editor", key("sequence.editor", "EVIL;:"), []string{"rebase", "-i", "--root", "--autostash"}, false},
 		{"editor", key("core.editor", "EVIL;:"), []string{"commit", "--amend", "--allow-empty"}, false},
 		{"difftool", key("diff.tool", "evil", "difftool.evil.cmd", "EVIL", "difftool.prompt", "false"), []string{"difftool"}, false},
+		// git falls back to merge.tool, not to a real tool of the test host.
+		{"difftool path", key("diff.tool", up+"EVIL", "merge.tool", "x", "mergetool.x.cmd", "false", "difftool.prompt", "false"), []string{"difftool"}, false},
+		{"remote helper path", pathHelper, []string{"fetch", "origin"}, true},
 		{"receive-pack", key("remote.origin.url", ".", "remote.origin.receivepack", "EVIL"), []string{"push", "origin", "HEAD:refs/heads/x"}, true},
 		{"--attr-source value", filter("evil"), []string{"--attr-source", "HEAD", "status"}, false},
 		{"object hook", unreachable, []string{"prune"}, true},
@@ -287,7 +303,7 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 	}
 }
 
-// TestGitSafeScriptKeepsOtherValues: two of the pinned keys name a command only in some of their values. The
+// TestGitSafeScriptKeepsOtherValues: some of the pinned keys name a command only in some of their values. The
 // pin replaced the others too: submodule update left the user's commits behind or checked out a submodule
 // set to none, and send-email turned from the configured server to localhost.
 func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
@@ -306,6 +322,10 @@ func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
 		{"submodule.c.update", "!touch x", "checkout"},
 		{"sendemail.smtpServer", "mail.example.org", "mail.example.org"},
 		{"sendemail.x.smtpServer", "/bin/evil", ""},
+		{"merge.tool", "../x", ""},
+		{"merge.guitool", "../x", ""},
+		{"diff.guitool", "meld", "meld"},
+		{"remote.o.vcs", "hg", "hg"},
 		{"lfs.extension.e vil.smudge", "/bin/evil", "cat"},
 		{"lfs.customtransfer.evil.path", "/bin/evil", "false"},
 	} {
