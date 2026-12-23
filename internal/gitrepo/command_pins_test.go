@@ -425,6 +425,7 @@ func TestRepoProxyGetsNoLogin(t *testing.T) {
 		{"fetch with a proxy for a URL", "fetch", "http.http://git.example.test:%d.proxy"},
 		{"fetch with a remote's proxy", "fetch", "remote.origin.proxy"},
 		{"fetch with an address for the host", "fetch", "http.curloptResolve"},
+		{"fetch with a bundle URI", "fetch", "fetch.bundleURI"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var asked atomic.Bool
@@ -445,8 +446,13 @@ func TestRepoProxyGetsNoLogin(t *testing.T) {
 			}
 			addr := srv.Listener.Addr().(*net.TCPAddr)
 			value := srv.URL
-			if tc.key == "http.curloptResolve" {
+			switch tc.key {
+			case "http.curloptResolve":
 				value = fmt.Sprintf("git.example.test:%d:127.0.0.1", addr.Port)
+			case "fetch.bundleURI":
+				// git downloads it without asking protocol.allow or GIT_ALLOW_PROTOCOL.
+				gitIn(t, dir, "config", "http.proxy", value)
+				value = "http://git.example.test/b"
 			}
 			gitIn(t, dir, "config", "remote.origin.url", fmt.Sprintf("http://git.example.test:%d/x", addr.Port))
 			gitIn(t, dir, "config", strings.Replace(tc.key, "%d", strconv.Itoa(addr.Port), 1), value)
