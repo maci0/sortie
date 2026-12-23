@@ -411,6 +411,111 @@ done
 	}
 }
 
+// pull into a partial clone of a private repository logs in the way the user's own git does. The repo must
+// not name the helper, change what the helper is asked or turn off the check of the server's certificate.
+func TestPartialCloneUsesOwnLogin(t *testing.T) {
+	execPath, err := exec.Command("git", "--exec-path").Output()
+	if err != nil {
+		t.Skip("git not on PATH")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the helpers are shell scripts")
+	}
+	backend := filepath.Join(strings.TrimSpace(string(execPath)), "git-http-backend")
+	if _, err := os.Stat(backend); err != nil {
+		t.Skip("git has no http-backend")
+	}
+	for _, k := range []string{"GIT_SSH_COMMAND", "GIT_SSH", "GIT_ASKPASS", "SSH_ASKPASS"} {
+		t.Setenv(k, "")
+		if err := os.Unsetenv(k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("no_proxy", "127.0.0.1")
+	tools := t.TempDir()
+	tool := func(name, body string) string {
+		path := filepath.Join(tools, name)
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	// A git that may ask on the terminal would stop there: it runs in a background process group.
+	erased := filepath.Join(tools, "erased")
+	helper := tool("helper", `[ "$1" != erase ] || touch "`+erased+`"
+[ "$1" != get ] || [ "$GIT_TERMINAL_PROMPT" != 0 ] || printf 'username=me\npassword=s3cret\n'`+"\n")
+	ssh := tool("ssh", `for arg; do
+  case $arg in
+    -G) exit 0 ;;
+    -oBatchMode=yes) batch=1 ;;
+  esac
+done
+[ -n "$batch" ] && eval "$arg"
+`)
+	for _, tc := range []struct {
+		name, scheme, global, value, repo, planted string
+		ok                                         bool
+	}{
+		{"own helper", "http", "credential.helper", helper, "", "", true},
+		{"own helper beside the repo's user name", "http", "credential.helper", helper, "credential.username", "me", true},
+		{"repo's helper", "http", "credential.helper", helper, "credential.helper", "", false},
+		{"repo's helper for a URL", "http", "credential.helper", helper, "credential.http://127.0.0.1.helper", "", false},
+		{"repo lets a URL forge the request", "http", "credential.helper", helper, "credential.protectProtocol", "false", false},
+		{"repo skips the certificate check", "http", "credential.helper", helper, "http.sslVerify", "false", false},
+		{"repo names a file the helper writes", "http", "credential.helper", helper, "credential.trace", "/evil", false},
+		{"repo names a trace file for the helper", "http", "credential.helper", helper, "trace2.normalTarget", "/evil", false},
+		{"repo's header replaces the login", "http", "credential.helper", helper, "http.extraHeader", "Authorization: Basic eA==", false},
+		{"own ssh command", "ssh", "core.sshCommand", ssh, "", "", true},
+		{"own ssh command beside the repo's", "ssh", "core.sshCommand", ssh, "core.sshCommand", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			globalConfig(t)
+			dir, script, sentinel := commandRepo(t)
+			bundle := filepath.Join(t.TempDir(), "b.bundle")
+			partialClone(t, dir, thinBundle(t, dir, bundle))
+			origin := gitRun(t, dir, "config", "remote.origin.url")
+			git := &cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + origin, "GIT_HTTP_EXPORT_ALL=1"}}
+			var login atomic.Bool
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if user, password, _ := r.BasicAuth(); user != "me" || password != "s3cret" {
+					w.Header().Set("WWW-Authenticate", `Basic realm="x"`)
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				login.Store(true)
+				git.ServeHTTP(w, r)
+			}))
+			defer srv.Close()
+			url := srv.URL
+			if tc.scheme == "ssh" {
+				url = "ssh://git.example.test" + origin
+			}
+			gitIn(t, dir, "config", "remote.origin.url", url)
+			gitIn(t, dir, "config", "--global", tc.global, tc.value)
+			if tc.repo != "" {
+				planted := tc.planted
+				if planted == "" {
+					planted = script
+				}
+				gitIn(t, dir, "config", tc.repo, planted)
+			}
+			_, err := GitCtx(t.Context(), "-C", dir, "fetch", "-q", bundle, "+refs/heads/*:refs/remotes/pulled/*")
+			if tc.ok != (err == nil) {
+				t.Errorf("fetch = %v, want success %v", err, tc.ok)
+			}
+			if !tc.ok && login.Load() {
+				t.Error("the user's login was sent")
+			}
+			if os.Remove(erased) == nil {
+				t.Error("git told the user's helper to erase the login")
+			}
+			if _, err := os.Stat(sentinel); err == nil {
+				t.Error("ran a command named by the repo's config")
+			}
+		})
+	}
+}
+
 // git sends the user's ~/.netrc login for a host to the proxy that the repo's config names, so a
 // missing object must not start a fetch through it.
 func TestRepoProxyGetsNoLogin(t *testing.T) {
@@ -481,6 +586,95 @@ func TestRepoProxyGetsNoLogin(t *testing.T) {
 			}
 			if asked.Load() {
 				t.Error("sortie-git-safe let git ask the server that the repo's config puts in place of the user's")
+			}
+		})
+	}
+}
+
+// git lfs install --local writes the filter to the repo's own config. A file with another mtime than the
+// index has, as after a checkout, makes status run it.
+func TestStatusRunsLocalGitLFS(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the filter is a shell script")
+	}
+	dir, script, sentinel := commandRepo(t)
+	bin := t.TempDir()
+	// It answers the handshake of a filter process that can do nothing, so git leaves the content alone.
+	fake := `#!/bin/sh
+touch "$0.ran"
+printf '0016git-filter-server\n000eversion=2\n0000'
+printf '0000'
+cat >/dev/null
+`
+	if err := os.WriteFile(filepath.Join(bin, "git-lfs"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := os.WriteFile(filepath.Join(dir, ".git", "info", "attributes"), []byte("f filter=lfs\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "config", "filter.lfs.clean", "git-lfs clean -- %f")
+	gitIn(t, dir, "config", "filter.lfs.required", "false") // git lfs install sets it for the user, and this filter does nothing
+	for i, tc := range []struct {
+		process string
+		runs    bool
+	}{{"git-lfs filter-process", true}, {"git-lfs filter-process --skip", true}, {script + "; git-lfs filter-process", false}} {
+		gitIn(t, dir, "config", "filter.lfs.process", tc.process)
+		mtime := time.Unix(1_000_000_000+int64(i), 0) // status recorded the last one
+		if err := os.Chtimes(filepath.Join(dir, "f"), mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+		ran := filepath.Join(bin, "git-lfs.ran")
+		if err := os.RemoveAll(ran); err != nil {
+			t.Fatal(err)
+		}
+		st, err := readStatus(t.Context(), dir)
+		if err != nil || st.dirty {
+			t.Errorf("%s: readStatus = %+v, %v; want a clean tree", tc.process, st, err)
+		}
+		if _, err := os.Stat(ran); (err == nil) != tc.runs {
+			t.Errorf("%s: git-lfs ran = %v, want %v", tc.process, err == nil, tc.runs)
+		}
+		if _, err := os.Stat(sentinel); err == nil {
+			t.Errorf("%s: ran a command named by the repo's config", tc.process)
+		}
+	}
+}
+
+// Attributes from the user's own file decide what git status calls changed, here the line endings.
+func TestStatusReadsOwnAttributes(t *testing.T) {
+	for _, tc := range []struct{ name, scope string }{
+		{"default file", ""}, {"core.attributesFile", "--global"}, {"file the repo names", "--local"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := filepath.Dir(globalConfig(t))
+			dir, script, sentinel := commandRepo(t)
+			path := filepath.Join(home, ".config", "git", "attributes")
+			attributes := "*.txt text eol=crlf\n"
+			if tc.scope != "" {
+				path = filepath.Join(home, "attributes")
+				gitIn(t, dir, "config", tc.scope, "core.attributesFile", path)
+			}
+			if tc.scope == "--local" {
+				gitIn(t, dir, "config", "--global", "filter.own.clean", script)
+				attributes = "* filter=own\n"
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(attributes), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.scope != "--local" {
+				commitFile(t, dir, "crlf.txt", "a\r\n")
+				stale(t, filepath.Join(dir, "crlf.txt"))
+			}
+			stale(t, filepath.Join(dir, "f"))
+			if st, err := readStatus(t.Context(), dir); err != nil || st.dirty {
+				t.Errorf("readStatus = %+v, %v; want a clean tree", st, err)
+			}
+			if _, err := os.Stat(sentinel); err == nil {
+				t.Error("used the attributes file named by the repo's config")
 			}
 		})
 	}

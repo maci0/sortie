@@ -21,6 +21,8 @@ import (
 // containing "=" (filter.a=b.clean), which a -c key cannot express (git
 // splits at the first "=") and which pin through the GIT_CONFIG env tier.
 func FuzzDriverOverrides(f *testing.F) {
+	f.Setenv("GIT_CONFIG_GLOBAL", os.DevNull) // the user's own core.sshCommand is an override too
+	f.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	for _, c := range [][]string{
 		{"filter.EvilDrv.clean", "evil-cmd"},
 		{"filter.evil.smudge", "evil-cmd"},
@@ -31,6 +33,8 @@ func FuzzDriverOverrides(f *testing.F) {
 		{"filter.a=b.clean", "evil-cmd"},
 		{"diff.a.b.c.textconv", "evil-cmd"},
 		{"filter.lfs.process", "evil-cmd"},
+		{"filter.lfs.process", "git-lfs filter-process"},
+		{"filter.lfs.process", "git-lfs filter-process; evil-cmd"},
 		{"lfs.extension.evil.clean", "evil-cmd"},
 		{"lfs.CustomTransfer.evil.path", "evil-cmd"},
 		{"lfs.CustomTransfer.evil.args", "; evil-cmd"},
@@ -46,6 +50,14 @@ func FuzzDriverOverrides(f *testing.F) {
 		{"alias.remote-Evil.command", "!evil-cmd"},
 		{"http.cookieFile", "/evil"},
 		{"http.https://h/a=b.saveCookies", "true"},
+		{"http.https://h/a=b.sslVerify", "false"},
+		{"credential.https://h/a=b.helper", "evil-cmd"},
+		{"credential.protectProtocol", "false"},
+		{"credential.username", "me"},
+		{"credential.trace", "/evil"},
+		{"trace2.normalTarget", "/evil"},
+		{"http.extraHeader", "Authorization: Basic eA=="},
+		{"core.attributesFile", "/evil"},
 		{"filter.evil.required", "true"},
 		{"filter.evil.clean", ""},
 		{"core.fsmonitor", "evil-cmd"},
@@ -140,6 +152,15 @@ func FuzzDriverOverrides(f *testing.F) {
 				want[strings.TrimSuffix(k, last)+"savecookies=false"] = "false"
 				continue
 			}
+			if k == "core.attributesfile" {
+				want[k+"="+os.DevNull] = os.DevNull
+				continue
+			}
+			if last := parts[len(parts)-1]; parts[0] == "http" && (last == "sslverify" || last == "sslcainfo" || last == "sslcapath" || last == "extraheader") ||
+				parts[0] == "trace2" || parts[0] == "credential" && last != "username" && last != "usehttppath" {
+				want["credential.helper="] = ""
+				continue
+			}
 			if len(parts) < 3 {
 				continue
 			}
@@ -151,6 +172,9 @@ func FuzzDriverOverrides(f *testing.F) {
 			case isFamily("FILTER") && (suffix == "clean" || suffix == "smudge"):
 				neutral = "cat"
 			case isFamily("FILTER") && suffix == "process":
+				if v == "git-lfs filter-process" || v == "git-lfs filter-process --skip" {
+					continue
+				}
 				neutral = ""
 			case isFamily("DIFF") && suffix == "textconv":
 				neutral = "cat"
@@ -177,12 +201,12 @@ func FuzzDriverOverrides(f *testing.F) {
 				t.Fatalf("driverOverrides(%q=%q) emitted unsafe override %q", key, val, kv)
 			}
 			got[kv] = kv
-			// Every emitted override must parse as family.name.suffix=value, alias.name=, http.name=value or lfs.storage=.
+			// Every emitted override must parse as family.name.suffix=value, alias.name=, http.name=value, or one of the keys below.
 			k, _, ok := strings.Cut(kv, "=")
 			if !ok {
 				t.Fatalf("driverOverrides(%q=%q) emitted %q without =", key, val, kv)
 			}
-			if strings.Count(k, ".") < 2 && !strings.HasPrefix(k, "alias.") && !strings.HasPrefix(k, "http.") && k != "lfs.storage" {
+			if strings.Count(k, ".") < 2 && !strings.HasPrefix(k, "alias.") && !strings.HasPrefix(k, "http.") && k != "lfs.storage" && k != "credential.helper" && k != "core.attributesfile" {
 				t.Fatalf("driverOverrides(%q=%q) emitted malformed key %q", key, val, kv)
 			}
 		}
