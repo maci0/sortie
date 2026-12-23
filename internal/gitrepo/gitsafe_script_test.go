@@ -185,6 +185,17 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 		gitIn(t, dir, "config", "includeIf.onbranch:other.path", "other.inc")
 		gitIn(t, dir, "branch", "other")
 	}
+	// tracked names the filter in an included file of the checkout that only branch other fills.
+	tracked := func(t *testing.T, dir, evil string) {
+		filter("evil")(t, dir, evil)
+		gitIn(t, dir, "config", "--unset", "filter.evil.clean")
+		gitIn(t, dir, "checkout", "-q", "-b", "other")
+		gitIn(t, dir, "config", "--file", filepath.Join(dir, "inc"), "filter.evil.clean", evil)
+		gitIn(t, dir, "add", "inc")
+		gitIn(t, dir, "commit", "-qm", "inc")
+		gitIn(t, dir, "checkout", "-q", "-")
+		gitIn(t, dir, "config", "include.path", "../inc")
+	}
 	// submoduleUpdate has the superproject's config name the command that updates submodule s.
 	submoduleUpdate := func(t *testing.T, dir, evil string) {
 		commit := []string{"-c", "user.name=t", "-c", "user.email=t@e.c", "commit", "-q", "--allow-empty", "-m", "x"}
@@ -279,6 +290,7 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 		{"--attr-source value", filter("evil"), []string{"--attr-source", "HEAD", "status"}, false},
 		{"object hook", unreachable, []string{"prune"}, true},
 		{"conditional include", onBranch, []string{"worktree", "add", "wt", "other"}, true},
+		{"include of a tracked file", tracked, []string{"merge", "-q", "--autostash", "other"}, true},
 		{"signing key", key("commit.gpgSign", "true", "gpg.format", "ssh", "gpg.ssh.defaultKeyCommand", "EVIL"), []string{"commit", "--allow-empty", "-m", "x"}, true},
 		{"trailer", key("trailer.x.command", "EVIL"), []string{"commit", "--allow-empty", "--trailer", "a:b", "-m", "x"}, false},
 		{"man viewer", key("man.viewer", "evil", "man.evil.cmd", "EVIL"), []string{"help", "log"}, false},

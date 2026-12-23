@@ -9,7 +9,7 @@
 # editors, rebase instruction formats, diff and merge tools, remote helpers given as a path, signing keys, trailers, archive formats,
 # submodule update commands, help viewers, browsers, web servers, git svn and mail commands.
 # It refuses a repo that sets remote.<name>.uploadpack or receivepack,
-# gc.recentObjectsHook, sendemail.smtpServerOption or includeIf, which cannot be pinned.
+# gc.recentObjectsHook, sendemail.smtpServerOption, include or includeIf, which cannot be pinned.
 # internal/gitrepo applies the static prefix and driver pins to the tool's own
 # git calls. Submodule configs are not read: status, diff, log and show compare
 # only a submodule's commit, and fetch and pull skip submodules. Overriding that
@@ -146,9 +146,9 @@ while IFS= read -r line; do
       echo "sortie-git-safe: the repo config sets gc.recentObjectsHook, a command git would run; refusing until it is removed from .git/config" >&2
       exit 1
       ;;
-    includeif.*.path)
-      # The listing misses a file whose condition holds only later, as onbranch does after a checkout.
-      echo "sortie-git-safe: the repo config sets includeIf, which can add commands after this check; refusing until it is removed from .git/config" >&2
+    include.path | includeif.*.path)
+      # A checkout or merge can fill the file after the listing, and an onbranch condition can start to hold.
+      echo "sortie-git-safe: the repo config sets include or includeIf, which can add commands after this check; refusing until it is removed from .git/config" >&2
       exit 1
       ;;
     *) continue ;;
