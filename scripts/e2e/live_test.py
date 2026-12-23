@@ -9,10 +9,13 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import live
 
+
+# Upper limit in seconds for something that takes well under one on an idle host.
+WAIT = 60
 
 FAKE = """#!/usr/bin/env python3
 import json
@@ -30,7 +33,7 @@ state = store / '20261212-120000.json'
 if args[:3] == ['-o', 'json', 'run']:
     state.write_text('{}')
     if os.environ.get('FAKE_MODE') == 'interrupt':
-        time.sleep(60)
+        time.sleep(600)
     if os.environ.get('FAKE_MODE') == 'launch-fails':
         sys.exit(1)
 elif args[0] == 'rm':
@@ -62,7 +65,7 @@ class MatrixTest(unittest.TestCase):
     def run_runner(self, *extra: str, mode: str = "") -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             self.argv(*extra), env=dict(os.environ, TRACE=str(self.trace), FAKE_MODE=mode),
-            capture_output=True, text=True, timeout=10, check=False,
+            capture_output=True, text=True, timeout=WAIT, check=False,
         )
 
     def calls(self) -> list[list[str]]:
@@ -123,11 +126,15 @@ class MatrixTest(unittest.TestCase):
 
     def test_command_stops_at_deadline(self) -> None:
         log = self.artifacts.with_suffix(".log")
-        with patch.object(live, "KILL_GRACE", 0.2):
+        limit = time.monotonic() + WAIT
+        clock = Mock(sleep=time.sleep)
+        # The deadline passes once the child ignores SIGINT, however long it took to start.
+        clock.monotonic = lambda: 100 if log.exists() and log.read_text() or time.monotonic() > limit else 0
+        with patch.object(live, "KILL_GRACE", 0.2), patch.object(live, "time", clock):
             code = live.command(
                 sys.executable,
-                ["-c", "import signal,time;signal.signal(signal.SIGINT,signal.SIG_IGN);print('began',flush=True);time.sleep(30)"],
-                dict(os.environ), log, time.monotonic() + 0.6,
+                ["-c", "import signal,time;signal.signal(signal.SIGINT,signal.SIG_IGN);print('began',flush=True);time.sleep(600)"],
+                dict(os.environ), log, 100,
             )
         self.assertEqual(code, 124)
         self.assertEqual(log.read_text(), "began\n")
@@ -139,7 +146,7 @@ class MatrixTest(unittest.TestCase):
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         ) as child:
             state = self.artifacts / "direct" / "state" / "sortie" / "20261212-120000.json"
-            limit = time.monotonic() + 5
+            limit = time.monotonic() + WAIT
             while not state.exists() and child.poll() is None and time.monotonic() < limit:
                 time.sleep(0.025)
             try:
@@ -147,7 +154,7 @@ class MatrixTest(unittest.TestCase):
             finally:
                 if child.poll() is None:
                     child.send_signal(signal.SIGTERM)
-                _, err = child.communicate(timeout=10)
+                _, err = child.communicate(timeout=WAIT)
         self.assertEqual(child.returncode, 130, err)
         self.assertEqual(self.calls()[1:], [["rm", "20261212-120000"]])
         self.assertFalse(state.exists())
