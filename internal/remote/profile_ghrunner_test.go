@@ -83,6 +83,54 @@ func TestGHRunnerProfileRun(t *testing.T) {
 	}
 }
 
+// Other users of the machine can read the arguments of processes in the container, so config.sh gets
+// the token in its environment. run.sh, whose environment jobs inherit, must not have it.
+func TestGHRunnerTokenOffContainerArgv(t *testing.T) {
+	machineOnly(t)
+	home := t.TempDir()
+	stubs := ghRunnerStubs(t)
+	for name, body := range map[string]string{
+		// Runs the container's command here, without the profile's environment.
+		"podman":    "[ \"$1\" = run ] || exit 0\nwhile [ \"$1\" != bash ]; do shift; done\nunset GH_RUNNER_TOKEN\ncd \"$HOME/ctr\" && exec \"$@\"\n",
+		"sudo":      "[ \"$1\" = -n ] || exit 0\nshift\n[ \"$1\" = install ] || exec \"$@\"\n",
+		"curl":      "exit 0\n",
+		"rm":        "exit 0\n",
+		"sha256sum": "cat >/dev/null\n",
+	} {
+		if err := os.WriteFile(filepath.Join(stubs, name), []byte("#!/bin/bash\n"+body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctr := filepath.Join(home, "ctr")
+	if err := os.Mkdir(ctr, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"config.sh", "run.sh"} {
+		body := "#!/bin/bash\nprintf '%s\\n' \"$*\" >" + name + ".argv\nexport -p >" + name + ".env\n"
+		if err := os.WriteFile(filepath.Join(ctr, name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := runProfile(t, "profile_ghrunner.sh", stubs, home, []string{ghURL, ghToken}, nil)
+	if r.code != 0 {
+		log, _ := os.ReadFile(filepath.Join(r.d, "run.log"))
+		t.Fatalf("exit %d stderr %q\n%s", r.code, r.stderr, log)
+	}
+	for name, want := range map[string]bool{"config.sh.argv": false, "config.sh.env": true, "run.sh.argv": false, "run.sh.env": false} {
+		b, err := os.ReadFile(filepath.Join(ctr, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(string(b), "AAATOKEN123"); got != want {
+			t.Errorf("%s holds the token = %v, want %v", name, got, want)
+		}
+		// The variable the runner reads --token from.
+		if want && !strings.Contains(string(b), `ACTIONS_RUNNER_INPUT_TOKEN="AAATOKEN123"`) {
+			t.Errorf("%s lacks ACTIONS_RUNNER_INPUT_TOKEN", name)
+		}
+	}
+}
+
 // GH_RUNNER_EPHEMERAL=0 drops --ephemeral from config.sh's arguments; anything but 0 or 1 is refused.
 func TestGHRunnerProfileEphemeral(t *testing.T) {
 	machineOnly(t)
