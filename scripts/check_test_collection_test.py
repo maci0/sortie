@@ -11,6 +11,7 @@ that the guard never keys a bare name.
 
 import importlib.util
 import os
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _spec = importlib.util.spec_from_file_location(
@@ -84,7 +85,17 @@ def test_collected_name_does_not_hide_an_ungated_file() -> None:
         _guard._test_decls, _guard._collected = saved
 
 
+def test_constraint_after_a_header_comment() -> None:
+    # Go reads build constraints up to the package clause, blank lines included.
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "a_test.go")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("// Header.\n\n//go:build integration\n\npackage a\n\n// +build linux\nfunc TestX(t *testing.T) {}\n")
+        assert _guard._constraints_and_decls(path) == (["// Header.", "//go:build integration"], ["TestX"])
+
+
 if __name__ == "__main__":
+    test_constraint_after_a_header_comment()
     test_collected_name_does_not_hide_an_ungated_file()
     test_gated_architecture()
     test_qualified_distinguishes_same_name_in_two_packages()
