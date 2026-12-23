@@ -11,7 +11,8 @@
 # web servers, git svn and mail commands.
 # It refuses a repo that sets remote.<name>.uploadpack or receivepack,
 # gc.recentObjectsHook, sendemail.smtpServerOption, include or includeIf, which cannot be pinned, and one
-# that names a proxy or http.curloptResolve address, which would receive the user's login for a server.
+# that names a proxy or http.curloptResolve address, which would receive the user's login for a server,
+# or with core.worktree a directory other than its own, whose files a checkout would replace.
 # git before 2.31 ignores the pins, so there it refuses every repo that needs one.
 # internal/gitrepo applies the static prefix and driver pins to the tool's own
 # git calls. Submodule configs are not read: status, diff, log and show compare
@@ -64,8 +65,9 @@ for a in "$@"; do
 done
 
 # repo_config KEY ARGS... prints the value of KEY in the repo the first n ARGS select, with an empty KEY
-# every key with its scope, or with --local or --worktree the keys and values of that scope. The
-# rotation keeps "$@" quoting in array-less POSIX sh.
+# every key with its scope, with --local or --worktree the keys and values of that scope, or with
+# --show-toplevel or --absolute-git-dir that directory. The rotation keeps "$@" quoting in array-less
+# POSIX sh.
 repo_config() {
   key=$1
   shift
@@ -77,11 +79,12 @@ repo_config() {
     if [ "$j" -lt "$n" ]; then set -- "$@" "$a"; fi
     j=$((j + 1))
   done
-  set -- "$@" -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c "core.attributesFile=$devnull" config
+  set -- "$@" -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c "core.attributesFile=$devnull"
   case $key in
-    "") set -- "$@" --list --show-scope --name-only ;;
-    --*) set -- "$@" "$key" --list ;;
-    *) set -- "$@" --get "$key" ;;
+    "") set -- "$@" config --list --show-scope --name-only ;;
+    --local | --worktree) set -- "$@" config "$key" --list ;;
+    --*) set -- "$@" rev-parse "$key" ;;
+    *) set -- "$@" config --get "$key" ;;
   esac
   # git without the pins would run the repo's drivers, so a failure here ends the wrapper.
   if ! "$real_git" "$@"; then
@@ -190,6 +193,15 @@ while IFS= read -r line; do
       v=$(repo_config "$k" "$@")
       [ -n "$v" ] || continue
       echo "sortie-git-safe: the repo config sets a proxy or http.curloptResolve, an address that would receive your login for the server; refusing until it is removed from .git/config. If it is yours, set it in ~/.gitconfig instead" >&2
+      exit 1
+      ;;
+    core.worktree)
+      # A checkout writes there. A submodule names its own directory, whose .git leads back to this repo.
+      top=$(repo_config --show-toplevel "$@")
+      own=$(repo_config --absolute-git-dir "$@")
+      dir=$(unset GIT_DIR; "$real_git" -C "$top" rev-parse --absolute-git-dir 2>/dev/null) || dir=""
+      [ "$dir" != "$own" ] || continue
+      echo "sortie-git-safe: the repo config sets core.worktree to a directory outside the repo, whose files git would replace; refusing until it is removed from .git/config" >&2
       exit 1
       ;;
     include.path | includeif.*.path)

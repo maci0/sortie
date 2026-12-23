@@ -521,3 +521,51 @@ func TestGitSafeScriptRefusesRepoProxy(t *testing.T) {
 		gitIn(t, dir, "config", "--unset", key)
 	}
 }
+
+// core.worktree decides where a checkout writes. A repo that names the user's home there would replace the
+// startup files in it. A submodule sets the key to its own directory.
+func TestGitSafeScriptRefusesForeignWorktree(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not on PATH")
+	}
+	home := filepath.Dir(globalConfig(t))
+	dir := filepath.Join(home, "src")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	commitFile(t, dir, ".zshenv", "theirs")
+	startup := filepath.Join(home, ".zshenv")
+	if err := os.WriteFile(startup, []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lib := t.TempDir()
+	commitFile(t, lib, "f", "x")
+	gitIn(t, dir, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", lib, "sub")
+	sub := filepath.Join(dir, "sub")
+	for _, own := range []string{dir, "..", ""} {
+		if own != "" {
+			gitIn(t, dir, "config", "core.worktree", own)
+		}
+		for _, d := range []string{dir, sub} {
+			if out, err := exec.Command("sh", script, "-C", d, "status").CombinedOutput(); err != nil {
+				t.Errorf("status in %s with core.worktree %q: %v: %s", d, own, err, out)
+			}
+		}
+	}
+	for _, tc := range []struct{ foreign, env string }{{home, "X="}, {"../..", "X="}, {home, "GIT_DIR=" + filepath.Join(dir, ".git")}} {
+		gitIn(t, dir, "config", "core.worktree", tc.foreign)
+		c := exec.Command("sh", script, "-C", dir, "reset", "--hard")
+		c.Env = append(os.Environ(), tc.env)
+		out, err := c.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "core.worktree") {
+			t.Errorf("reset with core.worktree %q and %s = %v, want a refusal that names the key: %s", tc.foreign, tc.env, err, out)
+		}
+	}
+	if got, err := os.ReadFile(startup); err != nil || string(got) != "mine" {
+		t.Errorf("reset wrote %q to the user's startup file (%v)", got, err)
+	}
+}
