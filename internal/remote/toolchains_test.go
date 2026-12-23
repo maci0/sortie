@@ -184,6 +184,58 @@ func TestToolchainsKeepsPinnedNode(t *testing.T) {
 	}
 }
 
+// A pin often names a release line, not one release. A present node of that line is kept, else the line's
+// newest release is fetched. Refusing the pin failed every Build of the repository.
+func TestToolchainsNodeReleaseLine(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("toolchains.sh runs only on Linux x86_64")
+	}
+	t.Parallel()
+	const curl = `#!/bin/bash
+for url; do :; done
+case $url in
+  */index.json) echo '[{"version":"v27.0.0-alpha.0.5.0","lts":false},{"version":"v26.2.0","lts":false},{"version":"v24.12.0","lts":"Krypton"},{"version":"v22.21.0","lts":"Jod"},{"version":"v22.11.0","lts":"Jod"},{"version":"v22.1.0","lts":false}]' ;;
+  *) echo "$url" >> "$HOME/downloads"; exit 1 ;;
+esac
+`
+	for _, tc := range []struct{ pin, node, want string }{
+		{"22", "v22.11.0", ""},
+		{"v22", "v22.11.0", ""},
+		{"22.11", "v22.11.0", ""},
+		{"22.1", "v22.11.0", "v22.1.0"},
+		{"22", "", "v22.21.0"},
+		{"24", "v22.11.0", "v24.12.0"},
+		{"lts/*", "v22.11.0", "v24.12.0"},
+		{"lts/jod", "", "v22.21.0"},
+		{"node", "v22.11.0", "v26.2.0"},
+		{"99", "v22.11.0", "none"},
+		{"../22", "v22.11.0", "none"},
+	} {
+		stubs := map[string]string{"curl": curl}
+		if tc.node != "" {
+			stubs["node"] = "#!/bin/sh\necho " + tc.node + "\n"
+		}
+		home, dir, path := toolchainsEnv(t, map[string]string{".nvmrc": tc.pin + "\n"}, stubs)
+		out, err := runToolchains(t, home, dir, path)
+		got, _ := os.ReadFile(filepath.Join(home, "downloads"))
+		first, _, _ := strings.Cut(string(got), "\n")
+		switch tc.want {
+		case "":
+			if err != nil || first != "" {
+				t.Errorf("pin %s, node %s: fetched %q, %v, want the present node kept\n%s", tc.pin, tc.node, first, err, out)
+			}
+		case "none":
+			if err == nil || first != "" || !strings.Contains(out, "got: "+tc.pin) {
+				t.Errorf("pin %s: fetched %q, %v, want it refused by name\n%s", tc.pin, first, err, out)
+			}
+		default:
+			if want := "https://nodejs.org/dist/" + tc.want + "/node-" + tc.want + "-linux-x64.tar.xz"; first != want {
+				t.Errorf("pin %s, node %q: fetched %q, want %s\n%s", tc.pin, tc.node, first, want, out)
+			}
+		}
+	}
+}
+
 // A repository whose files name no channel or path pins no toolchain: rustup needs a default then, or
 // every cargo call fails.
 func TestToolchainsRustDefault(t *testing.T) {

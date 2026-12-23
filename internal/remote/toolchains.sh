@@ -80,13 +80,25 @@ install_bun() {
   return "$rc"
 }
 
-# Node at the .nvmrc/.node-version pin from nodejs.org, checked against its SHASUMS256.txt.
+# Node at the .nvmrc/.node-version pin from nodejs.org, checked against its SHASUMS256.txt. A pin can name a
+# release line (22, 22.11, lts/*, lts/jod, node): its newest release is installed unless a node of a numbered
+# line is present.
 install_node() {
-  local v tmp sha f first current
-  v=$(sed -n '1s/^v\{0,1\}\([0-9][0-9.]*\)[[:space:]]*$/\1/p' "$1")
+  local v tmp sha f first current=''
+  v=$(sed -n '1s/^v\{0,1\}\([^[:space:]]*\)[[:space:]]*$/\1/p' "$1")
   first=$(head -n 1 "$1")
-  case $v in *.*.*) ;; *) echo "$1: want an exact version (X.Y.Z), got: $first" >&2; return 1 ;; esac
-  if command -v node >/dev/null && current=$(node --version) && [ "$current" = "v$v" ]; then return 0; fi
+  if command -v node >/dev/null; then current=$(node --version); fi
+  case $current. in "v$v".*) return 0 ;; *) ;; esac
+  if ! [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    command -v jq >/dev/null || { echo "$1: finding a Node release for $first needs jq" >&2; return 1; }
+    # The index lists the newest release first.
+    v=$(fetch https://nodejs.org/dist/index.json | jq -r --arg v "$v" '
+      map(select(.version | test("^v[0-9.]+$")) | select(
+        (.version | startswith("v\($v).")) or $v == "node" or $v == "stable" or
+        ($v == "lts/*" and .lts) or ($v | ascii_downcase) == ("lts/\(.lts)" | ascii_downcase)
+      ))[0].version // "" | ltrimstr("v")') || return 1
+    [ -n "$v" ] || { echo "$1: want a Node version (22 or 22.11.0) or lts/NAME, got: $first" >&2; return 1; }
+  fi
   f=node-v$v-linux-x64.tar.xz
   tmp=$(mktemp -d) || return 1
   fetch -o "$tmp/$f" "https://nodejs.org/dist/v$v/$f" &&
