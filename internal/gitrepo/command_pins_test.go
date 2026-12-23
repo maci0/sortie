@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -11,7 +12,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -161,6 +164,10 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 			return err
 		}, true},
 		{"lazy fetch on status", plantLazyFetch, status, true},
+		{"lazy fetch on fetch", func(t *testing.T, dir, bundle, script string) {
+			partialClone(t, dir, thinBundle(t, dir, bundle))
+			gitIn(t, dir, "config", "remote.origin.uploadpack", script)
+		}, fetch, true},
 		{"remote helper path", func(t *testing.T, dir, bundle, script string) {
 			plantHelper(t, dir, bundle, "x/evil")
 			if err := os.Mkdir(filepath.Join(dir, "git-remote-x"), 0o700); err != nil {
@@ -169,12 +176,12 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 			if err := os.Rename(script, filepath.Join(dir, "git-remote-x", "evil")); err != nil {
 				t.Fatal(err)
 			}
-		}, status, true},
+		}, fetch, true},
 		// git runs a missing helper foo as "git remote-foo", which an alias can answer.
-		{"alias as a remote helper on status", func(t *testing.T, dir, bundle, script string) {
+		{"alias as a remote helper of a lazy fetch", func(t *testing.T, dir, bundle, script string) {
 			plantHelper(t, dir, bundle, "foo")
 			gitIn(t, dir, "config", "alias.remote-foo", "!"+script)
-		}, status, true},
+		}, fetch, true},
 		{"misspelt ext transport", func(t *testing.T, dir, bundle, script string) {
 			gitIn(t, dir, "config", "url.ex::"+script+" #.insteadOf", bundle)
 			gitIn(t, dir, "config", "help.autoCorrect", "immediate")
@@ -293,30 +300,54 @@ func plantLFS(filter, key string) func(t *testing.T, dir, bundle, script string)
 	}
 }
 
-// plantLazyFetch drops HEAD's commit from a repo that claims to be a partial clone: git then asks
-// the promisor remote for it with the upload-pack command the repo names.
+// plantLazyFetch drops HEAD's commit from a partial clone: git would ask the promisor remote for it
+// with the upload-pack command the repo names.
 func plantLazyFetch(t *testing.T, dir, _, script string) {
-	head := gitRun(t, dir, "rev-parse", "HEAD")
-	origin := t.TempDir()
-	gitIn(t, origin, "clone", "-q", "--bare", dir, "o.git")
+	partialClone(t, dir, gitRun(t, dir, "rev-parse", "HEAD"))
+	gitIn(t, dir, "config", "remote.origin.uploadpack", script)
+}
+
+// plantHelper makes the lazy fetch that a thin bundle needs go through a remote helper.
+func plantHelper(t *testing.T, dir, bundle, vcs string) {
+	partialClone(t, dir, thinBundle(t, dir, bundle))
+	gitIn(t, dir, "config", "remote.origin.vcs", vcs)
+}
+
+// partialClone drops object from dir and makes a complete copy of dir its promisor remote.
+func partialClone(t *testing.T, dir, object string) {
+	t.Helper()
+	origin := filepath.Join(t.TempDir(), "o.git")
+	gitIn(t, dir, "clone", "-q", "--bare", dir, origin)
+	gitIn(t, origin, "config", "uploadpack.allowAnySHA1InWant", "true")
 	gitIn(t, dir, "config", "core.repositoryFormatVersion", "1")
 	gitIn(t, dir, "config", "extensions.partialClone", "origin")
 	gitIn(t, dir, "config", "remote.origin.promisor", "true")
-	gitIn(t, dir, "config", "remote.origin.url", filepath.Join(origin, "o.git"))
-	gitIn(t, dir, "config", "remote.origin.uploadpack", script)
-	if err := os.Remove(filepath.Join(dir, ".git", "objects", head[:2], head[2:])); err != nil {
+	gitIn(t, dir, "config", "remote.origin.url", origin)
+	if err := os.Remove(filepath.Join(dir, ".git", "objects", object[:2], object[2:])); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// plantHelper is plantLazyFetch with a remote that names a helper instead of an upload-pack command.
-func plantHelper(t *testing.T, dir, bundle, vcs string) {
-	plantLazyFetch(t, dir, bundle, "unused")
-	gitIn(t, dir, "config", "--unset", "remote.origin.uploadpack")
-	gitIn(t, dir, "config", "remote.origin.vcs", vcs)
+// thinBundle commits a file to dir and writes a bundle that holds a change to it as a delta, as pull
+// receives one. It returns the blob the delta needs.
+func thinBundle(t *testing.T, dir, bundle string) (blob string) {
+	t.Helper()
+	var body strings.Builder
+	for i := range 500 {
+		fmt.Fprintf(&body, "%x\n", sha1.Sum(fmt.Append(nil, i)))
+	}
+	commitFile(t, dir, "big", body.String())
+	base := gitRun(t, dir, "rev-parse", "HEAD")
+	src := filepath.Join(t.TempDir(), "src")
+	gitIn(t, dir, "clone", "-q", dir, src)
+	gitIn(t, src, "config", "user.email", "t@e.c")
+	gitIn(t, src, "config", "user.name", "t")
+	commitFile(t, src, "big", body.String()+"changed\n")
+	gitIn(t, src, "bundle", "create", "-q", bundle, "--branches", "^"+base)
+	return gitRun(t, dir, "rev-parse", "HEAD:big")
 }
 
-// A partial clone whose remote uses an installed helper must still fetch its missing objects.
+// pull into a partial clone must still fetch the objects that the bundle's deltas need.
 func TestPartialCloneKeepsInstalledHelper(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")
@@ -326,7 +357,8 @@ func TestPartialCloneKeepsInstalledHelper(t *testing.T) {
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	dir, _, _ := commandRepo(t)
-	plantHelper(t, dir, "", "ok")
+	bundle := filepath.Join(t.TempDir(), "b.bundle")
+	plantHelper(t, dir, bundle, "ok")
 	bin := t.TempDir()
 	helper := `#!/bin/sh
 while read -r line; do
@@ -341,8 +373,86 @@ done
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if _, err := GitCtx(t.Context(), "-C", dir, "status", "--porcelain=v2"); err != nil {
-		t.Errorf("status in a partial clone with an installed remote helper: %v", err)
+	if _, err := GitCtx(t.Context(), "-C", dir, "fetch", "-q", bundle, "+refs/heads/*:refs/remotes/pulled/*"); err != nil {
+		t.Errorf("fetch into a partial clone with an installed remote helper: %v", err)
+	}
+}
+
+// git sends the user's ~/.netrc login for a host to the proxy that the repo's config names, so a
+// missing object must not start a fetch through it.
+func TestRepoProxyGetsNoLogin(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	for _, k := range []string{"http_proxy", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"} {
+		t.Setenv(k, "")
+		if err := os.Unsetenv(k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(home, ".netrc"), []byte("machine git.example.test login me password s3cret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, sub, key string }{
+		{"status", "status", "http.proxy"},
+		{"fetch", "fetch", "http.proxy"},
+		{"fetch with a proxy for a URL", "fetch", "http.http://git.example.test:%d.proxy"},
+		{"fetch with a remote's proxy", "fetch", "remote.origin.proxy"},
+		{"fetch with an address for the host", "fetch", "http.curloptResolve"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var asked atomic.Bool
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				asked.Store(true)
+				w.Header().Set("WWW-Authenticate", `Basic realm="x"`)
+				w.WriteHeader(http.StatusUnauthorized)
+			}))
+			defer srv.Close()
+			dir, _, _ := commandRepo(t)
+			bundle := filepath.Join(t.TempDir(), "b.bundle")
+			args := []string{"-C", dir, "status", "--porcelain=v2"}
+			if tc.sub == "fetch" {
+				partialClone(t, dir, thinBundle(t, dir, bundle))
+				args = []string{"-C", dir, "fetch", "-q", bundle, "+refs/heads/*:refs/remotes/pulled/*"}
+			} else {
+				partialClone(t, dir, gitRun(t, dir, "rev-parse", "HEAD"))
+			}
+			addr := srv.Listener.Addr().(*net.TCPAddr)
+			value := srv.URL
+			if tc.key == "http.curloptResolve" {
+				value = fmt.Sprintf("git.example.test:%d:127.0.0.1", addr.Port)
+			}
+			gitIn(t, dir, "config", "remote.origin.url", fmt.Sprintf("http://git.example.test:%d/x", addr.Port))
+			gitIn(t, dir, "config", strings.Replace(tc.key, "%d", strconv.Itoa(addr.Port), 1), value)
+			if _, err := GitCtx(t.Context(), args...); err == nil {
+				t.Error("git found the missing object")
+			}
+			if asked.Load() {
+				t.Error("git asked the server that the repo's config puts in place of the user's")
+			}
+		})
+	}
+}
+
+// Sortie's status fetches nothing, so it must not need the content of a file it only reports.
+func TestStatusInPartialCloneNeedsNoContent(t *testing.T) {
+	dir, _, _ := commandRepo(t)
+	blob := thinBundle(t, dir, filepath.Join(t.TempDir(), "b.bundle"))
+	body, err := os.ReadFile(filepath.Join(dir, "big"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "rm", "-q", "big")
+	if err := os.WriteFile(filepath.Join(dir, "moved"), append(body, "changed\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "add", "moved")
+	partialClone(t, dir, blob)
+	if st, err := readStatus(t.Context(), dir); err != nil || !st.dirty {
+		t.Errorf("readStatus = %+v, %v; want a dirty tree", st, err)
 	}
 }
 

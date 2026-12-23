@@ -69,8 +69,13 @@ var safeGitConfig = []string{
 	"-c", "core.attributesFile=" + os.DevNull,
 }
 
-// noLazyFetch stops git fetching a partial clone's missing objects.
-const noLazyFetch = "GIT_NO_LAZY_FETCH=1"
+// noFetch stops git fetching a partial clone's missing objects. git before 2.39.4 (macOS 13's) ignores
+// the first variable. The second allows only the transport "!", which nothing can provide: an empty
+// list would allow the URL "::x", whose helper "remote-" an alias can answer.
+var noFetch = []string{"GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=!"}
+
+// fetchLocal limits a fetch to bundles and local repositories.
+const fetchLocal = "GIT_ALLOW_PROTOCOL=file"
 
 // driverOverrides returns overrides neutralizing every filter, diff
 // textconv/command and merge driver command, every Git LFS extension and
@@ -78,13 +83,16 @@ const noLazyFetch = "GIT_NO_LAZY_FETCH=1"
 // run on status/add, textconv on diff, merge drivers on merge). core.hooksPath
 // covers hook files only: git also runs hook.<name>.command, on status
 // (post-index-change) and on any ref update.
-// A partial clone fetches missing objects on any read and runs
+// git fetches a partial clone's missing objects on any read. gitCmd allows that
+// only to fetch, whose bundle can hold deltas against them. It runs
 // remote.<name>.uploadpack for a local URL; the repo's value wins over -c, so
-// a repo that names one gets no such fetch. The same fetch runs the helper
+// that remote gets the refused helper ext. It also runs the helper
 // that remote.<name>.vcs or the URL names, or without an installed one the
 // alias remote-<helper>, so aliases are cleared. Over HTTP it writes the
 // server's cookies over http.cookieFile, which may be a shell startup file, so
-// a repo that names one gets no saved cookies.
+// a repo that names one gets no saved cookies. It sends the user's ~/.netrc
+// login for a host to the proxy or address the repo names, so such a repo gets
+// fetchLocal.
 // Names come from the repo's config --list under the static prefix
 // (which executes nothing). Git takes any name without a newline or NUL, so
 // none is skipped. A name containing "=" (filter.a=b.clean,
@@ -107,7 +115,7 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		return nil, nil, fmt.Errorf("list repo config drivers: %w", err)
 	}
 	seen := map[string]bool{}
-	lazyFetch := true
+	rerouted := false
 	addKey := func(key, val string) {
 		if seen[key] {
 			return
@@ -153,9 +161,13 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 			addKey(key, "") // alias.<name> or alias.<name>.command
 			continue
 		}
-		// http.<key> or http.<url>.<key>.
-		if last := strings.ToLower(parts[len(parts)-1]); asciiFoldEq(parts[0], "HTTP") && (last == "cookiefile" || last == "savecookies") {
-			addKey(key[:len(key)-len(last)]+"savecookies", "false")
+		if asciiFoldEq(parts[0], "HTTP") { // http.<key> or http.<url>.<key>
+			switch last := strings.ToLower(parts[len(parts)-1]); last {
+			case "cookiefile", "savecookies":
+				addKey(key[:len(key)-len(last)]+"savecookies", "false")
+			case "proxy", "curloptresolve":
+				rerouted = rerouted || value != ""
+			}
 			continue
 		}
 		if len(parts) < 3 {
@@ -200,7 +212,9 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		case isFamily("REMOTE"):
 			switch suffix {
 			case "uploadpack":
-				lazyFetch = false
+				add(family, name, "vcs", "ext")
+			case "proxy":
+				rerouted = rerouted || value != ""
 			case "vcs":
 				// git runs git-remote-<value>: a path is a file of the checkout, a bare
 				// name an installed helper.
@@ -213,8 +227,8 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 	if len(envPins) > 0 {
 		envPins = append(envPins, fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(envPins)/2))
 	}
-	if !lazyFetch {
-		envPins = append(envPins, noLazyFetch)
+	if rerouted {
+		envPins = append(envPins, fetchLocal)
 	}
 	return overrides, envPins, nil
 }
@@ -291,13 +305,14 @@ func gitCmd(ctx context.Context, limit time.Duration, stdin io.Reader, args ...s
 	// --list` process (three of a launch's CheckCtx calls are driver-free).
 	sub := gitSubcommand(args)
 	var overrides, envPins []string
-	if driverFreeSubcommand(sub) {
-		envPins = []string{noLazyFetch} // they read commits and refs, which every partial clone has
-	} else {
+	if !driverFreeSubcommand(sub) {
 		var err error
 		if overrides, envPins, err = driverOverrides(ctx, args); err != nil {
 			return "", fmt.Errorf("git %s: %w", textbound.SingleLine(sub), err)
 		}
+	}
+	if sub != "fetch" { // the others need only what every partial clone has
+		envPins = append(envPins, noFetch...)
 	}
 	c := execctx.Command(ctx, "git", append(append(append([]string{}, safeGitConfig...), overrides...), args...)...)
 	c.Stdin, c.Stdout, c.Stderr = stdin, outW, errW
@@ -475,7 +490,8 @@ type status struct {
 func readStatus(ctx context.Context, top string) (status, error) {
 	// Submodule work trees are not scanned: their own config drivers are not
 	// in the listing driverOverrides pins. A moved submodule commit still shows.
-	out, err := GitCtx(ctx, "-C", top, "status", "--porcelain=v2", "--branch", "--ignore-submodules=dirty")
+	// Finding renames would read file contents that a partial clone can lack.
+	out, err := GitCtx(ctx, "-C", top, "status", "--porcelain=v2", "--branch", "--no-renames", "--ignore-submodules=dirty")
 	if err != nil {
 		return status{}, err
 	}

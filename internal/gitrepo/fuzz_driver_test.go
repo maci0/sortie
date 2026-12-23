@@ -35,6 +35,8 @@ func FuzzDriverOverrides(f *testing.F) {
 		{"lfs.CustomTransfer.evil.path", "evil-cmd"},
 		{"remote.evil.vcs", "x/evil"},
 		{"remote.evil.vcs", "hg"},
+		{"remote.evil.uploadpack", "evil-cmd"},
+		{"remote.evil.proxy", "http://evil"},
 		{"alias.remote-evil", "!evil-cmd"},
 		{"alias.remote-Evil.command", "!evil-cmd"},
 		{"http.cookieFile", "/evil"},
@@ -130,6 +132,8 @@ func FuzzDriverOverrides(f *testing.F) {
 				neutral = "false"
 			case isFamily("REMOTE") && suffix == "vcs" && strings.ContainsAny(v, `/\`):
 				neutral = ""
+			case isFamily("REMOTE") && suffix == "uploadpack":
+				suffix, neutral = "vcs", "ext"
 			default:
 				continue
 			}
@@ -168,7 +172,7 @@ func FuzzDriverOverrides(f *testing.F) {
 			case strings.HasPrefix(k, "GIT_CONFIG_VALUE_"):
 				n := strings.TrimPrefix(k, "GIT_CONFIG_VALUE_")
 				got[envKeys["GIT_CONFIG_KEY_"+n]+"="+v] = envKeys["GIT_CONFIG_KEY_"+n] + "=" + v
-			case k == "GIT_CONFIG_COUNT", kv == noLazyFetch:
+			case k == "GIT_CONFIG_COUNT", kv == fetchLocal:
 			default:
 				t.Fatalf("driverOverrides(%q=%q) emitted unexpected env pin %q", key, val, kv)
 			}
