@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -127,5 +128,57 @@ func TestLaunchRecordsProfilePID(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(d, "profile.pid")); err != nil || string(got) != string(want) {
 		t.Errorf("profile.pid = %q, %v; want the profile's PID %q", got, err, want)
+	}
+}
+
+// A profile started with --workdir keeps its own files in the session directory: rm wipes only that, so a
+// join token elsewhere would outlive the session, and logs reads run.log there. The runner and its
+// container carry the session's name, not the directory's, or two sessions there would replace each other.
+func TestProfileFilesStayInSessionDir(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("the profiles run only on Linux x86_64")
+	}
+	if err := exec.Command("unshare", "-rm", "true").Run(); err != nil {
+		t.Skipf("no unprivileged user and mount namespaces: %v", err)
+	}
+	for _, tc := range []struct{ profile, env, want string }{
+		{"k0s", "K0S_TOKEN=t\n", "worker --token-file=%s/k0s-token "},
+		{"ghrunner", ghURL + "\n" + ghToken + "\n", " --name sortie-id1 "},
+	} {
+		t.Run(tc.profile, func(t *testing.T) {
+			script, ok := ProfileScript(tc.profile)
+			if !ok {
+				t.Fatal("no script")
+			}
+			vars := Vars{ID: "id1", Dir: "~/.sortie/id1", Workdir: "~/work"}
+			home, d := sessionHome(t, vars, "", map[string][]byte{
+				".sortie/id1/launch.sh": Launch(),
+				".sortie/id1/profile":   script,
+				".sortie/id1/env":       []byte(tc.env),
+			})
+			seedBinary(t, home, "k0s", pinnedVersion(t, "profile_k0s.sh", "K0S_VERSION"))
+			stub := ghRunnerStubs(t)
+			if err := os.WriteFile(filepath.Join(stub, "flock"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			// k0s takes a lock in /run/lock, which is private here.
+			cmd := exec.Command("unshare", "-rm", "bash", "-c", `mount -t tmpfs tmpfs /run/lock && exec bash "$0" run`, filepath.Join(d, "launch.sh"))
+			cmd.Env = []string{"HOME=" + home, "PATH=" + stub + ":/usr/bin:/bin", "SHELL=/bin/true"}
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("launch.sh: %v\n%s", err, out)
+			}
+			if b, err := os.ReadFile(filepath.Join(d, "exit-code")); err != nil || string(b) != "0\n" {
+				t.Errorf("exit-code = %q, %v\n%s", b, err, out)
+			}
+			if left, err := os.ReadDir(filepath.Join(home, "work")); err != nil || len(left) != 0 {
+				t.Errorf("the profile wrote %v into the working directory (%v)", left, err)
+			}
+			log, _ := os.ReadFile(filepath.Join(d, "run.log"))
+			argv, _ := os.ReadFile(filepath.Join(home, "argv"))
+			if want := strings.ReplaceAll(tc.want, "%s", d); !strings.Contains(string(log)+string(argv), want) {
+				t.Errorf("log %q and podman arguments %q lack %q", log, argv, want)
+			}
+		})
 	}
 }

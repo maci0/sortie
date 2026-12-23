@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # ghrunner profile: runs one GitHub Actions self-hosted runner in a rootless Podman
 # container (crun) owned by the unprivileged sortie-runner user, so job code reaches neither the
-# login user's files (~/.sortie, keys, env files) nor sudo. Run as `bash profile_ghrunner.sh
-# [ARGS...]` with cwd = the session dir; ARGS go to the runner's config.sh. Runs as the login user
-# with passwordless `sudo -n`, or as root. Safe to re-run.
+# login user's files (~/.sortie, keys, env files) nor sudo. Run as ~/.sortie/<id>/profile
+# [ARGS...]; ARGS go to the runner's config.sh. Runs as the login user with passwordless `sudo -n`,
+# or as root. Safe to re-run.
 #
 # Env (the session's env file):
 #   GH_RUNNER_URL        required  https://github.com/OWNER/REPO, or https://github.com/ORG
@@ -60,6 +60,7 @@ JOB_PATH=/home/runner/.local/bin:/home/runner/.cargo/bin:/usr/local/sbin:/usr/lo
 RUNNER_USER=sortie-runner
 STOP_TIMEOUT=30
 D=$PWD
+if [[ ${BASH_SOURCE[0]} == */profile ]]; then D=${BASH_SOURCE[0]%/*}; fi # --workdir changes the cwd
 
 host_platform=$(uname -sm)
 case "$host_platform" in

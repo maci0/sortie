@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # k0s worker profile: joins this machine to an existing k0s controller as a worker, runs
-# `k0s worker` until stopped, then `k0s reset`. Run as `bash profile_k0s.sh [ARGS...]` with
-# cwd = the session dir; ARGS (what the user put after `--`) go to `k0s worker` unchanged.
-# Safe to re-run.
+# `k0s worker` until stopped, then `k0s reset`. Run as ~/.sortie/<id>/profile [ARGS...]; ARGS (what
+# the user put after the profile name) go to `k0s worker` unchanged. Safe to re-run.
 #
 # Env (exported from the session's env file):
 #   K0S_TOKEN    required  worker join token (`k0s token create --role=worker` on the controller).
-#                          Written mode 600 to ./k0s-token and passed with --token-file, never argv.
+#                          Written mode 600 to k0s-token beside this script and passed with --token-file, never argv.
 #   NODE_IP      optional  kubelet --node-ip (comma-separated for dual stack)
 #   NODE_NAME    optional  kubelet --hostname-override (lowercase DNS name)
 #   NODE_LABELS  optional  k0s worker --labels, key=value,...
@@ -43,6 +42,7 @@ K0S_URL=https://github.com/k0sproject/k0s/releases/download/v1.37.3%2Bk0s.0/k0s-
 K0S_DATA_DIR=/var/lib/k0s-sortie
 K0S_KUBELET_ROOT=/var/lib/kubelet-sortie-k0s
 D=$PWD
+if [[ ${BASH_SOURCE[0]} == */profile ]]; then D=${BASH_SOURCE[0]%/*}; fi # --workdir changes the cwd
 
 host_platform=$(uname -sm)
 case "$host_platform" in
