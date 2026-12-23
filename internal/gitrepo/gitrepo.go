@@ -348,7 +348,10 @@ func driverFreeSubcommand(sub string) bool {
 // TopCtx finds the working directory's repo root within ctx.
 func TopCtx(ctx context.Context) (string, error) { return GitCtx(ctx, "rev-parse", "--show-toplevel") }
 
-var githubRemote = regexp.MustCompile(`^(?:https://|ssh://)?(?:git@)?github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
+// githubRemote matches a URL (optional user info and port) or the scp-like
+// form. The host is case-insensitive, and ssh.github.com is GitHub's SSH over
+// port 443. User info stops at any character that could end the host part.
+var githubRemote = regexp.MustCompile(`^(?:(?:https|ssh)://(?:[^/?#@\\\s]+@)?(?i:(?:ssh\.)?github\.com)(?::[0-9]+)?/|(?:[^/:?#@\\\s]+@)?(?i:github\.com)[:/])([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
 
 // ParseGitHubRemote returns owner/name for a github.com remote URL.
 func ParseGitHubRemote(url string) (string, bool) {
