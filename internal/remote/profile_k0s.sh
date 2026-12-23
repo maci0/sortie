@@ -102,10 +102,12 @@ flock -n 9 || { echo "k0s profile: another k0s worker holds $lock" >&2; exit 1; 
 # A child, not exec: k0s leaves its pod containers running when it exits, so a stop (rm's TERM,
 # tmux's HUP) ends with `k0s reset`. k0s writes to run.log directly: rm closes the log pipe, and
 # a write to it would kill k0s with SIGPIPE mid-shutdown, orphaning containerd. A plain command,
-# not a function, so $! is sudo (or k0s), which relays the signal.
+# not a function, so $! is sudo (or k0s), which relays the signal. The log stays open for the reset: rm
+# deletes the session directory while the worker is still shutting down.
+exec 8>>"$D/run.log"
 stopped='' pid=''
 trap 'stopped=1; [ -z "$pid" ] || kill -TERM "$pid" 2>/dev/null || true' TERM HUP INT
-"${root[@]}" "${args[@]}" "$@" 9<&- </dev/null >>"$D/run.log" 2>&1 &
+"${root[@]}" "${args[@]}" "$@" 9<&- </dev/null >&8 2>&1 8>&- &
 pid=$!
 # A stop between the fork and the line above found no pid to signal.
 [ -z "$stopped" ] || kill -TERM "$pid" 2>/dev/null || true
@@ -117,6 +119,6 @@ while kill -0 "$pid" 2>/dev/null; do
   wait "$pid" || rc=$?
 done
 if [ -n "$stopped" ]; then
-  "${root[@]}" "$k0s_dir/k0s" reset "${dirs[@]}" 9<&- </dev/null >>"$D/run.log" 2>&1 || true
+  "${root[@]}" "$k0s_dir/k0s" reset "${dirs[@]}" 9<&- </dev/null >&8 2>&1 8>&- || true
 fi
 exit "$rc"

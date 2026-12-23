@@ -39,16 +39,21 @@ func TestProfileK0sStopResets(t *testing.T) {
 		name      string
 		signal    os.Signal
 		workerRC  string // fake worker's exit status when it ends on its own
+		wipe      bool   // rm deletes the session directory while the worker shuts down
 		wantCode  int
 		wantReset bool
 	}{
-		{"term", syscall.SIGTERM, "", 0, true},
-		{"hup", syscall.SIGHUP, "", 0, true},
-		{"worker exits", nil, "3", 3, false},
+		{"term", syscall.SIGTERM, "", false, 0, true},
+		{"hup", syscall.SIGHUP, "", false, 0, true},
+		{"rm", syscall.SIGTERM, "", true, 0, true},
+		{"worker exits", nil, "3", false, 3, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			home, d, bin := t.TempDir(), t.TempDir(), t.TempDir()
-			calls := filepath.Join(d, "calls")
+			home, d, bin := t.TempDir(), filepath.Join(t.TempDir(), "session"), t.TempDir()
+			if err := os.Mkdir(d, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			calls, wiped := filepath.Join(home, "calls"), filepath.Join(home, "wiped")
 			k0sDir := filepath.Join(home, ".sortie", "k0s", "v1.37.3+k0s.0")
 			if err := os.MkdirAll(k0sDir, 0o755); err != nil {
 				t.Fatal(err)
@@ -56,7 +61,7 @@ func TestProfileK0sStopResets(t *testing.T) {
 			// worker runs until TERM (exit 0) or exits with WORKER_RC. The test signals once the call
 			// is logged, so everything else comes first.
 			fake := map[string]string{
-				filepath.Join(k0sDir, "k0s"): `if [ "$1" = worker ]; then trap 'echo worker-stopped >>"$CALLS"; exit 0' TERM; fi
+				filepath.Join(k0sDir, "k0s"): `if [ "$1" = worker ]; then trap 'echo stopping >"$CALLS.stop"; while [ -n "$WIPED" ] && [ ! -e "$WIPED" ]; do sleep 0.05; done; echo worker-stopped >>"$CALLS"; exit 0' TERM; fi
 echo "k0s-output $1"
 if [ -e /proc/self/fd/9 ]; then echo has-lock-fd >>"$CALLS"; fi
 echo "$*" >>"$CALLS"
@@ -88,6 +93,11 @@ fi`,
 			cmd := exec.Command(unshare, "-rm", bash, "-c", `mount -t tmpfs tmpfs /run/lock && exec "$0" "$@"`, bash, script)
 			cmd.Dir = d
 			cmd.Env = []string{"HOME=" + home, "PATH=" + bin, "K0S_TOKEN=t", "CALLS=" + calls, "WORKER_RC=" + tc.workerRC}
+			if tc.wipe {
+				cmd.Env = append(cmd.Env, "WIPED="+wiped)
+			} else {
+				cmd.Env = append(cmd.Env, "WIPED=")
+			}
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 			// Own group: cleanup kills the fake worker too, so a failed run leaves no process behind.
@@ -101,6 +111,15 @@ fi`,
 			if tc.signal != nil {
 				waitFor(t, calls, "worker ")
 				if err := cmd.Process.Signal(tc.signal); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.wipe {
+				waitForFile(t, calls+".stop")
+				if err := os.RemoveAll(d); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(wiped, nil, 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -134,6 +153,9 @@ fi`,
 				}
 			} else if len(lines) != 1 {
 				t.Errorf("calls = %q, want only the worker", lines)
+			}
+			if tc.wipe {
+				return // the log went with the session directory
 			}
 			// k0s output bypasses the profile's stdout, which rm closes.
 			log, err := os.ReadFile(filepath.Join(d, "run.log"))
