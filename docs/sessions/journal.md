@@ -12,7 +12,7 @@ Recovery never replays provisioning or starts a workload.
 
 ### Unidentified resources
 
-Confirm the resource's identity or absence with the provider first and remove what the launch left there. Then run `sortie journal --no-resource ID`, which records your statement that no machine remains and returns the operation to `claimed`, and `sortie rm ID` to clean up the rest. Sortie cannot check the statement: a machine you missed keeps running untracked. Follow the [manual recovery guidance](../recovery.md) if the resource or deploy key must be cleaned up outside Sortie. Preserve the session and journal records while the outcome is uncertain.
+Confirm the resource's identity or absence with the provider first and remove what the launch left there. Then run `sortie journal --no-resource ID`, which records your statement that no machine remains and returns the operation to `claimed`, and `sortie rm ID` to clean up the rest. Sortie cannot check the statement: an external provider's machine you missed keeps running untracked. A Grok agent is told to end its turn after 20 minutes without a connection. Follow the [manual recovery guidance](../recovery.md) if the resource or deploy key must be cleaned up outside Sortie. Preserve the session and journal records while the outcome is uncertain.
 
 ## Interrupted cleanup
 
