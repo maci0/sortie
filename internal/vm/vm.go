@@ -443,6 +443,9 @@ type VM struct {
 	// lost is set once the connection can deliver nothing more; nil on hand-built VMs.
 	lost *atomic.Bool
 	conn Conn // what dial connected to, for CleanupCtx
+
+	sessions atomic.Int64 // open sessions of openSession
+	queue    sync.Mutex   // held by the one refused session that tries again
 }
 
 // countingConn counts received bytes, any of which proves the peer alive, and records the first
@@ -823,7 +826,51 @@ var (
 	runCtxTimeout = 2 * time.Minute
 	// uploadStall bounds how long UploadCtx waits without progress, never the whole transfer.
 	uploadStall = 2 * time.Minute
+	// sessionWait is the first pause before a refused session is requested again.
+	sessionWait = 50 * time.Millisecond
 )
+
+// sessionTries is how often a refused session is requested again while the connection has no other.
+const sessionTries = 5
+
+// openSession opens a session for runOn, which ends it. sshd refuses the sessions of one connection over its
+// MaxSessions (10 by default, 4 or fewer on hardened servers), so a refused one waits until another ends. sshd
+// frees a session a moment after the client saw it end, hence sessionTries.
+func (v *VM) openSession(ctx context.Context) (*ssh.Session, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// Before NewSession, which waits for the peer.
+	stop := context.AfterFunc(ctx, func() { v.Close() })
+	defer stop()
+	s, err := v.ssh.NewSession()
+	if overLimit(err) {
+		v.queue.Lock()
+		defer v.queue.Unlock()
+		wait, alone := sessionWait, 0
+		for overLimit(err) && alone < sessionTries {
+			if alone++; v.sessions.Load() > 0 {
+				alone = 0
+			}
+			if serr := retry.Sleep(ctx, wait); serr != nil {
+				return nil, errors.Join(err, serr)
+			}
+			wait = min(2*wait, time.Second)
+			s, err = v.ssh.NewSession()
+		}
+	}
+	if err != nil {
+		return nil, errors.Join(err, ctx.Err())
+	}
+	v.sessions.Add(1)
+	return s, nil
+}
+
+// overLimit reports whether the machine refused a session for now, not for good.
+func overLimit(err error) bool {
+	refusal, ok := errors.AsType[*ssh.OpenChannelError](err)
+	return ok && (refusal.Reason == ssh.ConnectionFailed || refusal.Reason == ssh.ResourceShortage)
+}
 
 // boundedRunBytes caps one captured remote run (stdout+stderr share the budget, like a pipe would).
 const boundedRunBytes = 32 << 20
@@ -885,16 +932,18 @@ func (c cappedWriter) Write(p []byte) (int, error) {
 // connection lost before the end of the output with *ssh.ExitMissingError, whatever the command
 // reported.
 func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
-	if err := ctx.Err(); err != nil {
+	s, err := v.openSession(ctx)
+	if err != nil {
 		return err
 	}
-	// Before NewSession, which waits for the peer.
+	return v.runOn(ctx, s, cmd, stdin, stdout, stderr)
+}
+
+// runOn is RunCtx on a session of openSession.
+func (v *VM) runOn(ctx context.Context, s *ssh.Session, cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
 	stop := context.AfterFunc(ctx, func() { v.Close() })
 	defer stop()
-	s, err := v.ssh.NewSession()
-	if err != nil {
-		return errors.Join(err, ctx.Err())
-	}
+	defer v.sessions.Add(-1)
 	defer s.Close()
 	// The ssh copy stops reading on a write error, which leaves the command blocked on a full
 	// window and Run waiting for its exit status.
@@ -902,6 +951,7 @@ func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, st
 	s.Stdin, s.Stdout, s.Stderr = stdin, gate.wrap(stdout), gate.wrap(stderr)
 	done := make(chan error, 1)
 	go func() { done <- runSession(s, cmd) }()
+	var err error
 	select {
 	case err = <-done:
 		if err == nil {
@@ -1047,8 +1097,6 @@ func (v *VM) LongOutputCtx(ctx context.Context, cmd string) (string, error) {
 // here (remote.Path), so callers must pass the raw path, never a quoted one. When r's size is
 // known, a short upload never replaces path.
 func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.Reader) error {
-	watch, ctx := stall.New(ctx, uploadStall)
-	defer watch.Stop()
 	q := remote.Path(path)
 	// Unique temp per call: two uploads to one destination (a retried
 	// install, a double-launched sortie) sharing a temp would interleave
@@ -1068,7 +1116,13 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 	budget := &byteBudget{}
 	budget.rem.Store(boundedRunBytes)
 	var errb bytes.Buffer
-	if err := watch.Err(v.RunCtx(ctx, cmd, watch.Reader(r), io.Discard, cappedWriter{w: &errb, budget: budget})); err != nil {
+	s, err := v.openSession(ctx) // before the watch: waiting for another upload's session is no stall
+	if err != nil {
+		return fmt.Errorf("upload %s: %w", textbound.DisplayPath(path), err)
+	}
+	watch, ctx := stall.New(ctx, uploadStall)
+	defer watch.Stop()
+	if err := watch.Err(v.runOn(ctx, s, cmd, watch.Reader(r), io.Discard, cappedWriter{w: &errb, budget: budget})); err != nil {
 		// Remove the temp a failed upload (broken pipe mid-cat, chmod/mv
 		// failure) leaves in the session dir; report a failed removal too.
 		// Fresh context: ctx may have expired (often why the upload failed);
