@@ -143,6 +143,18 @@ def test_make_builds_full_relro_pie() -> None:
     assert "RWE" not in stack_line, stack_line
 
 
+def test_release_needs_version_beside_other_goals() -> None:
+    # Parse-time check only: the unknown first goal stops make before any recipe.
+    r = subprocess.run(
+        ["make", "no-such-target", "release"],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        env={k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MAKEOVERRIDES", "MFLAGS")},
+    )
+    assert r.returncode != 0 and "VERSION is required" in r.stderr, r.stdout + r.stderr
+
+
 def test_tailcat_version_matches_vm_download() -> None:
     # A cloud VM downloads the release named by internal/backend/cloud.go while
     # the client comes from go.mod, and a dependabot bump only moves go.mod.
@@ -208,6 +220,7 @@ if __name__ == "__main__":
     test_make_ignores_startup_invalid_go_env()
     test_make_build_is_reproducible_across_path_time_and_locale()
     test_make_builds_full_relro_pie()
+    test_release_needs_version_beside_other_goals()
     test_tailcat_version_matches_vm_download()
     test_tailcat_tags_match_pinned_module()
     print("ok")
