@@ -72,9 +72,9 @@ else
   (
     set -- "$D/bin/gauntlet" "${ARGS[@]}" "${extra[@]}" "${log[@]}"
     if [ -r "$D/env" ]; then
-      while IFS= read -r line || [ -n "$line" ]; do
-        case $line in "" | "#"*) continue ;; *) ;; esac
-        export "${line%%=*}=${line#*=}"
+      while IFS= read -r _sortie_env || [ -n "$_sortie_env" ]; do
+        case $_sortie_env in "" | "#"*) continue ;; *) ;; esac
+        export "${_sortie_env%%=*}=${_sortie_env#*=}"
       done < "$D/env"
     fi
     exec "$@"
