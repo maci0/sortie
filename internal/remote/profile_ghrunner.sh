@@ -121,13 +121,14 @@ EOF
 "${as_runner[@]}" chmod 755 "$rhome/job-started.sh"
 
 # $packages is split on spaces on purpose. The token arrives on stdin and lives in a shell variable
-# until exec, so run.sh and the job it runs inherit neither. .sortie-keep lists the home entries
-# after registration, itself included.
+# until exec, so run.sh and the job it runs inherit neither. config.sh reads it from its environment:
+# every user of this machine can see the arguments of processes in the container. .sortie-keep lists
+# the home entries after registration, itself included.
 # shellcheck disable=SC2016 # expanded by the container's bash
 inner='IFS= read -r t; exec </dev/null; url=$1 name=$2 labels=$3 packages=$4 node_url=$5 node_sha=$6; shift 6
 sudo apt-get -qq update && sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y $packages >/dev/null || exit 1
 curl -fsSL --proto =https --tlsv1.2 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o /tmp/node.tar.xz "$node_url" && echo "$node_sha  /tmp/node.tar.xz" | sha256sum -c - >/dev/null && sudo tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 && rm /tmp/node.tar.xz || exit 1
-./config.sh --unattended --disableupdate --replace --url "$url" --token "$t" --name "$name" --labels "$labels" "$@" || exit 1
+ACTIONS_RUNNER_INPUT_TOKEN=$t ./config.sh --unattended --disableupdate --replace --url "$url" --name "$name" --labels "$labels" "$@" || exit 1
 unset t; ls -A ~ >~/.sortie-keep; exec ./run.sh'
 
 echo "ghrunner profile: starting runner $name"

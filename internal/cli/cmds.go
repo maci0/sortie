@@ -743,7 +743,8 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 		return fmt.Errorf("git bundle on the machine: %w: %s", err, textbound.RedactHome(textbound.SingleLine(errb.String())))
 	}
 	ns := "refs/remotes/sortie-" + s.ID
-	if _, err := gitrepo.GitLimitCtx(ctx, pullTimeout, "-C", s.Dir, "fetch", "-q", "--prune", path, "+refs/heads/*:"+ns+"/*", "+refs/sortie/*:"+ns+"/*"); err != nil {
+	// By default git also creates every tag in the bundle, and a tag "main" wins over the branch main.
+	if _, err := gitrepo.GitLimitCtx(ctx, pullTimeout, "-C", s.Dir, "fetch", "-q", "--no-tags", "--prune", path, "+refs/heads/*:"+ns+"/*", "+refs/sortie/*:"+ns+"/*"); err != nil {
 		return err
 	}
 	// git fetch fsyncs nothing, and rm/drain may wipe the machine (the source)
