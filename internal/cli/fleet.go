@@ -510,9 +510,8 @@ func (a *App) executeJob(ctx context.Context, j job, op string, args []string) e
 		return exitCodeForRemote(v.RunCtx(ctx, cmd, nil, a.Out, a.errWriter()))
 	case "idle-rm", "rm":
 		if op == "idle-rm" {
-			state, err := runState(ctx, s)
-			if err != nil || state != "exited 0" {
-				return errors.New("idle worker no longer reports a successful exit")
+			if err := a.confirmIdle(ctx, s); err != nil {
+				return err
 			}
 		}
 		if len(j.downloads) > 0 {
@@ -537,6 +536,23 @@ func (a *App) executeJob(ctx context.Context, j job, op string, args []string) e
 	default:
 		return a.control(ctx, s, op)
 	}
+}
+
+// confirmIdle checks that s still reports success, or that an earlier removal already wiped it.
+func (a *App) confirmIdle(ctx context.Context, s *session.Session) error {
+	r, err := readOperation(filepath.Join(a.journalDir(), s.ID+".json"), s.ID)
+	if err != nil {
+		return err
+	}
+	pending := journalMatches(r, s)
+	if pending && (r.Phase == opDrained || r.Phase == opReleased) {
+		return nil
+	}
+	state, err := runState(ctx, s)
+	if err != nil || state != "exited 0" && !(state == "gone" && pending && r.Phase == opCleaning) {
+		return errors.New("idle worker no longer reports a successful exit")
+	}
+	return nil
 }
 
 func (a *App) collectionFile(s *session.Session) string {

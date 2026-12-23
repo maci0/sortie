@@ -151,3 +151,45 @@ func TestRollingUpdateLeavesReplacementBudget(t *testing.T) {
 		t.Fatalf("rolled worker with an unused budget: %v, %s", err, out)
 	}
 }
+
+func TestIdleRemovalResumes(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		phase   operationPhase // of an earlier removal
+		remote  string         // run in the session directory
+		removed bool
+	}{
+		{"finished", "", "echo 0 > exit-code", true},
+		{"failed", "", "echo 7 > exit-code", false},
+		{"no exit code", "", "true", false},
+		{"wiped, then disconnected", opCleaning, `rm -rf "$PWD"`, true},
+		{"wiped, release failed", opDrained, `rm -rf "$PWD"`, true},
+		{"restarted after a failed removal", opCleaning, "echo 7 > exit-code", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, s, _ := streamCmdFixture(t)
+			s.Name, s.Profile = "worker", "bench"
+			if err := a.Store.SaveNew(s); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.streamCmd(t.Context(), s, "mkdir -p "+qSessionDir(s)+" && cd "+qSessionDir(s)+" && "+tc.remote); err != nil {
+				t.Fatal(err)
+			}
+			if tc.phase != "" {
+				op, _, err := a.lockOperation(s.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = op.mark(s, tc.phase)
+				op.unlock()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := a.executeJob(t.Context(), job{id: s.ID}, "idle-rm", nil)
+			if removed := !a.Store.Exists(s.ID); removed != tc.removed || (err == nil) != tc.removed {
+				t.Fatalf("removed = %v, want %v: %v", removed, tc.removed, err)
+			}
+		})
+	}
+}
