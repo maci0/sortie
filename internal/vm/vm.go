@@ -583,10 +583,30 @@ func dialTailcat(ctx context.Context, addr string, am ssh.AuthMethod) (*VM, erro
 	}
 	// The WireGuard tunnel already authenticated the server by the node key in its tailcat address,
 	// so the SSH host key adds nothing; tailcat's own ssh client skips it too.
-	return handshake(dctx, conn, "tailcat", c, &ssh.ClientConfig{
+	return handshake(dctx, conn, "tailcat", drainedTunnel{c}, &ssh.ClientConfig{
 		KeyExchanges: sshKeyExchanges,
 		Auth:         []ssh.AuthMethod{am}, HostKeyCallback: ssh.InsecureIgnoreHostKey(),
 	})
+}
+
+// drainLimit bounds a tunnel's wait for a machine that no longer answers. A var so tests can shrink it.
+var drainLimit = 2 * time.Second
+
+// drainedTunnel closes a tailcat client after its TCP stack, which runs in this process, delivered
+// the end of the SSH connection. Without the wait the machine never learns of it and keeps the
+// commands of a cancelled run.
+type drainedTunnel struct {
+	client interface {
+		DrainTCP(ctx context.Context) error
+		Close() error
+	}
+}
+
+func (d drainedTunnel) Close() error {
+	ctx, cancel := context.WithTimeout(context.Background(), drainLimit)
+	defer cancel()
+	_ = d.client.DrainTCP(ctx) // a dead peer never confirms
+	return d.client.Close()
 }
 
 func handshake(ctx context.Context, conn net.Conn, addr string, tc io.Closer, cfg *ssh.ClientConfig) (*VM, error) {
