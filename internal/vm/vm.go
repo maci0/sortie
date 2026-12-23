@@ -978,20 +978,20 @@ func (w gatedWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// CleanupCtx runs cmd to remove what an earlier run left behind. A cancelled run closes the
-// connection, so it dials once more then.
+// CleanupCtx runs cmd, which must be safe to repeat, to remove what an earlier run left behind. A
+// cancelled run or the network may have ended the connection, so without an exit status it dials
+// once more.
 func (v *VM) CleanupCtx(ctx context.Context, cmd string) error {
-	select {
-	case <-v.done:
-		again, err := Probe(ctx, v.conn)
-		if err != nil {
-			return err
-		}
-		defer again.Close()
-		v = again
-	default:
+	err := v.RunCtx(ctx, cmd, nil, nil, nil)
+	if _, exited := errors.AsType[*ssh.ExitError](err); err == nil || exited || ctx.Err() != nil {
+		return err
 	}
-	return v.RunCtx(ctx, cmd, nil, nil, nil)
+	again, err := Probe(ctx, v.conn)
+	if err != nil {
+		return err
+	}
+	defer again.Close()
+	return again.RunCtx(ctx, cmd, nil, nil, nil)
 }
 
 // OutputCtx is LongOutputCtx for short probes, also bounded by runCtxTimeout.
