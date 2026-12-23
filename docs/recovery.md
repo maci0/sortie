@@ -40,11 +40,10 @@ RPO/RTO (sortie has no backup job of its own to schedule):
   fsynced (data plus directory; a first save that creates the store dir
   also fsyncs each newly created ancestor) before the operation it
   enables proceeds. Two crash-only windows remain (the running process
-  sees the durable state throughout): a crash between publishing a
-  session and recording its agent id (`Provision` persists the agent
-  before the address wait, and `start` persists again after
-  `Provision`), after which `rm` refuses a Grok or external provider
-  session until you check the backend and run
+  sees the durable state throughout): a crash between requesting
+  a machine from an external provider and recording the handle it
+  returns, after which `rm` refuses the session until you check the
+  backend and run
   `sortie journal --no-resource ID` (see [recover interrupted operations](sessions/journal.md#unidentified-resources));
   and the evidence ordering in `rm --force`: a crash after `Release`
   (machine released, deploy key deleted) but before the session file
@@ -52,9 +51,9 @@ RPO/RTO (sortie has no backup job of its own to schedule):
   it, or delete the file by hand.
   A Grok agent whose session file is gone (deleted, a lost laptop) can
   still hold its VM: `sortie doctor --backend=grok` lists it and
-  `sortie rm --force AGENT` releases it and deletes its conversation. An agent from the first window
-  still has Grok's own title, so doctor cannot tell it from the
-  account's other agents; its prompt releases the VM once no machine
+  `sortie rm --force AGENT` releases it and deletes its conversation. An agent whose launch was
+  interrupted still has Grok's own title, so doctor cannot tell it from
+  the account's other agents; its prompt releases the VM once no machine
   has connected for 20 minutes.
 - **RPO, remote-only work:** everything `gauntlet` has not pushed,
   until `pull` or a push copies it off the machine: the whole run. No

@@ -41,7 +41,7 @@ Update help, README usage and schema in the same change as each new command or f
 
 ### Secrets and remote commands
 
-- Secrets (microagent config, deploy key, `--env-file`): SSH upload only (`install`, `internal/cli/run.go`; `launchProfile`, `internal/cli/profile.go`); never in a cloud prompt, sortie's argv, or a log line. GitHub token (`internal/github/github.go` `TokenCtx`: `GH_TOKEN`/`GITHUB_TOKEN`, else `gh`) only for `api.github.com` API calls; never sent to a machine, never on release downloads (no `Authorization` header, so it cannot follow a redirect off-host). SSH private key: never leaves the machine; a cloud backend authorizes the public half derived via `vm.FileKeyPubAndErr` (never the sibling `.pub`), an external provider receives `vm.UsablePubKey` (that half, else the first ssh-agent key's).
+- Secrets (microagent config, deploy key, `--env-file`): SSH upload only (`install`, `internal/cli/run.go`; `launchProfile`, `internal/cli/profile.go`); never in a cloud prompt, sortie's argv, or a log line. GitHub token (`internal/github/github.go` `TokenCtx`: `GH_TOKEN`/`GITHUB_TOKEN`, else `gh`) only for `api.github.com` API calls; never sent to a machine, never on release downloads (no `Authorization` header, so it cannot follow a redirect off-host). SSH private key: never leaves the machine; a cloud backend authorizes the public half derived via `vm.FileKeyPubAndErr` (never the sibling `.pub`), an external provider receives `vm.UsablePubKey` (that half, else the first ssh-agent key's that is no certificate).
 - Remote commands run in the user's login shell (bash/zsh): quote values it expands (leading `=`) with `remote.Quote`/`remote.Path` (`internal/remote/remote.go`), e.g. `tmuxTarget` (`internal/cli/cli.go`).
 
 ## Releases
