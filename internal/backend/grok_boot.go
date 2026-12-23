@@ -123,7 +123,8 @@ func (b *BootRendezvous) bootCommand(seed string, date time.Time, pubkey string)
 		return "", err
 	}
 	// The launcher dials from before the launch until the VM answers, so a VM nobody dialled within a
-	// minute is not its own. gate.sh runs once per connection and gets it as its input and output.
+	// minute is not its own. gate.sh runs once per connection and gets it as its input and output. The
+	// terminal can start before the network, where the download fails and tailcat exits, so both are retried.
 	script := `f=/run/agent-store-fuse/self-store-id; i=0
 while [ $i -lt 240 ] && [ ! -s $f ]; do sleep 0.25; i=$((i + 1)); done
 id=$(cat $f) || exit 0
@@ -133,13 +134,14 @@ unset SORTIE_BOOT_SEED SORTIE_BOOT_DATE
 h() { printf %s "$1$t" | sha256sum | cut -c1-64; }
 d=$(mktemp -d) && cd "$d" || exit 1
 trap 'kill $g 2>/dev/null; rm -rf "$d"' EXIT
-` + fetchCmd(tailcatURL(), "tc.tgz") + ` && echo "` + tailcatSHA256 + `  tc.tgz" | sha256sum -c - && tar -xzf tc.tgz tailcat || exit 1
+i=0; until ` + fetchCmd(tailcatURL(), "tc.tgz") + ` && echo "` + tailcatSHA256 + `  tc.tgz" | sha256sum -c - && tar -xzf tc.tgz tailcat; do i=$((i + 1)); [ $i -lt 5 ] || exit 1; sleep 2; done
 printf '` + bootGateKeyFormat + `' "$(h gate-key:)" "$(h gate-psk:)" > gate.json
 cat > gate.sh <<'GATE'
 read -r a; printf '%s\n' "$a" | grep -xE 'tc[A-Za-z0-9_-]{40,}' > $$ && mv $$ wanted && echo ok
 GATE
-./tailcat serve --key="$d/gate.json" exec -- sh gate.sh >/dev/null 2>&1 & g=$!
-i=0; while [ $i -lt 240 ] && [ ! -s wanted ]; do sleep 0.25; i=$((i + 1)); done
+i=0; while [ $i -lt 240 ] && [ ! -s wanted ]; do
+kill -0 $g 2>/dev/null || { ./tailcat serve --key="$d/gate.json" exec -- sh gate.sh >/dev/null 2>&1 & g=$!; }
+sleep 0.25; i=$((i + 1)); done
 a=$(cat wanted) || exit 0
 sed "s/` + bootTopic + `/$t/g; s/` + bootListener + `/$a/g" <<'SORTIE' | bash
 ` + block + `
