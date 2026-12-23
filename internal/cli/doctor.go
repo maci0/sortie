@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -177,10 +178,11 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		wg.Go(func() { _, terr = github.TokenCtx(ctx) })
 	}
 	var rerr, cfgErr error
+	var info gitrepo.Info
 	var cfg string
 	if needRepo {
 		wg.Go(func() {
-			if _, rerr = gitrepo.CheckCtx(ctx); rerr != nil || !gauntlet {
+			if info, rerr = gitrepo.CheckCtx(ctx); rerr != nil || !gauntlet {
 				return
 			}
 			// One git call answers both identity rows (as in prepare).
@@ -261,7 +263,12 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		checks = append(checks, check{name: "GitHub token", err: terr})
 	}
 	if needRepo {
-		checks = append(checks, check{name: "current dir is a clean, pushed GitHub repo", err: rerr})
+		// Kept out of rerr: the identity and gitref checks do not depend on the name.
+		repoErr := rerr
+		if name := path.Base(info.Repo); rerr == nil && gauntlet && berr == nil && strings.Contains(b.Workdir(), "{repo}") && slices.Contains(sessionFiles, name) {
+			repoErr = fmt.Errorf("cannot check out a repository named %s on %s: sortie uses that name in the session directory", name, f.backend)
+		}
+		checks = append(checks, check{name: "current dir is a clean, pushed GitHub repo", err: repoErr})
 	}
 	if gauntlet && rerr == nil {
 		name, email := "", ""
