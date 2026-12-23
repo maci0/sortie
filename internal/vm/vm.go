@@ -297,22 +297,26 @@ func auth() (ssh.AuthMethod, func(), error) {
 	}), closeAgent, nil
 }
 
-// agentConn gives each ssh-agent request dialTimeout: closing the SSH connection does not unblock
+// agentTimeout is a var so tests can shrink it.
+var agentTimeout = dialTimeout
+
+// agentConn gives each ssh-agent request agentTimeout: closing the SSH connection does not unblock
 // a handshake waiting for a signature. A failed read closes it, since a late reply would answer
-// the next request.
-type agentConn struct{ net.Conn }
+// the next request. It has no Close: agent.NewClient would then read between requests too, and the
+// last request's deadline would end an idle connection.
+type agentConn struct{ conn net.Conn }
 
 func (c agentConn) Write(p []byte) (int, error) {
-	if err := c.SetDeadline(time.Now().Add(dialTimeout)); err != nil {
+	if err := c.conn.SetDeadline(time.Now().Add(agentTimeout)); err != nil {
 		return 0, err
 	}
-	return c.Conn.Write(p)
+	return c.conn.Write(p)
 }
 
 func (c agentConn) Read(p []byte) (int, error) {
-	n, err := c.Conn.Read(p)
+	n, err := c.conn.Read(p)
 	if err != nil {
-		_ = c.Close()
+		_ = c.conn.Close()
 	}
 	return n, err
 }

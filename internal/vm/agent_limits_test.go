@@ -1,0 +1,78 @@
+package vm
+
+import (
+	"net"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
+)
+
+// useAgent serves handle as the only source of keys: SSH_AUTH_SOCK names it and there is no key file.
+func useAgent(t *testing.T, handle func(net.Conn)) {
+	t.Helper()
+	dir, err := os.MkdirTemp(os.TempDir(), "sa") // short: socket paths cap near 108 bytes
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	ln, err := net.Listen("unix", filepath.Join(dir, "s"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() { defer conn.Close(); handle(conn) }()
+		}
+	}()
+	t.Setenv("SORTIE_SSH_KEY", filepath.Join(t.TempDir(), "no-such-key"))
+	t.Setenv("SSH_AUTH_SOCK", ln.Addr().String())
+}
+
+// clientKey reads the key sshtest accepts, before useAgent hides it.
+func clientKey(t *testing.T) any {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".ssh", "id_ed25519"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ssh.ParseRawPrivateKey(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
+// A dial retries for longer than one agent request may take, so the agent must still sign afterwards.
+func TestAgentSignsAfterIdling(t *testing.T) {
+	_, s := setup(t)
+	keys := agent.NewKeyring()
+	if err := keys.Add(agent.AddedKey{PrivateKey: clientKey(t)}); err != nil {
+		t.Fatal(err)
+	}
+	useAgent(t, func(c net.Conn) { _ = agent.ServeAgent(keys, c) })
+	setVar(t, &agentTimeout, 100*time.Millisecond)
+	am, done, err := authFor(transportSSH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	hk, algos, err := knownHosts(s.Addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	v, err := dialSSH(t.Context(), s, am, hk, algos)
+	if err != nil {
+		t.Fatalf("login after the agent idled: %v", err)
+	}
+	v.Close()
+}
