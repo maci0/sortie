@@ -1,10 +1,15 @@
 package cli
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 func TestCopyUploadKeepsModTime(t *testing.T) {
@@ -36,5 +41,40 @@ func TestCopyUploadKeepsModTime(t *testing.T) {
 		if !info.ModTime().Equal(want) {
 			t.Errorf("%s modified %s, want %s", filepath.Base(p), info.ModTime().UTC(), want)
 		}
+	}
+}
+
+func TestCopyReportsRemoteError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX remote tools")
+	}
+	a, s, _ := streamCmdFixture(t)
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "source")
+	copyTestWrite(t, src, "contents", 0600)
+	for name, args := range map[string][]string{
+		"absent-file": {s.ID + ":" + filepath.Join(dir, "absent-file"), filepath.Join(dir, "download")},
+		"source":      {src, s.ID + ":" + filepath.Join(src, "below-a-file")},
+	} {
+		err := a.dispatch(t.Context(), append([]string{"cp"}, args...))
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("cp %s: %v, want the remote command's error", name, err)
+		}
+	}
+}
+
+func TestErrorHeadDropsExcess(t *testing.T) {
+	var w errorHead
+	chunk := bytes.Repeat([]byte("w"), textbound.ErrorSnippetBytes-1)
+	for range 3 {
+		if n, err := w.Write(chunk); n != len(chunk) || err != nil {
+			t.Fatalf("write = %d, %v", n, err)
+		}
+	}
+	if w.buf.Len() != textbound.ErrorSnippetBytes {
+		t.Fatalf("kept %d bytes", w.buf.Len())
 	}
 }

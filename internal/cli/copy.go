@@ -278,6 +278,24 @@ func copyRemotePath(p string) (string, error) {
 
 const copySHA = "{ if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; }"
 
+// errorHead keeps the start of a command's stderr and drops the rest, so warnings cannot fail the command.
+type errorHead struct{ buf bytes.Buffer }
+
+func (w *errorHead) Write(p []byte) (int, error) {
+	w.buf.Write(p[:min(len(p), textbound.ErrorSnippetBytes-w.buf.Len())])
+	return len(p), nil
+}
+
+// runTransfer runs cmd like RunCtx and adds its stderr to the error.
+func runTransfer(ctx context.Context, v *vm.VM, cmd string, stdout io.Writer) error {
+	var stderr errorHead
+	err := v.RunCtx(ctx, cmd, nil, stdout, &stderr)
+	if msg := textbound.SingleLine(textbound.RedactHome(stderr.buf.String())); err != nil && msg != "" {
+		return fmt.Errorf("%w: %s", err, msg)
+	}
+	return err
+}
+
 func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) error {
 	p, err := copyRemotePath(t.remote)
 	if err != nil {
@@ -300,7 +318,7 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 			defer cancel()
 			_ = v.CleanupCtx(cleanup, "rm -rf "+q)
 		}()
-		if err = v.RunCtx(ctx, "umask 077; mkdir -p "+remote.Path(parent)+" && mkdir "+q, nil, nil, nil); err != nil {
+		if err = runTransfer(ctx, v, "umask 077; mkdir -p "+remote.Path(parent)+" && mkdir "+q, nil); err != nil {
 			return fmt.Errorf("create transfer directory: %w", err)
 		}
 		if err = pack(ctx, w, t.local, recursive); err != nil {
@@ -311,7 +329,7 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 		}
 		dst := remote.Path(p)
 		cmd := "tar -xf " + q + "/archive -C " + q + " && test ! -e " + dst + " && test ! -L " + dst + " && mv -nT " + q + "/data " + dst + " && test ! -e " + q + "/data"
-		if err = v.RunCtx(ctx, cmd, nil, nil, nil); err != nil {
+		if err = runTransfer(ctx, v, cmd, nil); err != nil {
 			return fmt.Errorf("publish upload (destination must be new, requires mv -nT): %w", err)
 		}
 		return nil
@@ -336,7 +354,7 @@ h=
 if tar --hard-dereference --version >/dev/null 2>&1; then h=--hard-dereference; fi
 tar $h -cf - -C ` + remote.Path(parent) + " -- " + remote.Quote(path.Base(p)) + " >&3 && " + copySHA + " <&4 && cat <&5)"
 	digest := &copyDigestWriter{body: w}
-	if err = v.RunCtx(ctx, cmd, nil, digest, nil); err != nil {
+	if err = runTransfer(ctx, v, cmd, digest); err != nil {
 		return err
 	}
 	if !digest.ready || first(strings.Fields(string(digest.header))) != fmt.Sprintf("%x", sum.Sum(nil)) {
