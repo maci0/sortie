@@ -57,6 +57,37 @@ func TestSecondaryRateLimitWithoutHeadersRetries(t *testing.T) {
 	}
 }
 
+// The wait GitHub asks for must survive the cap of the policy that production uses. Requests during a
+// limit prolong it.
+func TestRateLimitWaitIsNotCutShort(t *testing.T) {
+	for _, tc := range []struct{ name, retryAfter, message string }{
+		{"header", "60", "slow down"},
+		{"message", "", "You have exceeded a secondary rate limit."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.retryAfter != "" {
+					w.Header().Set("Retry-After", tc.retryAfter)
+				}
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"message":"` + tc.message + `"}`))
+			}))
+			var waits []time.Duration
+			c.retryPolicy = nil
+			c.WithSleep(func(_ context.Context, d time.Duration) error {
+				waits = append(waits, d)
+				return nil
+			})
+			if _, err := c.RepoPrivate(t.Context(), "o/r"); err == nil {
+				t.Fatal("a rate limit that never ends = nil error")
+			}
+			if len(waits) == 0 || slices.Min(waits) < time.Minute {
+				t.Errorf("waits = %v, want at least a minute each", waits)
+			}
+		})
+	}
+}
+
 // A fleet fetches every pinned version before it uploads the first, and other processes share the cache.
 func TestPruneKeepsRecentlyFetchedVersions(t *testing.T) {
 	root := t.TempDir()
