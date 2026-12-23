@@ -164,3 +164,20 @@ func TestRemoveAllWithoutReader(t *testing.T) {
 		t.Errorf("%v, sessions left: %v, %v", got, left, err)
 	}
 }
+
+// Compose prints its results before it gives the project lock back. A lock left behind refuses every later
+// command.
+func TestComposeUnlocksWithoutReader(t *testing.T) {
+	dir, _ := fakeProvider(t, "exit 1\n")
+	copyTestWrite(t, filepath.Join(dir, "sortie.yaml"), "services:\n  worker: {profile: shell, backend: provider, provider: fake}\n", 0o600)
+	got := runWithoutReader(t, "compose", "up")
+	fleets, err := os.ReadDir(filepath.Join(dir, "sortie", "fleets"))
+	if err != nil || len(fleets) == 0 {
+		t.Fatalf("%v, compose saved no state: %v", got, err)
+	}
+	for _, e := range fleets {
+		if strings.HasSuffix(e.Name(), ".lock") {
+			t.Errorf("%v, lock left: %s", got, e.Name())
+		}
+	}
+}
