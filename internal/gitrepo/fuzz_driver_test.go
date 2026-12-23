@@ -30,6 +30,8 @@ func FuzzDriverOverrides(f *testing.F) {
 		{"filter.a=b.clean", "evil-cmd"},
 		{"diff.a.b.c.textconv", "evil-cmd"},
 		{"filter.lfs.process", "evil-cmd"},
+		{"lfs.extension.evil.clean", "evil-cmd"},
+		{"lfs.CustomTransfer.evil.path", "evil-cmd"},
 		{"filter.evil.required", "true"},
 		{"filter.evil.clean", ""},
 		{"core.fsmonitor", "evil-cmd"},
@@ -107,6 +109,10 @@ func FuzzDriverOverrides(f *testing.F) {
 				neutral = ""
 			case isFamily("MERGE") && suffix == "driver":
 				neutral = ""
+			case isFamily("LFS") && (suffix == "clean" || suffix == "smudge"):
+				neutral = "cat"
+			case isFamily("LFS") && suffix == "path":
+				neutral = "false"
 			default:
 				continue
 			}

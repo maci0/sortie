@@ -21,6 +21,7 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")
 	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	ctx := t.Context()
 	fetch := func(t *testing.T, dir, bundle string) error {
 		_, err := GitCtx(ctx, "-C", dir, "fetch", "-q", bundle, "+refs/heads/*:refs/remotes/pulled/*")
@@ -28,6 +29,13 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 	}
 	status := func(_ *testing.T, dir, _ string) error {
 		_, err := GitCtx(ctx, "-C", dir, "status", "--porcelain=v2")
+		return err
+	}
+	checkout := func(t *testing.T, dir, _ string) error {
+		if err := os.Remove(filepath.Join(dir, "f")); err != nil {
+			t.Fatal(err)
+		}
+		_, err := GitCtx(ctx, "-C", dir, "checkout", "--", "f")
 		return err
 	}
 	for _, tc := range []struct {
@@ -100,6 +108,9 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 				gitIn(t, dir, "hash-object", "-w", p)
 			}
 		}, fetch, false},
+		{"lfs extension on status", plantLFS("clean", "extension.evil.clean"), status, false},
+		{"lfs extension on checkout", plantLFS("smudge", "extension.evil.smudge"), checkout, false},
+		{"lfs transfer on checkout", plantLFS("smudge", "CustomTransfer.evil.path"), checkout, false},
 		{"lazy fetch on rev-list", plantLazyFetch, func(_ *testing.T, dir, _ string) error {
 			_, err := GitCtx(ctx, "-C", dir, "rev-list", "--count", "HEAD")
 			return err
@@ -121,6 +132,21 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 				t.Errorf("git call failed: %v", err)
 			}
 		})
+	}
+}
+
+// plantLFS names the script in the repo's lfs.<key>. The user's own Git LFS filter, which must stay
+// active, runs what that key holds.
+func plantLFS(filter, key string) func(t *testing.T, dir, bundle, script string) {
+	return func(t *testing.T, dir, _, script string) {
+		global := filepath.Join(t.TempDir(), "gitconfig")
+		t.Setenv("GIT_CONFIG_GLOBAL", global)
+		gitIn(t, dir, "config", "--global", "filter.lfs."+filter, `$(git config "lfs.`+key+`")`)
+		gitIn(t, dir, "config", "lfs."+key, script)
+		if err := os.WriteFile(filepath.Join(dir, ".git", "info", "attributes"), []byte("f filter=lfs\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		stale(t, filepath.Join(dir, "f"))
 	}
 }
 

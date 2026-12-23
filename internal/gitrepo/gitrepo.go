@@ -72,10 +72,11 @@ var safeGitConfig = []string{
 const noLazyFetch = "GIT_NO_LAZY_FETCH=1"
 
 // driverOverrides returns overrides neutralizing every filter, diff
-// textconv/command and merge driver command and every hook configured in the
-// repo args touch (filters run on status/add, textconv on diff, merge drivers
-// on merge). core.hooksPath covers hook files only: git also runs
-// hook.<name>.command, on status (post-index-change) and on any ref update.
+// textconv/command and merge driver command, every Git LFS extension and
+// transfer command and every hook configured in the repo args touch (filters
+// run on status/add, textconv on diff, merge drivers on merge). core.hooksPath
+// covers hook files only: git also runs hook.<name>.command, on status
+// (post-index-change) and on any ref update.
 // A partial clone fetches missing objects on any read and runs
 // remote.<name>.uploadpack for a local URL; the repo's value wins over -c, so
 // a repo that names one gets no such fetch.
@@ -166,6 +167,15 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		case isFamily("MERGE"):
 			if suffix == "driver" {
 				add(family, name, suffix, "")
+			}
+		case isFamily("LFS"):
+			// The user's own Git LFS filter runs lfs.extension.<name>.clean and smudge and
+			// lfs.customtransfer.<name>.path. It ignores the case of "customtransfer".
+			switch suffix {
+			case "clean", "smudge":
+				add(family, name, suffix, "cat")
+			case "path":
+				add(family, name, suffix, "false")
 			}
 		case isFamily("HOOK"):
 			if suffix == "command" {
