@@ -1622,7 +1622,7 @@ func (a *App) recordUnverifiedDrop(s *session.Session, reason, notice string) er
 	if err := ensureLogDir(logDir); err != nil {
 		return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, err)
 	}
-	if err := writeDroppedWorkAt(logDir, s.ID, reason, a.now()); err != nil {
+	if err := addDroppedWork(logDir, s.ID, reason, a.now()); err != nil {
 		return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, err)
 	}
 	fmt.Fprintf(a.Err, "==> %s: %s (--force); recorded in %s\n", s.ID, notice, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
@@ -1780,7 +1780,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 			return fmt.Errorf("check the machine for work that is neither on GitHub nor pulled: %w (nothing was removed; --force drops it)", checkErr)
 		}
 		// No check result to list, but record that an unverified wipe happened.
-		if err := writeDroppedWorkAt(logDir, s.ID, "unchecked: "+checkErr.Error(), a.now()); err != nil {
+		if err := addDroppedWork(logDir, s.ID, "unchecked: "+checkErr.Error(), a.now()); err != nil {
 			return fmt.Errorf("record unchecked dropped work for session %s: %w (nothing was removed)", s.ID, err)
 		}
 		fmt.Fprintf(a.Err, "==> %s: cannot check for unsaved work (%s); removing anyway (--force); recorded in %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(checkErr.Error())), textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
@@ -1794,7 +1794,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		// --force drops the work, never silently: fsynced evidence (SHAs + subjects)
 		// outlives the session file in the state dir. A failed evidence write fails
 		// closed even under --force.
-		if err := writeDroppedWorkAt(logDir, s.ID, unsaved, a.now()); err != nil {
+		if err := addDroppedWork(logDir, s.ID, unsaved, a.now()); err != nil {
 			return fmt.Errorf("record dropped work for session %s: %w (nothing was removed)", s.ID, err)
 		}
 		fmt.Fprintf(a.Err, "==> %s: dropping work that is neither on GitHub nor pulled (--force); SHAs recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
@@ -1879,6 +1879,24 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 	}
 	fmt.Fprintf(a.Err, "==> log saved to %s\n", textbound.DisplayPath(logPath))
 	return nil
+}
+
+// addDroppedWork adds a record to the evidence of an earlier rm --force that failed after writing it:
+// what that attempt destroyed can no longer be listed. The caller holds the operation lock.
+func addDroppedWork(logDir, id, record string, now time.Time) error {
+	old, err := textbound.ReadCappedFile(filepath.Join(logDir, id+".dropped"), maxLogBytes)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return textbound.RedactFSErr(err)
+	}
+	prior := strings.TrimSuffix(string(old), "\n")
+	switch {
+	case prior == "":
+	case strings.Contains("\n"+prior+"\n", "\n"+record+"\n"):
+		record = prior
+	default:
+		record = prior + "\n" + record
+	}
+	return writeDroppedWorkAt(logDir, id, record, now)
 }
 
 // writeDroppedWorkAt fsyncs the list of machine-only commits a --force rm is about
