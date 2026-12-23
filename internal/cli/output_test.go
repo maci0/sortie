@@ -192,6 +192,21 @@ func TestSchemaEntries(t *testing.T) {
 	}
 }
 
+// The document names every command whose exit status is the remote command's.
+func TestSchemaNamesRemoteExitStatus(t *testing.T) {
+	out, _, code := runJSON(t, session.Store{Dir: t.TempDir()}, "schema")
+	var doc schemaDoc
+	if err := json.Unmarshal([]byte(out), &doc); err != nil || code != 0 {
+		t.Fatalf("schema: exit %d, %v", code, err)
+	}
+	text, _ := doc.Extensions["x-remote-exit-status"].(string)
+	for _, c := range doc.Commands {
+		if (c.Extensions["x-remote-exit-status"] == true || c.Extensions["x-managed-output"] != nil) && !slices.Contains(strings.FieldsFunc(text, func(r rune) bool { return r == ' ' || r == ',' }), c.Name) {
+			t.Errorf("%q does not name %s", text, c.Name)
+		}
+	}
+}
+
 func TestProfilesJSON(t *testing.T) {
 	out, stderr, code := runJSON(t, session.Store{}, "-o", "json", "profiles")
 	var doc struct{ Items []map[string]json.RawMessage }

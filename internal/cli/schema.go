@@ -329,7 +329,7 @@ func (a *App) schema(args []string) error {
 			Description: "update --check found a newer release"}},
 		Commands: cmds,
 		Extensions: map[string]any{
-			"x-remote-exit-status": "wait and ssh exit with the remote command's status (0-255), which can equal any code above",
+			"x-remote-exit-status": "wait, exec, ssh and a managed run (--rm, --timeout, --ttl, --publish or --download) exit with the remote command's status (0-255), which can equal any code above",
 		},
 	})
 }
