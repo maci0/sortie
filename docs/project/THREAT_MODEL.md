@@ -139,7 +139,7 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
   256 KiB of stderr is logged and the rest discarded, and each stderr line is single-lined and home-redacted before it reaches
   progress output (`internal/backend/provider.go` `Provision`, `providerStderr`). See T15.
 - **Repo-controlled content on the machine:** the cloned branch and `build.zig.zon`'s
-  `minimum_zig_version`, which `setup.sh` accepts only as `[0-9A-Za-z._-]` with no leading dot and
+  `minimum_zig_version`, which `setup.sh` accepts only as `[0-9A-Za-z._+-]` with no leading dot and
   no `..`.
 - **Zig index** (`https://ziglang.org/download/index.json`): tarball URL must match
   `https://ziglang.org/*` and the shasum must be 64 lowercase hex before use; both fetches pin

@@ -25,8 +25,10 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - `rm` names the directory it cannot delete on a server and shows the remote error.
 - A connection lost while a launch waits for its Nomad worker to register is dialed again. The launch failed and was rolled back.
 - Grok Builds no longer skip the remaining toolchains when a repository's npm or Bun install script reads its input.
-- Cloud VMs accept `.nvmrc` and `.node-version` pins that name a release line, such as `22` or `lts/*`. They failed the Grok Build.
-- Cloud VMs install the newest Go when `go.mod` names only a language version, such as `go 1.22`. The install and the Grok Build failed.
+- Cloud VMs accept `.nvmrc` and `.node-version` files that name a release line, such as `22`, `22.x`, `latest`, `lts/*` or `lts-jod`, or that hold comments or settings. They failed the Grok Build.
+- Cloud VMs accept `.bun-version` pins with a leading `v`, a release line such as `1.2`, or `latest`. They failed the Grok Build.
+- Cloud VMs install the newest Go when `go.mod` names only a language version, such as `go 1.22`, or a version before 1.21. The install and the Grok Build failed.
+- Gauntlet launches treat `minimum_zig_version` as a minimum. A project that names a Zig development build failed setup.
 - An upload cut off by cancellation or a lost connection leaves no partial file on the machine. `sync` left one until the machine closed the connection, and a machine whose login shell is zsh, dash or ash kept it.
 - Without `flock` on the machine, a connection lost during `stop` or `restart` no longer blocks later ones when the login shell is zsh or dash.
 - `top` works on macOS and BusyBox machines. BusyBox shows CPU time and memory size instead of percentages.
