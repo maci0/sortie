@@ -288,6 +288,14 @@ var schemaCommands = []schemaCommand{
 	},
 }
 
+// schemaIndex returns the position of command, which may be an alias, in schemaCommands, or -1.
+func schemaIndex(command string) int {
+	return slices.IndexFunc(schemaCommands, func(c schemaCommand) bool {
+		aliases, _ := c.Extensions["x-aliases"].([]string)
+		return c.Name == command || slices.Contains(aliases, command)
+	})
+}
+
 // schema prints the capability document, narrowed to one command when args name it. It needs no
 // network, credentials, or session store.
 func (a *App) schema(args []string) error {

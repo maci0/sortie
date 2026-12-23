@@ -117,10 +117,7 @@ func (a *App) completionCandidates(prefix string, words []string) ([]string, err
 	}
 
 	command := words[0]
-	idx := slices.IndexFunc(schemaCommands, func(c schemaCommand) bool {
-		aliases, _ := c.Extensions["x-aliases"].([]string)
-		return c.Name == command || slices.Contains(aliases, command)
-	})
+	idx := schemaIndex(command)
 	if idx == -1 {
 		return nil, nil
 	}
