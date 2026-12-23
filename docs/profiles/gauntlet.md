@@ -13,6 +13,8 @@ Sortie checks out your branch, sets the checkout’s `user.name` and `user.email
 
 Go has the version of `go.work` or `go.mod`, or is the newest where they name only a language version. `.nvmrc` or `.node-version` pins Node and `.bun-version` pins bun: a version, a range such as `22` or `^1.2.3`, or `latest`, for Node also an LTS line such as `lts/*` or `lts/jod`, for bun also `canary`. A present tool that meets the pin is kept. uv is the newest release that meets `required-version` in `uv.toml` or `pyproject.toml`.
 
+On every machine, a `minimum_zig_version` in `build.zig.zon` gets the lowest Zig release of its minor line that meets it, `0.14.1` for `0.14.1` and `0.15.1` for `0.15.0`, or the current development build while that line has no release. It comes before the machine's own Zig on `PATH`. A project that needs a newer Zig must raise the minimum.
+
 Use the printed session ID with `sortie logs ID` and `sortie wait ID`. With `--keep`, the cloud VM stays available for `sortie pull ID` to fetch commits and uncommitted work. Inspect the fetched refs before removing the session with `sortie rm ID`.
 
 ## Collect a review
