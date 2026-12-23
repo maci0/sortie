@@ -3,14 +3,15 @@
 # prefix, so a crafted .git/config in an untrusted checkout cannot execute
 # code while you inspect it (core.fsmonitor off, pager cat, hooks /dev/null,
 # sshCommand batch-mode ssh, credential helper cleared, protocol.allow=user
-# without ext:: or autocorrection to it, diff.external cleared, attributes
+# without ext:: or autocorrection to it, no fetch.bundleURI, diff.external cleared, attributes
 # file /dev/null, git's own signature programs), plus a pin for each key the repo config sets for
 # filter/textconv/merge drivers, Git LFS extensions, transfers and storage, config hooks, aliases, proxy, askpass,
 # saved cookies, editors, rebase instruction formats, diff and merge tools, remote helpers given as a
 # path, signing keys, trailers, archive formats, submodule update commands, help viewers, browsers,
 # web servers, git svn and mail commands.
 # It refuses a repo that sets remote.<name>.uploadpack or receivepack,
-# gc.recentObjectsHook, sendemail.smtpServerOption, include or includeIf, which cannot be pinned.
+# gc.recentObjectsHook, sendemail.smtpServerOption, include or includeIf, which cannot be pinned, and one
+# that names a proxy or http.curloptResolve address, which would receive the user's login for a server.
 # git before 2.31 ignores the pins, so there it refuses every repo that needs one.
 # internal/gitrepo applies the static prefix and driver pins to the tool's own
 # git calls. Submodule configs are not read: status, diff, log and show compare
@@ -184,6 +185,13 @@ while IFS= read -r line; do
       echo "sortie-git-safe: the repo config sets gc.recentObjectsHook, a command git would run; refusing until it is removed from .git/config" >&2
       exit 1
       ;;
+    http.proxy | http.*.proxy | http.curloptresolve | http.*.curloptresolve | remote.*.proxy)
+      # git and Git LFS send the user's login for a server to it, on any command that needs a missing object.
+      v=$(repo_config "$k" "$@")
+      [ -n "$v" ] || continue
+      echo "sortie-git-safe: the repo config sets a proxy or http.curloptResolve, an address that would receive your login for the server; refusing until it is removed from .git/config. If it is yours, set it in ~/.gitconfig instead" >&2
+      exit 1
+      ;;
     include.path | includeif.*.path)
       # A checkout or merge can fill the file after the listing, and an onbranch condition can start to hold.
       echo "sortie-git-safe: the repo config sets include or includeIf, which can add commands after this check; refusing until it is removed from .git/config" >&2
@@ -202,7 +210,13 @@ for scope in $scopes; do
   lines=$(repo_config "--$scope" "$@")
   while IFS= read -r line; do
     k=${line%%=*}
-    pin_lfs
+    case $k in
+      http.proxy | http.*.proxy)
+        v=""
+        pin
+        ;;
+      *) pin_lfs ;;
+    esac
   done <<EOF
 $lines
 EOF
@@ -253,4 +267,4 @@ fi
 # GIT_PAGER also beats pager.<command>, which core.pager does not. The gpg programs are git's own
 # defaults: a format with %G? or log.showSignature runs whatever the repo names.
 export GIT_PAGER=cat
-exec "$real_git" -c gpg.program=gpg -c gpg.openpgp.program=gpg -c gpg.x509.program=gpgsm -c gpg.ssh.program=ssh-keygen -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c protocol.ext.allow=never -c help.autoCorrect=0 -c diff.external= -c diff.submodule=short -c "core.attributesFile=$devnull" "$@"
+exec "$real_git" -c gpg.program=gpg -c gpg.openpgp.program=gpg -c gpg.x509.program=gpgsm -c gpg.ssh.program=ssh-keygen -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c protocol.ext.allow=never -c fetch.bundleURI= -c help.autoCorrect=0 -c diff.external= -c diff.submodule=short -c "core.attributesFile=$devnull" "$@"

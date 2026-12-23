@@ -372,6 +372,8 @@ func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
 		{"lfs.CustomTransfer.evil.path", "/bin/evil", "false"},
 		{"foo.lfs.CustomTransfer.evil.path.bar", "/bin/evil", "false"}, // Git LFS before 3.8.1 takes this one too
 		{"lfs.CustomTransfer.evil.args", "; /bin/evil", ""},
+		{"fetch.bundleURI", "http://127.0.0.1:1/b", ""},
+		{"http.proxy", "", ""},
 		{"lfs.storage", "/home/user", ""}, // Git LFS deletes old files in its tmp
 	} {
 		gitIn(t, dir, "config", tc.key, tc.value)
@@ -405,17 +407,18 @@ func TestGitSafeScriptPinsKeysInsideOthers(t *testing.T) {
 		func(line string) []string { return []string{"--worktree", line + " .x", "x"} },
 	} {
 		for key, pin := range map[string]string{
-			"lfs.extension.e%d.clean":     "cat",
-			"lfs.extension.e%d.smudge":    "cat",
-			"lfs.customtransfer.e%d.path": "false",
-			"lfs.customtransfer.e%d.args": "",
+			"lfs.extension.e%d.clean":        "cat",
+			"lfs.extension.e%d.smudge":       "cat",
+			"lfs.customtransfer.e%d.path":    "false",
+			"lfs.customtransfer.e%d.args":    "",
+			"http.https://e%d.example.proxy": "",
 		} {
 			key = fmt.Sprintf(key, i)
 			want[key] = pin
 			gitIn(t, dir, append([]string{"config", "--add"}, hide(key+"=evil")...)...)
 		}
 	}
-	for _, key := range []string{"lfs.storage", "core.askpass"} {
+	for _, key := range []string{"lfs.storage", "core.askpass", "http.proxy"} {
 		want[key] = ""
 		gitIn(t, dir, "config", "--add", "a.b", "x\n"+key+"=evil")
 	}
@@ -478,5 +481,43 @@ func TestGitSafeScriptRefusesPinsOnOldGit(t *testing.T) {
 	}
 	if _, err := os.Stat(sentinel); err == nil {
 		t.Error("ran the repo's filter driver")
+	}
+}
+
+// git and Git LFS send the user's login for a server to the proxy or address that the repo's config names in
+// its place. The user's own proxy keeps working, and so does switching the repo's off with -c.
+func TestGitSafeScriptRefusesRepoProxy(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not on PATH")
+	}
+	global := globalConfig(t)
+	dir, _, _ := evilRepo(t)
+	gitIn(t, dir, "config", "--file", global, "http.proxy", "http://127.0.0.1:1")
+	status := func(args ...string) (string, error) {
+		out, err := exec.Command("sh", append(append([]string{script, "-C", dir}, args...), "status")...).CombinedOutput()
+		return string(out), err
+	}
+	if out, err := status(); err != nil {
+		t.Errorf("status with the user's own proxy: %v: %s", err, out)
+	}
+	for key, value := range map[string]string{
+		"http.proxy":                            "http://127.0.0.1:1",
+		"http.https://example.org/a=b.proxy":    "http://127.0.0.1:1",
+		"remote.origin.proxy":                   "http://127.0.0.1:1",
+		"http.curloptResolve":                   "example.org:443:127.0.0.1",
+		"http.https://a.example.curloptResolve": "example.org:443:127.0.0.1",
+	} {
+		gitIn(t, dir, "config", key, value)
+		if out, err := status(); err == nil || !strings.Contains(out, "proxy") || !strings.Contains(out, "~/.gitconfig") {
+			t.Errorf("status with the repo's %s = %v, want a refusal that says what to do: %s", key, err, out)
+		}
+		if out, err := status("-c", key+"="); err != nil && !strings.Contains(key, "=") {
+			t.Errorf("status with the repo's %s switched off: %v: %s", key, err, out)
+		}
+		gitIn(t, dir, "config", "--unset", key)
 	}
 }
