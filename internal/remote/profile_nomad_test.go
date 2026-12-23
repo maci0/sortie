@@ -185,3 +185,32 @@ func TestNomadProfileWritesPrivateTLSFiles(t *testing.T) {
 		t.Fatal("profile disclosed the worker token")
 	}
 }
+
+// Nomad builds an exec task's root with plain mkdir calls, so the agent's umask applies to it. Under the
+// 077 that protects the profile's own files, tasks, which run as nobody, could not enter /bin or /usr.
+func TestNomadProfileAgentUmask(t *testing.T) {
+	machineOnly(t)
+	stub := stubDir(t, map[string]string{
+		"id":    "echo 1000",
+		"uname": "echo 'Linux x86_64'\n",
+		"sudo":  "shift\n[ \"$1\" = mkdir ] && { umask > \"$HOME/mkdir-umask\"; exit 0; }\nexec \"$@\"\n",
+	})
+	home := t.TempDir()
+	version := pinnedVersion(t, "profile_nomad.sh", "NOMAD_VERSION")
+	seedBinary(t, home, "nomad", version)
+	if err := os.WriteFile(filepath.Join(home, ".sortie", "nomad", version, "nomad"), []byte("#!/bin/sh\numask > \"$HOME/agent-umask\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := runProfile(t, "profile_nomad.sh", stub, home, []string{"NOMAD_SERVERS=10.0.0.1:4647"}, nil)
+	if r.code != 0 {
+		t.Fatalf("exit %d stderr %q", r.code, r.stderr)
+	}
+	for _, name := range []string{"mkdir-umask", "agent-umask"} {
+		if b, err := os.ReadFile(filepath.Join(home, name)); err != nil || strings.TrimSpace(string(b)) != "0022" {
+			t.Errorf("%s = %q, %v, want 0022", name, b, err)
+		}
+	}
+	if fi, err := os.Stat(filepath.Join(r.d, "nomad-client.hcl")); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("the client configuration is not private: %v, %v", fi, err)
+	}
+}

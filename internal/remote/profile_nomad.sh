@@ -176,6 +176,8 @@ data_dir=/var/lib/sortie-nomad/${D##*/}
   fi
 } >"$D/nomad-client.hcl.tmp"
 mv -f "$D/nomad-client.hcl.tmp" "$D/nomad-client.hcl"
+# The agent builds each exec task's root under its umask, and tasks run as nobody.
+umask 022
 as_root mkdir -p "$data_dir"
 if (( ! secure )); then rm -rf "$D/nomad-tls"; fi
 
