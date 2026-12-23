@@ -10,8 +10,9 @@
 # keys, trailers, archive formats, submodule update commands, help viewers, browsers, web servers, git svn
 # and mail commands. git before 2.31 ignores these pins, so there it refuses a repo that needs one.
 # It also refuses a repo that sets remote.<name>.uploadpack or receivepack, gc.recentObjectsHook,
-# sendemail.smtpServerOption, include or includeIf, which cannot be pinned; a proxy or http.curloptResolve,
-# an address that would receive the user's login for a server; or core.worktree to a directory outside it.
+# sendemail.smtpServerOption, include or includeIf, which cannot be pinned; a proxy, http.curloptResolve or
+# the server, port or TLS settings of send-email or imap-send, which decide where the user's login goes; or
+# core.worktree to a directory outside it.
 # internal/gitrepo applies the static prefix and driver pins to the tool's own
 # git calls. Submodule configs are not read: status, diff, log and show compare
 # only a submodule's commit, and fetch and pull skip submodules. Overriding that
@@ -150,9 +151,9 @@ while IFS= read -r line; do
     gpg.ssh.defaultkeycommand | trailer.*.cmd | trailer.*.command) v="true" ;;
     man.*.cmd | man.*.path) v="man" ;;
     browser.*.path) v="" ;;
-    sendemail.smtpserver | sendemail.*.smtpserver | remote.*.vcs | diff.tool | diff.guitool | merge.tool | merge.guitool | format.suffix)
-      # A path is a program to run or, as a suffix, a file that format-patch overwrites. Anything else is a
-      # host, the name of an installed helper or tool, or a plain suffix.
+    remote.*.vcs | diff.tool | diff.guitool | merge.tool | merge.guitool | format.suffix)
+      # A path is a program to run or, as a suffix, a file that format-patch overwrites. Anything else is the
+      # name of an installed helper or tool, or a plain suffix.
       v=$(repo_config "$k" "$@")
       case $v in */* | *\\*) v="" ;; *) continue ;; esac
       ;;
@@ -192,6 +193,11 @@ while IFS= read -r line; do
       v=$(repo_config "$k" "$@")
       [ -n "$v" ] || continue
       echo "sortie-git-safe: the repo config sets a proxy or http.curloptResolve, an address that would receive your login for the server; refusing until it is removed from .git/config. If it is yours, set it in ~/.gitconfig instead" >&2
+      exit 1
+      ;;
+    sendemail.*smtpserver | sendemail.*smtpserverport | sendemail.*smtpencryption | sendemail.*smtpsslcertpath | imap.host | imap.port | imap.sslverify)
+      # send-email and imap-send give this server the user's own login, or send it unencrypted or unchecked.
+      echo "sortie-git-safe: the repo config sets a mail server that would receive your login, or how git reaches it (sendemail.smtpServer, smtpServerPort, smtpEncryption or smtpSSLCertPath, imap.host, imap.port or imap.sslVerify); refusing until it is removed from .git/config. If it is yours, set it in ~/.gitconfig instead, for one project as sendemail.<identity>.smtpServer" >&2
       exit 1
       ;;
     core.worktree)

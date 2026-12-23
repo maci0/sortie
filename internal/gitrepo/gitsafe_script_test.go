@@ -340,7 +340,7 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 
 // TestGitSafeScriptKeepsOtherValues: some of the pinned keys name a command only in some of their values. The
 // pin replaced the others too: submodule update left the user's commits behind or checked out a submodule
-// set to none, and send-email turned from the configured server to localhost.
+// set to none.
 func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
 	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
 	if err != nil {
@@ -355,8 +355,6 @@ func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
 		{"submodule.a b.update", "rebase", "rebase"},
 		{"submodule.m.update", "merge", "merge"},
 		{"submodule.c.update", "!touch x", "checkout"},
-		{"sendemail.smtpServer", "mail.example.org", "mail.example.org"},
-		{"sendemail.x.smtpServer", "/bin/evil", ""},
 		{"merge.tool", "../x", ""},
 		{"merge.guitool", "../x", ""},
 		{"diff.guitool", "meld", "meld"},
@@ -519,6 +517,50 @@ func TestGitSafeScriptRefusesRepoProxy(t *testing.T) {
 		}
 		if out, err := status("-c", key+"="); err != nil && !strings.Contains(key, "=") {
 			t.Errorf("status with the repo's %s switched off: %v: %s", key, err, out)
+		}
+		gitIn(t, dir, "config", "--unset", key)
+	}
+}
+
+// git send-email and git imap-send log in with the user's own sendemail.smtpUser and smtpPass or imap.user and
+// imap.pass at the server the repo's config names, or without the encryption it turns off.
+func TestGitSafeScriptRefusesRepoMailServer(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not on PATH")
+	}
+	global := globalConfig(t)
+	dir, _, _ := evilRepo(t)
+	safe := func(args ...string) (string, error) {
+		out, err := exec.Command("sh", append([]string{script, "-C", dir}, args...)...).CombinedOutput()
+		return strings.TrimSpace(string(out)), err
+	}
+	gitIn(t, dir, "config", "sendemail.to", "list@example.org")
+	gitIn(t, dir, "config", "sendemail.identity", "work")
+	for key, value := range map[string]string{
+		"sendemail.smtpServer":           "127.0.0.1",
+		"sendemail.work.smtpServer":      "127.0.0.1",
+		"sendemail.a.b=c.smtpServer":     "127.0.0.1",
+		"sendemail.smtpServerPort":       "1",
+		"sendemail.work.smtpServerPort":  "1",
+		"sendemail.smtpEncryption":       "", // not encrypted
+		"sendemail.work.smtpEncryption":  "none",
+		"sendemail.smtpSSLCertPath":      "", // not checked
+		"sendemail.work.smtpSSLCertPath": "ca.pem",
+		"imap.host":                      "imap://127.0.0.1",
+		"imap.port":                      "1",
+		"imap.sslVerify":                 "false",
+	} {
+		gitIn(t, dir, "config", "--file", global, key, "mine")
+		if out, err := safe("config", "--get", key); err != nil || out != "mine" {
+			t.Errorf("the user's own %s reads %q (%v), want it kept", key, out, err)
+		}
+		gitIn(t, dir, "config", key, value)
+		if out, err := safe("status"); err == nil || !strings.Contains(out, "smtpServer") || !strings.Contains(out, "imap.host") || !strings.Contains(out, "~/.gitconfig") {
+			t.Errorf("status with the repo's %s = %v, want a refusal that says what to do: %s", key, err, out)
 		}
 		gitIn(t, dir, "config", "--unset", key)
 	}
