@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maci0/sortie/internal/ntfy"
 	"github.com/maci0/sortie/internal/session"
 )
 
@@ -101,5 +102,64 @@ func TestAgyUsesTheDefaultTmuxServer(t *testing.T) {
 	out, _ := exec.Command("tmux", "-S", other, "list-sessions", "-F", "#{session_name}").CombinedOutput()
 	if strings.Contains(string(out), s.ID) {
 		t.Errorf("the session is still on the pane's server: %s", out)
+	}
+}
+
+// A cron job or service often lacks the TMUX_TMPDIR of the shell that launched. It read the session as
+// stopped, and rm forgot it with the CLI still running.
+func TestAgySessionKeepsItsTmuxServer(t *testing.T) {
+	launched := realTmux(t, "exec sleep 30\n")
+	store := session.Store{Dir: t.TempDir()}
+	var saved []*session.Session
+	env := Env{
+		PubKey:     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		Rendezvous: GitRefRendezvous{Timing: ntfy.Default(), GH: &refStore{message: "tailcat=tcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}, Repo: "o/r"},
+		Persist: func(s *session.Session) error {
+			if err := store.Save(s); err != nil {
+				return err
+			}
+			rec, err := store.Load(s.ID)
+			saved = append(saved, rec)
+			return err
+		},
+	}
+	s := &session.Session{ID: "1207-150000", Backend: "agy", Profile: "shell", Repo: "o/r", Rendezvous: RendezvousGitRef, Dir: t.TempDir()}
+	if err := (agy{}).Provision(t.Context(), s, env); err != nil {
+		t.Fatal(err)
+	}
+	other, err := os.MkdirTemp("", "tmx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(other) })
+	t.Setenv("TMUX_TMPDIR", other)
+	for i, rec := range saved {
+		if st, err := (agy{}).StatusErr(t.Context(), rec); st == Stopped {
+			t.Errorf("status of saved record %d with another TMUX_TMPDIR = %s, %v", i, st, err)
+		}
+	}
+	// A launch killed before it recorded its agent leaves only the first record.
+	if err := (agy{}).Release(t.Context(), saved[0]); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMUX_TMPDIR", launched)
+	if out, _ := exec.Command("tmux", "list-sessions", "-F", "#{session_name}").CombinedOutput(); strings.Contains(string(out), s.ID) {
+		t.Errorf("released, but tmux still runs %s", out)
+	}
+}
+
+// tmux ignores a missing directory and takes a relative one from its own working directory.
+func TestTmuxDir(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	sockets := filepath.Join(dir, "sockets")
+	if err := os.Mkdir(sockets, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for env, want := range map[string]string{"": "/tmp", filepath.Join(dir, "missing"): "/tmp", "sockets": sockets, sockets: sockets} {
+		t.Setenv("TMUX_TMPDIR", env)
+		if got := tmuxDir(); got != want {
+			t.Errorf("TMUX_TMPDIR=%q: %q, want %q", env, got, want)
+		}
 	}
 }

@@ -154,7 +154,9 @@ func TestCancelledCommandsReportTheContext(t *testing.T) {
 		"release": func(ctx context.Context, b providerBackend) error {
 			return b.Release(ctx, &session.Session{Agent: "h1"})
 		},
-		"tmux": func(ctx context.Context, _ providerBackend) error { return tmux(ctx, "has-session") },
+		"tmux": func(ctx context.Context, _ providerBackend) error {
+			return tmux(ctx, &session.Session{}, "has-session")
+		},
 		"agy launch": func(ctx context.Context, _ providerBackend) error {
 			return agy{}.launch(ctx, &session.Session{ID: "1207-150000", Dir: t.TempDir()}, "prompt")
 		},
