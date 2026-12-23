@@ -25,6 +25,10 @@ if [ "${1:-}" != run ]; then
 fi
 
 set +e
+# Ctrl-C in the attached pane reaches every process there. This shell outlives the profile to record its
+# status and release the VM, and tee the profile's last output. Both ignore it from the start (tee -i would
+# not until it runs). The profile gets the default action back.
+trap '' INT
 # One-shot guard, as in run.sh: a replay must not start the profile twice.
 if [ -e "$D/exit-code" ] || ! (set -o noclobber; : > "$D/running") 2>/dev/null; then
   exit 0
@@ -40,10 +44,6 @@ if ! cd "$D"; then
   rm -f "$D/running"
   exit 1
 fi
-# Ctrl-C in the attached pane reaches every process there. This shell outlives the profile to record its
-# status and release the VM, and tee the profile's last output. Both ignore it from the start (tee -i would
-# not until it runs). The profile gets the default action back.
-trap '' INT
 # The env file is docker --env-file format: KEY=VALUE lines, no quoting, # comments. The launcher
 # validated every key; values are taken verbatim and never put on argv, where secrets would show.
 # Exported in the subshell only, after the command is fixed in the positional parameters (which no
