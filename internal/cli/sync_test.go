@@ -264,6 +264,47 @@ func TestCopyCancelledWhileExtractingPublishesNothing(t *testing.T) {
 	}
 }
 
+// rm cannot remove the stage while tar still adds files, and a large tree outlasts its retries.
+func TestCopyCancelledDuringLongExtractLeavesNothing(t *testing.T) {
+	requireSyncTools(t)
+	_, s, _ := streamCmdFixture(t)
+	dir, bin, marks := t.TempDir(), t.TempDir(), t.TempDir()
+	mark := func(name string) string { return remote.Quote(filepath.Join(marks, name)) }
+	tool := func(name string) string { return remote.Quote(copyTestTool(t, name)) }
+	local := filepath.Join(t.TempDir(), "tree")
+	if err := os.Mkdir(local, 0700); err != nil {
+		t.Fatal(err)
+	}
+	copyTestWrite(t, filepath.Join(local, "file"), "1", 0600)
+	// tar extracts until its archive ends or the test does.
+	copyTestWrite(t, filepath.Join(bin, "tar"), "#!/bin/sh\ntest \"$1\" = -xf || exec "+tool("tar")+" \"$@\"\n"+
+		"ln \"$2\" "+mark("archive")+" && mkdir \"$4/data\" && touch "+mark("extracting")+" || exit\n"+
+		"while test -s "+mark("archive")+" && test ! -e "+mark("stop")+"; do "+tool("sleep")+" 0.02; done\ntouch "+mark("ended")+"\n", 0700)
+	copyTestWrite(t, filepath.Join(bin, "rm"), "#!/bin/sh\ntest \"$1\" = -rf && test ! -e "+mark("ended")+" || exec "+tool("rm")+" \"$@\"\n"+
+		"echo 'Directory not empty' >&2\nexit 1\n", 0700)
+	copyTestWrite(t, filepath.Join(bin, "sleep"), "#!/bin/sh\ni=0\nwhile test $i -lt 25 && test ! -e "+mark("ended")+"; do i=$((i+1)); "+tool("sleep")+" 0.02; done\n", 0700)
+	defer copyTestWrite(t, filepath.Join(marks, "stop"), "", 0600)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	relayTestServer(t, s)
+	v, err := vm.Dial(t.Context(), connOf(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- copyPath(ctx, v, transfer{local, filepath.Join(dir, "tree")}, false, true) }()
+	waitCopySignal(t, filepath.Join(marks, "extracting"), done)
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled copy: %v", err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("cancelled copy left %v, %v", entries, err)
+	}
+}
+
 func TestBuildCacheSaveBySessionAndRestoreAcrossMachines(t *testing.T) {
 	requireSyncTools(t)
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())

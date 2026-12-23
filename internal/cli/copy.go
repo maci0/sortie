@@ -328,8 +328,9 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 			cleanup, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
 			defer cancel()
 			// sshd leaves a cancelled command running. Without its stage it cannot publish a tree that rm
-			// has begun to remove, but its tar can still add files and fail rm.
-			_ = v.CleanupCtx(cleanup, "mv "+q+" "+gone+"; for i in 1 2 3 4 5 6 7 8 9 10; do rm -rf "+q+" "+gone+" && break; sleep 1; done")
+			// has begun to remove. An empty archive ends its tar, whose new files would fail every rm. -T
+			// refuses a directory that another user made, where archive could be a link.
+			_ = v.CleanupCtx(cleanup, "mv -T "+q+" "+gone+" && cp /dev/null "+gone+"/archive; for i in 1 2 3 4 5 6 7 8 9 10; do rm -rf "+q+" "+gone+" && break; sleep 1; done")
 		}()
 		if err = runTransfer(ctx, v, "umask 077; mkdir -p "+remote.Path(parent)+" && mkdir "+q, nil, nil); err != nil {
 			return fmt.Errorf("create transfer directory: %w", err)
