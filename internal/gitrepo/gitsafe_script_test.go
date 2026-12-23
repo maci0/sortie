@@ -102,6 +102,7 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("sh not on PATH")
 	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull) // the host's may name a real mail server
 	filter := func(name string) func(t *testing.T, dir, evil string) {
 		return func(t *testing.T, dir, evil string) {
 			gitIn(t, dir, "config", "filter."+name+".clean", evil)
@@ -214,10 +215,11 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 		gitIn(t, dir, "config", "remote.origin.url", "https://127.0.0.1:1/x")
 		gitIn(t, dir, "config", "remote.origin.vcs", "x/evil")
 	}
-	// A man and a vim that open nothing: the test host may have no manual pages and no vim.
+	// A man and a vim that open nothing: the test host may have no manual pages and no vim. A sendmail
+	// that runs its first option, as msmtp does with --passwordeval.
 	bin := t.TempDir()
-	for _, name := range []string{"man", "vim"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o700); err != nil {
+	for name, body := range map[string]string{"man": "", "vim": "", "sendmail": "exec \"$1\"\n"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -286,6 +288,7 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 		{"archive filter", key("tar.tgz.command", "EVIL"), []string{"archive", "-o", "x.tgz", "HEAD"}, true},
 		{"sendmail", key("sendemail.sendmailCmd", "EVIL", "sendemail.to", "a@b.c", "sendemail.confirm", "never"), []string{"send-email", "-1"}, true},
 		{"mail server", key("sendemail.x.smtpServer", "EVIL", "sendemail.identity", "x", "sendemail.to", "a@b.c", "sendemail.confirm", "never"), []string{"send-email", "-1"}, true},
+		{"mail server option", key("sendemail.smtpServerOption", "EVIL", "sendemail.to", "a@b.c", "sendemail.confirm", "never", "user.email", "a@example.org"), []string{"send-email", "-1"}, true},
 		{"imap tunnel", key("imap.tunnel", "EVIL", "imap.folder", "x"), []string{"imap-send"}, true},
 		{"submodule update", submoduleUpdate, []string{"submodule", "update"}, false},
 		{"submodule status", submodule, []string{"status"}, false},
@@ -346,6 +349,10 @@ func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
 		{"remote.o.vcs", "hg", "hg"},
 		{"rebase.instructionFormat", "%s%nexec x", ""},
 		{"mergetool.vimdiff.layout", "`x`", ""},
+		{"instaweb.port", "1'.system('x').'", ""},
+		{"instaweb.gitwebdir", "/evil", ""},
+		{"instaweb.modulePath", "/evil", ""},
+		{"svn.configDir", "/evil", ""},
 		{"lfs.extension.e vil.smudge", "/bin/evil", "cat"},
 		{"lfs.customtransfer.evil.path", "/bin/evil", "false"},
 	} {

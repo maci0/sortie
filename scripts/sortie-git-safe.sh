@@ -7,9 +7,9 @@
 # signature programs), plus a pin for each key the repo config sets for
 # filter/textconv/merge drivers, Git LFS extensions and transfers, config hooks, aliases, proxy, askpass,
 # editors, rebase instruction formats, diff and merge tools, remote helpers given as a path, signing keys, trailers, archive formats,
-# submodule update commands, help viewers, browsers, web servers and mail commands.
+# submodule update commands, help viewers, browsers, web servers, git svn and mail commands.
 # It refuses a repo that sets remote.<name>.uploadpack or receivepack,
-# gc.recentObjectsHook or includeIf, which cannot be pinned.
+# gc.recentObjectsHook, sendemail.smtpServerOption or includeIf, which cannot be pinned.
 # internal/gitrepo applies the static prefix and driver pins to the tool's own
 # git calls. Submodule configs are not read: status, diff, log and show compare
 # only a submodule's commit, and fetch and pull skip submodules. Overriding that
@@ -116,6 +116,9 @@ while IFS= read -r line; do
       case $v in */* | *\\*) v="" ;; *) continue ;; esac
       ;;
     browser.*.cmd | guitool.*.cmd | imap.tunnel | instaweb.httpd) v="false" ;;
+    # A port is spliced into Perl, the directories hold the server's CGI program and modules, and a
+    # Subversion config directory names tunnel commands.
+    instaweb.port | instaweb.gitwebdir | instaweb.modulepath | svn.configdir) v="" ;;
     sendemail.*cmd | svn.authorsprog | tar.*.command) v="false" ;;
     submodule.*.update)
       # Only !command runs one. none, merge and rebase protect the submodule's commits from a checkout.
@@ -131,6 +134,11 @@ while IFS= read -r line; do
     remote.*.uploadpack | remote.*.receivepack)
       # Also the first value, with no variable to disable it. A missing object can start a fetch.
       echo "sortie-git-safe: the repo config sets remote.<name>.uploadpack or receivepack, a command git would run; refusing until it is removed from .git/config" >&2
+      exit 1
+      ;;
+    sendemail.smtpserveroption | sendemail.*.smtpserveroption)
+      # git passes every value to the mail program, and some options name a command (msmtp --passwordeval).
+      echo "sortie-git-safe: the repo config sets sendemail.smtpServerOption, which can name a command for the mail program; refusing until it is removed from .git/config" >&2
       exit 1
       ;;
     gc.recentobjectshook)
