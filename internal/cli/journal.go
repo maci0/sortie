@@ -283,14 +283,23 @@ func (a *App) beginCleanup(s *session.Session, gh *github.Client) (*operationJou
 	return op, current, nil
 }
 
+// pendingRelease refuses to prune a session whose rm reached release: rm may have archived the agent
+// itself, with the conversation still to delete. An rm refused before that asked the provider for nothing.
+func pendingRelease(id string, phase operationPhase) error {
+	if phase == opDrained {
+		return fmt.Errorf("session %s has pending removal; retry with sortie rm %s", id, id)
+	}
+	return nil
+}
+
 func (a *App) forgetPrunable(ctx context.Context, s *session.Session, gh *github.Client, keys *keySweep) error {
 	op, current, err := a.openCleanup(s)
 	if err != nil || current == nil {
 		return err
 	}
 	defer op.unlock()
-	if op.phase == opCleaning || op.phase == opDrained {
-		return fmt.Errorf("session %s has pending removal; retry with sortie rm %s", s.ID, s.ID)
+	if err := pendingRelease(s.ID, op.phase); err != nil {
+		return err
 	}
 	if operationTarget(s) != operationTarget(current) {
 		return fmt.Errorf("session %s changed after the provider check; retry prune", s.ID)

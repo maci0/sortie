@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"sync"
 	"testing"
@@ -152,5 +153,43 @@ func TestPrunePreviewListsSessionsBesideUnreadableOne(t *testing.T) {
 		if !strings.Contains(out, "20261209-100000") || strings.Contains(out, "20261209-110000") {
 			t.Errorf("%s preview = %q, want only the archived session", format, out)
 		}
+	}
+}
+
+// A refused rm changes nothing at the provider, so once the agent is archived prune forgets the session as
+// its preview says. A pending release has its conversation still to delete: preview and --yes both refuse.
+func TestPruneAfterRefusedRemoval(t *testing.T) {
+	st := session.Store{Dir: t.TempDir()}
+	a := &App{Store: st, Out: io.Discard, Err: io.Discard}
+	const refused, drained = "20261209-100000", "20261209-110000"
+	for id, phase := range map[string]operationPhase{refused: opCleaning, drained: opDrained} {
+		s := &session.Session{ID: id, Backend: "grok", Agent: "bc-" + id, Dir: "/tmp", Repo: "o/r", Profile: "k0s"}
+		if err := st.Save(s); err != nil {
+			t.Fatal(err)
+		}
+		op, _, err := a.lockOperation(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = op.mark(s, phase)
+		op.unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := prunable
+	t.Cleanup(func() { prunable = old })
+	prunable = func(context.Context, backend.Backend, *session.Session) (bool, error) { return true, nil }
+	for _, args := range [][]string{{"-o", "json", "prune"}, {"-o", "json", "prune", "--yes"}} {
+		out, errOut, code := runJSON(t, st, args...)
+		if !strings.Contains(out, refused) || strings.Contains(out, drained) {
+			t.Errorf("%v = %q, want only %s", args, out, refused)
+		}
+		if code != 1 || !strings.Contains(errOut, "sortie rm "+drained) || strings.Contains(errOut, refused+" has") {
+			t.Errorf("%v: code %d, stderr %q, want a pointer to sortie rm %s", args, code, errOut, drained)
+		}
+	}
+	if st.Exists(refused) || !st.Exists(drained) {
+		t.Errorf("kept: refused %t, drained %t, want only the pending release", st.Exists(refused), st.Exists(drained))
 	}
 }

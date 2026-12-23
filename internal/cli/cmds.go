@@ -1473,6 +1473,12 @@ func (a *App) prune(ctx context.Context, dry bool) error {
 		return err
 	}
 	stopped, probeErrs := probeStore(ctx, sessions)
+	for i, s := range sessions {
+		if probeErrs[i] == nil && stopped[i] { // the preview lists only what --yes accepts
+			r, err := readOperation(filepath.Join(a.journalDir(), s.ID+".json"), s.ID)
+			probeErrs[i] = cmp.Or(err, pendingRelease(s.ID, r.Phase))
+		}
+	}
 	noteEmpty := func() {
 		a.note("no archived or cancelled Grok sessions to prune")
 		if len(sessions) > 0 {
