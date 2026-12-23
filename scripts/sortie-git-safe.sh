@@ -6,8 +6,10 @@
 # without ext::, diff.external cleared, attributes file /dev/null, git's own
 # signature programs), plus a pin for each key the repo config sets for
 # filter/textconv/merge drivers, config hooks, aliases, proxy, askpass,
-# editors, and diff and merge tools. It refuses a repo that sets
-# remote.<name>.uploadpack or receivepack, which cannot be pinned.
+# editors, diff and merge tools, signing keys, trailers, archive formats,
+# submodule updates, help viewers, browsers, web servers and mail commands.
+# It refuses a repo that sets remote.<name>.uploadpack or receivepack,
+# gc.recentObjectsHook or includeIf, which cannot be pinned.
 # internal/gitrepo applies the static prefix and driver pins to the tool's own
 # git calls. Submodule configs are not read: status, diff, log and show compare
 # only a submodule's commit, and fetch and pull skip submodules. Overriding that
@@ -24,14 +26,15 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
   *) devnull=/dev/null ;;
 esac
 
-# Strip caller GIT_CONFIG_* env config (as internal/gitrepo's sanitizedGitEnv does):
-# an env-defined driver would escape the listing below, and a caller
-# GIT_CONFIG_COUNT would collide with the pins.
+# Strip the caller's env config (as internal/gitrepo's sanitizedGitEnv does): an
+# env-defined driver would escape the listing below, as would every repo driver
+# under GIT_CONFIG, the one file `git config` then reads and other commands do
+# not. A caller GIT_CONFIG_COUNT would collide with the pins.
 env_list=$(env)
 while IFS= read -r line; do
   v=${line%%=*}
   case $v in
-    GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS|GIT_CONFIG_KEY_*|GIT_CONFIG_VALUE_*) unset "$v" ;;
+    GIT_CONFIG|GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS|GIT_CONFIG_KEY_*|GIT_CONFIG_VALUE_*) unset "$v" ;;
     *) ;;
   esac
 done <<EOF
@@ -90,6 +93,12 @@ while IFS= read -r line; do
     alias.* | core.askpass | difftool.*.path | mergetool.*.path) v="" ;;
     difftool.*.cmd | mergetool.*.cmd) v="false" ;;
     hook.*.command | core.alternaterefscommand) v="true" ;;
+    gpg.ssh.defaultkeycommand | trailer.*.cmd | trailer.*.command) v="true" ;;
+    man.*.cmd | man.*.path) v="man" ;;
+    browser.*.path | sendemail.smtpserver | sendemail.*.smtpserver) v="" ;;
+    browser.*.cmd | guitool.*.cmd | imap.tunnel | instaweb.httpd) v="false" ;;
+    sendemail.*cmd | svn.authorsprog | tar.*.command) v="false" ;;
+    submodule.*.update) v="checkout" ;;
     core.editor | sequence.editor) v=${VISUAL:-${EDITOR:-vi}} ;;
     core.gitproxy)
       # git uses the first value, so a later pin has no effect. An empty variable disables it.
@@ -99,6 +108,16 @@ while IFS= read -r line; do
     remote.*.uploadpack | remote.*.receivepack)
       # Also the first value, with no variable to disable it. A missing object can start a fetch.
       echo "sortie-git-safe: the repo config sets remote.<name>.uploadpack or receivepack, a command git would run; refusing until it is removed from .git/config" >&2
+      exit 1
+      ;;
+    gc.recentobjectshook)
+      # git runs every value, and fetch, commit and merge can start a collection.
+      echo "sortie-git-safe: the repo config sets gc.recentObjectsHook, a command git would run; refusing until it is removed from .git/config" >&2
+      exit 1
+      ;;
+    includeif.*.path)
+      # The listing misses a file whose condition holds only later, as onbranch does after a checkout.
+      echo "sortie-git-safe: the repo config sets includeIf, which can add commands after this check; refusing until it is removed from .git/config" >&2
       exit 1
       ;;
     *) continue ;;

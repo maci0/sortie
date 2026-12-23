@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -96,10 +97,10 @@ func TestReleaseWorkflowPublishOrdering(t *testing.T) {
 	}
 }
 
-// TestReleaseWorkflowLatest runs the Publish step against a stub gh. GitHub marks a newly published
-// release as latest by default, so finishing or rerunning an older tag would move releases/latest,
-// which `update` reads, back to it.
-func TestReleaseWorkflowLatest(t *testing.T) {
+// runPublish runs the release workflow's Publish step for tag against a stub gh, controlled by GH_*
+// in env, and returns the stub's calls.
+func runPublish(t *testing.T, tag string, env ...string) (calls []string, out []byte, err error) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the release job runs on Linux")
 	}
@@ -128,6 +129,51 @@ func TestReleaseWorkflowLatest(t *testing.T) {
 	if script == "" {
 		t.Fatal("release workflow has no Publish script")
 	}
+	dir, bin := t.TempDir(), t.TempDir()
+	v := strings.TrimPrefix(tag, "v")
+	names := []string{"checksums.txt", "LICENSE", "THIRD-PARTY-LICENSES.txt", "sortie_" + v + ".cdx.json",
+		"sortie_" + v + "_linux_amd64", "sortie_" + v + "_linux_arm64", "sortie_" + v + "_darwin_amd64", "sortie_" + v + "_darwin_arm64"}
+	if err := os.Mkdir(filepath.Join(dir, "dist"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range names {
+		if err := os.WriteFile(filepath.Join(dir, "dist", n), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stub := `#!/bin/sh
+printf '%s\n' "$*" >>"$GH_LOG"
+case "$*" in
+  *"--json assets"*) printf '%s\n' "$GH_ASSETS" ;;
+  "release view "*)
+    if [ -n "$GH_VIEW_ERR" ]; then echo "$GH_VIEW_ERR" >&2; exit 1; fi
+    echo "$GH_DRAFT" ;;
+  "release list "*) if [ -n "$GH_PUBLISHED" ]; then printf '%b\n' "$GH_PUBLISHED"; fi ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(stub), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(bin, "log")
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	c := exec.CommandContext(ctx, bash, "-e", "-c", script)
+	c.Dir = dir
+	c.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_REF_NAME="+tag,
+		"GH_LOG="+log, "GH_ASSETS="+strings.Join(names, "\n"), "GH_VIEW_ERR=", "GH_DRAFT=true", "GH_PUBLISHED=")
+	c.Env = append(c.Env, env...)
+	out, err = c.CombinedOutput()
+	logged, rerr := os.ReadFile(log)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	return strings.Split(strings.TrimSpace(string(logged)), "\n"), out, err
+}
+
+// TestReleaseWorkflowLatest runs the Publish step against a stub gh. GitHub marks a newly published
+// release as latest by default, so finishing or rerunning an older tag would move releases/latest,
+// which `update` reads, back to it.
+func TestReleaseWorkflowLatest(t *testing.T) {
 	for _, tc := range []struct {
 		name, tag, isDraft, published, want string
 	}{
@@ -138,47 +184,26 @@ func TestReleaseWorkflowLatest(t *testing.T) {
 		{"late older draft", "v0.9.0", "true", "v0.8.1\nv0.10.0", "--latest=false"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir, bin := t.TempDir(), t.TempDir()
-			v := strings.TrimPrefix(tc.tag, "v")
-			names := []string{"checksums.txt", "LICENSE", "THIRD-PARTY-LICENSES.txt", "sortie_" + v + ".cdx.json",
-				"sortie_" + v + "_linux_amd64", "sortie_" + v + "_linux_arm64", "sortie_" + v + "_darwin_amd64", "sortie_" + v + "_darwin_arm64"}
-			if err := os.Mkdir(filepath.Join(dir, "dist"), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			for _, n := range names {
-				if err := os.WriteFile(filepath.Join(dir, "dist", n), nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			stub := `#!/bin/sh
-printf '%s\n' "$*" >>"$GH_LOG"
-case "$*" in
-  *"--json isDraft"*) echo "$GH_DRAFT" ;;
-  *"--json assets"*) printf '%s\n' "$GH_ASSETS" ;;
-  "release list "*) if [ -n "$GH_PUBLISHED" ]; then printf '%b\n' "$GH_PUBLISHED"; fi ;;
-esac
-`
-			if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(stub), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			log := filepath.Join(bin, "log")
-			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-			defer cancel()
-			c := exec.CommandContext(ctx, bash, "-e", "-c", script)
-			c.Dir = dir
-			c.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_REF_NAME="+tc.tag,
-				"GH_LOG="+log, "GH_DRAFT="+tc.isDraft, "GH_ASSETS="+strings.Join(names, "\n"), "GH_PUBLISHED="+tc.published)
-			if out, err := c.CombinedOutput(); err != nil {
+			calls, out, err := runPublish(t, tc.tag, "GH_DRAFT="+tc.isDraft, "GH_PUBLISHED="+tc.published)
+			if err != nil {
 				t.Fatalf("Publish: %v\n%s", err, out)
 			}
-			calls, err := os.ReadFile(log)
-			if err != nil {
-				t.Fatal(err)
-			}
-			lines := strings.Split(strings.TrimSpace(string(calls)), "\n")
-			if last := lines[len(lines)-1]; !strings.Contains(last, "--draft=false") || !strings.Contains(last, tc.want) {
+			if last := calls[len(calls)-1]; !strings.Contains(last, "--draft=false") || !strings.Contains(last, tc.want) {
 				t.Errorf("last gh call = %q, want it to publish with %s", last, tc.want)
 			}
 		})
+	}
+}
+
+// TestReleaseWorkflowViewFailure: only a missing release may be created. A failed lookup of a published
+// one also created a second draft, and the upload then replaced the live assets one by one.
+func TestReleaseWorkflowViewFailure(t *testing.T) {
+	calls, out, err := runPublish(t, "v0.10.0", "GH_VIEW_ERR=release not found")
+	if err != nil || !slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, "release create v0.10.0 ") }) {
+		t.Errorf("missing release: %v, calls %q\n%s", err, calls, out)
+	}
+	calls, out, err = runPublish(t, "v0.10.0", "GH_VIEW_ERR=HTTP 502: Bad Gateway")
+	if err == nil || len(calls) != 1 || !strings.Contains(string(out), "HTTP 502") {
+		t.Errorf("failed lookup: %v, calls %q, want a failure after one call that names the cause\n%s", err, calls, out)
 	}
 }

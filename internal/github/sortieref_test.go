@@ -101,3 +101,26 @@ func TestSortieRefRateLimitIsNotPermanent(t *testing.T) {
 		t.Errorf("rate-limited 403 at the poll deadline = %v, want an error the poll retries", err)
 	}
 }
+
+// GitHub answers every git ref call on a repository without commits with this 409. It ended a launch
+// whose machine was about to push the first ref, and then kept rm from forgetting the session.
+func TestSortieRefInEmptyRepo(t *testing.T) {
+	status, body := http.StatusConflict, `{"message":"Git Repository is empty.","status":"409"}`
+	c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	if msg, err := c.SortieRefMessage(t.Context(), "o/r", "sortie-abc"); msg != "" || err != nil {
+		t.Errorf("ref in an empty repo = %q, %v; want \"\", nil", msg, err)
+	}
+	if err := c.DeleteSortieRef(t.Context(), "o/r", "sortie-abc"); err != nil {
+		t.Errorf("delete in an empty repo = %v, want nil", err)
+	}
+	body = `{"message":"Conflict"}`
+	if _, err := c.SortieRefMessage(t.Context(), "o/r", "sortie-abc"); !retry.IsPermanent(err) {
+		t.Errorf("other 409 = %v, want a permanent error", err)
+	}
+	if err := c.DeleteSortieRef(t.Context(), "o/r", "sortie-abc"); err == nil {
+		t.Error("other 409 on delete = nil, want an error")
+	}
+}

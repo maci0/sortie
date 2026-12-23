@@ -124,7 +124,7 @@ def _admitted(constraints: list[str], goos: str) -> bool:
 def _constraints_and_decls(path: str) -> tuple[list[str], list[str]]:
     with open(path, encoding="utf-8", errors="replace") as fh:
         text = fh.read()
-    head = text.split("\n\n", 1)[0]
+    head = re.split(r"^package\s", text, maxsplit=1, flags=re.MULTILINE)[0]
     constraints = [ln.strip() for ln in head.splitlines() if ln.strip().startswith("//")]
     # Filename suffixes gate too: _<goos>_test.go equals //go:build <goos>.
     stem = os.path.basename(path)

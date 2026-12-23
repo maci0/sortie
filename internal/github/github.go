@@ -32,10 +32,6 @@ import (
 	"github.com/maci0/sortie/internal/version"
 )
 
-// assetStall bounds a release download without progress, never the whole download.
-// A var so tests can shrink it.
-var assetStall = time.Minute
-
 // Tests override apiBase to use a local server.
 var apiBase = "https://api.github.com"
 
@@ -51,6 +47,8 @@ const (
 	maxAssetBytes = 512 << 20
 	// maxSumsBytes caps a checksums file (one short line per asset).
 	maxSumsBytes = 16 << 20
+	// assetStall bounds a release download without progress, never the whole download.
+	assetStall = time.Minute
 	// httpTimeout bounds one whole API call.
 	httpTimeout = 5 * time.Minute
 	// tokenTimeout bounds the local `gh auth token` call.
@@ -178,9 +176,14 @@ func transient(code int) bool {
 }
 
 // rateLimited reports a 403 that only asks to wait.
-func rateLimited(resp *http.Response) bool {
+func rateLimited(resp *http.Response, body string) bool {
 	return resp.StatusCode == http.StatusForbidden &&
-		(resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0")
+		(resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0" || secondaryLimit(body))
+}
+
+// secondaryLimit reports the limit GitHub may name only in the message, without a header.
+func secondaryLimit(body string) bool {
+	return strings.Contains(strings.ToLower(body), "secondary rate limit")
 }
 
 // statusError is a non-2xx response. Callers match Code via errors.As, not
@@ -251,10 +254,14 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 		if resp.StatusCode/100 != 2 {
 			body, rerr := textbound.StatusSnippet(resp.Body)
 			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: body, Err: rerr,
-				Retryable: transient(resp.StatusCode) || rateLimited(resp)}
+				Retryable: transient(resp.StatusCode) || rateLimited(resp, body)}
 			if err.Retryable {
 				// Honor the server's Retry-After (429 rate limits, 503).
-				return retry.After(err, retry.ParseRetryAfter(resp.Header, c.nowTime()))
+				wait := retry.ParseRetryAfter(resp.Header, c.nowTime())
+				if wait == 0 && secondaryLimit(body) {
+					wait = time.Minute // the least GitHub's docs ask for without the header
+				}
+				return retry.After(err, wait)
 			}
 			return retry.Permanent(err)
 		}
@@ -1035,19 +1042,25 @@ func (c *Client) DeleteSortieRef(ctx context.Context, repo, name string) error {
 	err = c.api(ctx, http.MethodDelete, "/repos/"+esc+"/git/refs/sortie/"+neturl.PathEscape(name), nil, nil)
 	// GitHub answers 422 "Reference does not exist" for a deleted ref.
 	if se, ok := errors.AsType[*statusError](err); ok {
-		if se.Code == http.StatusNotFound || se.Code == http.StatusUnprocessableEntity && strings.Contains(se.Body, "Reference does not exist") {
+		if se.Code == http.StatusNotFound || emptyRepo(se) || se.Code == http.StatusUnprocessableEntity && strings.Contains(se.Body, "Reference does not exist") {
 			return nil
 		}
 	}
 	return err
 }
 
-// refErr maps a 404 (no ref yet) to nil and marks other non-retryable statuses permanent. A
-// retryable one is not: api may have run out of ctx, not attempts, and the caller polls again.
+// emptyRepo reports GitHub's reply to every git ref call on a repository nothing was pushed to.
+func emptyRepo(se *statusError) bool {
+	return se.Code == http.StatusConflict && strings.Contains(se.Body, "Git Repository is empty")
+}
+
+// refErr maps a 404 or an empty repository (no ref yet) to nil and marks other non-retryable
+// statuses permanent. A retryable one is not: api may have run out of ctx, not attempts, and the
+// caller polls again.
 func refErr(err error) error {
 	se, ok := errors.AsType[*statusError](err)
 	switch {
-	case ok && se.Code == http.StatusNotFound:
+	case ok && (se.Code == http.StatusNotFound || emptyRepo(se)):
 		return nil
 	case ok && !se.Retryable:
 		return retry.Permanent(err)

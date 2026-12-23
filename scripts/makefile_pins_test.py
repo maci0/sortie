@@ -82,6 +82,8 @@ def test_make_ignores_poisoned_gomodcache() -> None:
     # go.sum, so the Makefile must re-derive GOMODCACHE.
     with tempfile.TemporaryDirectory() as d:
         got = _build({"GOMODCACHE": d}, os.path.join(ROOT, ".scratch", "sortie"))
+        # With the network up, go fills an empty cache and builds the same bytes.
+        assert os.listdir(d) == [], "make build used the ambient GOMODCACHE (pin lost?)"
     assert got == want, "ambient GOMODCACHE changed the binary (GOMODCACHE pin lost?)"
 
 
