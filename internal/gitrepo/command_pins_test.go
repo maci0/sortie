@@ -234,8 +234,7 @@ func TestRepoConfigSavesNoCookies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	global := filepath.Join(t.TempDir(), "gitconfig")
-	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	global := globalConfig(t)
 	src := t.TempDir()
 	commitFile(t, src, "g", "served")
 	git := &cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + src, "GIT_HTTP_EXPORT_ALL=1"}}
@@ -295,12 +294,23 @@ func TestRepoConfigSavesNoCookies(t *testing.T) {
 	}
 }
 
+// globalConfig gives the test its own user config and returns its path. git before 2.32 ignores
+// GIT_CONFIG_GLOBAL, so without the HOME a test would write the developer's ~/.gitconfig.
+func globalConfig(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	path := filepath.Join(home, ".gitconfig")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("GIT_CONFIG_GLOBAL", path)
+	return path
+}
+
 // plantLFS names the script in the repo's lfs.<key>. The user's own Git LFS filter, which must stay
 // active, acts on what that key holds: here it runs it.
 func plantLFS(filter, key string) func(t *testing.T, dir, bundle, script string) {
 	return func(t *testing.T, dir, _, script string) {
-		global := filepath.Join(t.TempDir(), "gitconfig")
-		t.Setenv("GIT_CONFIG_GLOBAL", global)
+		globalConfig(t)
 		gitIn(t, dir, "config", "--global", "filter.lfs."+filter, `$(git config "lfs.`+key+`")`)
 		gitIn(t, dir, "config", "lfs."+key, script)
 		if err := os.WriteFile(filepath.Join(dir, ".git", "info", "attributes"), []byte("f filter=lfs\n"), 0o600); err != nil {
