@@ -53,6 +53,11 @@ func TestGitSafeScriptPinsDrivers(t *testing.T) {
 		}, func(dir string) (string, []string) { return t.TempDir(), []string{"-C", dir, "status"} }},
 		{"-C after the subcommand", func(t *testing.T, dir, s string) { gitIn(t, dir, "config", "filter.evil.clean", s) },
 			func(dir string) (string, []string) { return dir, []string{"diff", "--stat", "-C", "HEAD"} }},
+		// GIT_CONFIG is the one file git config then reads, and no other git command.
+		{"GIT_CONFIG set", func(t *testing.T, dir, s string) {
+			gitIn(t, dir, "config", "filter.evil.clean", s)
+			t.Setenv("GIT_CONFIG", os.DevNull)
+		}, func(dir string) (string, []string) { return t.TempDir(), []string{"-C", dir, "status"} }},
 		{"signature program", func(t *testing.T, dir, s string) {
 			gitIn(t, dir, "config", "gpg.program", s)
 			gitIn(t, dir, "config", "log.showSignature", "true")

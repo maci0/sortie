@@ -26,14 +26,15 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
   *) devnull=/dev/null ;;
 esac
 
-# Strip caller GIT_CONFIG_* env config (as internal/gitrepo's sanitizedGitEnv does):
-# an env-defined driver would escape the listing below, and a caller
-# GIT_CONFIG_COUNT would collide with the pins.
+# Strip the caller's env config (as internal/gitrepo's sanitizedGitEnv does): an
+# env-defined driver would escape the listing below, as would every repo driver
+# under GIT_CONFIG, the one file `git config` then reads and other commands do
+# not. A caller GIT_CONFIG_COUNT would collide with the pins.
 env_list=$(env)
 while IFS= read -r line; do
   v=${line%%=*}
   case $v in
-    GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS|GIT_CONFIG_KEY_*|GIT_CONFIG_VALUE_*) unset "$v" ;;
+    GIT_CONFIG|GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS|GIT_CONFIG_KEY_*|GIT_CONFIG_VALUE_*) unset "$v" ;;
     *) ;;
   esac
 done <<EOF
