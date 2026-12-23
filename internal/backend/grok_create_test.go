@@ -29,7 +29,10 @@ func TestGrokCreateReconciliation(t *testing.T) {
 		{"not found", 502, "", "missing", false, true, false},
 		{"refused", 429, "reached the limit", "", false, false, true},
 		{"logged out", 401, "", "", false, false, true},
-		{"unrelated error", 400, "invalid request", "", false, true, false},
+		{"rate limited", 429, "slow down", "unknown agent", false, false, true},
+		{"refused, lookup fails", 400, "invalid request", "missing", false, true, false},
+		{"timed out", 408, "", "unknown agent", false, true, false},
+		{"lost reply, not visible yet", 502, "", "unknown agent", false, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var requested string
@@ -47,8 +50,12 @@ func TestGrokCreateReconciliation(t *testing.T) {
 					if !ValidGrokAgentID(requested) || !strings.Contains(string(body), requested) {
 						t.Error("did not look up the requested agent")
 					}
-					if tc.status == "missing" {
+					switch tc.status {
+					case "missing":
 						http.NotFound(w, r)
+						return
+					case "unknown agent":
+						http.Error(w, "Background composer not found.", http.StatusNotFound)
 						return
 					}
 					fmt.Fprintf(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_%s"}}}`, tc.status)
