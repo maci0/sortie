@@ -25,9 +25,53 @@ verify() {
   [ ${#2} -eq 64 ] && echo "$2  $1" | sha256sum -c --quiet -
 }
 # pin FILE: the version a pin file names, without what version managers skip: comments, NAME=VALUE settings,
-# blank lines and space, a leading v and a trailing .x.
+# blank lines and space, a byte order mark, a leading v and a trailing .x.
 pin() {
-  sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d; /^[A-Za-z_]*=/d; s/^v\([0-9]\)/\1/; s/\(\.x\)*$//' "$1" | head -n 1
+  sed -e $'1s/^\357\273\277//' -e 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d; /^[A-Za-z_]*=/d; s/^v\([0-9]\)/\1/; s/\(\.x\)*$//' "$1" | head -n 1
+}
+# newest RANGE: of the X.Y.Z releases on stdin, one per line, the newest that meets RANGE as npm or uv writes it:
+# 22, 22.x, ^1.2, ~1.2.3, >=20 <23, ~=0.8.0, !=1.2.3, alternatives with ||. Prints nothing if none does or RANGE
+# is something else.
+newest() {
+  awk -v range="$1" '
+    # The first n parts of p as one number, the last of them raised by up.
+    function num(p, n, up,   i, v) {
+      for (i = 1; i <= 3; i++) v = v * 100000 + (i <= n ? p[i] : 0) + (i == n ? up : 0)
+      return v + 0
+    }
+    BEGIN {
+      alt = 1; hi[1] = 1e15
+      while (match(range, /^[ ,]*(\|\||[<>=~^!]*[ ]*v?[0-9x*][0-9.x*]*)/)) {
+        op = ver = substr(range, 1, RLENGTH)
+        range = substr(range, RLENGTH + 1)
+        if (op ~ /\|/) { lo[++alt] = 0; hi[alt] = 1e15; continue }
+        gsub(/[^<>=~^!]/, "", op); gsub(/[^0-9.x*]/, "", ver)
+        parts = split(ver, p, ".")
+        for (k = 0; k < parts && p[k + 1] ~ /^[0-9]+$/; k++) {}
+        if (k > 3) { bad = 1; break }
+        if (!k) continue
+        from = num(p, k, 0); to = num(p, k, 1)
+        if (op == "^") { for (i = 1; i < k && !(p[i] + 0); i++) {} to = num(p, i, 1) }
+        else if (op == "~") to = num(p, k < 2 ? k : 2, 1)
+        else if (op == "~=") to = num(p, k - 1, 1)
+        else if (op == ">=") to = 1e15
+        else if (op == ">") { from = to; to = 1e15 }
+        else if (op == "<") { to = from; from = 0 }
+        else if (op == "<=") from = 0
+        else if (op == "!=") { skip[p[1] + 0 "." p[2] + 0 "." p[3] + 0]; continue }
+        else if (op !~ /^=?=?$/) { bad = 1; break }
+        if (from > lo[alt] + 0) lo[alt] = from
+        if (to < hi[alt]) hi[alt] = to
+      }
+      if (range ~ /[^ ]/) bad = 1
+    }
+    { sub(/^v/, "") }
+    !bad && /^[0-9]+\.[0-9]+\.[0-9]+$/ {
+      split($0, p, ".")
+      n = num(p, 3, 0)
+      if (n > best + 0 && !($0 in skip)) for (i = 1; i <= alt; i++) if (n >= lo[i] + 0 && n < hi[i]) { best = n; v = $0 }
+    }
+    END { if (v != "") print v }'
 }
 # step NAME CMD...: run one install, record a failure and go on. A Grok Build pipes this script into bash, so
 # an install that reads its input would swallow the rest of it.
@@ -38,12 +82,12 @@ step() {
 }
 
 # Go: any go >= 1.21 fetches the go.mod toolchain itself (checksum database), so only a missing go
-# is installed, at go.mod's version. "go 1.22" names a language version, no release: the newest Go builds it,
-# and "go 1.20.5" too, which Go before 1.21 refuses to read.
+# is installed, at the version of go.work or else go.mod. "go 1.22" names a language version, no release: the
+# newest Go builds it, and "go 1.20.5" too, which Go before 1.21 refuses to read.
 install_go() {
   local v tmp sha
   command -v jq >/dev/null || { echo "installing Go needs jq" >&2; return 1; }
-  v=$(sed -n 's/^toolchain go\([0-9][0-9.]*\)$/\1/p; s/^go \([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' go.mod | head -n 1)
+  v=$(sed -n 's/^toolchain go\([0-9][0-9.]*\)$/\1/p; s/^go \([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' go.work go.mod 2>/dev/null | head -n 1)
   case $v in 1.[0-9].* | 1.1[0-9].* | 1.20.*) v='' ;; *) ;; esac
   [ -n "$v" ] || v=$(fetch "https://go.dev/dl/?mode=json" | jq -r '.[0].version | ltrimstr("go")') || return 1
   sha=$(fetch "https://go.dev/dl/?mode=json&include=all" | jq -r --arg f "go$v.linux-amd64.tar.gz" '.[].files[] | select(.filename == $f) | .sha256')
@@ -56,9 +100,25 @@ install_go() {
   return "$rc"
 }
 
-# uv from its GitHub release, checked against the release's own .sha256.
+# uv from its GitHub release, checked against the release's own .sha256: the newest that meets the repository's
+# required-version, without which uv refuses every command there. uv.toml replaces pyproject.toml's [tool.uv].
+# If no release meets it, the latest is installed and names the mismatch itself.
 install_uv() {
-  local tmp sha url=https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-unknown-linux-gnu.tar.gz
+  local tmp sha want current v='' url=https://github.com/astral-sh/uv/releases
+  local key='s/^[[:space:]]*required-version[[:space:]]*=[[:space:]]*["'\'']\([^"'\'']*\).*/\1/p'
+  if [ -f uv.toml ]; then want=$(sed -n "$key" uv.toml); else want=$(sed -n "/^[[:space:]]*\[tool\.uv\]/,/^[[:space:]]*\[/$key" pyproject.toml 2>/dev/null); fi
+  if command -v uv >/dev/null; then
+    [ -n "$want" ] || return 0
+    current=$(uv --version | cut -d' ' -f2 | newest "$want")
+    [ -z "$current" ] || return 0
+  fi
+  if [ -n "$want" ]; then
+    # The tag list Git reads: GitHub's API limits requests per address, which cloud VMs share.
+    v=$(fetch "https://github.com/astral-sh/uv.git/info/refs?service=git-upload-pack" |
+      sed -n 's|.*refs/tags/\([0-9.]*\)$|\1|p' | newest "$want") || return 1
+  fi
+  if [ -n "$v" ]; then url=$url/download/$v; else url=$url/latest/download; fi
+  url=$url/uv-x86_64-unknown-linux-gnu.tar.gz
   tmp=$(mktemp -d) || return 1
   fetch -o "$tmp/uv.tgz" "$url" && sha=$(fetch "$url.sha256" | cut -d' ' -f1) && verify "$tmp/uv.tgz" "$sha" &&
     tar -C "$tmp" -xzf "$tmp/uv.tgz" && install -m 755 "$tmp"/uv-*/uv "$tmp"/uv-*/uvx "$bin/"
@@ -67,8 +127,8 @@ install_uv() {
   return "$rc"
 }
 
-# bun from its GitHub release, checked against the release's SHASUMS256.txt. A .bun-version can name a release
-# line (1.2): its newest release is installed unless a bun of that line is present. latest is no pin.
+# bun from its GitHub release, checked against the release's SHASUMS256.txt. A .bun-version can name a range
+# (1.2, ^1.2.3): its newest release is installed unless a present bun meets it. latest is no pin.
 install_bun() {
   local tmp sha v='' want current='' base=https://github.com/oven-sh/bun/releases
   if [ -f .bun-version ]; then v=$(pin .bun-version); fi
@@ -77,14 +137,20 @@ install_bun() {
   if [ -z "$v" ] || [ "$v" = latest ]; then
     [ -z "$current" ] || return 0
     base="$base/latest/download"
+  elif [ "$v" = canary ]; then
+    # Only --revision tells a canary build (1.4.4-canary.1+963452075) from a release.
+    if [ -n "$current" ]; then current=$(bun --revision); fi
+    case $current in *-canary.*) return 0 ;; *) ;; esac
+    base="$base/download/canary"
   else
-    case $current. in "$v".*) return 0 ;; *) ;; esac
-    if [[ $v =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    current=$(newest "$v" <<<"$current")
+    [ -z "$current" ] || return 0
+    if ! [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
       # The tag list Git reads: GitHub's API limits requests per address, which cloud VMs share.
       v=$(fetch "https://github.com/oven-sh/bun.git/info/refs?service=git-upload-pack" |
-        sed -n "s|.*refs/tags/bun-v\(${v//./\\.}\.[0-9.]*\)\$|\1|p" | sort -V | tail -n 1) || return 1
+        sed -n 's|.*refs/tags/bun-v\([0-9.]*\)$|\1|p' | newest "$v") || return 1
     fi
-    [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo ".bun-version: want a Bun version (1.2 or 1.2.23), got: $want" >&2; return 1; }
+    [ -n "$v" ] || { echo ".bun-version: want a Bun version (1.2.23, or a range such as 1.2 or ^1.2.3), got: $want" >&2; return 1; }
     base="$base/download/bun-v$v"
   fi
   tmp=$(mktemp -d) || return 1
@@ -97,29 +163,29 @@ install_bun() {
 }
 
 # Node at the .nvmrc/.node-version pin from nodejs.org, checked against its SHASUMS256.txt. A pin can name a
-# release line (22, 22.x, lts/*, lts/jod, node): its newest release is installed unless a node of a numbered
-# line is present.
+# range (22, 22.x, >=20 <23), an LTS line (lts/*, lts/jod, jod) or the newest release (node): the newest release
+# of it is installed unless a present node meets the range or is that release.
 install_node() {
-  local v want tmp sha f current=''
+  local v want tmp sha f lts='' current='' kept
   want=$(pin "$1")
   v=$want
   case $v in
-    latest) v=node ;;
-    lts | lts-latest | lts/latest) v='lts/*' ;;
-    lts-*) v=lts/${v#lts-} ;;
+    node | latest | current | stable) v='*' ;;
+    lts | lts-latest | lts/latest) v='*' lts='*' ;;
+    [A-Za-z]*) lts=${v#lts[-/]} v='*' ;;
     *) ;;
   esac
   if command -v node >/dev/null; then current=$(node --version); fi
-  case $current. in "v$v".*) return 0 ;; *) ;; esac
+  if [ "$v" != '*' ]; then
+    kept=$(newest "$v" <<<"$current")
+    [ -z "$kept" ] || return 0
+  fi
   if ! [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     command -v jq >/dev/null || { echo "$1: finding a Node release for $want needs jq" >&2; return 1; }
-    # The index lists the newest release first.
-    v=$(fetch https://nodejs.org/dist/index.json | jq -r --arg v "$v" '
-      map(select(.version | test("^v[0-9.]+$")) | select(
-        (.version | startswith("v\($v).")) or $v == "node" or $v == "stable" or
-        ($v == "lts/*" and .lts) or ($v | ascii_downcase) == ("lts/\(.lts)" | ascii_downcase)
-      ))[0].version // "" | ltrimstr("v")') || return 1
-    [ -n "$v" ] || { echo "$1: want a Node version (22 or 22.11.0) or lts/NAME, got: $want" >&2; return 1; }
+    v=$(fetch https://nodejs.org/dist/index.json | jq -r --arg lts "$lts" '
+      .[] | select($lts == "" or (.lts and ($lts == "*" or (.lts | ascii_downcase) == ($lts | ascii_downcase)))) | .version' |
+      newest "$v") || return 1
+    [ -n "$v" ] || { echo "$1: want a Node version (22.11.0, or a range such as 22 or ^22.11.0) or lts/NAME, got: $want" >&2; return 1; }
     [ "$current" != "v$v" ] || return 0
   fi
   f=node-v$v-linux-x64.tar.xz
@@ -147,12 +213,12 @@ install_rustup() {
   return "$rc"
 }
 
-if [ -f go.mod ]; then
+if [ -f go.mod ] || [ -f go.work ]; then
   command -v go >/dev/null || step go install_go
   command -v go >/dev/null && step "go mod download" go mod download
 fi
 if [ -f uv.lock ] || [ -f pyproject.toml ]; then
-  command -v uv >/dev/null || step uv install_uv
+  step uv install_uv
   [ -f uv.lock ] && command -v uv >/dev/null && step "uv sync" uv sync --frozen
 fi
 for pin in .nvmrc .node-version; do

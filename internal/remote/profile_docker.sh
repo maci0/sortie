@@ -12,7 +12,10 @@ if ((EUID != 0)); then
 fi
 docker_local=("${root[@]}" env -u DOCKER_CONTEXT docker --host unix:///var/run/docker.sock)
 
-if ! command -v dockerd >/dev/null || ! command -v docker >/dev/null; then
+# Debian keeps dockerd in /usr/sbin, which is not on a user's PATH over SSH.
+PATH=$PATH:/usr/sbin:/sbin
+# With an install present, apt-get would upgrade the user's Docker.
+if ! "${docker_local[@]}" info >/dev/null 2>&1 && { ! command -v dockerd >/dev/null || ! command -v docker >/dev/null; }; then
   command -v apt-get >/dev/null || { echo "docker profile: install Docker Engine first on hosts without apt-get" >&2; exit 1; }
   "${root[@]}" apt-get -o DPkg::Lock::Timeout=60 update
   "${root[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 install -y docker.io

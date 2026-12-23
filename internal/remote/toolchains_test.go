@@ -158,6 +158,49 @@ esac
 	}
 }
 
+// A workspace can have go.work at its root and every go.mod in a subdirectory. No Go was installed for it, and
+// nothing said so.
+func TestToolchainsGoWorkspace(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("toolchains.sh runs only on Linux x86_64")
+	}
+	t.Parallel()
+	const curl = `#!/bin/bash
+for url; do :; done
+case $url in
+  *mode=json*) echo '[{"version":"go1.27.5","stable":true,"files":[]}]' ;;
+  *) echo "$url" >> "$HOME/downloads"; exit 1 ;;
+esac
+`
+	for _, tc := range []struct{ work, mod, want string }{
+		{"go 1.26.1\n\nuse ./a\n", "", "go1.26.1"},
+		{"go 1.26\n\ntoolchain go1.26.3\n\nuse ./a\n", "", "go1.26.3"},
+		{"go 1.22\n\nuse ./a\n", "", "go1.27.5"},
+		// The workspace's version is at least that of each of its modules.
+		{"go 1.26.1\n\nuse .\n", "module x\n\ngo 1.25.0\n", "go1.26.1"},
+	} {
+		repo := map[string]string{"go.work": tc.work, "a/go.mod": "module x/a\n\ngo 1.22\n"}
+		if tc.mod != "" {
+			repo["go.mod"] = tc.mod
+		}
+		home, dir, path := toolchainsEnv(t, repo, map[string]string{"curl": curl})
+		out, _ := runToolchains(t, home, dir, path)
+		got, _ := os.ReadFile(filepath.Join(home, "downloads"))
+		if url := "https://dl.google.com/go/" + tc.want + ".linux-amd64.tar.gz\n"; string(got) != url {
+			t.Errorf("go.work %q, go.mod %q: fetched %q, want %s%s", tc.work, tc.mod, got, url, out)
+		}
+	}
+	// A present go warms the workspace's module cache.
+	home, dir, path := toolchainsEnv(t, map[string]string{"go.work": "go 1.26.1\n"},
+		map[string]string{"go": "#!/bin/sh\necho \"$@\" >> \"$HOME/go-calls\"\n"})
+	if out, err := runToolchains(t, home, dir, path); err != nil {
+		t.Errorf("toolchains.sh: %v\n%s", err, out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, "go-calls")); string(b) != "mod download\n" {
+		t.Errorf("go calls = %q, want one mod download", b)
+	}
+}
+
 // A fresh VM's apt has no package lists: shellcheck installs only after apt-get update. Builds
 // failed with "Unable to locate package shellcheck" before toolchains.sh refreshed them.
 func TestToolchainsUpdatesAptLists(t *testing.T) {
@@ -223,11 +266,19 @@ esac
 		{"latest", "", "latest/download"},
 		{"9", "1.4.5", "none"},
 		{"1.4.5/../x", "1.4.5", "none"},
-		{">=1.2", "1.4.5", "none"},
+		{"\ufeff1.4.5", "1.4.5", ""},
+		{">=1.2", "1.4.5", ""},
+		{"^1.2.3", "", "download/bun-v1.5.0"},
+		{"~1.2.3", "1.4.5", "download/bun-v1.2.23"},
+		{">=12", "1.4.5", "none"},
+		{"canary", "1.4.5", "download/canary"},
+		{"canary", "1.4.6-canary.1+abc123", ""},
 	} {
 		stubs := map[string]string{"curl": curl}
 		if tc.bun != "" {
-			stubs["bun"] = "#!/bin/sh\n[ \"$1\" != --version ] || echo " + tc.bun + "\n"
+			// Like bun, --version leaves out what only --revision shows.
+			version, _, _ := strings.Cut(tc.bun, "-")
+			stubs["bun"] = "#!/bin/sh\ncase $1 in --version) echo " + version + " ;; --revision) echo " + tc.bun + " ;; esac\n"
 		}
 		home, dir, path := toolchainsEnv(t, map[string]string{".bun-version": tc.pin + "\n"}, stubs)
 		out, err := runToolchains(t, home, dir, path)
@@ -291,6 +342,7 @@ esac
 		{"lts/*", "v24.12.0", ""},
 		{"node", "v26.2.0", ""},
 		{"99", "v22.11.0", "none"},
+		{"lts/nosuch", "v22.11.0", "none"},
 		{"../22", "v22.11.0", "none"},
 		// nvm skips comments, blank lines, blank space and settings.
 		{"# latest lts version\r\n\r\nlts/*\r", "v22.11.0", "v24.12.0"},
@@ -303,6 +355,15 @@ esac
 		{"latest", "v22.11.0", "v26.2.0"},
 		{"lts-latest", "v22.11.0", "v24.12.0"},
 		{"lts-jod", "", "v22.21.0"},
+		{"current", "v22.11.0", "v26.2.0"},
+		{"jod", "", "v22.21.0"},
+		{"\ufeff22", "v22.11.0", ""},
+		{">=20", "v22.11.0", ""},
+		{">=20 <23", "", "v22.21.0"},
+		{"^22.12.0", "v22.11.0", "v22.21.0"},
+		{"~22.11.0 || ^24", "", "v24.12.0"},
+		{">=27", "v22.11.0", "none"},
+		{"22.11.0-rc.1", "v22.11.0", "none"},
 	} {
 		stubs := map[string]string{"curl": curl}
 		if tc.node != "" {
@@ -435,6 +496,67 @@ func TestToolchainsRustPinWithoutManifest(t *testing.T) {
 		}
 		if _, err := os.Stat(filepath.Join(home, "pin-installed")); err != nil {
 			t.Errorf("%s: the pinned toolchain was not installed: %v", pin, err)
+		}
+	}
+}
+
+// uv refuses every command in a repository whose required-version it does not meet. The newest uv was installed
+// whatever the repository required, and a present uv kept.
+func TestToolchainsUvRequiredVersion(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("toolchains.sh runs only on Linux x86_64")
+	}
+	t.Parallel()
+	const curl = `#!/bin/bash
+for url; do :; done
+case $url in
+  */info/refs*) printf '003f%s refs/%s\n' 1 heads/0.9.99 2 tags/0.4.30 3 tags/0.8.2 4 tags/0.8.24 5 'tags/0.8.24^{}' 6 tags/0.9.5 7 tags/0.9.10 8 tags/0.14.0 9 tags/v0.0.5 ;;
+  *) echo "$url" >> "$HOME/downloads"; exit 1 ;;
+esac
+`
+	tool := func(spec string) string {
+		return "[tool.black]\nrequired-version = \"24\"\n\n[tool.uv]\npackage = false\nrequired-version = \"" + spec + "\"\n\n[tool.ruff]\nrequired-version = \"1\"\n"
+	}
+	for _, tc := range []struct{ pyproject, toml, uv, want string }{
+		{"", "", "", "latest/download"},
+		{"", "", "0.4.30", ""},
+		{"[tool.black]\nrequired-version = \"24\"\n", "", "0.4.30", ""},
+		{tool("==0.9.5"), "", "", "download/0.9.5"},
+		{tool("==0.9.5"), "", "0.14.0", "download/0.9.5"},
+		{tool("==0.9.5"), "", "0.9.5", ""},
+		{tool("0.9.5"), "", "0.14.0", "download/0.9.5"},
+		{tool(">=0.5.0"), "", "0.4.30", "download/0.14.0"},
+		{tool(">=0.5.0"), "", "0.9.5", ""},
+		{tool("~=0.8.0"), "", "0.14.0", "download/0.8.24"},
+		{tool("~=0.8"), "", "", "download/0.14.0"},
+		{tool(">= 0.5, <0.9"), "", "0.14.0", "download/0.8.24"},
+		{tool(">=0.5,!=0.14.0"), "", "0.14.0", "download/0.9.10"},
+		{tool("==0.8.*"), "", "0.14.0", "download/0.8.24"},
+		{strings.ReplaceAll(tool("==0.9.5"), "\n", "\r\n"), "", "0.14.0", "download/0.9.5"},
+		// uv.toml replaces the [tool.uv] table beside it.
+		{tool("==0.9.5"), "required-version = '==0.8.2'", "0.9.5", "download/0.8.2"},
+		{tool("==0.9.5"), "offline = false\n", "0.14.0", ""},
+		// No release meets it: the latest uv names the mismatch itself.
+		{tool("==0.99.0"), "", "", "latest/download"},
+	} {
+		repo := map[string]string{"pyproject.toml": "[project]\nname = \"x\"\n\n" + tc.pyproject}
+		if tc.toml != "" {
+			repo["uv.toml"] = tc.toml
+		}
+		stubs := map[string]string{"curl": curl}
+		if tc.uv != "" {
+			stubs["uv"] = "#!/bin/sh\necho 'uv " + tc.uv + " (x86_64-unknown-linux-gnu)'\n"
+		}
+		home, dir, path := toolchainsEnv(t, repo, stubs)
+		out, err := runToolchains(t, home, dir, path)
+		got, _ := os.ReadFile(filepath.Join(home, "downloads"))
+		first, _, _ := strings.Cut(string(got), "\n")
+		want := ""
+		if tc.want != "" {
+			want = "https://github.com/astral-sh/uv/releases/" + tc.want + "/uv-x86_64-unknown-linux-gnu.tar.gz"
+		}
+		if first != want || (err == nil) != (tc.want == "") {
+			t.Errorf("pyproject %q, uv.toml %q, uv %q: fetched %q, %v, want %q\n%s", tc.pyproject, tc.toml, tc.uv, first, err, want, out)
 		}
 	}
 }
