@@ -215,15 +215,17 @@ func resumeUpload(ctx context.Context, v *vm.VM, local, p string) error {
 	dst := remote.Path(p)
 	parent := path.Dir(p)
 	stage := remote.Path(path.Join(parent, copyCheckpoint(path.Base(p))))
-	// Lock the private directory while inspecting or appending to the partial file.
+	// Lock the private directory while inspecting or appending to the partial file. A default ACL
+	// replaces the umask, so mkdir gets the mode.
 	setup := `umask 077
 dst=` + dst + "\nstage=" + stage + `
 new() { test ! -e "$dst" && test ! -L "$dst" || { echo "the destination already exists" >&2; exit 1; }; }
 new
 mkdir -p ` + remote.Path(parent) + ` || exit
-mkdir "$stage" 2>/dev/null || test -d "$stage" || exit
+test -d "$stage" || mkdir -m 700 "$stage" || test -d "$stage" || exit
 test ! -L "$stage" || exit 1
-case $(stat -c '%u:%a' "$stage") in "$(id -u):700" | "$(id -u):2700") ;; *) exit 1 ;; esac # setgid is inherited
+case $(stat -c '%u:%a' "$stage") in "$(id -u):700" | "$(id -u):2700") ;; # setgid is inherited
+*) printf 'the checkpoint %s is not private to you (mode 700)\n' "$stage" >&2; exit 1 ;; esac
 exec 9<"$stage" || exit
 flock -n 9 || { test $? != 1 || echo "another copy is still using the checkpoint" >&2; exit 1; }
 new
@@ -270,7 +272,7 @@ digest=$(%s < "$part") || exit
 test "${digest%%%% *}" = %s || exit 1
 chmod %s "$part" && mv -nT "$part" "$dst" && test ! -e "$part" && rmdir "$stage"
 `, size-offset, size, copySHA, sum, mode)
-	if err := v.RunCtx(ctx, command(body), io.NewSectionReader(f, offset, size-offset), nil, nil); err != nil {
+	if err := runTransfer(ctx, v, command(body), io.NewSectionReader(f, offset, size-offset), nil); err != nil {
 		return fmt.Errorf("resume upload (destination must be new and checksum must match): %w", err)
 	}
 	return nil
