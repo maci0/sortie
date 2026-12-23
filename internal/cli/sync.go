@@ -184,14 +184,14 @@ func syncUploadFile(ctx context.Context, v *vm.VM, local, dst string) (bool, err
 	}
 	stage := path.Join(path.Dir(dst), ".sortie-sync-"+rand.Text())
 	staged := remote.Path(stage)
-	if err = v.UploadCtx(ctx, syncOperand(stage), mode, f); err != nil {
-		return false, err
-	}
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
 		defer cancel()
 		_ = v.CleanupCtx(cleanup, syncParents(stage)+"rm -f -- "+staged)
 	}()
+	if err = v.UploadCtx(ctx, syncOperand(stage), mode, f); err != nil {
+		return false, err
+	}
 	got, err = v.LongOutputCtx(ctx, syncDigest+staged)
 	if err != nil {
 		return false, err

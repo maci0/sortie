@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/vm"
 )
 
@@ -79,6 +82,37 @@ func TestSyncOnlyUploadsChangedFiles(t *testing.T) {
 	}
 	if _, err := syncTree(t.Context(), v, file, "~/linked/new"); err == nil {
 		t.Fatal("sync followed a remote parent symlink")
+	}
+}
+
+func TestSyncInterruptedAfterStagingLeavesNothing(t *testing.T) {
+	requireSyncTools(t)
+	_, s, _ := streamCmdFixture(t)
+	v, err := vm.Dial(t.Context(), connOf(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	dir, bin := t.TempDir(), t.TempDir()
+	local, signal := filepath.Join(t.TempDir(), "file"), filepath.Join(t.TempDir(), "staged")
+	copyTestWrite(t, local, "contents", 0600)
+	// The directory flush follows the rename that ends the upload.
+	copyTestWrite(t, filepath.Join(bin, "sync"), "#!/bin/sh\ntest -d \"$1\" || exit 0\ntouch "+remote.Quote(signal)+"\nexec sleep 60\n", 0700)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := syncTree(ctx, v, local, filepath.Join(dir, "file"))
+		done <- err
+	}()
+	waitCopySignal(t, signal, done)
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("interrupted sync: %v", err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("interrupted sync left %v, %v", entries, err)
 	}
 }
 
