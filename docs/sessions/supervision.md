@@ -38,7 +38,7 @@ The startup entry references the current executable by absolute path. Keep Sorti
 SORTIE_RESTART_RETRIES=5 sortie run -d --restart=on-failure ./job.sh
 ```
 
-A script retry reuses the existing machine (kept available for recovery), session, uploaded script and environment, and appends to its log. A zero exit status, interrupt status 130 or stop status 143 ends retries. So does a Compose replacement of the session or a removal that has begun, even one that failed. A lost SSH connection or missing exit status cannot establish workload failure. Failures during provisioning or readiness follow the launch rollback path. Use an idempotent script when it has external side effects.
+A script retry reuses the existing machine (kept available for recovery), session, uploaded script and environment, and appends to its log. A zero exit status, interrupt status 130 or stop status 143 ends retries. So does `sortie stop` during the wait for a retry, a Compose replacement of the session or a removal that has begun, even one that failed. A lost SSH connection or missing exit status cannot establish workload failure. Failures during provisioning or readiness follow the launch rollback path. Use an idempotent script when it has external side effects.
 
 The retry limit is 1–20 attempts after the initial run (default 3). The supervisor doubles the wait from 1 second up to 30 seconds. It records each attempt before requesting a restart so interruption or reboot cannot reset the limit. The original TTL and timeout still apply while waiting and across retries. Review `sortie logs ID` and `sortie history ID` after failures.
 

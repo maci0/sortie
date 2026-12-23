@@ -189,9 +189,9 @@ func TestMonitorEndsWithRemovedSession(t *testing.T) {
 }
 
 // A failed worker that reconcile replaced, or that is being removed, must not be started again: its work
-// would run twice, or run on after its session is gone.
+// would run twice, or run on after its session is gone. Nor one the user stopped: stop keeps the exit code.
 func TestMonitorLeavesSupersededWorker(t *testing.T) {
-	for _, name := range []string{"failed", "replaced", "removal during the backoff"} {
+	for _, name := range []string{"failed", "replaced", "removal during the backoff", "stop during the backoff"} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
 			f.s.Profile, f.s.Base, f.s.Workdir, f.s.Keep = "custom", "", "", true
@@ -217,6 +217,10 @@ func TestMonitorLeavesSupersededWorker(t *testing.T) {
 			f.app.Sleep = func(ctx context.Context, _ time.Duration) error {
 				sleeps++
 				switch {
+				case name == "stop during the backoff" && sleeps == 1:
+					if err := f.app.control(ctx, f.s, "stop"); err != nil {
+						t.Error(err)
+					}
 				case name != "removal during the backoff":
 				case sleeps == 1:
 					op, _, err := f.app.lockOperation(f.s.ID)
