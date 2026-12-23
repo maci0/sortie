@@ -203,8 +203,34 @@ func TestCopyResumeUpload(t *testing.T) {
 	if _, err := os.Lstat(stage); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("stage after success: %v", err)
 	}
-	if err := a.dispatch(t.Context(), args); err == nil {
-		t.Fatal("resume overwrote an existing destination")
+	if err := a.dispatch(t.Context(), args); err == nil || !strings.Contains(err.Error(), "destination already exists") {
+		t.Fatalf("resume onto an existing destination: %v", err)
+	}
+	if err := os.Remove(dst); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(stage, 0700); err != nil {
+		t.Fatal(err)
+	}
+	busy := exec.Command("flock", stage, "sh", "-c", "echo locked; read -r line")
+	in, err := busy.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready, err := busy.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := busy.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Wait()
+	defer in.Close()
+	if _, err := ready.Read(make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.dispatch(t.Context(), args); err == nil || !strings.Contains(err.Error(), "another copy") {
+		t.Fatalf("resume during another copy: %v", err)
 	}
 }
 
