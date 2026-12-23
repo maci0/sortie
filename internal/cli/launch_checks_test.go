@@ -82,6 +82,17 @@ func TestStartReturnsRedactedLaunchAndCleanupFailure(t *testing.T) {
 	}
 }
 
+// An env file also holds settings such as DEBUG=1. Taking one for a secret made addresses, IDs and exit
+// statuses in the error unreadable.
+func TestLaunchErrorKeepsTextLikeShortSettings(t *testing.T) {
+	s := &session.Session{ID: "1207-150000"}
+	l := &launch{envFile: []byte("DEBUG=1\nPREFIX= \nLANG=en\nPIN=8472\n")}
+	const msg = "session 1207-150000: dial 10.1.0.1:22: open the tunnel: exit status 1"
+	if got := launchError(errors.New(msg+" 8472"), s, l).Error(); got != msg+" [redacted]" {
+		t.Errorf("launch error = %q", got)
+	}
+}
+
 func TestNomadWorkerReadyRequiresOwnRegisteredNode(t *testing.T) {
 	const id = "1207-120000"
 	for output, want := range map[string]bool{

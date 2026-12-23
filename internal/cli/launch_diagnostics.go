@@ -50,7 +50,8 @@ func launchError(err error, s *session.Session, l *launch) error {
 		secrets = append(secrets, s.Addr)
 	}
 	for line := range strings.SplitSeq(string(l.envFile), "\n") {
-		if _, value, ok := strings.Cut(line, "="); ok && !strings.HasPrefix(line, "#") {
+		// Up to 3 bytes is a setting such as DEBUG=1, not a secret, and occurs all over the message.
+		if _, value, ok := strings.Cut(line, "="); ok && len(value) > 3 && !strings.HasPrefix(line, "#") {
 			secrets = append(secrets, value)
 		}
 	}
