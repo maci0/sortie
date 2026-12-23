@@ -10,6 +10,7 @@ import (
 
 	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 func init() {
@@ -252,11 +253,22 @@ func (a *App) note(text string) {
 	}
 }
 
+// readableSessions lists the sessions and warns about records it cannot read, as ls does. It fails when
+// it can read none.
+func (a *App) readableSessions() ([]*session.Session, error) {
+	all, err := a.Store.List()
+	if len(all) > 0 && err != nil {
+		a.writeErrLocked("warning: " + textbound.SingleLine(textbound.RedactHome(err.Error())) + "\n")
+		err = nil
+	}
+	return all, err
+}
+
 func (a *App) info(_ context.Context, args []string) error {
 	if len(args) > 0 {
 		return usageErrf("info takes no arguments")
 	}
-	all, err := a.Store.List()
+	all, err := a.readableSessions()
 	if err != nil {
 		return err
 	}
