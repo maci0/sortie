@@ -1125,13 +1125,14 @@ func uploadCmd(q, tmp string, mode os.FileMode, size int64) string {
 	// already-quoted path, never spliced.
 	//
 	// The EXIT trap removes the staged temp when a step fails and when the
-	// connection dies mid-upload: cancelling ctx closes it (RunCtx), so
-	// sshd SIGHUPs this shell before upload logic can remove the temp, and
-	// the caller's cleanup run needs that same dead connection. tmp reaches
+	// connection dies mid-upload: cancelling ctx closes it (RunCtx), and the
+	// caller's cleanup run needs that same dead connection. This shell then
+	// gets SIGPIPE from its own message, or SIGHUP. Only bash runs an EXIT
+	// trap for both, so the second trap makes them an exit. tmp reaches
 	// the trap via $SORTIE_UPLOAD_TMP, never spliced into the trap string:
 	// it is quoted remote.Path output, so nesting it breaks the quoting. On
 	// success the temp is gone and the rm is a no-op.
-	return fmt.Sprintf(`SORTIE_UPLOAD_TMP=%[2]s && trap 'rm -f "$SORTIE_UPLOAD_TMP"' EXIT && umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[2]s && %[4]schmod %[3]o %[2]s && `+
+	return fmt.Sprintf(`SORTIE_UPLOAD_TMP=%[2]s && trap 'rm -f "$SORTIE_UPLOAD_TMP"' EXIT && trap 'exit 1' HUP PIPE TERM && umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[2]s && %[4]schmod %[3]o %[2]s && `+
 		`(sync %[2]s 2>/dev/null || sync 2>/dev/null || python3 -c "import os,sys; fd=os.open(sys.argv[1],os.O_RDONLY); os.fsync(fd); os.close(fd)" %[2]s || perl -e 'open(F, $ARGV[0]) or exit 1; F->sync()' %[2]s) && `+
 		`{ mv -f %[2]s %[1]s 2>/dev/null || cp %[2]s %[1]s; } && `+
 		`(sync "$(dirname %[1]s)" 2>/dev/null || sync 2>/dev/null || python3 -c "import os,sys; fd=os.open(sys.argv[1],os.O_RDONLY); os.fsync(fd); os.close(fd)" "$(dirname %[1]s)" || perl -e 'open(F, $ARGV[0]) or exit 1; F->sync()' "$(dirname %[1]s)")`, q, tmp, mode, check)

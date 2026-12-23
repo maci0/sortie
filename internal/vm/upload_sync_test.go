@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/maci0/sortie/internal/remote"
 )
 
 // TestUploadSyncsBeforeAck pins the remote install's durability: UploadCtx
@@ -116,6 +118,41 @@ func TestShortUploadDoesNotPublish(t *testing.T) {
 	}
 	if b, err := os.ReadFile(dst); err != nil || string(b) != "payload" {
 		t.Errorf("destination = %q, %v", b, err)
+	}
+}
+
+// A lost connection closes stderr too, so the shell's own message raises SIGPIPE. Only bash runs an
+// EXIT trap for that signal.
+func TestCutUploadRemovesTemp(t *testing.T) {
+	for _, shell := range []string{"sh", "bash", "zsh", "dash"} {
+		t.Run(shell, func(t *testing.T) {
+			if _, err := exec.LookPath(shell); err != nil {
+				t.Skipf("%s not installed", shell)
+			}
+			dir := t.TempDir()
+			dst, tmp := filepath.Join(dir, "f"), filepath.Join(dir, "f.sortie-upload-x")
+			c := exec.Command(shell, "-c", uploadCmd(remote.Path(dst), remote.Path(tmp), 0o600, 7))
+			stdin, err := c.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			stderr, err := c.StderrPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := c.Start(); err != nil {
+				t.Fatal(err)
+			}
+			_, werr := stdin.Write([]byte("payl"))
+			_ = stderr.Close()
+			_ = stdin.Close()
+			if err := c.Wait(); err == nil || werr != nil {
+				t.Errorf("cut upload = %v, write %v", err, werr)
+			}
+			if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
+				t.Errorf("left behind: %v, %v", left, err)
+			}
+		})
 	}
 }
 
