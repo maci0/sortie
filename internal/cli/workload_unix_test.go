@@ -1,0 +1,114 @@
+//go:build unix
+
+package cli
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// controlFixture is keptWorkload with a tmux stub that runs hook, a shell command, on every has-session.
+func controlFixture(t *testing.T, hook string) *fixture {
+	t.Helper()
+	f := keptWorkload(t)
+	dir := t.TempDir()
+	stub := "#!/bin/sh\ncase $1 in has-session) " + hook + "; exit 1 ;; esac\n"
+	if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte(stub), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return f
+}
+
+// A reboot or SIGKILL ends an operation without its cleanup. The next one must still work.
+func TestControlAfterKilledOperation(t *testing.T) {
+	if _, err := exec.LookPath("flock"); err != nil {
+		t.Skip("needs flock")
+	}
+	f := controlFixture(t, `[ -e "$HOME/killed" ] || { touch "$HOME/killed"; kill -9 $PPID; }`)
+	if err := f.app.control(t.Context(), f.s, "stop"); err == nil {
+		t.Fatal("the killed operation succeeded")
+	}
+	if _, err := os.Stat(filepath.Join(f.srv.Home, "killed")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.app.control(t.Context(), f.s, "stop"); err != nil {
+		t.Errorf("stop after a killed one: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(f.remoteD, "exit-code")); err != nil || strings.TrimSpace(string(b)) != "143" {
+		t.Errorf("exit-code = %q, %v", b, err)
+	}
+}
+
+// Two live operations never overlap. What a restart leaves running does not keep the next one out.
+func TestControlExcludesLiveOperation(t *testing.T) {
+	f := controlFixture(t, `touch "$HOME/holding"; while [ ! -e "$HOME/go" ]; do sleep 0.01; done`)
+	launch := "#!/bin/sh\n(while [ ! -e \"$HOME/end\" ]; do sleep 0.01; done) >/dev/null 2>&1 </dev/null &\n"
+	if err := os.WriteFile(filepath.Join(f.remoteD, "launch.sh"), []byte(launch), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	touch := func(name string) {
+		if err := os.WriteFile(filepath.Join(f.srv.Home, name), nil, 0o600); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { touch("go"); touch("end") })
+	first := make(chan error, 1)
+	go func() { first <- f.app.control(t.Context(), f.s, "restart") }()
+	for {
+		if _, err := os.Stat(filepath.Join(f.srv.Home, "holding")); err == nil {
+			break
+		}
+		select {
+		case err := <-first:
+			t.Fatalf("restart ended early: %v", err)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if err := f.app.control(t.Context(), f.s, "stop"); err == nil || !strings.Contains(err.Error(), "another stop, start or restart") {
+		t.Errorf("stop during a restart: %v", err)
+	}
+	touch("go")
+	if err := <-first; err != nil {
+		t.Fatalf("restart: %v", err)
+	}
+	if err := f.app.control(t.Context(), f.s, "stop"); err != nil {
+		t.Errorf("stop after a restart: %v", err)
+	}
+}
+
+// Without flock a killed operation leaves its lock directory. The error says how to go on.
+func TestControlWithoutFlockNamesStaleLock(t *testing.T) {
+	f := controlFixture(t, ":")
+	bin := t.TempDir()
+	for _, tool := range []string{"bash", "sh", "zsh", "cat", "grep", "mkdir", "mv", "rm", "rmdir", "sleep", "tmux"} {
+		p, err := exec.LookPath(tool)
+		if err != nil {
+			continue
+		}
+		if err := os.Symlink(p, filepath.Join(bin, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	lock := filepath.Join(f.remoteD, ".control")
+	if err := os.Mkdir(lock, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.app.control(t.Context(), f.s, "stop"); err == nil || !strings.Contains(err.Error(), "remove ~/.sortie/"+f.s.ID+"/.control") {
+		t.Errorf("stop beside a stale lock: %v", err)
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.app.control(t.Context(), f.s, "stop"); err != nil {
+		t.Errorf("stop: %v", err)
+	}
+	if _, err := os.Stat(lock); !os.IsNotExist(err) {
+		t.Errorf("lock directory left: %v", err)
+	}
+}
