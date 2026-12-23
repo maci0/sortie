@@ -1,9 +1,11 @@
 package backend
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -98,6 +100,49 @@ func TestGrokFailureBeforeCreate(t *testing.T) {
 			}
 			if tc.wantCalls > 0 && !errors.Is(err, unavailable) {
 				t.Fatalf("lost login error: %v", err)
+			}
+		})
+	}
+}
+
+// Ctrl-C while the environment is prepared ends the launch before the create request. No machine
+// can exist, so the launch must not be kept as one that may have started.
+func TestGrokCancelBeforeCreate(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	calls := fakeGrokRPC(t, func(string, string) string { return `{}` })
+	ctx, cancel := context.WithCancel(t.Context())
+	s := &session.Session{Backend: "grok", Repo: "o/r", Branch: "main"}
+	err := (grok{}).Provision(ctx, s, Env{
+		PubKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		PrepareGrok: func() bool {
+			cancel()
+			return true
+		},
+		Rendezvous: NtfyRendezvous{ntfy.Default()},
+	})
+	if _, ok := errors.AsType[*ProvisionNotStarted](err); !ok || !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled before the create: %v, want a canceled launch that never started", err)
+	}
+	if s.Agent != "" || len(*calls) != 0 {
+		t.Fatalf("agent %q, calls %v", s.Agent, *calls)
+	}
+}
+
+// A create that reached no server started nothing. One whose connection broke afterwards may have.
+func TestGrokCreateWithoutConnection(t *testing.T) {
+	oldToken, oldClient, oldBase := rpcToken, rpcHTTPClient, rpcBackoffBase
+	t.Cleanup(func() { rpcToken, rpcHTTPClient, rpcBackoffBase = oldToken, oldClient, oldBase })
+	rpcToken = func() (string, error) { return "tok", nil }
+	rpcBackoffBase = 0
+	for op, notStarted := range map[string]bool{"dial": true, "proxyconnect": true, "read": false} {
+		t.Run(op, func(t *testing.T) {
+			rpcHTTPClient = &http.Client{Transport: bootTransport(func(*http.Request) (*http.Response, error) {
+				return nil, &net.OpError{Op: op, Net: "tcp", Err: errors.New("unreachable")}
+			})}
+			s := &session.Session{Repo: "o/r", Branch: "main"}
+			err := (grok{}).launch(t.Context(), s, "prompt")
+			if _, ok := errors.AsType[*ProvisionNotStarted](err); err == nil || ok != notStarted {
+				t.Fatalf("error %v, not started = %v, want %v", err, ok, notStarted)
 			}
 		})
 	}
