@@ -592,7 +592,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		defer func() {
 			if err == nil {
 				phase = "health check"
-				err = l.flags.check.wait(ctx, v, l.flags.workdir)
+				err = l.flags.check.wait(ctx, v, connOf(s), l.flags.workdir)
 			}
 		}()
 	}

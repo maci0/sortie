@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -179,7 +180,9 @@ func (a *App) setupEnvironment(ctx context.Context, v *vm.VM, f runFlags) error 
 	return nil
 }
 
-func (h *serviceCheck) wait(ctx context.Context, v *vm.VM, workdir string) error {
+// wait runs the check until it passes or its timeout ends. A lost connection says nothing about the
+// service, so wait dials conn again.
+func (h *serviceCheck) wait(ctx context.Context, v *vm.VM, conn vm.Conn, workdir string) error {
 	if h == nil {
 		return nil
 	}
@@ -197,12 +200,23 @@ func (h *serviceCheck) wait(ctx context.Context, v *vm.VM, workdir string) error
 		cmd = "cd " + remote.Path(workdir) + " && " + cmd
 	}
 	for {
-		if err := v.RunCtx(ctx, cmd, scriptInput(h.Command), nil, nil); err == nil {
+		err := v.RunCtx(ctx, cmd, scriptInput(h.Command), nil, nil)
+		if err == nil {
 			return nil
+		}
+		var unanswered error
+		if _, exited := errors.AsType[*ssh.ExitError](err); !exited && ctx.Err() == nil {
+			unanswered = fmt.Errorf("the last check returned no exit status, the connection may be lost: %w", err)
+			v.Close()
+			// Only ctx bounds the attempts. A refused login or host key still ends them at once.
+			if v, err = vm.DialAttempts(ctx, conn, math.MaxInt); err != nil {
+				return fmt.Errorf("service healthcheck failed: lost the connection to the machine: %w", err)
+			}
+			defer v.Close()
 		}
 		select {
 		case <-ctx.Done():
-			return errors.Join(errors.New("service healthcheck failed"), ctx.Err())
+			return errors.Join(errors.New("service healthcheck failed"), unanswered, ctx.Err())
 		case <-time.After(interval):
 		}
 	}
