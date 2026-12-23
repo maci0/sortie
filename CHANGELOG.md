@@ -33,8 +33,14 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - An upload cut off by cancellation or a lost connection leaves no partial file on the machine. `sync` left one until the machine closed the connection, and a machine whose login shell is zsh, dash or ash kept it.
 - Without `flock` on the machine, a connection lost during `stop` or `restart` no longer blocks later ones when the login shell is zsh or dash.
 - `top` works on macOS and BusyBox machines. BusyBox shows CPU time and memory size instead of percentages.
-- One session record that cannot be read, such as one a newer Sortie version wrote, no longer stops `info`, `stats --all`, session name completion, or `run --dry-run` and `run --replicas` without `--name`.
+- One session record that cannot be read, such as one a newer Sortie version wrote, no longer stops `info`, `stats --all`, session name completion, `run --dry-run` or `run --replicas`.
 - The `prune` preview lists eligible sessions even when another session's agent cannot be read.
+- `run --dry-run`, `run --replicas` and Compose accept an upload inside a directory that an earlier upload of the same worker creates.
+- A `--ttl` or `--timeout` that passes while the computer sleeps applies when it wakes, in detached and foreground runs, `batch wait`, `compose wait` and `wait --timeout`. Before, it ran longer by the time asleep.
+- Launches work on SSH servers that set a low `MaxSessions`. The parallel uploads were refused with "open failed" and the launch was rolled back.
+- `pull` into a partial clone of a private repository uses your own credential helper and SSH command. It failed, or waited for a user name.
+- Launches work in a repository set up with `git lfs install --local`. They failed after a checkout.
+- The check for uncommitted changes reads your own git attributes file. It refused clean trees.
 
 ## 0.33.0
 
