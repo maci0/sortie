@@ -136,7 +136,7 @@ func resumeDownload(ctx context.Context, v *vm.VM, local, p, id string) error {
 	if err := errors.Join(f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	if err := os.Link(f.Name(), local); err != nil {
+	if err := publishCopy(f.Name(), local); err != nil {
 		return err
 	}
 	if err := os.Remove(checkpoint); err != nil && !errors.Is(err, os.ErrNotExist) {

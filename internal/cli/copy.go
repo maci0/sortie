@@ -389,12 +389,32 @@ COPYFILE_DISABLE=1 tar $h -cf - -C ` + remote.Path(parent) + " -- " + remote.Quo
 	if info.IsDir() {
 		err = os.Rename(staged, local)
 	} else {
-		err = os.Link(staged, local)
+		err = publishCopy(staged, local)
 	}
 	if err != nil {
 		return err
 	}
 	return textbound.SyncDir(filepath.Dir(local))
+}
+
+// publishCopy gives the finished file its name and never replaces another file.
+func publishCopy(staged, local string) error {
+	if err := os.Link(staged, local); err == nil || errors.Is(err, os.ErrExist) {
+		return err
+	}
+	return claimCopy(staged, local)
+}
+
+// claimCopy publishes where hard links are missing, as on FAT. Killed in between, it leaves local empty.
+func claimCopy(staged, local string) error {
+	f, err := os.OpenFile(local, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(f.Close(), os.Rename(staged, local)); err != nil {
+		return errors.Join(err, os.Remove(local))
+	}
+	return nil
 }
 
 type copyDigestWriter struct {

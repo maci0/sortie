@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -128,5 +129,33 @@ func TestCollectionKeyIgnoresModTimes(t *testing.T) {
 		if key() != want {
 			t.Errorf("a new modification time of %s changed the receipt", filepath.Base(p))
 		}
+	}
+}
+
+func TestClaimCopyNeverReplacesAFile(t *testing.T) {
+	dir := t.TempDir()
+	staged, local := filepath.Join(dir, "staged"), filepath.Join(dir, "local")
+	copyTestWrite(t, staged, "copy", 0600)
+	copyTestWrite(t, local, "existing", 0600)
+	if err := claimCopy(staged, local); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("claim of an existing name: %v", err)
+	}
+	if got, err := os.ReadFile(local); err != nil || string(got) != "existing" {
+		t.Fatalf("existing file = %q, %v", got, err)
+	}
+	if err := os.Remove(local); err != nil {
+		t.Fatal(err)
+	}
+	if err := claimCopy(staged, local); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(local); err != nil || string(got) != "copy" {
+		t.Fatalf("published file = %q, %v", got, err)
+	}
+	if err := claimCopy(staged, filepath.Join(dir, "second")); err == nil {
+		t.Fatal("published a missing file")
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "second")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("placeholder after a failed claim: %v", err)
 	}
 }
