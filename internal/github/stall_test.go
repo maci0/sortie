@@ -75,11 +75,12 @@ func TestStalledAssetDownloadRetriesThenTimesOut(t *testing.T) {
 	})
 }
 
-// A network that drops packets, or a proxy that accepts and then says nothing, must not hold a call for
+// A network that drops packets, or a peer that accepts and then says nothing, must not hold a call for
 // the whole httpTimeout on each of its attempts.
 func TestSilentConnectionFailsSoon(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		tr := defaultHTTPClient.Transport.(*http.Transport).Clone()
+		tr.Proxy = nil // net/http gives a proxy's CONNECT a minute of its own
 		dials := 0
 		tr.DialContext = func(context.Context, string, string) (net.Conn, error) {
 			dials++
