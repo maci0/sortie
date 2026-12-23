@@ -51,6 +51,9 @@ const (
 	assetStall = time.Minute
 	// httpTimeout bounds one whole API call.
 	httpTimeout = 5 * time.Minute
+	// limitWait is the least GitHub's docs ask for after a secondary rate limit without Retry-After, and
+	// the most a call waits for one retry.
+	limitWait = time.Minute
 	// tokenTimeout bounds the local `gh auth token` call.
 	tokenTimeout = 30 * time.Second
 )
@@ -166,6 +169,7 @@ func (c *Client) policy() retry.Policy {
 		return p
 	}
 	p := retry.Network
+	p.Max = limitWait // the shared cap would cut short the wait GitHub asks for
 	p.Sleep = c.sleep
 	return p
 }
@@ -259,7 +263,7 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 				// Honor the server's Retry-After (429 rate limits, 503).
 				wait := retry.ParseRetryAfter(resp.Header, c.nowTime())
 				if wait == 0 && secondaryLimit(body) {
-					wait = time.Minute // the least GitHub's docs ask for without the header
+					wait = limitWait
 				}
 				return retry.After(err, wait)
 			}

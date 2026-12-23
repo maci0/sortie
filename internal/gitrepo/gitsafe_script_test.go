@@ -276,3 +276,31 @@ func TestGitSafeScriptPinsRepoCommands(t *testing.T) {
 		})
 	}
 }
+
+// TestGitSafeScriptKeepsOtherValues: two of the pinned keys name a command only in some of their values. The
+// pin replaced the others too: submodule update left the user's commits behind or checked out a submodule
+// set to none, and send-email turned from the configured server to localhost.
+func TestGitSafeScriptKeepsOtherValues(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sortie-git-safe.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not on PATH")
+	}
+	dir, _, _ := evilRepo(t)
+	for _, tc := range []struct{ key, value, want string }{
+		{"submodule.s.update", "none", "none"},
+		{"submodule.a b.update", "rebase", "rebase"},
+		{"submodule.m.update", "merge", "merge"},
+		{"submodule.c.update", "!touch x", "checkout"},
+		{"sendemail.smtpServer", "mail.example.org", "mail.example.org"},
+		{"sendemail.x.smtpServer", "/bin/evil", ""},
+	} {
+		gitIn(t, dir, "config", tc.key, tc.value)
+		out, err := exec.Command("sh", script, "-C", dir, "config", "--get", tc.key).CombinedOutput()
+		if got := strings.TrimSuffix(string(out), "\n"); err != nil || got != tc.want {
+			t.Errorf("%s = %q reads %q through sortie-git-safe (%v), want %q", tc.key, tc.value, got, err, tc.want)
+		}
+	}
+}

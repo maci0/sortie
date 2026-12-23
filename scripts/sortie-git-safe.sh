@@ -7,7 +7,7 @@
 # signature programs), plus a pin for each key the repo config sets for
 # filter/textconv/merge drivers, config hooks, aliases, proxy, askpass,
 # editors, diff and merge tools, signing keys, trailers, archive formats,
-# submodule updates, help viewers, browsers, web servers and mail commands.
+# submodule update commands, help viewers, browsers, web servers and mail commands.
 # It refuses a repo that sets remote.<name>.uploadpack or receivepack,
 # gc.recentObjectsHook or includeIf, which cannot be pinned.
 # internal/gitrepo applies the static prefix and driver pins to the tool's own
@@ -60,9 +60,11 @@ for a in "$@"; do
   n=$((n + 1))
 done
 
-# git config --list over the first n arguments; the rotation keeps "$@" quoting in array-less
-# POSIX sh. A failed listing fails the wrapper: git without the pins would run the repo's drivers.
-listing=$(
+# repo_config KEY ARGS... prints the value of KEY in the repo the first n ARGS select, or with an empty KEY
+# every key with its scope. The rotation keeps "$@" quoting in array-less POSIX sh.
+repo_config() {
+  key=$1
+  shift
   total=$#
   j=0
   while [ "$j" -lt "$total" ]; do
@@ -71,8 +73,15 @@ listing=$(
     if [ "$j" -lt "$n" ]; then set -- "$@" "$a"; fi
     j=$((j + 1))
   done
-  exec "$real_git" "$@" -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c "core.attributesFile=$devnull" config --list --show-scope --name-only
-) || { echo "sortie-git-safe: cannot list the repo's config drivers; refusing to run git unpinned" >&2; exit 1; }
+  set -- "$@" -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c "core.attributesFile=$devnull" config
+  if [ -n "$key" ]; then set -- "$@" --get "$key"; else set -- "$@" --list --show-scope --name-only; fi
+  # git without the pins would run the repo's drivers, so a failure here ends the wrapper.
+  if ! "$real_git" "$@"; then
+    echo "sortie-git-safe: cannot list the repo's config drivers; refusing to run git unpinned" >&2
+    exit 1
+  fi
+}
+listing=$(repo_config "" "$@")
 
 # Pin the repo's own keys (local and worktree scope) that name a command, whatever the name in the
 # middle: git runs filter "a;b" or hook "a b" like any other. --name-only prints one key per line
@@ -95,10 +104,19 @@ while IFS= read -r line; do
     hook.*.command | core.alternaterefscommand) v="true" ;;
     gpg.ssh.defaultkeycommand | trailer.*.cmd | trailer.*.command) v="true" ;;
     man.*.cmd | man.*.path) v="man" ;;
-    browser.*.path | sendemail.smtpserver | sendemail.*.smtpserver) v="" ;;
+    browser.*.path) v="" ;;
+    sendemail.smtpserver | sendemail.*.smtpserver)
+      # A path is a program to run, anything else a host.
+      v=$(repo_config "$k" "$@")
+      case $v in */* | *\\*) v="" ;; *) continue ;; esac
+      ;;
     browser.*.cmd | guitool.*.cmd | imap.tunnel | instaweb.httpd) v="false" ;;
     sendemail.*cmd | svn.authorsprog | tar.*.command) v="false" ;;
-    submodule.*.update) v="checkout" ;;
+    submodule.*.update)
+      # Only !command runs one. none, merge and rebase protect the submodule's commits from a checkout.
+      v=$(repo_config "$k" "$@")
+      case $v in "!"*) v="checkout" ;; *) continue ;; esac
+      ;;
     core.editor | sequence.editor) v=${VISUAL:-${EDITOR:-vi}} ;;
     core.gitproxy)
       # git uses the first value, so a later pin has no effect. An empty variable disables it.
