@@ -296,14 +296,34 @@ func downloadStatusError(resp *http.Response, url string) error {
 
 // apiClient copies c.http and confines redirects to the initial host and scheme,
 // protecting the GitHub token from off-host redirects and HTTPS downgrades.
-// A refused hop sets *blocked and ends retries.
+// A refused hop sets *blocked and ends retries. GitHub redirects a renamed
+// repo's requests and wants the same request again, but net/http turns a POST
+// or DELETE into a GET on 301 and 302, which would read as done.
 func (c *Client) apiClient(blocked *atomic.Bool) *http.Client {
 	base := c.http
 	if base == nil {
 		base = defaultHTTPClient
 	}
 	hc := *base
-	hc.CheckRedirect = httpguard.SameHost("API", blocked)
+	guard := httpguard.SameHost("API", blocked)
+	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if err := guard(req, via); err != nil {
+			return err
+		}
+		first := via[0]
+		if req.Method == first.Method || req.Response.StatusCode == http.StatusSeeOther {
+			return nil
+		}
+		body, err := first.GetBody()
+		if err != nil {
+			return err
+		}
+		req.Method, req.Body, req.GetBody, req.ContentLength = first.Method, body, first.GetBody, first.ContentLength
+		if ct := first.Header.Get("Content-Type"); ct != "" {
+			req.Header.Set("Content-Type", ct)
+		}
+		return nil
+	}
 	return &hc
 }
 
@@ -1022,8 +1042,8 @@ func (c *Client) DeleteSortieRef(ctx context.Context, repo, name string) error {
 	return err
 }
 
-// refErr maps a 404 (no ref yet) to nil and marks other non-retryable statuses permanent; api
-// already retried transient ones.
+// refErr maps a 404 (no ref yet) to nil and marks other non-retryable statuses permanent. A
+// retryable one is not: api may have run out of ctx, not attempts, and the caller polls again.
 func refErr(err error) error {
 	se, ok := errors.AsType[*statusError](err)
 	switch {
