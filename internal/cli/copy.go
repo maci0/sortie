@@ -160,8 +160,13 @@ func (a *App) cp(ctx context.Context, args []string) error {
 	return nil
 }
 
-// pack writes src to w as a tar. A nil w only checks that every file can be packed and opened.
+// pack writes src to w as a tar without modification times: collectionKey needs equal bytes for equal
+// contents. A nil w only checks that every file can be packed and opened.
 func pack(ctx context.Context, w io.Writer, src string, recursive bool) error {
+	return packTree(ctx, w, src, recursive, false)
+}
+
+func packTree(ctx context.Context, w io.Writer, src string, recursive, dated bool) error {
 	check := w == nil
 	if check {
 		w = io.Discard
@@ -199,7 +204,10 @@ func pack(ctx context.Context, w io.Writer, src string, recursive bool) error {
 			return err
 		}
 		if e.IsDir() {
-			h := &tar.Header{Name: path.Join("data", filepath.ToSlash(rel)), Mode: 0700, ModTime: info.ModTime(), Typeflag: tar.TypeDir, Size: 0}
+			h := &tar.Header{Name: path.Join("data", filepath.ToSlash(rel)), Mode: 0700, Typeflag: tar.TypeDir, Size: 0}
+			if dated {
+				h.ModTime = info.ModTime()
+			}
 			return tw.WriteHeader(h)
 		}
 		f, err := textbound.OpenNoFollowRegular(p)
@@ -210,7 +218,10 @@ func pack(ctx context.Context, w io.Writer, src string, recursive bool) error {
 		if err != nil {
 			return errors.Join(err, f.Close())
 		}
-		h := &tar.Header{Name: path.Join("data", filepath.ToSlash(rel)), Mode: 0600, ModTime: st.ModTime(), Typeflag: tar.TypeReg, Size: st.Size()}
+		h := &tar.Header{Name: path.Join("data", filepath.ToSlash(rel)), Mode: 0600, Typeflag: tar.TypeReg, Size: st.Size()}
+		if dated {
+			h.ModTime = st.ModTime()
+		}
 		if st.Mode()&0100 != 0 {
 			h.Mode = 0700
 		}
@@ -321,7 +332,7 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 		if err = runTransfer(ctx, v, "umask 077; mkdir -p "+remote.Path(parent)+" && mkdir "+q, nil); err != nil {
 			return fmt.Errorf("create transfer directory: %w", err)
 		}
-		if err = pack(ctx, w, t.local, recursive); err != nil {
+		if err = packTree(ctx, w, t.local, recursive, true); err != nil {
 			return err
 		}
 		if err = v.UploadVerifiedCtx(ctx, f.Name(), stage+"/archive", 0600, fmt.Sprintf("%x", sum.Sum(nil))); err != nil {

@@ -228,7 +228,7 @@ func (a *App) saveArchive(ctx context.Context, root *os.Root, s *session.Session
 		return archiveItem{}, err
 	}
 	defer root.Remove(temp)
-	err = pack(ctx, f, stage, true)
+	err = packTree(ctx, f, stage, true, true)
 	if err == nil {
 		err = f.Sync()
 	}

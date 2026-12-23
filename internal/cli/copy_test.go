@@ -78,3 +78,27 @@ func TestErrorHeadDropsExcess(t *testing.T) {
 		t.Fatalf("kept %d bytes", w.buf.Len())
 	}
 }
+
+// compose down compares a tree with the receipt of its download.
+func TestCollectionKeyIgnoresModTimes(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "result")
+	copyTestWrite(t, file, "contents", 0600)
+	key := func() string {
+		t.Helper()
+		sum, err := collectionKey(t.Context(), []transfer{{local: dir, remote: "~/output"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sum
+	}
+	want, touched := key(), time.Date(2020, 2, 3, 4, 5, 6, 0, time.UTC)
+	for _, p := range []string{file, dir} {
+		if err := os.Chtimes(p, touched, touched); err != nil {
+			t.Fatal(err)
+		}
+		if key() != want {
+			t.Errorf("a new modification time of %s changed the receipt", filepath.Base(p))
+		}
+	}
+}
