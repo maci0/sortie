@@ -60,13 +60,15 @@ func (a *App) preflightFleet(ctx context.Context, jobs []job, dry bool) error {
 		if f.backend == "ssh" {
 			uploads = sshUploads[b]
 		}
+		others := len(uploads)
 		for _, t := range f.uploads {
 			p, err := fleetRemotePath(t.remote)
 			if err != nil {
 				return fmt.Errorf("%supload: %w", target, err)
 			}
-			for _, prev := range uploads {
-				if p == prev || strings.HasPrefix(p, prev+"/") || strings.HasPrefix(prev, p+"/") {
+			for k, prev := range uploads {
+				// A launch uploads in order, so a later path can be inside an earlier one of its own.
+				if p == prev || strings.HasPrefix(prev, p+"/") || k < others && strings.HasPrefix(p, prev+"/") {
 					return usageErrf("%soverlapping upload destinations", target)
 				}
 			}

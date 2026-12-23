@@ -345,3 +345,34 @@ func TestRunBesideUnreadableRecord(t *testing.T) {
 		t.Errorf("preview without a usable store: %v", err)
 	}
 }
+
+// Uploads run in order, so a later one can go inside a directory an earlier one made. Replicas on one server run at
+// once and cannot share a destination.
+func TestRunNestedUploads(t *testing.T) {
+	a, s, out := streamCmdFixture(t)
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("src", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"src/main", "conf"} {
+		if err := os.WriteFile(name, []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ssh := "run -d --backend ssh --host tester@" + s.Addr + " "
+	const nested = "--upload src:~/app --upload conf:app/etc/conf shell"
+	for _, mode := range []string{"--dry-run ", ""} {
+		if err := a.dispatch(t.Context(), strings.Fields(ssh+mode+nested)); err != nil {
+			t.Errorf("%s%s: %v", mode, nested, err)
+		}
+	}
+	out.Reset()
+	if err := a.streamCmd(t.Context(), s, "cat app/main app/etc/conf"); err != nil || out.String() != "src/mainconf" {
+		t.Errorf("uploaded %q, %v", out, err)
+	}
+	for _, args := range []string{
+		"--upload src:new --upload conf:~/new shell", "--upload conf:new/conf --upload src:new shell", "--replicas 2 " + nested,
+	} {
+		wantUsage(t, a, ssh+"--dry-run "+args, "overlapping upload destinations")
+	}
+}
