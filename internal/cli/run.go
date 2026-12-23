@@ -798,9 +798,11 @@ func removeSessionCmd(s *session.Session, cloud bool) string {
 	// A container or a profile using sudo may leave directories only root can empty.
 	d := qSessionDir(s)
 	cmd := "{ rm -rf " + d + " 2>/dev/null || sudo -n rm -rf " + d + "; }"
-	if cloud {
+	if cloud || s.Backend == "provider" {
 		// The machine goes away with its files, so a failed wipe must not keep it.
 		cmd = "{ " + cmd + " || true; }"
+	}
+	if cloud {
 		// Synced: the release file is the only signal that ends the cloud
 		// agent's turn. Unsynced, it can roll back on a VM crash after rm
 		// deleted the session (and its local record), stranding the VM on a

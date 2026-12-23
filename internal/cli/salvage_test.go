@@ -160,6 +160,44 @@ func TestRemoveSessionCmdRootOwnedFiles(t *testing.T) {
 	}
 }
 
+// failingWipe makes rm -rf fail on the machine as it does on a container's root-owned directories, with a
+// sudo that asks for a password.
+func failingWipe(t *testing.T) (bin string) {
+	t.Helper()
+	bin = t.TempDir()
+	for name, body := range map[string]string{
+		"rm":   "[ \"$1\" = -rf ] || exec /bin/rm \"$@\"\nexit 1\n",
+		"sudo": "echo 'sudo: a password is required' >&2\nexit 1\n",
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return bin
+}
+
+// A provider's release deletes the machine and its files, so a failed wipe must not keep it running.
+func TestRemoveReleasesProviderMachineAfterFailedWipe(t *testing.T) {
+	f := newFixture(t)
+	bin := failingWipe(t)
+	calls := filepath.Join(bin, "calls")
+	if err := os.WriteFile(filepath.Join(bin, backend.ProviderBinary("lab")), []byte("#!/bin/sh\necho \"$*\" >> \""+calls+"\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.s.Backend, f.s.Provider, f.s.Agent = "provider", "lab", "vm-1"
+	f.s.Profile, f.s.Repo, f.s.Branch, f.s.Base, f.s.Workdir = "bench", "", "", "", ""
+	if err := f.app.Store.Save(f.s); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.run("rm", f.s.ID); err != nil || f.app.Store.Exists(f.s.ID) {
+		t.Errorf("rm = %v, session kept: %t", err, f.app.Store.Exists(f.s.ID))
+	}
+	if b, _ := os.ReadFile(calls); string(b) != "release vm-1\n" {
+		t.Errorf("provider calls = %q, want one release", b)
+	}
+}
+
 // wait rides out a short outage however fast it polls, and a run with a deadline any outage.
 func TestWaitOutage(t *testing.T) {
 	f := newFixture(t)
