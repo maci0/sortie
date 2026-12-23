@@ -21,11 +21,20 @@ import (
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
 	"github.com/maci0/sortie/internal/vm"
+	"golang.org/x/crypto/ssh"
 )
 
 // stopGrace is how long stop waits after SIGTERM: k0s drains its worker and resets first.
 // A var so tests can shrink it.
 var stopGrace = 2 * time.Minute
+
+// opRetry is the restart monitor's start. It yields to a stop with errWorkloadStopped.
+const opRetry = "retry"
+
+var errWorkloadStopped = errors.New("workload was stopped")
+
+// stoppedStatus is the exit status of a retry that found a stop.
+const stoppedStatus = 75
 
 func (a *App) control(ctx context.Context, s *session.Session, op string) error {
 	if op == "resume" {
@@ -58,6 +67,10 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 			return err
 		}
 	}
+	retry := op == opRetry
+	if retry {
+		op = "start"
+	}
 	v, err := vm.Dial(ctx, connOf(s))
 	if err != nil {
 		return err
@@ -66,29 +79,38 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 	d := qSessionDir(s)
 	// The kernel drops the flock when its holder dies. Without flock, a reboot or SIGKILL leaves the directory.
 	const busy = "another stop, start or restart of this session is running"
-	cmd := "cd " + d + " && command -v tmux >/dev/null && (if command -v flock >/dev/null; then exec 9>.control.lock || exit 1; " +
+	cmd := "cd " + d + " && command -v tmux >/dev/null && (if command -v flock >/dev/null; then exec 9>|.control.lock || exit 1; " +
 		"flock -n 9 || { echo " + remote.Quote(busy) + " >&2; exit 1; }; " +
 		"else mkdir .control || { echo " + remote.Quote(busy+"; if none is, remove "+sessionDirPath(s)+"/.control on the machine") + " >&2; exit 1; }; " +
 		"trap 'rmdir .control' EXIT; fi; "
+	if retry {
+		cmd += "[ ! -e .stopped ] || exit " + strconv.Itoa(stoppedStatus) + "; "
+	}
 	if op == "start" {
 		cmd += "if tmux has-session -t " + tmuxTarget(s) + " 2>/dev/null && [ ! -f exit-code ]; then echo 'workload still running' >&2; exit 1; fi; "
 	}
 	cmd += "{ " + stopRunCmd(s) + "; } || exit 1; "
+	// In a container whose PID 1 reaps nothing, an ended profile stays a zombie.
 	cmd += `if [ -s profile.pid ] && [ ! -e exit-code ]; then
  p=$(cat profile.pid); case "$p" in ""|*[!0-9]*) exit 1;; esac
- i=0; while kill -0 "$p" 2>/dev/null && [ "$i" -lt ` + strconv.Itoa(int(stopGrace/time.Second)) + ` ]; do sleep 1; i=$((i+1)); done
- if kill -0 "$p" 2>/dev/null; then echo "profile still running" >&2; exit 1; fi
+ alive() { kill -0 "$p" 2>/dev/null && ! ps -o stat= -p "$p" 2>/dev/null | grep -q Z; }
+ i=0; while alive && [ "$i" -lt ` + strconv.Itoa(int(stopGrace/time.Second)) + ` ]; do sleep 1; i=$((i+1)); done
+ if alive; then echo "profile still running" >&2; exit 1; fi
  fi; `
 	if op != "stop" {
 		if err := a.invalidateCollection(s); err != nil {
 			return err
 		}
-		cmd += "test -x ./launch.sh && rm -f running exit-code profile.pid && bash ./launch.sh 9>&-" // or the tmux server would keep the lock
+		cmd += "test -x ./launch.sh && rm -f running exit-code profile.pid .stopped && bash ./launch.sh 9>&-" // or the tmux server would keep the lock
 	} else {
-		cmd += "if [ ! -f exit-code ]; then echo 143 > .exit-code.stop && mv .exit-code.stop exit-code; fi"
+		// A workload that already failed keeps its exit code, so the marker tells a waiting monitor of the stop.
+		cmd += ": >| .stopped && if [ ! -f exit-code ]; then echo 143 > .exit-code.stop && mv .exit-code.stop exit-code; fi"
 	}
 	cmd += ")"
 	if _, err = v.LongOutputCtx(ctx, cmd); err != nil {
+		if exit, ok := errors.AsType[*ssh.ExitError](err); retry && ok && exit.ExitStatus() == stoppedStatus {
+			return errWorkloadStopped
+		}
 		return fmt.Errorf("%s workload: %w", op, err)
 	}
 	a.record(s, op, nil)

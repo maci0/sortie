@@ -6,7 +6,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ### Breaking
 
-- Cloud VMs report their address straight to the launcher over tailcat instead of ntfy.sh, which limits each IP address and bans busy ones. `--rendezvous=ntfy` selects the old channel. A launch that stops before the address arrives cannot be resumed: remove the session and launch again. Older Sortie versions refuse the new session records.
+- Cloud VMs report their address straight to the launcher over tailcat instead of ntfy.sh, which limits each IP address and bans busy ones. `--rendezvous=ntfy` selects the old channel. Older Sortie versions refuse the new session records.
 - `--rendezvous=ntfy` with the `ssh` or `provider` backend is a usage error, like the other channels.
 - `gauntlet` starts from the pushed commit when the VM's checkout is older. A diverged checkout, or local edits that conflict, fails the launch.
 - `logs`, `top`, `artifacts ls` and `diff` no longer read standard input.

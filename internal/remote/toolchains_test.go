@@ -184,7 +184,7 @@ func TestToolchainsKeepsPinnedNode(t *testing.T) {
 	}
 }
 
-// A Cargo.toml without a rust-toolchain file names no toolchain: rustup needs a default then, or
+// A repository whose files name no channel or path pins no toolchain: rustup needs a default then, or
 // every cargo call fails.
 func TestToolchainsRustDefault(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
@@ -195,7 +195,7 @@ func TestToolchainsRustDefault(t *testing.T) {
 	init := `#!/bin/bash
 while [ $# -gt 0 ]; do [ "$1" = --default-toolchain ] && default=$2; shift; done
 mkdir -p "$HOME/.cargo/bin"
-printf '#!/bin/bash\n[ -f rust-toolchain ] || [ -f rust-toolchain.toml ] || [ %s != none ] || { echo "no default is configured" >&2; exit 1; }\n' "$default" > "$HOME/.cargo/bin/cargo"
+printf '#!/bin/bash\ngrep -qs 1.90.0 rust-toolchain rust-toolchain.toml || [ %s != none ] || { echo "no default is configured" >&2; exit 1; }\n' "$default" > "$HOME/.cargo/bin/cargo"
 chmod +x "$HOME/.cargo/bin/cargo"
 echo "$default" > "$HOME/default"
 `
@@ -208,10 +208,16 @@ case $url in
   *) exit 1 ;;
 esac
 `
-	for pin, want := range map[string]string{"": "stable", "rust-toolchain": "none", "rust-toolchain.toml": "none"} {
+	for _, tc := range []struct{ file, body, want string }{
+		{"", "", "stable"},
+		{"rust-toolchain", "1.90.0\n", "none"},
+		{"rust-toolchain", "[toolchain]\nchannel = \"1.90.0\"\n", "none"},
+		{"rust-toolchain.toml", "[toolchain]\nchannel = \"1.90.0\"\n", "none"},
+		{"rust-toolchain.toml", "[toolchain]\ncomponents = [\n  \"clippy\",\n]\n", "stable"},
+	} {
 		repo := map[string]string{"Cargo.toml": "[package]\n"}
-		if pin != "" {
-			repo[pin] = "[toolchain]\nchannel = \"1.90.0\"\n"
+		if tc.file != "" {
+			repo[tc.file] = tc.body
 		}
 		home, dir, path := toolchainsEnv(t, repo, map[string]string{"curl": curl})
 		if err := os.WriteFile(filepath.Join(home, "rustup-init"), []byte(init), 0o755); err != nil {
@@ -219,10 +225,10 @@ esac
 		}
 		out, err := runToolchains(t, home, dir, path)
 		if err != nil {
-			t.Errorf("pin %q: %v\n%s", pin, err, out)
+			t.Errorf("%s %q: %v\n%s", tc.file, tc.body, err, out)
 		}
-		if b, _ := os.ReadFile(filepath.Join(home, "default")); string(b) != want+"\n" {
-			t.Errorf("pin %q: rustup-init got default toolchain %q, want %s", pin, b, want)
+		if b, _ := os.ReadFile(filepath.Join(home, "default")); string(b) != tc.want+"\n" {
+			t.Errorf("%s %q: rustup-init got default toolchain %q, want %s", tc.file, tc.body, b, tc.want)
 		}
 	}
 }

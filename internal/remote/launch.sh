@@ -47,7 +47,8 @@ fi
 # The env file is docker --env-file format: KEY=VALUE lines, no quoting, # comments. The launcher
 # validated every key; values are taken verbatim and never put on argv, where secrets would show.
 # Exported in the subshell only, after the command is fixed in the positional parameters (which no
-# key can name), so a key such as D or ARGS cannot change what runs.
+# key can name), so a key such as D or ARGS cannot change what runs. The loop overwrites its own variable,
+# hence a name no env file uses.
 env_args=()
 [ -r "$D/env" ] && env_args=(--env-file "$D/env")
 if [ -n "$IMAGE" ]; then
@@ -68,9 +69,9 @@ else
     set -- "$D/profile" "${ARGS[@]}"
     echo "$BASHPID" > "$D/profile.pid" # exec keeps the PID; rm signals it (see stopRunCmd)
     if [ -r "$D/env" ]; then
-      while IFS= read -r line || [ -n "$line" ]; do
-        case $line in "" | "#"*) continue ;; *) ;; esac
-        export "${line%%=*}=${line#*=}"
+      while IFS= read -r _sortie_env || [ -n "$_sortie_env" ]; do
+        case $_sortie_env in "" | "#"*) continue ;; *) ;; esac
+        export "${_sortie_env%%=*}=${_sortie_env#*=}"
       done < "$D/env"
     fi
     exec "$@"

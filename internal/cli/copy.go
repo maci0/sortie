@@ -298,9 +298,9 @@ func (w *errorHead) Write(p []byte) (int, error) {
 }
 
 // runTransfer runs cmd like RunCtx and adds its stderr to the error.
-func runTransfer(ctx context.Context, v *vm.VM, cmd string, stdout io.Writer) error {
+func runTransfer(ctx context.Context, v *vm.VM, cmd string, stdin io.Reader, stdout io.Writer) error {
 	var stderr errorHead
-	err := v.RunCtx(ctx, cmd, nil, stdout, &stderr)
+	err := v.RunCtx(ctx, cmd, stdin, stdout, &stderr)
 	if msg := textbound.SingleLine(textbound.RedactHome(stderr.buf.String())); err != nil && msg != "" {
 		return fmt.Errorf("%w: %s", err, msg)
 	}
@@ -329,7 +329,7 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 			defer cancel()
 			_ = v.CleanupCtx(cleanup, "rm -rf "+q)
 		}()
-		if err = runTransfer(ctx, v, "umask 077; mkdir -p "+remote.Path(parent)+" && mkdir "+q, nil); err != nil {
+		if err = runTransfer(ctx, v, "umask 077; mkdir -p "+remote.Path(parent)+" && mkdir "+q, nil, nil); err != nil {
 			return fmt.Errorf("create transfer directory: %w", err)
 		}
 		if err = packTree(ctx, w, t.local, recursive, true); err != nil {
@@ -340,7 +340,7 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 		}
 		dst := remote.Path(p)
 		cmd := "tar -xf " + q + "/archive -C " + q + " && test ! -e " + dst + " && test ! -L " + dst + " && mv -nT " + q + "/data " + dst + " && test ! -e " + q + "/data"
-		if err = runTransfer(ctx, v, cmd, nil); err != nil {
+		if err = runTransfer(ctx, v, cmd, nil, nil); err != nil {
 			return fmt.Errorf("publish upload (destination must be new, requires mv -nT): %w", err)
 		}
 		return nil
@@ -366,7 +366,7 @@ h=
 if tar --hard-dereference --version >/dev/null 2>&1; then h=--hard-dereference; fi
 COPYFILE_DISABLE=1 tar $h -cf - -C ` + remote.Path(parent) + " -- " + remote.Quote(path.Base(p)) + " >&3 && " + copySHA + " <&4 && cat <&5)"
 	digest := &copyDigestWriter{body: w}
-	if err = runTransfer(ctx, v, cmd, digest); err != nil {
+	if err = runTransfer(ctx, v, cmd, nil, digest); err != nil {
 		return err
 	}
 	if !digest.ready || first(strings.Fields(string(digest.header))) != fmt.Sprintf("%x", sum.Sum(nil)) {

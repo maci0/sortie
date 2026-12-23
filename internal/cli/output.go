@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -188,6 +189,25 @@ func optional(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+// templateData is the struct v for a Go template: its fields by name, with pointers followed and an absent
+// value empty. A template prints a nil pointer as <nil>, and eq refuses any pointer.
+func templateData(v reflect.Value) any {
+	if v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return ""
+		}
+		v = v.Elem()
+	}
+	if v.Kind() != reflect.Struct {
+		return v.Interface()
+	}
+	fields := map[string]any{}
+	for field, value := range v.Fields() {
+		fields[field.Name] = templateData(value)
+	}
+	return fields
 }
 
 // lsItem is one session in `ls -o json`.
