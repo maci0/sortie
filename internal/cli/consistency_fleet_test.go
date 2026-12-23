@@ -307,11 +307,10 @@ func TestFleetHelpAndSchema(t *testing.T) {
 	}
 }
 
-// SaveNew accepts a launch beside a record it cannot read, so an unnamed preview or fleet goes on, too. A wanted
-// name may be the one in that record.
+// A single launch goes on beside a record that cannot be read, also with a name, so a preview and replicas do, too.
 func TestRunBesideUnreadableRecord(t *testing.T) {
 	const newer = "1207-155554"
-	a, _, out := streamCmdFixture(t)
+	a, s, out := streamCmdFixture(t)
 	t.Chdir(t.TempDir())
 	stderr := &bytes.Buffer{}
 	a.Err = stderr
@@ -320,6 +319,8 @@ func TestRunBesideUnreadableRecord(t *testing.T) {
 	for _, tc := range []struct{ args, out string }{
 		{"--dry-run bench", "would run ssh bench\n"},
 		{"--dry-run -d --replicas 2 bench", "replica-1\twould run ssh bench\nreplica-2\twould run ssh bench\n"},
+		{"--dry-run --name worker bench", "worker\twould run ssh bench\n"},
+		{"--dry-run -d --name worker --replicas 2 bench", "worker-1\twould run ssh bench\nworker-2\twould run ssh bench\n"},
 	} {
 		out.Reset()
 		stderr.Reset()
@@ -330,14 +331,14 @@ func TestRunBesideUnreadableRecord(t *testing.T) {
 			t.Errorf("%s warned %q, want one line that names %s", tc.args, got, newer)
 		}
 	}
-	jobs := []job{{run: runFlags{backend: "ssh", host: "127.0.0.1:1", profile: "bench"}}, {run: runFlags{backend: "ssh", host: "127.0.0.1:1", profile: "bench"}}}
-	if _, err := a.prepareFleet(t.Context(), jobs, false); err != nil {
-		t.Errorf("unnamed replicas: %v", err)
-	}
-	for _, args := range []string{"--dry-run --name worker bench", "--dry-run -d --name worker --replicas 2 bench"} {
-		if err := a.dispatch(t.Context(), strings.Fields(ssh+args)); err == nil || !strings.Contains(err.Error(), newer) {
-			t.Errorf("%s: %v", args, err)
+	real := "run -d --backend ssh --host tester@" + s.Addr + " "
+	for _, args := range []string{"--name worker shell", "--name fleet --replicas 2 shell", "--replicas 2 shell"} {
+		if err := a.dispatch(t.Context(), strings.Fields(real+args)); err != nil {
+			t.Errorf("%s: %v\n%s", args, err, stderr)
 		}
+	}
+	for _, args := range []string{"--dry-run --name worker shell", "--dry-run --name fleet --replicas 2 shell"} {
+		wantUsage(t, a, real+args, "occupied session name")
 	}
 	a.Store.Dir = filepath.Join(a.Store.Dir, newer+".json") // no directory
 	if err := a.dispatch(t.Context(), strings.Fields(ssh+"--dry-run bench")); err == nil || !strings.Contains(err.Error(), "session store") {
