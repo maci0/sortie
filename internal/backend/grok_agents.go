@@ -32,8 +32,8 @@ var (
 // ValidGrokAgentID reports whether id has the shape of a Grok agent ID (bc-UUID).
 func ValidGrokAgentID(id string) bool { return grokAgentID.MatchString(id) }
 
-// GrokAgent is an unarchived Grok agent Release would archive: running, finished, failed, paused,
-// or in a state sortie does not recognize (Unknown). Each can hold a VM until archived.
+// GrokAgent is an unarchived Grok agent that can hold a VM until archived: running, finished, failed,
+// paused, or in a state sortie does not recognize (Unknown), which Release refuses to archive.
 type GrokAgent struct {
 	ID, Name string
 	Status   Status
