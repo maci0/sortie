@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -113,6 +114,46 @@ func TestArchiveSaveListPrune(t *testing.T) {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("prune touched %s: %v", path, err)
 		}
+	}
+}
+
+func TestArchivePruneReportsRemovalsBeforeFailure(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("requires enforced file permissions")
+	}
+	a, s, out := streamCmdFixture(t)
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.streamCmd(t.Context(), s, "mkdir -p "+qSessionDir(s)+"/artifacts"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := a.dispatch(t.Context(), []string{"archive", "save", s.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	paths, err := filepath.Glob(filepath.Join(a.Store.Dir, "archive", "*.tar"))
+	if err != nil || len(paths) != 2 {
+		t.Fatalf("snapshots = %v, %v", paths, err)
+	}
+	if err := os.Chmod(paths[1], 0); err != nil {
+		t.Fatal(err)
+	}
+	a.Now = func() time.Time { return time.Now().Add(48 * time.Hour) }
+	prune := []string{"archive", "prune", "--older-than", "1h"}
+	out.Reset()
+	if err := a.dispatch(t.Context(), prune); err == nil || out.Len() != 0 {
+		t.Fatalf("preview = %q, %v", out, err)
+	}
+	if err := a.dispatch(t.Context(), append(prune, "--yes")); err == nil {
+		t.Fatal("prune ignored an unreadable snapshot")
+	}
+	if _, err := os.Lstat(paths[0]); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("readable snapshot after prune: %v", err)
+	}
+	if !strings.HasPrefix(out.String(), "removed ") || !strings.Contains(out.String(), filepath.Base(paths[0])) || strings.Contains(out.String(), filepath.Base(paths[1])) {
+		t.Fatalf("prune removed %s and printed %q", filepath.Base(paths[0]), out)
 	}
 }
 
