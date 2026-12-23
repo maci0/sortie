@@ -1373,6 +1373,7 @@ func (g *ghLazy) forSession(ctx context.Context, s *session.Session) *github.Cli
 }
 
 func (a *App) remove(ctx context.Context, args []string) error {
+	defer outliveReader()()
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
 	a.setUsage(fs, "sortie rm [-f] [--dry-run] [ID... | AGENT... | --all]", "Remove sessions and permanently delete their Grok conversations. Print each removed ID.\nWithout an ID, remove the newest session for this repo, or the only session.\nOne that fails or does not exist does not stop the rest.\nAGENT is an untracked Grok agent ID (bc-...) listed by doctor --backend=grok. Use rm --force AGENT.\n\nExample: sortie rm 1207-150000 worker")
 	dry := fs.Bool("dry-run", false, previewHelp)

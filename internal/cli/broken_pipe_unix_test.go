@@ -12,7 +12,9 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
+	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/session"
 )
 
@@ -142,5 +144,23 @@ func TestRunRemovesWithoutReader(t *testing.T) {
 	}
 	if left, err := filepath.Glob(filepath.Join(filepath.Dir(f.remoteD), "*")); err != nil || len(left) != 1 || left[0] != f.remoteD {
 		t.Errorf("sessions on the machine: %v, %v, want only the fixture's", left, err)
+	}
+}
+
+// "rm a b | head -1" printed one ID and left the other machine running.
+func TestRemoveAllWithoutReader(t *testing.T) {
+	_, calls := fakeProvider(t, "")
+	for i, handle := range []string{"box-1", "box-2"} {
+		if err := session.DefaultStore().Save(&session.Session{
+			ID: []string{"1207-120000", "1207-120001"}[i], Backend: "provider", Provider: "fake", Agent: handle,
+			Profile: remote.ProfileShell, Created: time.Now(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := runWithoutReader(t, "rm", "1207-120000", "1207-120001")
+	wantCalls(t, calls, "release box-1\nrelease box-2\n")
+	if left, err := session.DefaultStore().List(); err != nil || len(left) != 0 {
+		t.Errorf("%v, sessions left: %v, %v", got, left, err)
 	}
 }
