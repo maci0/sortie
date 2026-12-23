@@ -244,9 +244,11 @@ func (cfg composeSpec) jobs(state fleetState) ([]job, error) { return cfg.plan(s
 // running services can still be read, collected and removed after those change.
 func (cfg composeSpec) plan(state fleetState, launch bool) ([]job, error) {
 	var jobs []job
+	total := 0
 	seen := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Services)) {
 		s := cfg.Services[name]
+		total += cfg.count(state, name)
 		count := max(1, cfg.count(state, name), state.High[name])
 		switch {
 		case !session.ValidName(name):
@@ -255,7 +257,7 @@ func (cfg composeSpec) plan(state fleetState, launch bool) ([]job, error) {
 			return nil, usageErrf("%s: timeout expects a nonnegative duration", name)
 		case s.replicas() < 0 || s.replicas() > 256:
 			return nil, usageErrf("%s: replicas expects 0-256", name)
-		case len(jobs)+count > 256:
+		case total > 256: // emptied slots do not count
 			return nil, usageErrf("the services have more than 256 replicas in total")
 		}
 		args := []string{"-d", "--name", name, "--label", cfg.project}

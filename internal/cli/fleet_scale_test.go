@@ -165,3 +165,31 @@ func TestScaleRemovesWorkerLaunchedAfterRetirement(t *testing.T) {
 		t.Errorf("worker-2 keeps running above the desired count:\n%s", out)
 	}
 }
+
+// Slots that a scale-down emptied do not count toward the replica limit.
+func TestReplicaLimitCountsActiveSlots(t *testing.T) {
+	a, out, file := slotFixture(t, "services:\n  a:\n    backend: ssh\n    host: localhost\n    profile: bench\n  b:\n    backend: ssh\n    host: localhost\n    profile: bench\n")
+	cfg, err := readCompose(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := newFleetState()
+	st.Desired["a"], st.High["a"] = 0, 200
+	if err := a.saveFleetState(cfg, st); err != nil {
+		t.Fatal(err)
+	}
+	scale := func(n int) error {
+		out.Reset()
+		return a.dispatch(t.Context(), []string{"compose", "--file", file, "--dry-run", "scale", fmt.Sprintf("b=%d", n)})
+	}
+	if err := scale(100); err != nil || strings.Count(out.String(), "would run") != 100 {
+		t.Errorf("100 replicas beside an emptied service: %v", err)
+	}
+	st.Desired["a"] = 200
+	if err := a.saveFleetState(cfg, st); err != nil {
+		t.Fatal(err)
+	}
+	if err := scale(100); err == nil {
+		t.Error("planned 300 replicas")
+	}
+}
