@@ -17,6 +17,7 @@ import (
 	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 func TestPrepareAgyGitRefRejectsNonGitHubOrigin(t *testing.T) {
@@ -132,6 +133,24 @@ exec "$@"
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(f.remoteD), s.ID)); !os.IsNotExist(err) {
 		t.Fatalf("rollback left the remote session: %v", err)
+	}
+}
+
+// Rollback deletes the log, so the error must hold its last line, which names the failure.
+func TestLaunchErrorKeepsEndOfProfileLog(t *testing.T) {
+	f := newFixture(t)
+	log := strings.Repeat("[INFO] client.fingerprint_mgr: detected "+strings.Repeat("x", 300)+"\n", 19) + "Error starting agent: no key\n"
+	if err := os.WriteFile(filepath.Join(f.remoteD, "run.log"), []byte(log), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	v, err := vm.Dial(t.Context(), connOf(f.s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	msg := launchError(launchLog(v, f.s, errors.New("worker exited")), f.s, &launch{}).Error()
+	if !strings.HasPrefix(msg, "worker exited (recent profile log: [INFO]") || !strings.Contains(msg, "Error starting agent: no key") {
+		t.Errorf("launch error = %q, want the end of the log", msg)
 	}
 }
 
