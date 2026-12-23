@@ -1481,29 +1481,22 @@ func (a *App) prune(ctx context.Context, dry bool) error {
 		}
 	}
 	if dry {
+		ids := []string{}
 		var errs []error
 		for i, s := range sessions {
 			if probeErrs[i] != nil {
 				errs = append(errs, fmt.Errorf("session %s: %w", s.ID, probeErrs[i]))
-			}
-		}
-		if err := errors.Join(errs...); err != nil {
-			return err
-		}
-		ids := []string{}
-		for i, s := range sessions {
-			if stopped[i] {
+			} else if stopped[i] {
 				ids = append(ids, s.ID)
 			}
 		}
-		if len(ids) == 0 {
+		switch {
+		case len(ids) == 0 && len(errs) == 0:
 			noteEmpty()
-			return a.removalPlan(ids)
-		}
-		if !a.json {
+		case len(ids) > 0 && !a.json:
 			fmt.Fprintln(a.Out, "Dry run. Use sortie prune --yes to forget these sessions.")
 		}
-		return a.removalPlan(ids)
+		return errors.Join(append(errs, a.removalPlan(ids))...)
 	}
 	removed := []string{}
 	var errs []error

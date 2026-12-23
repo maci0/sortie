@@ -124,3 +124,33 @@ func TestPruneProbesEverySessionAndOrdersErrors(t *testing.T) {
 		t.Errorf("stderr = %q, want the newest failure first", errOut)
 	}
 }
+
+// One agent the provider cannot report on must not hide what --yes would forget.
+func TestPrunePreviewListsSessionsBesideUnreadableOne(t *testing.T) {
+	st := session.Store{Dir: t.TempDir()}
+	for _, s := range []*session.Session{
+		{ID: "20261209-100000", Backend: "grok", Agent: "bc-archived", Dir: "/tmp", Repo: "o/r", Profile: "k0s"},
+		{ID: "20261209-110000", Backend: "grok", Agent: "bc-expired", Dir: "/tmp", Repo: "o/r", Profile: "k0s"},
+	} {
+		if err := st.Save(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := prunable
+	t.Cleanup(func() { prunable = old })
+	prunable = func(_ context.Context, _ backend.Backend, s *session.Session) (bool, error) {
+		if s.Agent == "bc-expired" {
+			return false, errors.New("Cloud Agent has expired")
+		}
+		return true, nil
+	}
+	for _, format := range []string{"text", "json"} {
+		out, errOut, code := runJSON(t, st, "-o", format, "prune")
+		if code != 1 || !strings.Contains(errOut, "20261209-110000") || !strings.Contains(errOut, "expired") {
+			t.Errorf("%s preview: code %d, stderr %q, want exit 1 and the unreadable session", format, code, errOut)
+		}
+		if !strings.Contains(out, "20261209-100000") || strings.Contains(out, "20261209-110000") {
+			t.Errorf("%s preview = %q, want only the archived session", format, out)
+		}
+	}
+}
