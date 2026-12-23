@@ -13,11 +13,11 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - `replicas: 0` in a Compose service starts no machine; it started one. It is refused with a pool `min` above 0.
 - An empty command name, as in `sortie "$UNSET"`, is a usage error (exit 2). It printed help and exited 0.
 - Setup scripts and healthchecks run with an empty standard input.
-- Antigravity launches always use the default tmux server. After the update, a session started on another tmux server reads as stopped. A settings link to a read-only file fails the launch.
+- Antigravity launches always use the default tmux server and record its directory, so `ls`, `rm` and `prune` find it from a cron job with another `TMUX_TMPDIR`. After the update, a session started on another tmux server reads as stopped. A settings link to a read-only file fails the launch.
 
 ### Added
 
-- `--rendezvous=tailcat`, the new default for Grok and Antigravity. It needs no account or setup, and parallel launches share no request allowance.
+- `--rendezvous=tailcat`, the new default for Grok and Antigravity. It needs no account or setup, and parallel launches share no request allowance. A launch stops before it starts a VM when no Tailscale relay answers.
 - `profile_name` in a Compose service names a script profile. `ls`, `inspect`, `history` and other output show it instead of `custom`, and `ls -f profile=NAME` selects by it. Older Sortie versions refuse the record of a session that has one.
 - `sortie journal --no-resource ID` records that you checked the backend and an interrupted launch left no machine there, so `rm` can remove the session. Nothing could remove it before.
 
@@ -63,7 +63,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - GitHub origins with user info, a port or another host case are recognized. Branch names that git refuses, blank filler characters in names, hosts and users, and cache paths that are not UTF-8 are refused before launch.
 - Errors redact a quoted home path and stay readable with `HOME=/`. A FIFO given as a key, script or import file is refused instead of hanging.
 - `scripts/grok-headscale-forward.sh` accepts an address file without a final newline.
-- `exec`, `ssh COMMAND`, `logs` and `diff` fail when the connection is lost before the end of the output. They could return 0 with the output cut off.
+- `exec`, `ssh COMMAND`, `logs` and `diff` fail when the connection is lost before the end of the output. They could return the command's status with the output cut off.
 - Ctrl-C during `rm` no longer forgets sessions whose machine was not checked. `rm` and `stop` end a script that replaced itself with `exec`, and `rm` finishes after a failed provider launch whose machine is already gone.
 - `rm` of a `k0s` session runs `k0s reset` even when the worker is still stopping. `k0s` and `ghrunner` with `--workdir` keep the join token, log and runner name in the session.
 - `exec` tasks run on workers of the `nomad` profile, which installs `unzip` without waiting for an answer.
@@ -79,11 +79,22 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - `nomad stop` ends a server whose supervisor was killed, and `nomad start` refuses new TLS or ACL settings while the server runs.
 - `cp` and `sync` remove their staged files after a dropped connection if the machine can be reached again. Downloads from macOS hosts leave out extended attributes, which made them fail. `cp` downloads single files to drives without hard links.
 - `cp --resume` uploads into setgid directories and says when its destination exists or another copy is running.
-- `--rendezvous=gitref` works with a repository nothing was pushed to yet, and `rm` no longer fails on it. GitHub calls wait and retry on a secondary rate limit that arrives without a `Retry-After` header.
+- `--rendezvous=gitref` works with a repository nothing was pushed to yet, and `rm` no longer fails on it. GitHub calls retry on a secondary rate limit that arrives without a `Retry-After` header, and wait up to a minute after any rate limit, as GitHub asks. They retried after 30 seconds.
 - `--host` and provider addresses accept a bracketed IPv6 address without a port. `provider` launches use the first plain ssh-agent key and skip certificates.
 - Under `-o json`, every command reports a failed write to stdout as kind `io`. Most reported `internal`.
 - `doctor` fails for a repository whose name a Gauntlet launch refuses, and names the missing git `user.name` and `user.email` when neither is set.
 - An Antigravity shell launch that runs out of time says where to read the agent's reply. `scripts/grok-keepalive.sh` stops on Ctrl-C during a poll.
+- `wait` no longer fails with "no run on the machine" while `stop` or `restart` works on the session, and reads the recorded exit status when a `--ttl` monitor removes the session between two polls. `ls` and `status` report such a run as running.
+- `sortie stop` during the wait before a restart ends the retries of `--restart=on-failure`. The monitor started the workload again.
+- `stop` and `restart` no longer fail with "profile still running" in containers whose first process does not reap ended processes, or when another process has the old PID after a reboot.
+- `rm --force` stops at an interrupt before the wipe. It recorded work as unchecked or dropped that was still on the machine.
+- Ctrl-C ends `run` and `doctor` at once while an ssh-agent does not answer. `doctor --backend=provider` refuses an agent that holds only certificates, as the launch does.
+- `inspect --format` and `ls --format` treat an absent field as empty, so `{{if .Name}}` and `eq` work on optional fields. They printed `<nil>`, were always true or failed.
+- `doctor --all` lists the default rendezvous, and `diagnose` bundles name the `ntfy` one instead of leaving it empty.
+- Pressing Ctrl-C again while an interrupted `gauntlet` run ends no longer loses its exit status. An env file key named `line` reaches the workload. It arrived empty.
+- Cloud VMs install a default Rust toolchain when `rust-toolchain.toml` names no channel. Cargo and the Grok Build failed.
+- `cp --resume` uploads into directories with a default ACL, and shows the machine's own error, such as a full disk.
+- A failed launch no longer redacts env values of up to 3 bytes. `DEBUG=1` made every address and ID in the message unreadable.
 
 ## 0.32.0
 
