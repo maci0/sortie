@@ -30,7 +30,7 @@ The VM downloads the pinned Tailscale release (`tailscaleVersion`, checksum from
 
 ## Pros
 
-- No third-party relay: the address crosses only your tailnet.
+- No notification service or public relay reads the address: it crosses only your tailnet, encrypted where Tailscale relays the traffic.
 - Only nodes your tailnet admitted can claim the name `<topic>`: a forged report needs a key for your tailnet, not just the topic.
 - No GitHub API use and no repo visibility requirement.
 
