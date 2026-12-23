@@ -63,6 +63,8 @@ func parseHost(spec string) (user, addr string, err error) {
 	hadPort := false
 	if h, p, err := net.SplitHostPort(host); err == nil {
 		host, port, hadPort = h, p, true
+	} else if bracketed && strings.HasSuffix(host, "]") {
+		host = host[1 : len(host)-1] // an IPv6 address without a port
 	}
 	portNum, err := strconv.Atoi(port)
 	if err != nil || portNum < 1 || portNum > 65535 {

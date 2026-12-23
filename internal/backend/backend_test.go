@@ -20,6 +20,8 @@ func TestParseHost(t *testing.T) {
 		"Me@EXAMPLE.com:2222": "Me|example.com:2222",
 		"example.com.":        "|example.com:22",
 		"[FE80::1]:22":        "|fe80::1:22",
+		"[::1]":               "|::1:22",
+		"me@[2001:DB8::1]":    "me|2001:db8::1:22",
 		"a@b@box":             "", // '@' in user part: session.validate rejects it too, so accepting it would strand the session at Load (host_roundtrip_test.go)
 		"":                    "",
 		"@box":                "",
@@ -35,6 +37,11 @@ func TestParseHost(t *testing.T) {
 		"u s@box":             "",
 		"box\n-evil":          "",
 		"[notanip]:22":        "",
+		"[notanip]":           "",
+		"[]":                  "",
+		"[::1":                "",
+		"[::1]22":             "",
+		"[[::1]]":             "",
 	} {
 		user, addr, err := parseHost(spec)
 		got := ""
