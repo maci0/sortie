@@ -34,6 +34,9 @@ func FuzzDriverOverrides(f *testing.F) {
 		{"lfs.extension.evil.clean", "evil-cmd"},
 		{"lfs.CustomTransfer.evil.path", "evil-cmd"},
 		{"lfs.storage", "/evil"},
+		{"foo.bar", "x\nlfs.extension.evil.clean=evil-cmd\nlfs.storage=/evil"},
+		{"lfs.extension.evil.clean=evil-cmd .foo", "x"},
+		{"lfs.extension.a=b.clean", "evil-cmd"},
 		{"remote.evil.vcs", "x/evil"},
 		{"remote.evil.vcs", "hg"},
 		{"remote.evil.uploadpack", "evil-cmd"},
@@ -100,6 +103,31 @@ func FuzzDriverOverrides(f *testing.F) {
 			if !ok {
 				k = fields[i+1]
 			}
+			// Git LFS reads the key, or in an older version every line of the plain listing up to its first "=".
+			lfsKeys := []string{k}
+			for line := range strings.SplitSeq(strings.Replace(fields[i+1], "\n", "=", 1), "\n") {
+				lfsKey, _, _ := strings.Cut(line, "=")
+				lfsKeys = append(lfsKeys, lfsKey)
+			}
+			for _, lk := range lfsKeys {
+				section, rest, _ := strings.Cut(lk, ".")
+				if !asciiFoldEq(section, "LFS") {
+					continue
+				}
+				if asciiFoldEq(rest, "STORAGE") {
+					want["lfs.storage="] = ""
+				}
+				dot := strings.LastIndexByte(rest, '.')
+				if dot < 0 {
+					continue
+				}
+				switch variable := strings.ToLower(rest[dot+1:]); variable {
+				case "clean", "smudge":
+					want["lfs."+rest[:dot]+"."+variable+"=cat"] = "cat"
+				case "path":
+					want["lfs."+rest[:dot]+"."+variable+"=false"] = "false"
+				}
+			}
 			parts := strings.Split(k, ".")
 			if parts[0] == "alias" {
 				want[k+"="] = ""
@@ -107,10 +135,6 @@ func FuzzDriverOverrides(f *testing.F) {
 			}
 			if last := parts[len(parts)-1]; parts[0] == "http" && (last == "cookiefile" || last == "savecookies") {
 				want[strings.TrimSuffix(k, last)+"savecookies=false"] = "false"
-				continue
-			}
-			if k == "lfs.storage" {
-				want["lfs.storage="] = ""
 				continue
 			}
 			if len(parts) < 3 {
@@ -131,10 +155,6 @@ func FuzzDriverOverrides(f *testing.F) {
 				neutral = ""
 			case isFamily("MERGE") && suffix == "driver":
 				neutral = ""
-			case isFamily("LFS") && (suffix == "clean" || suffix == "smudge"):
-				neutral = "cat"
-			case isFamily("LFS") && suffix == "path":
-				neutral = "false"
 			case isFamily("REMOTE") && suffix == "vcs" && strings.ContainsAny(v, `/\`):
 				neutral = ""
 			case isFamily("REMOTE") && suffix == "uploadpack":

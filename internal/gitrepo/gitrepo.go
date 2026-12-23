@@ -135,6 +135,27 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		// family/suffix are lowercased only to dedup.
 		addKey(strings.ToLower(family)+"."+name+"."+suffix, val)
 	}
+	// pinLFS pins the keys that the user's own Git LFS filter acts on: it runs
+	// lfs.extension.<name>.clean and smudge and lfs.customtransfer.<name>.path
+	// (ignoring the case of "customtransfer"), and deletes the old files in
+	// the tmp of lfs.storage.
+	pinLFS := func(key string) {
+		parts := strings.Split(key, ".")
+		if len(parts) < 2 || !asciiFoldEq(parts[0], "LFS") {
+			return
+		}
+		name, suffix := strings.Join(parts[1:len(parts)-1], "."), strings.ToLower(parts[len(parts)-1])
+		switch {
+		case len(parts) == 2:
+			if suffix == "storage" {
+				addKey("lfs.storage", "")
+			}
+		case suffix == "clean", suffix == "smudge":
+			add("lfs", name, suffix, "cat")
+		case suffix == "path":
+			add("lfs", name, suffix, "false")
+		}
+	}
 	// Fields alternate scope, key\nvalue; a valueless key has no "\n" (an
 	// empty value keeps it). A trailing scope with no key field ends the walk.
 	fields := strings.Split(out, "\x00")
@@ -148,6 +169,14 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		if !ok {
 			// Valueless key: still a configured driver, so neutralize it.
 			key = keyField
+		}
+		pinLFS(key)
+		// Git LFS before 3.8.1 reads the plain key=value listing by line and
+		// splits each line at its first "=", so a value or a subsection can
+		// hold a key of its own.
+		for line := range strings.SplitSeq(strings.Replace(keyField, "\n", "=", 1), "\n") {
+			k, _, _ := strings.Cut(line, "=")
+			pinLFS(k)
 		}
 		// Git lowercases section and variable but not the subsection
 		// (driver name): -c filter.evildrv.clean does not neutralize
@@ -168,11 +197,6 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 			case "proxy", "curloptresolve":
 				rerouted = rerouted || value != ""
 			}
-			continue
-		}
-		if asciiFoldEq(key, "LFS.STORAGE") {
-			// The user's own Git LFS filter deletes the old files in this directory's tmp.
-			addKey(key, "")
 			continue
 		}
 		if len(parts) < 3 {
@@ -200,15 +224,6 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		case isFamily("MERGE"):
 			if suffix == "driver" {
 				add(family, name, suffix, "")
-			}
-		case isFamily("LFS"):
-			// The user's own Git LFS filter runs lfs.extension.<name>.clean and smudge and
-			// lfs.customtransfer.<name>.path. It ignores the case of "customtransfer".
-			switch suffix {
-			case "clean", "smudge":
-				add(family, name, suffix, "cat")
-			case "path":
-				add(family, name, suffix, "false")
 			}
 		case isFamily("HOOK"):
 			if suffix == "command" {

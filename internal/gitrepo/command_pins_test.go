@@ -159,6 +159,12 @@ func TestGitCtxRunsNoRepoConfiguredCommand(t *testing.T) {
 		{"lfs extension on status", plantLFS("clean", "extension.evil.clean"), status, false},
 		// Git LFS deletes old files in the storage directory's tmp when the filter ends.
 		{"lfs storage on status", plantLFS("clean", "storage"), status, false},
+		{"lfs extension in another key's value on status", plantLFSLine(func(line string) (key, value string) {
+			return "foo.bar", "x\n" + line
+		}), status, false},
+		{"lfs extension in a section name on status", plantLFSLine(func(line string) (key, value string) {
+			return "lfs." + strings.TrimPrefix(line, "lfs.") + " .foo", "x"
+		}), status, false},
 		{"lfs extension on checkout", plantLFS("smudge", "extension.evil.smudge"), checkout, false},
 		{"lfs transfer on checkout", plantLFS("smudge", "CustomTransfer.evil.path"), checkout, false},
 		{"lazy fetch on rev-list", plantLazyFetch, func(_ *testing.T, dir, _ string) error {
@@ -299,6 +305,19 @@ func plantLFS(filter, key string) func(t *testing.T, dir, bundle, script string)
 			t.Fatal(err)
 		}
 		stale(t, filepath.Join(dir, "f"))
+	}
+}
+
+// plantLFSLine hides an extension in a key that is not its own. Git LFS before 3.8.1 finds it: it reads
+// the plain config listing by line and splits each line at its first "=".
+func plantLFSLine(hide func(line string) (key, value string)) func(t *testing.T, dir, bundle, script string) {
+	return func(t *testing.T, dir, bundle, script string) {
+		const key = "lfs.extension.evil.clean="
+		plantLFS("clean", "unused")(t, dir, bundle, script)
+		gitIn(t, dir, "config", "--unset", "lfs.unused")
+		gitIn(t, dir, "config", "--global", "filter.lfs.clean", "$(git config --list | sed -n 's/^"+key+"//p' | tail -n 1)")
+		k, v := hide(key + script)
+		gitIn(t, dir, "config", k, v)
 	}
 }
 
