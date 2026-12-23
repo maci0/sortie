@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -72,27 +73,27 @@ func TestNewTopic(t *testing.T) {
 }
 
 func TestWaitAddressTimeoutNamesLastPollError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusTooManyRequests)
-	}))
-	defer srv.Close()
-	c := &Client{Base: srv.URL + "/", HTTP: srv.Client()}
-	_, err := c.WaitAddress(context.Background(), "t", 20*time.Millisecond, func() error { return nil })
-	if err == nil || !strings.Contains(err.Error(), "429") {
-		t.Errorf("timeout err = %v, want last poll error (429) named", err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		c := &Client{Base: "https://ntfy.invalid/", HTTP: &http.Client{Transport: inMemory(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusTooManyRequests)
+		})}}
+		_, err := c.WaitAddress(context.Background(), "t", 20*time.Millisecond, func() error { return nil })
+		if err == nil || !strings.Contains(err.Error(), "429") {
+			t.Errorf("timeout err = %v, want last poll error (429) named", err)
+		}
+	})
 }
 
 func TestWaitAddressTimeoutWithoutPollError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintln(w, `{"event":"open"}`)
-	}))
-	defer srv.Close()
-	c := &Client{Base: srv.URL + "/", HTTP: srv.Client()}
-	_, err := c.WaitAddress(context.Background(), "t", 20*time.Millisecond, func() error { return nil })
-	if err == nil || strings.Contains(err.Error(), "last poll error") {
-		t.Errorf("timeout err = %v, want plain timeout with no poll error", err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		c := &Client{Base: "https://ntfy.invalid/", HTTP: &http.Client{Transport: inMemory(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprintln(w, `{"event":"open"}`)
+		})}}
+		_, err := c.WaitAddress(context.Background(), "t", 20*time.Millisecond, func() error { return nil })
+		if err == nil || strings.Contains(err.Error(), "last poll error") {
+			t.Errorf("timeout err = %v, want plain timeout with no poll error", err)
+		}
+	})
 }
 
 func TestPollIgnoresNonMessageAndShortAddrs(t *testing.T) {
