@@ -509,6 +509,8 @@ func (a *App) exit(ctx context.Context, err, werr error) int {
 	switch {
 	case kind == kindInterrupted && !errors.As(err, &warning):
 		msg = "interrupted"
+	case kind == kindInternal && werr != nil && errors.Is(err, werr):
+		kind = kindIO
 	case kind == kindInternal && errors.Is(ctx.Err(), context.Canceled):
 		// A child process killed by Ctrl-C returns its exit state, not ctx's error. Keep the
 		// message: it may name a failure the interrupt did not cause.
@@ -1075,8 +1077,32 @@ func (a *App) resolve(ctx context.Context, id string) (*session.Session, error) 
 		}
 		return a.Store.Resolve(id, "")
 	}
-	top, _ := resolveCtxTop(ctx) // outside a repo (or ctx done), fall back to the newest session
+	top, err := resolveCtxTop(ctx)
+	if err != nil {
+		top = enclosingRepo()
+	}
 	return a.Store.Resolve(id, top)
+}
+
+// enclosingRepo returns the nearest directory around the working directory that holds .git, or "". It
+// stands in for a git that is missing, was interrupted or refuses the repo: outside a repo Resolve takes
+// the only session, which in a repo may be another repo's.
+func enclosingRepo() string {
+	dir, err := os.Getwd()
+	if err == nil {
+		dir, err = filepath.EvalSymlinks(dir)
+	}
+	for err == nil {
+		if _, lerr := os.Lstat(filepath.Join(dir, ".git")); lerr == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return ""
 }
 
 func first(args []string) string {
