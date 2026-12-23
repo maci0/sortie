@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,5 +73,33 @@ func TestAgyStartsInTheSessionDir(t *testing.T) {
 	}
 	if string(got) != dir {
 		t.Errorf("agy started in %q, want %q", got, dir)
+	}
+}
+
+// $TMUX names the server of the pane sortie runs in. A launch there must be visible from any other
+// terminal: status reported it stopped, and rm forgot it with the CLI still running.
+func TestAgyUsesTheDefaultTmuxServer(t *testing.T) {
+	sockets := realTmux(t, "exec sleep 30\n")
+	other := filepath.Join(sockets, "other")
+	if out, err := exec.Command("tmux", "-S", other, "new-session", "-d", "sleep 30").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("tmux", "-S", other, "kill-server").Run() })
+	s := &session.Session{ID: "1207-150000", Dir: t.TempDir()}
+	t.Setenv("TMUX", other+",1,0")
+	if err := (agy{}).launch(t.Context(), s, "prompt"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMUX", "")
+	if st, err := (agy{}).StatusErr(t.Context(), s); st == Stopped {
+		t.Errorf("status outside that pane = %s, %v", st, err)
+	}
+	t.Setenv("TMUX", other+",1,0")
+	if err := (agy{}).Release(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := exec.Command("tmux", "-S", other, "list-sessions", "-F", "#{session_name}").CombinedOutput()
+	if strings.Contains(string(out), s.ID) {
+		t.Errorf("the session is still on the pane's server: %s", out)
 	}
 }

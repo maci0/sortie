@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -158,14 +159,13 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 	// no quoting. execctx.Command: on timeout the group kill reaps the tmux
 	// client with any helper it spawned; WaitDelay (tmuxWaitDelay, which can
 	// differ from execctx's) bounds Run's pipe wait past the deadline.
-	c := execctx.Command(lctx, "tmux", "new-session", "-d", "-s", s.Agent, "--",
+	c := tmuxCmd(lctx, "new-session", "-d", "-s", s.Agent, "--",
 		"agy", "--remote-agent", "--model", agyModel, "--dangerously-skip-permissions",
 		"--log-file", logPath, "-i", prompt)
 	// The session starts in the client's directory. Not -c: tmux expands formats in it, so a "#S" in
 	// a directory name would name another directory, and tmux starts in $HOME if that is missing.
 	c.Dir = s.Dir
-	c.Env = append(os.Environ(), "PWD="+s.Dir) // tmux keeps a symlinked path only from $PWD
-	c.WaitDelay = tmuxWaitDelay
+	c.Env = append(c.Env, "PWD="+s.Dir) // tmux keeps a symlinked path only from $PWD
 	var out bytes.Buffer
 	outW := textbound.NewBoundedWriter(&out, textbound.ErrorSnippetBytes)
 	c.Stdout, c.Stderr = outW, outW
@@ -331,14 +331,22 @@ func trustAgyWorkspace(ctx context.Context, dir string) error {
 	return nil
 }
 
+// tmuxCmd is a tmux call on the user's default server. $TMUX would select the server of the pane
+// sortie runs in, which a later call from another terminal does not ask.
+func tmuxCmd(ctx context.Context, args ...string) *exec.Cmd {
+	c := execctx.Command(ctx, "tmux", args...)
+	c.WaitDelay = tmuxWaitDelay
+	c.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "TMUX=") })
+	return c
+}
+
 // tmux runs the local tmux CLI (it has no other interface), bounded by ctx
 // and tmuxTimeout so a deadline-free ctx cannot hang status or ls on a stuck
 // tmux. Output is discarded, capped at maxTmuxOutputBytes.
 func tmux(ctx context.Context, args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, tmuxTimeout)
 	defer cancel()
-	c := execctx.Command(ctx, "tmux", args...)
-	c.WaitDelay = tmuxWaitDelay
+	c := tmuxCmd(ctx, args...)
 	w := textbound.NewBoundedWriter(io.Discard, maxTmuxOutputBytes)
 	c.Stdout = w
 	if err := c.Run(); err != nil {
@@ -352,8 +360,8 @@ func tmux(ctx context.Context, args ...string) error {
 }
 
 // tmuxAbsent reports whether err is tmux's own "no such session" answer:
-// has-session exits 1 for that only. Any other failure (tmux missing,
-// server down, timeout) is not absence: treating it as Stopped (Status)
+// has-session exits 1 for that and when no server runs. Any other failure
+// (tmux missing, timeout) is not absence: treating it as Stopped (Status)
 // or released (Release) would claim a live cloud agent is gone and leak it.
 func tmuxAbsent(err error) bool {
 	var ee *exec.ExitError
