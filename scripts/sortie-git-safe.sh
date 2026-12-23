@@ -5,7 +5,7 @@
 # sshCommand batch-mode ssh, credential helper cleared, protocol.allow=user
 # without ext:: or autocorrection to it, diff.external cleared, attributes
 # file /dev/null, git's own signature programs), plus a pin for each key the repo config sets for
-# filter/textconv/merge drivers, Git LFS extensions and transfers, config hooks, aliases, proxy, askpass,
+# filter/textconv/merge drivers, Git LFS extensions, transfers and storage, config hooks, aliases, proxy, askpass,
 # saved cookies, editors, rebase instruction formats, diff and merge tools, remote helpers given as a
 # path, signing keys, trailers, archive formats, submodule update commands, help viewers, browsers,
 # web servers, git svn and mail commands.
@@ -105,6 +105,8 @@ while IFS= read -r line; do
     # arguments to a shell unquoted.
     *lfs.[Cc][Uu][Ss][Tt][Oo][Mm][Tt][Rr][Aa][Nn][Ss][Ff][Ee][Rr].*.path*) v="false" ;;
     lfs.*.args) v="" ;;
+    # Git LFS deletes the old files in the tmp of this directory, on status too.
+    lfs.storage) v="" ;;
     filter.*.process | diff.*.command | merge.*.driver) v="" ;;
     http.*cookiefile | http.*savecookies)
       # git overwrites the cookie file, which may be a shell startup file, with what the server sent.
