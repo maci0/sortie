@@ -82,11 +82,7 @@ func Do(ctx context.Context, p Policy, fn func() error) error {
 		if attemptIndex >= attempts-1 {
 			break
 		}
-		w := wait
-		var ae afterError
-		if errors.As(err, &ae) && ae.delay > w {
-			w = ae.delay
-		}
+		w := max(wait, Delay(err))
 		if p.Max > 0 && w > p.Max {
 			w = p.Max
 		}

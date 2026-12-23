@@ -194,7 +194,8 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 }
 
 // WaitWith is WaitAddress over another address source: poll returns the address, "" while none
-// has arrived, or an error. A retry.Permanent error ends the wait at once, like a 4xx poll status.
+// has arrived, or an error. A retry.Permanent error ends the wait at once, like a 4xx poll status. A
+// retry.After error delays the next poll as Retry-After does.
 func (c *Client) WaitWith(ctx context.Context, poll func(context.Context) (string, error), timeout time.Duration, alive func() error) (string, error) {
 	parent := ctx
 	// With Sleep injected, timeout is a virtual budget (sum of waits), not
@@ -264,6 +265,7 @@ func (c *Client) WaitWith(ctx context.Context, poll func(context.Context) (strin
 			// HTTP-date a year out), and sleeping it whole could hide an
 			// address that arrived meanwhile until the deadline, misreported
 			// as a timeout.
+			wait = max(wait, min(retry.Delay(err), maxRetryAfter))
 			if se, ok := errors.AsType[*pollStatusError](err); ok {
 				wait = max(wait, min(se.RetryAfter, maxRetryAfter))
 				if se.Code == http.StatusTooManyRequests {
