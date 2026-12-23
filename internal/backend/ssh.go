@@ -129,7 +129,7 @@ func parseHost(spec string) (user, addr string, err error) {
 // hasHostControl rejects C0/C1 controls, DEL and Unicode Cf in hosts and SSH
 // usernames (zero-width space/joiners, bidi marks/overrides, BOM, U+180E, U+061C).
 // Other invisibles include Mn U+034F, U+17B4/U+17B5 and variation selectors,
-// Lo fillers U+115F/U+1160, Zl/Zp U+2028/U+2029, Mongolian free variation
+// Lo fillers U+115F/U+1160, Zl/Zp U+2028/U+2029, unassigned U+2065, Mongolian free variation
 // selectors U+180B–U+180D and U+180F, and shorthand/musical format blocks.
 // IDNA silently drops invisibles: "bo<U+034F>x.example" and "bo<U+FE00>x.example"
 // both map to box.example; "bo<U+180B>cher.example" maps to bocher.example.
@@ -144,7 +144,7 @@ func hasHostControl(r rune) bool {
 		return true
 	}
 	switch r {
-	case 0x034f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x2028, 0x2029,
+	case 0x034f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x2028, 0x2029, 0x2065,
 		0x180b, 0x180c, 0x180d, 0x180f:
 		return true
 	}
