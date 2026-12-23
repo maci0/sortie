@@ -144,6 +144,10 @@ esac
 		"module x\n":                                  "go1.27.5",
 		"module x\n\ngo 1.26.1\n":                     "go1.26.1",
 		"module x\n\ngo 1.22\n\ntoolchain go1.26.3\n": "go1.26.3",
+		// Go before 1.21 reads only two-part versions, so 1.20.5 refuses "go 1.20.5" and there is no 1.20.0.
+		"module x\n\ngo 1.20.5\n": "go1.27.5",
+		"module x\n\ngo 1.9.0\n":  "go1.27.5",
+		"module x\n\ngo 1.21.0\n": "go1.21.0",
 	} {
 		home, dir, path := toolchainsEnv(t, map[string]string{"go.mod": mod}, map[string]string{"curl": curl})
 		out, _ := runToolchains(t, home, dir, path)
