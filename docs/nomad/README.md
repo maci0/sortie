@@ -2,6 +2,8 @@
 
 Start the managed server with `sortie nomad start` and launch workers with the [Nomad profile](../profiles/nomad.md). Commands target that server’s default namespace. When the managed server uses TLS, job and node commands use its saved CA and CLI certificate, including for log streams. If ACLs are enabled, Sortie reads the saved token file and sends the token over verified HTTPS.
 
+A supervisor process stops the server when it is idle or on `sortie nomad stop`. If the supervisor is killed, Linux ends the server with it. On macOS the server keeps running and no longer stops when idle. `sortie nomad stop` still ends it, under the same conditions.
+
 ```sh
 sortie job run render.nomad.hcl
 sortie job ls

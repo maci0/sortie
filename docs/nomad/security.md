@@ -14,7 +14,7 @@ Create a dedicated Nomad CA and separate certificates for the server, CLI and ea
 
 Set `SORTIE_NOMAD_TLS_DIR` to that directory before `sortie nomad start`. For ACLs, create a file with mode 0600 containing a cryptographically random lowercase UUID and set `SORTIE_NOMAD_TOKEN_FILE` to its path. On a new ACL database, Sortie bootstraps this UUID as the initial management token. On an already bootstrapped database, provide an existing management token for that cluster. Protect this file and keep a copy for recovery. Use separate policy-scoped tokens for other Nomad users and for workloads.
 
-Sortie records the configured paths under its Nomad state directory. Subsequent starts, status checks, stops and drains reuse these settings. Enable TLS or add ACLs while the managed server is stopped. To replace certificates or tokens at the saved paths, stop and restart the cluster, keeping the old credentials valid until the server has stopped.
+Sortie records the configured paths under its Nomad state directory. Subsequent starts, status checks, stops and drains reuse these settings. Enable TLS or add ACLs while the managed server is stopped. A start with new settings fails while the server runs. To replace certificates or tokens at the saved paths, stop and restart the cluster, keeping the old credentials valid until the server has stopped.
 
 When invoking HashiCorp's `nomad` CLI directly, set `NOMAD_ADDR=https://127.0.0.1:4646`, `NOMAD_CACERT` to the CA file, `NOMAD_CLIENT_CERT` and `NOMAD_CLIENT_KEY` to the CLI pair, and, for ACLs, load `NOMAD_TOKEN` from the token file into the command environment.
 

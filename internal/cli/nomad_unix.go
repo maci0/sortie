@@ -122,6 +122,11 @@ func (a *App) ensureNomad(ctx context.Context, ip string) error {
 	defer f.Close()
 	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	if errors.Is(err, syscall.EWOULDBLOCK) {
+		if running, err := readNomadSecurity(dir); err != nil {
+			return err
+		} else if running != security {
+			return errors.New("managed Nomad is running without the TLS or ACL settings in SORTIE_NOMAD_TLS_DIR and SORTIE_NOMAD_TOKEN_FILE; run sortie nomad stop, then start it again")
+		}
 		if pending, err := nomadStopPending(filepath.Join(dir, nomadStopRequest)); err != nil {
 			return err
 		} else if pending {
@@ -264,6 +269,10 @@ func nomadBusy(store session.Store, read func(string, any) bool) bool {
 	return false
 }
 
+func nomadCommand(dir, name string) *exec.Cmd {
+	return exec.Command(nomadPath(dir), "agent", "-config=server.hcl", "-data-dir="+filepath.Join(dir, "data"), "-node="+name, "-log-level=warn")
+}
+
 func superviseNomad(ctx context.Context, args []string) int {
 	if len(args) != 2 {
 		return 1
@@ -302,7 +311,7 @@ func superviseNomad(ctx context.Context, args []string) int {
 	defer client.CloseIdleConnections()
 	read := nomadReader(client)
 	store := session.Store{Dir: filepath.Dir(dir)}
-	cmd := exec.Command(nomadPath(dir), "agent", "-config=server.hcl", "-data-dir="+filepath.Join(dir, "data"), "-node="+args[0], "-log-level=warn")
+	cmd := nomadCommand(dir, args[0])
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	cmd.SysProcAttr = nomadProcAttr()
 	runtime.LockOSThread() // the kernel ties the parent-death signal to the thread that starts Nomad

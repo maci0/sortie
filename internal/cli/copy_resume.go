@@ -136,7 +136,7 @@ func resumeDownload(ctx context.Context, v *vm.VM, local, p, id string) error {
 	if err := errors.Join(f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	if err := os.Link(f.Name(), local); err != nil {
+	if err := publishCopy(f.Name(), local); err != nil {
 		return err
 	}
 	if err := os.Remove(checkpoint); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -218,13 +218,15 @@ func resumeUpload(ctx context.Context, v *vm.VM, local, p string) error {
 	// Lock the private directory while inspecting or appending to the partial file.
 	setup := `umask 077
 dst=` + dst + "\nstage=" + stage + `
-test ! -e "$dst" && test ! -L "$dst" || exit 1
+new() { test ! -e "$dst" && test ! -L "$dst" || { echo "the destination already exists" >&2; exit 1; }; }
+new
 mkdir -p ` + remote.Path(parent) + ` || exit
 mkdir "$stage" 2>/dev/null || test -d "$stage" || exit
-test ! -L "$stage" && test "$(stat -c '%u:%a' "$stage")" = "$(id -u):700" || exit 1
+test ! -L "$stage" || exit 1
+case $(stat -c '%u:%a' "$stage") in "$(id -u):700" | "$(id -u):2700") ;; *) exit 1 ;; esac # setgid is inherited
 exec 9<"$stage" || exit
-flock -n 9 || exit
-test ! -e "$dst" && test ! -L "$dst" || exit 1
+flock -n 9 || { test $? != 1 || echo "another copy is still using the checkpoint" >&2; exit 1; }
+new
 part="$stage/data"
 test ! -L "$part" || exit 1
 if test ! -e "$part"; then (set -C; : > "$part") || exit; fi

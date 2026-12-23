@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/textbound"
 )
 
@@ -66,6 +68,33 @@ func TestCopyReportsRemoteError(t *testing.T) {
 	}
 }
 
+// macOS tar puts a file's extended attributes in a "._" member before it, unless COPYFILE_DISABLE is set.
+func TestCopyDownloadFromMacOSOmitsMetadata(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX remote tools")
+	}
+	a, s, _ := streamCmdFixture(t)
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	dir, bin := t.TempDir(), t.TempDir()
+	tarTool := remote.Quote(copyTestTool(t, "tar"))
+	copyTestWrite(t, filepath.Join(bin, "tar"), `#!/bin/sh
+case $1 in --hard-dereference) exit 1 ;; esac
+test -n "$COPYFILE_DISABLE" || touch "$4/._$6"
+cd "$4" && if test -e "._$6"; then exec `+tarTool+` -cf - "._$6" "$6"; else exec `+tarTool+` -cf - "$6"; fi
+`, 0700)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	copyTestWrite(t, filepath.Join(dir, "source"), "contents", 0600)
+	dst := filepath.Join(dir, "download")
+	if err := a.dispatch(t.Context(), []string{"cp", s.ID + ":" + filepath.Join(dir, "source"), dst}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "contents" {
+		t.Fatalf("download = %q, %v", got, err)
+	}
+}
+
 func TestErrorHeadDropsExcess(t *testing.T) {
 	var w errorHead
 	chunk := bytes.Repeat([]byte("w"), textbound.ErrorSnippetBytes-1)
@@ -76,5 +105,57 @@ func TestErrorHeadDropsExcess(t *testing.T) {
 	}
 	if w.buf.Len() != textbound.ErrorSnippetBytes {
 		t.Fatalf("kept %d bytes", w.buf.Len())
+	}
+}
+
+// compose down compares a tree with the receipt of its download.
+func TestCollectionKeyIgnoresModTimes(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "result")
+	copyTestWrite(t, file, "contents", 0600)
+	key := func() string {
+		t.Helper()
+		sum, err := collectionKey(t.Context(), []transfer{{local: dir, remote: "~/output"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sum
+	}
+	want, touched := key(), time.Date(2020, 2, 3, 4, 5, 6, 0, time.UTC)
+	for _, p := range []string{file, dir} {
+		if err := os.Chtimes(p, touched, touched); err != nil {
+			t.Fatal(err)
+		}
+		if key() != want {
+			t.Errorf("a new modification time of %s changed the receipt", filepath.Base(p))
+		}
+	}
+}
+
+func TestClaimCopyNeverReplacesAFile(t *testing.T) {
+	dir := t.TempDir()
+	staged, local := filepath.Join(dir, "staged"), filepath.Join(dir, "local")
+	copyTestWrite(t, staged, "copy", 0600)
+	copyTestWrite(t, local, "existing", 0600)
+	if err := claimCopy(staged, local); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("claim of an existing name: %v", err)
+	}
+	if got, err := os.ReadFile(local); err != nil || string(got) != "existing" {
+		t.Fatalf("existing file = %q, %v", got, err)
+	}
+	if err := os.Remove(local); err != nil {
+		t.Fatal(err)
+	}
+	if err := claimCopy(staged, local); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(local); err != nil || string(got) != "copy" {
+		t.Fatalf("published file = %q, %v", got, err)
+	}
+	if err := claimCopy(staged, filepath.Join(dir, "second")); err == nil {
+		t.Fatal("published a missing file")
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "second")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("placeholder after a failed claim: %v", err)
 	}
 }

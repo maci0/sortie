@@ -160,8 +160,13 @@ func (a *App) cp(ctx context.Context, args []string) error {
 	return nil
 }
 
-// pack writes src to w as a tar. A nil w only checks that every file can be packed and opened.
+// pack writes src to w as a tar without modification times: collectionKey needs equal bytes for equal
+// contents. A nil w only checks that every file can be packed and opened.
 func pack(ctx context.Context, w io.Writer, src string, recursive bool) error {
+	return packTree(ctx, w, src, recursive, false)
+}
+
+func packTree(ctx context.Context, w io.Writer, src string, recursive, dated bool) error {
 	check := w == nil
 	if check {
 		w = io.Discard
@@ -199,7 +204,10 @@ func pack(ctx context.Context, w io.Writer, src string, recursive bool) error {
 			return err
 		}
 		if e.IsDir() {
-			h := &tar.Header{Name: path.Join("data", filepath.ToSlash(rel)), Mode: 0700, ModTime: info.ModTime(), Typeflag: tar.TypeDir, Size: 0}
+			h := &tar.Header{Name: path.Join("data", filepath.ToSlash(rel)), Mode: 0700, Typeflag: tar.TypeDir, Size: 0}
+			if dated {
+				h.ModTime = info.ModTime()
+			}
 			return tw.WriteHeader(h)
 		}
 		f, err := textbound.OpenNoFollowRegular(p)
@@ -210,7 +218,10 @@ func pack(ctx context.Context, w io.Writer, src string, recursive bool) error {
 		if err != nil {
 			return errors.Join(err, f.Close())
 		}
-		h := &tar.Header{Name: path.Join("data", filepath.ToSlash(rel)), Mode: 0600, ModTime: st.ModTime(), Typeflag: tar.TypeReg, Size: st.Size()}
+		h := &tar.Header{Name: path.Join("data", filepath.ToSlash(rel)), Mode: 0600, Typeflag: tar.TypeReg, Size: st.Size()}
+		if dated {
+			h.ModTime = st.ModTime()
+		}
 		if st.Mode()&0100 != 0 {
 			h.Mode = 0700
 		}
@@ -321,7 +332,7 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 		if err = runTransfer(ctx, v, "umask 077; mkdir -p "+remote.Path(parent)+" && mkdir "+q, nil); err != nil {
 			return fmt.Errorf("create transfer directory: %w", err)
 		}
-		if err = pack(ctx, w, t.local, recursive); err != nil {
+		if err = packTree(ctx, w, t.local, recursive, true); err != nil {
 			return err
 		}
 		if err = v.UploadVerifiedCtx(ctx, f.Name(), stage+"/archive", 0600, fmt.Sprintf("%x", sum.Sum(nil))); err != nil {
@@ -345,6 +356,7 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 	defer os.RemoveAll(tmp)
 	// Unlink the archive before tar runs so cancellation needs no follow-up SSH command.
 	// GNU tar stores a second hard link as a link member, which unpack refuses.
+	// macOS tar adds "._" members for extended attributes unless COPYFILE_DISABLE is set.
 	cmd := `(umask 077; stage=$(mktemp -d /tmp/.sortie-XXXXXXXXXX) || exit
 trap 'rm -rf "$stage"' EXIT
 exec 3>"$stage/archive" 4<"$stage/archive" 5<"$stage/archive" || exit
@@ -352,7 +364,7 @@ rm "$stage/archive" && rmdir "$stage" || exit
 trap - EXIT
 h=
 if tar --hard-dereference --version >/dev/null 2>&1; then h=--hard-dereference; fi
-tar $h -cf - -C ` + remote.Path(parent) + " -- " + remote.Quote(path.Base(p)) + " >&3 && " + copySHA + " <&4 && cat <&5)"
+COPYFILE_DISABLE=1 tar $h -cf - -C ` + remote.Path(parent) + " -- " + remote.Quote(path.Base(p)) + " >&3 && " + copySHA + " <&4 && cat <&5)"
 	digest := &copyDigestWriter{body: w}
 	if err = runTransfer(ctx, v, cmd, digest); err != nil {
 		return err
@@ -377,12 +389,32 @@ tar $h -cf - -C ` + remote.Path(parent) + " -- " + remote.Quote(path.Base(p)) + 
 	if info.IsDir() {
 		err = os.Rename(staged, local)
 	} else {
-		err = os.Link(staged, local)
+		err = publishCopy(staged, local)
 	}
 	if err != nil {
 		return err
 	}
 	return textbound.SyncDir(filepath.Dir(local))
+}
+
+// publishCopy gives the finished file its name and never replaces another file.
+func publishCopy(staged, local string) error {
+	if err := os.Link(staged, local); err == nil || errors.Is(err, os.ErrExist) {
+		return err
+	}
+	return claimCopy(staged, local)
+}
+
+// claimCopy publishes where hard links are missing, as on FAT. Killed in between, it leaves local empty.
+func claimCopy(staged, local string) error {
+	f, err := os.OpenFile(local, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(f.Close(), os.Rename(staged, local)); err != nil {
+		return errors.Join(err, os.Remove(local))
+	}
+	return nil
 }
 
 type copyDigestWriter struct {

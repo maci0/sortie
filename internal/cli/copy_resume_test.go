@@ -203,8 +203,34 @@ func TestCopyResumeUpload(t *testing.T) {
 	if _, err := os.Lstat(stage); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("stage after success: %v", err)
 	}
-	if err := a.dispatch(t.Context(), args); err == nil {
-		t.Fatal("resume overwrote an existing destination")
+	if err := a.dispatch(t.Context(), args); err == nil || !strings.Contains(err.Error(), "destination already exists") {
+		t.Fatalf("resume onto an existing destination: %v", err)
+	}
+	if err := os.Remove(dst); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(stage, 0700); err != nil {
+		t.Fatal(err)
+	}
+	busy := exec.Command("flock", stage, "sh", "-c", "echo locked; read -r line")
+	in, err := busy.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready, err := busy.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := busy.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Wait()
+	defer in.Close()
+	if _, err := ready.Read(make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.dispatch(t.Context(), args); err == nil || !strings.Contains(err.Error(), "another copy") {
+		t.Fatalf("resume during another copy: %v", err)
 	}
 }
 
@@ -247,5 +273,28 @@ func TestCopyInterruptedDownloadUnlinksArchive(t *testing.T) {
 	entries, err = os.ReadDir(dir)
 	if err != nil || len(entries) != 1 || entries[0].Name() != "tar-started" {
 		t.Fatalf("download left staging behind: %v, %v", entries, err)
+	}
+}
+
+func TestCopyResumeUploadIntoSetgidDirectory(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires Linux remote tools")
+	}
+	copyTestTool(t, "flock")
+	a, s, _ := streamCmdFixture(t)
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	src, shared := filepath.Join(t.TempDir(), "source"), t.TempDir()
+	copyTestWrite(t, src, "contents", 0600)
+	if err := os.Chmod(shared, 0770|os.ModeSetgid); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(shared, "upload")
+	if err := a.dispatch(t.Context(), []string{"cp", "--resume", src, s.ID + ":" + dst}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "contents" {
+		t.Fatalf("upload = %q, %v", got, err)
 	}
 }
