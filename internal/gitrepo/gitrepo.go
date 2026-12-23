@@ -58,9 +58,11 @@ var safeGitConfig = []string{
 }
 
 // driverOverrides returns overrides neutralizing every filter, diff
-// textconv/command and merge driver command configured in the repo args
-// touch (filters run on status/add, textconv on diff, merge drivers on
-// merge). Names come from the repo's config --list under the static prefix
+// textconv/command and merge driver command and every hook configured in the
+// repo args touch (filters run on status/add, textconv on diff, merge drivers
+// on merge). core.hooksPath covers hook files only: git also runs
+// hook.<name>.command, on status (post-index-change) and on any ref update.
+// Names come from the repo's config --list under the static prefix
 // (which executes nothing). Git takes any name without a newline or NUL, so
 // none is skipped. A name containing "=" (filter.a=b.clean,
 // attribute filter=a=b) cannot ride -c, which git splits at the first "="
@@ -146,6 +148,10 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		case isFamily("MERGE"):
 			if suffix == "driver" {
 				add(family, name, suffix, "")
+			}
+		case isFamily("HOOK"):
+			if suffix == "command" {
+				add(family, name, "enabled", "false")
 			}
 		}
 	}
@@ -299,7 +305,7 @@ func gitSubcommand(args []string) string {
 }
 
 // driverFreeSubcommand reports whether sub runs no repo-configured filter,
-// textconv or merge driver (rev-parse/rev-list resolve refs and ids, config
+// textconv, merge driver or hook (rev-parse/rev-list resolve refs and ids, config
 // reads settings, remote/for-each-ref list refs, cat-file reads objects by
 // hash), so it needs no driverOverrides. Deliberately narrow: only
 // subcommands callers run on driver-free paths. Anything else (status, diff,
