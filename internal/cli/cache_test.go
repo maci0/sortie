@@ -121,4 +121,9 @@ func TestDoctorAllReportsOptionalPrerequisitesWithoutCloud(t *testing.T) {
 			t.Errorf("missing warning for %s in:\n%s", name, &out)
 		}
 	}
+	for _, name := range topicNames("rendezvous") {
+		if !strings.Contains(strings.ToLower(out.String()), "warn  "+name+" rendezvous") {
+			t.Errorf("no row for the %s rendezvous in:\n%s", name, &out)
+		}
+	}
 }
