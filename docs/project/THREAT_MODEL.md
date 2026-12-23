@@ -272,7 +272,7 @@ timestamps (`NewID`), locators, not secrets.
 | The machine itself | ssh backend: the operator's server; cloud: a disposable VM | Root via script profiles and `--image` (T13) |
 | Remote compute and quota | Grok and agy plan limits | Exhaustion blocks launches; a held agent keeps a slot |
 | Session state | `internal/session/session.go` | Misdirected dial, wipe, and deploy-key deletion (T9) |
-| Grok per-repo boot environment | `internal/backend/grokenv.go` `prepareGrokEnv` | A legacy snapshot can start tailcat on later VMs of that repo for a stale topic. With `--rendezvous=boot` it holds the topic seed (T2) |
+| Grok per-repo boot environment | `internal/backend/grokenv.go` `prepareGrokEnv` | A legacy snapshot can start tailcat on later VMs of that repo for a stale topic. With `--rendezvous=boot` it holds a topic seed per key (T2) until `system prune-boot` or 90 days without renewal |
 | External provider executable | `internal/backend/provider.go` `lookPath`, `Provision` | Runs as the operator with the caller's environment and chooses the machine, its address, and its pinned host key (T15) |
 | Vendor credentials passed as `--provider-opt` | sortie argv, provider `provision` stdin | Provider account control under the operator's account (T15) |
 

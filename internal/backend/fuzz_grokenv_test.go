@@ -41,12 +41,12 @@ func FuzzWithBootTerminal(f *testing.F) {
 			return
 		}
 		if !utf8.Valid(envJSON) {
-			_, _ = launchEnvironment(string(envJSON), false, "", "")
+			_, _ = launchEnvironment(string(envJSON), false, "", "", dropAllBoot)
 			return
 		}
 		// Malformed envJSON must refuse with an empty result, never panic
 		// or emit a half-write.
-		out, err := launchEnvironment(string(envJSON), false, "", "")
+		out, err := launchEnvironment(string(envJSON), false, "", "", dropAllBoot)
 		// Independent classification: blank or a JSON object; terminals,
 		// when present and not null, a list of objects.
 		var obj map[string]json.RawMessage
@@ -108,7 +108,7 @@ func FuzzWithBootTerminal(f *testing.F) {
 		rawStart, hadStart := obj["start"]
 		gotStart, hasStart := got["start"]
 		var start string
-		if hadStart && json.Unmarshal(rawStart, &start) == nil && start == bootStart {
+		if hadStart && json.Unmarshal(rawStart, &start) == nil && (start == bootStart || start == legacyBootStart) {
 			if hasStart {
 				t.Fatalf("launchEnvironment(%q): boot start not removed: %s", envJSON, gotStart)
 			}
@@ -141,7 +141,7 @@ func FuzzWithBootTerminal(f *testing.F) {
 				t.Fatalf("launchEnvironment(%q): terminal %d changed: want %v got %v", envJSON, i, term, gotTerms[i])
 			}
 		}
-		again, aerr := launchEnvironment(out, false, "", "")
+		again, aerr := launchEnvironment(out, false, "", "", dropAllBoot)
 		if aerr != nil {
 			t.Fatalf("launchEnvironment rerun on own output (%q): %v", out, aerr)
 		}
@@ -151,3 +151,5 @@ func FuzzWithBootTerminal(f *testing.F) {
 		}
 	})
 }
+
+func dropAllBoot(string) bool { return true }

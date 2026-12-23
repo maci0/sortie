@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fakeGrokEnvServer is a stateful stand-in for the personal-environment
@@ -48,7 +49,7 @@ func TestConcurrentGrokPreparation(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, sole := range []bool{true, false} {
 		wg.Go(func() {
-			if _, err := prepareGrokEnv(context.Background(), repo, sole, nil); err != nil {
+			if _, err := prepareGrokEnv(context.Background(), repo, sole, time.Now(), nil); err != nil {
 				t.Error(err)
 			}
 		})

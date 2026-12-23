@@ -11,15 +11,17 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/maci0/sortie/internal/backend"
+	"github.com/maci0/sortie/internal/gitrepo"
 	"github.com/maci0/sortie/internal/session"
 )
 
 func init() {
-	addCommand((*App).system, "system df | system orphans | system prune [--dry-run | --yes]",
-		"Measure local Sortie storage, find artifacts without a session, or preview removal of cached release binaries.",
+	addCommand((*App).system, "system df | system orphans | system prune|prune-boot [--dry-run | --yes]",
+		"Measure local Sortie storage, find artifacts without a session, or preview removal of cached release binaries. prune-boot previews removal of the boot rendezvous of the current repo from its Grok environment, for all your keys and computers.",
 		"system prune", "idempotent", []schemaArg{
-			{Name: "ACTION", Type: "string", Required: true, Enum: []string{"df", "orphans", "prune"}, Description: "show disk usage, find local orphans, or prune disposable cache"},
-			pruneDryArg, {Name: "--yes", Short: "-y", Type: "boolean", Description: "confirm pruning of cached release binaries"},
+			{Name: "ACTION", Type: "string", Required: true, Enum: []string{"df", "orphans", "prune", "prune-boot"}, Description: "show disk usage, find local orphans, prune disposable cache, or remove the boot rendezvous"},
+			pruneDryArg, {Name: "--yes", Short: "-y", Type: "boolean", Description: "confirm removal"},
 		}, str("action"), boolean("dry_run"),
 		schemaField{Name: "usage", Type: "array", Items: &schemaItems{Type: "object", Fields: []schemaField{str("category"), integer("files"), integer("bytes"), integer("reclaimable_bytes")}}},
 		stringsField("orphans"), stringsField("entries"), stringsField("removed"))
@@ -45,9 +47,9 @@ func (a *App) system(ctx context.Context, args []string) error {
 	action := first(args)
 	confirmed := false
 	switch {
-	case action == "prune":
+	case action == "prune" || action == "prune-boot":
 		var err error
-		if confirmed, err = a.pruneConfirmed("system", args[1:]); err != nil {
+		if confirmed, err = a.pruneConfirmed("system "+action, args[1:]); err != nil {
 			return err
 		}
 	case action == "df" || action == "orphans":
@@ -59,16 +61,18 @@ func (a *App) system(ctx context.Context, args []string) error {
 			return usageErrf("system %s takes no arguments", action)
 		}
 	default:
-		return usageErrf("expected system df, system orphans or system prune [--dry-run | --yes] (see sortie system --help)")
+		return usageErrf("expected system df, system orphans, system prune or system prune-boot [--dry-run | --yes] (see sortie system --help)")
 	}
 	cache, err := cacheDir()
 	if err != nil {
 		return err
 	}
-	result := systemResult{action, action == "prune" && !confirmed, []systemUsage{}, []string{}, []string{}, []string{}}
+	result := systemResult{action, strings.HasPrefix(action, "prune") && !confirmed, []systemUsage{}, []string{}, []string{}, []string{}}
 	switch action {
 	case "prune":
 		err = result.pruneReleases(ctx, cache, confirmed)
+	case "prune-boot":
+		err = result.pruneBoot(ctx, confirmed)
 	case "df", "orphans":
 		err = result.inventory(ctx, a.Store.Dir, cache)
 	}
@@ -81,7 +85,30 @@ func (a *App) system(ctx context.Context, args []string) error {
 	if action == "prune" && len(result.Entries) == 0 && err == nil {
 		a.note("no cached releases")
 	}
+	if action == "prune-boot" && len(result.Entries) == 0 && err == nil {
+		a.note("no boot rendezvous in this repo's Grok environment")
+	}
 	return errors.Join(err, result.print(a.Out))
+}
+
+var pruneBootTerminals = backend.PruneBootTerminals
+
+func (r *systemResult) pruneBoot(ctx context.Context, confirmed bool) error {
+	// As run reads it, so both change the same environment.
+	origin, _ := gitrepo.GitCtx(ctx, "remote", "get-url", "origin")
+	repo, ok := gitrepo.ParseGitHubRemote(origin)
+	if !ok {
+		return errors.New("system prune-boot needs a checkout with a GitHub origin")
+	}
+	names, err := pruneBootTerminals(ctx, repo, confirmed)
+	if err != nil {
+		return err
+	}
+	r.Entries = append(r.Entries, names...)
+	if confirmed {
+		r.Removed = append(r.Removed, names...)
+	}
+	return nil
 }
 
 func (r *systemResult) pruneReleases(ctx context.Context, cache string, confirmed bool) error {
@@ -284,7 +311,11 @@ func (r *systemResult) print(out io.Writer) error {
 		return err
 	default:
 		if r.DryRun && len(r.Entries) > 0 {
-			_, err := fmt.Fprint(out, "Dry run. Use sortie system prune --yes to remove these cached releases.\n", systemListing(r.Entries))
+			what := "cached releases"
+			if r.Action == "prune-boot" {
+				what = "Grok environment terminals"
+			}
+			_, err := fmt.Fprintf(out, "Dry run. Use sortie system %s --yes to remove these %s.\n%s", r.Action, what, systemListing(r.Entries))
 			return err
 		}
 		_, err := fmt.Fprint(out, systemListing(r.Removed))

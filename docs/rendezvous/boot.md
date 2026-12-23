@@ -10,11 +10,13 @@ The first launch writes a `sortie-tailcat-HASH` terminal to your personal Grok e
 
 ## Bootstrap
 
-The terminal's command holds your SSH public key, a random seed and the ordinary bootstrap. It is the same for every launch with the same key and Sortie bootstrap. Each VM derives its topic from the seed and its own agent ID, which Sortie chooses before launch. Sortie posts `sortie-wanted` to that topic first. A VM that finds no such message exits without starting SSH, so Grok agents you start elsewhere stay closed.
+The terminal's command holds your SSH public key, a random seed, a date and the ordinary bootstrap. It is the same for every launch with the same key and Sortie bootstrap. Each VM derives its topic from the seed and its own agent ID, which Sortie chooses before launch. Sortie posts `sortie-wanted` to that topic first. A VM that finds no such message exits without starting SSH, so Grok agents you start elsewhere stay closed.
 
 The agent receives the `ntfy` prompt with one added sentence: the environment may have started this server at boot, and the command then reuses it. The bootstrap reuses the running server, and the agent still holds the VM.
 
-Each SSH key and bootstrap version has its own terminal and seed, so several computers can share the environment. A VM runs every terminal, and only the announced one starts SSH. Sortie keeps the four newest and drops the oldest. The first launch with a new key uses its agent until the next build.
+Each SSH key and bootstrap version has its own terminal and seed, so several computers can share the environment. A VM runs every terminal, and only the announced one starts SSH. Launches with another rendezvous leave them alone. The first launch with a new key uses its agent until the next build.
+
+The command also holds a date. A `boot` launch renews its own after 30 days, keeping the seed. Later Grok launches on the repository remove terminals not renewed for 90 days.
 
 ## If the agent declines
 
@@ -22,18 +24,22 @@ SSH can be in use before the agent answers. If it declines to hold the VM, Sorti
 
 ## Remove it
 
-Launch once on the repository with another Grok rendezvous. Sortie then removes every `sortie-tailcat` terminal, those of your other computers included, even with other launches pending. A Sortie version without `boot` does not remove them. They stay closed. Deleting them in the Grok dashboard also works. New VMs use the change after the next build.
+```sh
+sortie system prune-boot
+sortie system prune-boot --yes
+```
+
+Run it in a checkout of the repository. The first command lists the terminals, the second removes them, those of your other keys and computers included, and Sortie's `start` command. New VMs use the change after the next build. The next `boot` launch installs its terminal again.
 
 ## Pros
 
-- SSH does not wait for the agent. [Nine trials](../labs/grok-launch-determinism.md#boot-configuration) were ready in 19 to 25 s, against a median of 43 s.
-- No change per launch, so overlapping launches and `--replicas` share the terminal.
+- SSH does not wait for the agent. [Eleven trials](../labs/grok-launch-determinism.md#boot-configuration) were ready in 19 to 25 s, against a median of 43 s.
+- No change per launch, so overlapping launches, `--replicas` and launches with another rendezvous do not disturb each other.
 
 ## Cons
 
 - Grok only, and it relies on undocumented behavior: the agent ID file on the VM and the environment API.
-- Mixing modes costs builds: after a launch with another rendezvous, the next `boot` launch writes its terminal again and uses its agent until the build finishes.
-- With more than four keys or versions in use, launches evict each other's terminals.
+- Every VM of the repository runs each terminal, which asks ntfy once and exits unless announced.
 - SSH opens before the agent can decline.
 - Your public key and the seed are stored with Grok. Someone with the seed and an agent ID can compute that agent's topic and post a false address, as with a leaked `ntfy` topic.
 - `ntfy` trust and limits apply.

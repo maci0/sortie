@@ -113,7 +113,8 @@ SETUP AND LOCAL STATE
   sortie config [validate|view]        check defaults or preview Compose
   sortie budget [OPTIONS]              report machine hours or set launch limits
   sortie cache ls|prune                list or prune release binaries
-  sortie system df|orphans|prune       inspect state or prune release caches
+  sortie system df|orphans|prune|prune-boot
+                                       inspect state, prune release caches or remove boot rendezvous
   sortie info                          show local capabilities and session count
   sortie update [--check]              replace this binary with the latest checksum-verified release
   sortie skill install [DIRECTORY]     install the bundled agent guide

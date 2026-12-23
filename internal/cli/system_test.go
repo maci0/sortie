@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/maci0/sortie/internal/github"
@@ -101,5 +104,59 @@ func TestSystemPruneRefusesLinkedRepoBeforeRemovingAnything(t *testing.T) {
 	}
 	if _, err := os.Stat(asset); err != nil {
 		t.Fatalf("valid release removed before refusing linked repository: %v", err)
+	}
+}
+
+func TestSystemPruneBoot(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	names, repo := []string{"sortie-tailcat-0123abcd"}, ""
+	var fail error
+	applied := false
+	defer func(f func(context.Context, string, bool) ([]string, error)) { pruneBootTerminals = f }(pruneBootTerminals)
+	pruneBootTerminals = func(_ context.Context, r string, apply bool) ([]string, error) {
+		repo, applied = r, apply
+		return names, fail
+	}
+	var out, stderr bytes.Buffer
+	app := &App{Out: &out, Err: &stderr, Store: session.Store{Dir: t.TempDir()}}
+	run := func(args ...string) error {
+		out.Reset()
+		stderr.Reset()
+		return app.dispatch(t.Context(), append([]string{"system", "prune-boot"}, args...))
+	}
+	if err := exec.Command("git", "init", "-q", dir).Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := run("--yes"); err == nil || repo != "" {
+		t.Errorf("without a GitHub origin: %v, asked about %q", err, repo)
+	}
+	if err := exec.Command("git", "-C", dir, "remote", "add", "origin", "https://github.com/o/r").Run(); err != nil {
+		t.Fatal(err)
+	}
+	// run accepts a remote alias, so this does too.
+	if err := exec.Command("git", "-C", dir, "config", "url.https://github.com/.insteadOf", "gh:").Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec.Command("git", "-C", dir, "remote", "set-url", "origin", "gh:o/r").Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); err != nil || applied || repo != "o/r" || !strings.Contains(out.String(), "system prune-boot --yes") || !strings.Contains(out.String(), names[0]) {
+		t.Errorf("preview: %v, applied %v, repo %q, %s", err, applied, repo, &out)
+	}
+	if err := run("--yes"); err != nil || !applied || out.String() != names[0]+"\n" {
+		t.Errorf("removal: %v, applied %v, %q", err, applied, &out)
+	}
+	fail = errors.New("write refused")
+	if err := run("--yes"); !errors.Is(err, fail) || out.Len() != 0 {
+		t.Errorf("a failed removal: %v, %q", err, &out)
+	}
+	if err := run("x"); err == nil || !strings.Contains(err.Error(), "system prune-boot takes no arguments") {
+		t.Errorf("operand: %v", err)
+	}
+	names, fail = nil, nil
+	if err := run("--yes"); err != nil || out.Len() != 0 || !strings.Contains(stderr.String(), "no boot rendezvous") {
+		t.Errorf("nothing to remove: %v, %q, %q", err, &out, &stderr)
 	}
 }

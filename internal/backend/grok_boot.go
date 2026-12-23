@@ -10,13 +10,14 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/maci0/sortie/internal/ntfy"
 )
 
 // BootRendezvous is ntfy with the SSH server started by a terminal in the repository's Grok
 // environment instead of by the agent: docs/rendezvous/boot.md. The terminal's command is the same for
-// every launch with one key and script. Each VM derives its topic from the command's seed and its own agent ID, and starts SSH
+// every launch with one key and script, until its date is renewed. Each VM derives its topic from the command's seed and its own agent ID, and starts SSH
 // only if the launcher announced that topic, so agents sortie did not start stay closed. The agent
 // still gets the ordinary bootstrap, which reuses a running server and covers a VM booted from an older
 // environment.
@@ -34,13 +35,17 @@ const (
 	// maxBootCommand keeps the command under the 4096-byte line limit of the shell Grok types it into:
 	// a longer one is cut off and never runs.
 	maxBootCommand = 4000
+	bootDate       = "20060102"
 )
 
-var bootSeedPattern = regexp.MustCompile(`^export SORTIE_BOOT_SEED=([0-9a-f]{32}); `)
+// bootCommandFunc is bootCommand with the public key set.
+type bootCommandFunc func(seed string, date time.Time) (string, error)
 
-// bootTerminalName identifies the key and script of bootCommand, whatever the seed.
-func bootTerminalName(bootCommand func(seed string) (string, error)) (string, error) {
-	cmd, err := bootCommand(strings.Repeat("0", 32))
+var bootPattern = regexp.MustCompile(`^export SORTIE_BOOT_SEED=([0-9a-f]{32}) SORTIE_BOOT_DATE=([0-9]{8}); `)
+
+// bootTerminalName identifies the key and script of bootCommand, whatever the seed and date.
+func bootTerminalName(bootCommand bootCommandFunc) (string, error) {
+	cmd, err := bootCommand(strings.Repeat("0", 32), time.Time{})
 	if err != nil {
 		return "", err
 	}
@@ -48,12 +53,14 @@ func bootTerminalName(bootCommand func(seed string) (string, error)) (string, er
 	return bootTerminal + "-" + hex.EncodeToString(sum[:4]), nil
 }
 
-// bootSeed returns the seed in the boot terminal name of envJSON, "" when there is none.
-func bootSeed(envJSON, name string) string {
-	if m := bootSeedPattern.FindStringSubmatch(bootTerminals(envJSON)[name]); m != nil {
-		return m[1]
+// parseBoot returns the seed and date of a boot terminal's command.
+func parseBoot(command string) (seed string, written time.Time, ok bool) {
+	m := bootPattern.FindStringSubmatch(command)
+	if m == nil {
+		return "", time.Time{}, false
 	}
-	return ""
+	written, err := time.Parse(bootDate, m[2])
+	return m[1], written, err == nil
 }
 
 func newBootSeed() string {
@@ -70,7 +77,7 @@ func bootTopicFor(seed, agent string) string {
 
 // bootCommand is the environment terminal's command. Grok expands variables in it once before typing it
 // into a shell, so it holds none outside the encoded script.
-func (b BootRendezvous) bootCommand(seed, pubkey string) (string, error) {
+func (b BootRendezvous) bootCommand(seed string, date time.Time, pubkey string) (string, error) {
 	key, err := validPubkey(pubkey)
 	if err != nil {
 		return "", err
@@ -87,7 +94,7 @@ case $id in bc-*) ;; *) exit 1;; esac
 t=` + ntfy.TopicPrefix + `$(printf %s "$SORTIE_BOOT_SEED$id" | sha256sum | cut -c1-32)
 i=0; until m=$(curl -fsS -m 10 "` + strings.TrimSuffix(b.Base, "/") + `/$t/raw?poll=1" 2>/dev/null); do i=$((i + 1)); [ $i -lt 5 ] || exit 0; sleep 2; done
 printf '%s\n' "$m" | grep -qx ` + bootWanted + ` || exit 0
-unset SORTIE_BOOT_SEED
+unset SORTIE_BOOT_SEED SORTIE_BOOT_DATE
 sed "s/` + bootTopic + `/$t/g" <<'SORTIE' | bash
 ` + block + `
 SORTIE
@@ -103,7 +110,7 @@ SORTIE
 	if err := w.Close(); err != nil {
 		return "", err
 	}
-	cmd := "export SORTIE_BOOT_SEED=" + seed + "; echo " + base64.StdEncoding.EncodeToString(packed.Bytes()) + " | base64 -d | gunzip | bash"
+	cmd := "export SORTIE_BOOT_SEED=" + seed + " SORTIE_BOOT_DATE=" + date.UTC().Format(bootDate) + "; echo " + base64.StdEncoding.EncodeToString(packed.Bytes()) + " | base64 -d | gunzip | bash"
 	if len(cmd) > maxBootCommand {
 		return "", fmt.Errorf("the Grok boot command is %d bytes, over the %d a terminal accepts", len(cmd), maxBootCommand)
 	}

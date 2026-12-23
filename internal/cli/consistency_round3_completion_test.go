@@ -42,6 +42,8 @@ func TestCompletionOffersAcceptedValues(t *testing.T) {
 		{"lock", "ben", []string{"bench"}},
 		{"lock bench", "", nil},
 		{"cache ls", "-", nil},
+		{"system df", "-", nil},
+		{"system prune-boot", "--y", []string{"--yes"}},
 		{"archive save", "-", nil},
 		{"system df", "-", nil},
 		{"job wait", "-", nil},

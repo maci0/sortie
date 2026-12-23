@@ -52,11 +52,17 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 	if s.Agent == "" && env.PrepareGrok != nil {
 		sole := env.PrepareGrok()
 		boot, isBoot := env.Rendezvous.(BootRendezvous)
-		var bootCommand func(string) (string, error)
+		var bootCommand bootCommandFunc
 		if isBoot {
-			bootCommand = func(seed string) (string, error) { return boot.bootCommand(seed, env.PubKey) }
+			bootCommand = func(seed string, date time.Time) (string, error) {
+				return boot.bootCommand(seed, date, env.PubKey)
+			}
 		}
-		seed, err := prepareGrokEnv(ctx, "github.com/"+s.Repo, sole, bootCommand)
+		now := time.Now
+		if env.Now != nil {
+			now = env.Now
+		}
+		seed, err := prepareGrokEnv(ctx, "github.com/"+s.Repo, sole, now(), bootCommand)
 		if err != nil && !sole && !isBoot {
 			return &ProvisionNotStarted{Err: fmt.Errorf("remove another launch's boot terminal from the Grok environment: %w", err)}
 		}

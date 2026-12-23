@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/textbound"
@@ -75,9 +77,13 @@ const (
 	// Older versions wrote a boot terminal with this name for one launch. BootRendezvous adds a suffix
 	// (bootTerminalName).
 	bootTerminal = "sortie-tailcat"
-	bootStart    = "true # sortie"
-	// maxBootTerminals bounds what retired keys and versions leave behind: every VM runs each terminal.
-	maxBootTerminals = 4
+	// legacyBootStart is their start command. They remove it, so BootRendezvous uses another.
+	legacyBootStart = "true # sortie"
+	bootStart       = "true # sortie boot"
+	// A launch renews the date in its own terminal after bootRenew. Later launches remove terminals not
+	// renewed for bootExpiry.
+	bootRenew  = 30 * 24 * time.Hour
+	bootExpiry = 90 * 24 * time.Hour
 )
 
 var bootTerminalPattern = regexp.MustCompile("^" + bootTerminal + "(-[0-9a-f]{8})?$")
@@ -113,11 +119,12 @@ func acquireGrokEnvLock(ctx context.Context, repo string) (*trustLock, error) {
 // Grok boots the last successful build, even after a newer environment reads back.
 // Keep only reusable setup in snapshots. Session topics belong in the launch prompt.
 //
-// bootCommand, when set, builds the boot terminal's command from a seed (BootRendezvous). Each key and script
-// has its own terminal, so launches from several computers or beside each other share the environment. A
-// terminal that fits is left alone, since each write costs a build. The returned seed is the one in this
-// launch's terminal. Without bootCommand every boot terminal is removed.
-func prepareGrokEnv(ctx context.Context, repo string, install bool, bootCommand func(seed string) (string, error)) (seed string, err error) {
+// bootCommand, when set, builds the boot terminal's command from a seed and a date (BootRendezvous). Each key
+// and script has its own terminal, so launches from several computers or beside each other share the
+// environment. A terminal that fits is left alone, since each write costs a build. The returned seed is the
+// one in this launch's terminal, also with an error if that terminal was already there. Terminals of other launches stay, bootCommand or not: they open SSH only
+// when announced.
+func prepareGrokEnv(ctx context.Context, repo string, install bool, now time.Time, bootCommand bootCommandFunc) (seed string, err error) {
 	lock, err := acquireGrokEnvLock(ctx, repo)
 	if err != nil {
 		return "", fmt.Errorf("lock the Grok environment of %s: %w", repo, err)
@@ -129,34 +136,70 @@ func prepareGrokEnv(ctx context.Context, repo string, install bool, bootCommand 
 	if err != nil {
 		return "", err
 	}
-	name, boot := "", ""
+	expired := func(command string) bool {
+		_, written, ok := parseBoot(command)
+		return !ok || now.Sub(written) > bootExpiry
+	}
+	name, boot, found := "", "", ""
 	if bootCommand != nil {
 		if name, err = bootTerminalName(bootCommand); err != nil {
 			return "", err
 		}
-		seed = bootSeed(current, name)
-		if seed != "" {
-			if boot, err = bootCommand(seed); err != nil {
-				return "", err
+		seed = newBootSeed()
+		date := now
+		command := bootTerminals(current)[name]
+		if old, written, ok := parseBoot(command); ok {
+			// The same seed keeps snapshots with the old date usable.
+			if same, err := bootCommand(old, written); err == nil && same == command {
+				seed, found = old, old
+				if age := now.Sub(written); age > -24*time.Hour && age < bootRenew { // a fast clock wrote a later date
+					date = written
+				}
 			}
 		}
-		if seed == "" || boot != bootTerminals(current)[name] {
-			seed = newBootSeed()
-			if boot, err = bootCommand(seed); err != nil {
-				return "", err
-			}
+		if boot, err = bootCommand(seed, date); err != nil {
+			return "", err
 		}
-	} else if !install && len(bootTerminals(current)) == 0 {
-		return "", nil
+	} else if _, legacy := bootTerminals(current)[bootTerminal]; !install && !legacy {
+		return "", nil // expired terminals stay closed and can wait
 	}
-	next, err := launchEnvironment(current, install, name, boot)
+	next, err := launchEnvironment(current, install, name, boot, expired)
 	if err != nil {
-		return "", err
+		return found, err
 	}
 	if err := deployGrokEnvFrom(ctx, repo, next, current); err != nil {
-		return "", err
+		return found, err
 	}
 	return seed, nil
+}
+
+// PruneBootTerminals returns the names of the boot terminals in repo's Grok environment ("OWNER/NAME") and,
+// with apply, removes them.
+func PruneBootTerminals(ctx context.Context, repo string, apply bool) ([]string, error) {
+	repo = "github.com/" + repo
+	lock, err := acquireGrokEnvLock(ctx, repo)
+	if err != nil {
+		return nil, fmt.Errorf("lock the Grok environment of %s: %w", repo, err)
+	}
+	defer lock.release()
+	ctx, cancel := lock.bound(ctx)
+	defer cancel()
+	current, err := grokEnvJSON(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	next, err := launchEnvironment(current, false, "", "", func(string) bool { return true })
+	if err != nil {
+		return nil, err
+	}
+	names := slices.Sorted(maps.Keys(bootTerminals(current)))
+	if !apply || len(names) == 0 && !strings.Contains(current, `"`+bootStart+`"`) {
+		return names, nil
+	}
+	if err := deployGrokEnvFrom(ctx, repo, next, current); err != nil {
+		return nil, err
+	}
+	return names, nil
 }
 
 // toolchainsMark ends the install command sortie writes, so a later write replaces only its own.
@@ -187,9 +230,9 @@ func bootTerminals(envJSON string) map[string]string {
 	return found
 }
 
-// launchEnvironment replaces sortie's own entries in envJSON. boot is the command of the boot terminal
-// bootName, "" to remove every boot terminal.
-func launchEnvironment(envJSON string, installTools bool, bootName, boot string) (string, error) {
+// launchEnvironment replaces sortie's own entries in envJSON. boot, when set, is the command of the boot
+// terminal bootName. Of the other boot terminals it removes legacy ones and those whose command drop selects.
+func launchEnvironment(envJSON string, installTools bool, bootName, boot string, drop func(command string) bool) (string, error) {
 	var obj map[string]json.RawMessage
 	if strings.TrimSpace(envJSON) != "" {
 		if err := json.Unmarshal([]byte(envJSON), &obj); err != nil {
@@ -205,33 +248,26 @@ func launchEnvironment(envJSON string, installTools bool, bootName, boot string)
 			return "", fmt.Errorf("environment.json terminals is not a list of objects: %w", err)
 		}
 	}
-	command, _ := json.Marshal(boot)
 	kept := make([]map[string]json.RawMessage, 0, len(terms)+1)
-	present := false
-	boots := 0
+	present, boots := false, 0
 	for _, t := range terms {
-		var name string
+		var name, command string
 		if json.Unmarshal(t["name"], &name) == nil && bootTerminalPattern.MatchString(name) {
-			if boot == "" || name == bootTerminal {
+			_ = json.Unmarshal(t["command"], &command)
+			switch {
+			case boot != "" && name == bootName:
+				present = true
+				t["command"], _ = json.Marshal(boot)
+			case name == bootTerminal || drop(command):
 				continue
 			}
 			boots++
-			if name == bootName {
-				present = true
-				t["command"] = command
-			}
 		}
 		kept = append(kept, t)
 	}
 	if boot != "" && !present {
-		if boots >= maxBootTerminals { // the first is the oldest
-			i := slices.IndexFunc(kept, func(t map[string]json.RawMessage) bool {
-				var name string
-				return json.Unmarshal(t["name"], &name) == nil && bootTerminalPattern.MatchString(name)
-			})
-			kept = slices.Delete(kept, i, i+1)
-		}
 		name, _ := json.Marshal(bootName)
+		command, _ := json.Marshal(boot)
 		kept = append(kept, map[string]json.RawMessage{"name": name, "command": command})
 	}
 	if installTools {
@@ -240,21 +276,21 @@ func launchEnvironment(envJSON string, installTools bool, bootName, boot string)
 			obj["install"], _ = json.Marshal(toolchainsInstall())
 		}
 	}
-	if start, ok := obj["start"]; !ok && boot != "" { // terminals run only beside a start command
+	var start string
+	raw, hasStart := obj["start"]
+	ours := json.Unmarshal(raw, &start) == nil && (start == bootStart || start == legacyBootStart)
+	if boot != "" && (!hasStart || ours) { // terminals run only beside a start command
 		obj["start"], _ = json.Marshal(bootStart)
-	} else if ok && boot == "" {
-		var s string
-		if json.Unmarshal(start, &s) == nil && s == bootStart {
-			delete(obj, "start")
-		}
+	} else if boots == 0 && ours {
+		delete(obj, "start")
 	}
 	// Always written, [] included: grok env deploy reports "saved" for {} yet leaves the old
 	// environment in place.
-	raw, err := json.Marshal(kept)
+	terminals, err := json.Marshal(kept)
 	if err != nil {
 		return "", err
 	}
-	obj["terminals"] = raw
+	obj["terminals"] = terminals
 	out, err := json.MarshalIndent(obj, "", "  ")
 	if err != nil {
 		return "", err

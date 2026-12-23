@@ -9,7 +9,7 @@ Save local artifact snapshots, list them, or prune old snapshots.
 - `ACTION` (string, required) archive operation · `save`, `ls`, `prune`
 - `ID` (string) session ID or name; required for save
 - `--older-than` (duration) positive age threshold for prune
-- `--dry-run` (boolean) preview with prune (default without --yes)
+- `--dry-run` (boolean) preview pruning (default without --yes)
 - `-y, --yes` (boolean) delete eligible snapshots; otherwise preview
 
 JSON fields · `action`, `dry_run`, `items`
@@ -55,7 +55,7 @@ JSON fields · `utc_day`, `machine_hours`, `active`, `daily_hours`, `max_active`
 List cached release binaries or preview their removal.
 
 - `ACTION` (string, required) list entries or preview pruning · `ls`, `prune`
-- `--dry-run` (boolean) preview with prune (default without --yes)
+- `--dry-run` (boolean) preview pruning (default without --yes)
 - `-y, --yes` (boolean) remove the listed entries with prune
 
 JSON fields · `action`, `dry_run`, `entries`, `removed`
@@ -532,11 +532,11 @@ JSON fields · `id`, `uploaded`
 
 ## sortie system
 
-Measure local Sortie storage, find artifacts without a session, or preview removal of cached release binaries.
+Measure local Sortie storage, find artifacts without a session, or preview removal of cached release binaries. prune-boot previews removal of the boot rendezvous of the current repo from its Grok environment, for all your keys and computers.
 
-- `ACTION` (string, required) show disk usage, find local orphans, or prune disposable cache · `df`, `orphans`, `prune`
-- `--dry-run` (boolean) preview with prune (default without --yes)
-- `-y, --yes` (boolean) confirm pruning of cached release binaries
+- `ACTION` (string, required) show disk usage, find local orphans, prune disposable cache, or remove the boot rendezvous · `df`, `orphans`, `prune`, `prune-boot`
+- `--dry-run` (boolean) preview pruning (default without --yes)
+- `-y, --yes` (boolean) confirm removal
 
 JSON fields · `action`, `dry_run`, `usage`, `orphans`, `entries`, `removed`
 

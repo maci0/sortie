@@ -270,7 +270,7 @@ func TestComposeOptionsAfterAction(t *testing.T) {
 func TestPruneNeedsYesWithoutDryRun(t *testing.T) {
 	a := &App{Out: io.Discard, Err: io.Discard}
 	for args, want := range map[string]bool{"": false, "--dry-run": false, "-y": true, "--yes": true, "--yes --dry-run": false} {
-		if got, err := a.pruneConfirmed("cache", strings.Fields(args)); err != nil || got != want {
+		if got, err := a.pruneConfirmed("cache prune", strings.Fields(args)); err != nil || got != want {
 			t.Errorf("%q = %t, %v, want %t", args, got, err, want)
 		}
 	}

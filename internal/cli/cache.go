@@ -21,10 +21,11 @@ func init() {
 	}, str("action"), boolean("dry_run"), stringsField("entries"), stringsField("removed"))
 }
 
-var pruneDryArg = schemaArg{Name: "--dry-run", Type: "boolean", Description: "preview with prune (default without --yes)"}
+var pruneDryArg = schemaArg{Name: "--dry-run", Type: "boolean", Description: "preview pruning (default without --yes)"}
 
-// pruneConfirmed parses the flags of a prune action that previews unless --yes is given.
-func (a *App) pruneConfirmed(cmd string, args []string) (bool, error) {
+// pruneConfirmed parses the flags of action, such as "cache prune", that previews unless --yes is given.
+func (a *App) pruneConfirmed(action string, args []string) (bool, error) {
+	cmd, _, _ := strings.Cut(action, " ")
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	yes := fs.Bool("yes", false, "confirm")
 	fs.BoolVar(yes, "y", false, "short for --yes")
@@ -33,7 +34,7 @@ func (a *App) pruneConfirmed(cmd string, args []string) (bool, error) {
 		return false, err
 	}
 	if fs.NArg() != 0 {
-		return false, usageErrf("%s prune takes no arguments", cmd)
+		return false, usageErrf("%s takes no arguments", action)
 	}
 	return *yes && !*dry, nil
 }
@@ -44,7 +45,7 @@ func (a *App) cache(ctx context.Context, args []string) error {
 	switch {
 	case action == "prune":
 		var err error
-		if remove, err = a.pruneConfirmed("cache", args[1:]); err != nil {
+		if remove, err = a.pruneConfirmed("cache prune", args[1:]); err != nil {
 			return err
 		}
 	case action == "ls":

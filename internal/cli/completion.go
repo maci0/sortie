@@ -220,7 +220,7 @@ func operandsEndOptions(command string, positional []string) bool {
 func takesOption(command, action, option string) bool {
 	switch command {
 	case "archive", "cache", "system":
-		return action == "prune"
+		return action == "prune" || action == "prune-boot"
 	case "job":
 		return action == "logs"
 	case "config": // --file replaces the action

@@ -33,11 +33,11 @@ func TestWithBootTerminal(t *testing.T) {
 		return obj.Terminals
 	}
 	user := `{"install":"make deps","terminals":[{"name":"db","command":"pg_ctl start"},{"name":"` + bootTerminal + `","command":"old"}]}`
-	got, err := launchEnvironment(user, true, "", "")
+	got, err := launchEnvironment(user, true, "", "", dropAllBoot)
 	if err != nil {
 		t.Fatal(err)
 	}
-	userStart, err := launchEnvironment(`{"start":"make up"}`, true, "", "")
+	userStart, err := launchEnvironment(`{"start":"make up"}`, true, "", "", dropAllBoot)
 	if err != nil || !strings.Contains(userStart, `"start": "make up"`) {
 		t.Errorf("user start replaced: %v\n%s", err, userStart)
 	}
@@ -49,7 +49,7 @@ func TestWithBootTerminal(t *testing.T) {
 		t.Fatalf("unexpected terminals: %v", ts)
 	}
 	// Removing it leaves an explicit empty list: grok env deploy ignores {}.
-	got, err = launchEnvironment(`{"terminals":[{"name":"`+bootTerminal+`","command":"old"}]}`, false, "", "")
+	got, err = launchEnvironment(`{"terminals":[{"name":"`+bootTerminal+`","command":"old"}]}`, false, "", "", dropAllBoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,16 +58,16 @@ func TestWithBootTerminal(t *testing.T) {
 	}
 
 	// A crashed launch's leftovers (its start and terminal) both go; the user's start stays.
-	left, _ := launchEnvironment(`{"start":"`+bootStart+`","terminals":[{"name":"`+bootTerminal+`","command":"old"}]}`, false, "", "")
+	left, _ := launchEnvironment(`{"start":"`+bootStart+`","terminals":[{"name":"`+bootTerminal+`","command":"old"}]}`, false, "", "", dropAllBoot)
 	if !sameJSON(left, `{"terminals":[]}`) {
 		t.Errorf("crash leftovers not removed: %s", left)
 	}
-	if kept, _ := launchEnvironment(`{"start":"make up"}`, false, "", ""); !sameJSON(kept, `{"start":"make up","terminals":[]}`) {
+	if kept, _ := launchEnvironment(`{"start":"make up"}`, false, "", "", dropAllBoot); !sameJSON(kept, `{"start":"make up","terminals":[]}`) {
 		t.Errorf("user start removed: %s", kept)
 	}
 
 	for _, bad := range []string{"[1]", `{"terminals":"x"}`, "{"} {
-		if _, err := launchEnvironment(bad, true, "", ""); err == nil {
+		if _, err := launchEnvironment(bad, true, "", "", dropAllBoot); err == nil {
 			t.Errorf("%q: no error", bad)
 		}
 	}
@@ -252,11 +252,11 @@ func TestWithBootTerminalInstall(t *testing.T) {
 		{"older sortie install", `{"install":"echo old | bash` + toolchainsMark + `"}`, toolchainsInstall()},
 		{"user install", `{"install":"make deps"}`, "make deps"},
 	} {
-		deployed, err := launchEnvironment(tc.env, true, "", "")
+		deployed, err := launchEnvironment(tc.env, true, "", "", dropAllBoot)
 		if err != nil {
 			t.Fatal(err)
 		}
-		restored, err := launchEnvironment(deployed, false, "", "")
+		restored, err := launchEnvironment(deployed, false, "", "", dropAllBoot)
 		if err != nil {
 			t.Fatal(err)
 		}

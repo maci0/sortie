@@ -20,7 +20,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ### Added
 
-- `run --rendezvous=boot` starts SSH from the repository's Grok environment before the agent acts. Nine trials were ready in 19 to 25 s, against a median of 43 s. Opt-in, Grok only. See [boot](docs/rendezvous/boot.md).
+- `run --rendezvous=boot` starts SSH from the repository's Grok environment before the agent acts. Eleven trials were ready in 19 to 25 s, against a median of 43 s. Opt-in, Grok only. `system prune-boot` removes it. See [boot](docs/rendezvous/boot.md).
 - `history`, `events`, `journal` and `logs --saved` accept session names. They took only numeric IDs.
 - `health`, `snapshot` and `diagnose` default to the current session, as `status` and `logs` do.
 - `compose`, `batch`, `cp` and `keepalive` accept options after their operands. `batch exec` still needs them first and refuses a misplaced one. `-f` selects the manifest for `compose`, `config` and `reconcile`.

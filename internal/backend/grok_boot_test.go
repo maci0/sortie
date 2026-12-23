@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -31,6 +32,14 @@ const (
 	bootTestID   = "bc-11111111-2222-4333-8444-555555555555"
 )
 
+var bootTestDate = time.Date(2026, 11, 2, 1, 2, 3, 0, time.UTC)
+
+// bootSeed returns the seed in the boot terminal name of envJSON.
+func bootSeed(envJSON, name string) string {
+	seed, _, _ := parseBoot(bootTerminals(envJSON)[name])
+	return seed
+}
+
 func bootTestRendezvous() BootRendezvous {
 	return BootRendezvous{NtfyRendezvous{&ntfy.Client{Base: "https://ntfy.invalid/"}}}
 }
@@ -40,7 +49,7 @@ func TestBootScriptNeedsAnnouncement(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("runs the VM's boot script, which runs on Linux")
 	}
-	cmd, err := bootTestRendezvous().bootCommand(bootTestSeed, bootTestKey)
+	cmd, err := bootTestRendezvous().bootCommand(bootTestSeed, bootTestDate, bootTestKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +127,7 @@ func TestBootCommandFitsTerminal(t *testing.T) {
 	copy(blob, "\x00\x00\x00\x07ssh-rsa\x00\x00\x00\x03\x01\x00\x01\x00\x00\x02\x01\x00")
 	rsa := "ssh-rsa " + base64.StdEncoding.EncodeToString(blob)
 	for _, key := range []string{bootTestKey, rsa} {
-		cmd, err := bootTestRendezvous().bootCommand(bootTestSeed, key)
+		cmd, err := bootTestRendezvous().bootCommand(bootTestSeed, bootTestDate, key)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -129,7 +138,7 @@ func TestBootCommandFitsTerminal(t *testing.T) {
 			t.Errorf("command is %d bytes", len(cmd))
 		}
 	}
-	if _, err := bootTestRendezvous().bootCommand(bootTestSeed, "ssh-ed25519 $(id)"); err == nil {
+	if _, err := bootTestRendezvous().bootCommand(bootTestSeed, bootTestDate, "ssh-ed25519 $(id)"); err == nil {
 		t.Error("accepted an unsafe key")
 	}
 }
@@ -139,12 +148,15 @@ func TestPrepareGrokEnvBoot(t *testing.T) {
 	const user = `{"install":"make deps","terminals":[{"name":"web","command":"make up","hidden":true}]}`
 	fakeGrokEnvServer(t, user)
 	const repo = "github.com/o/r"
-	command := func(key string) func(string) (string, error) {
-		return func(seed string) (string, error) { return bootTestRendezvous().bootCommand(seed, key) }
+	command := func(key string) bootCommandFunc {
+		return func(seed string, date time.Time) (string, error) {
+			return bootTestRendezvous().bootCommand(seed, date, key)
+		}
 	}
-	prepare := func(sole bool, boot func(string) (string, error)) (seed, env string) {
+	now := bootTestDate
+	prepare := func(sole bool, boot bootCommandFunc) (seed, env string) {
 		t.Helper()
-		seed, err := prepareGrokEnv(t.Context(), repo, sole, boot)
+		seed, err := prepareGrokEnv(t.Context(), repo, sole, now, boot)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -174,6 +186,7 @@ func TestPrepareGrokEnvBoot(t *testing.T) {
 	if second == "" || second == seed || seedOf(both, key(7)) != second || seedOf(both, bootTestKey) != seed {
 		t.Fatalf("seeds %q and %q, environment %s", seed, second, both)
 	}
+	now = now.Add(5 * 24 * time.Hour)
 	for _, sole := range []bool{true, false} {
 		for k, want := range map[string]string{bootTestKey: seed, key(7): second} {
 			if again, same := prepare(sole, command(k)); again != want || same != both {
@@ -181,26 +194,139 @@ func TestPrepareGrokEnvBoot(t *testing.T) {
 			}
 		}
 	}
-	// Keys no longer used leave at most maxBootTerminals, oldest first.
-	for b := range byte(maxBootTerminals - 1) {
-		_, env = prepare(true, command(key(10+b)))
+	// Launches with another rendezvous leave them alone. Their snapshots open SSH only when announced.
+	if _, env := prepare(false, nil); env != both {
+		t.Errorf("an overlapping launch without boot changed the environment: %s", env)
 	}
-	if n := len(bootTerminals(env)); n != maxBootTerminals || seedOf(env, bootTestKey) != "" || seedOf(env, key(7)) != second || !strings.Contains(env, "make up") {
-		t.Errorf("%d boot terminals: %s", n, env)
+	if _, env := prepare(true, nil); !sameJSON(env, both) {
+		t.Errorf("a launch without boot changed the terminals: %s", env)
 	}
-	if _, env := prepare(false, nil); !sameJSON(env, user) {
-		t.Errorf("a launch without boot left its terminal: %s", env)
+	// A renewed date keeps the seed, so snapshots with the old date still match.
+	now = bootTestDate.Add(bootRenew + 24*time.Hour)
+	if again, renewed := prepare(false, command(bootTestKey)); again != seed || renewed == both || seedOf(renewed, key(7)) != second {
+		t.Errorf("renewal gave seed %q, environment %s", again, renewed)
+	}
+	// The other key was not renewed for bootExpiry. Later launches remove its terminal, except one without
+	// boot beside another.
+	now = bootTestDate.Add(bootExpiry + 48*time.Hour)
+	_, before := prepare(false, nil)
+	if seedOf(before, key(7)) != second {
+		t.Errorf("an overlapping launch without boot changed the environment: %s", before)
+	}
+	if again, env := prepare(false, command(bootTestKey)); again != seed || seedOf(env, key(7)) != "" || seedOf(env, bootTestKey) != seed || !strings.Contains(env, bootStart) {
+		t.Errorf("after expiry: %s", env)
+	}
+	// A date written by a fast clock is corrected.
+	now = now.Add(-10 * 24 * time.Hour)
+	if again, env := prepare(false, command(bootTestKey)); again != seed || !strings.Contains(env, "DATE="+now.Format(bootDate)) {
+		t.Errorf("a future date stayed: %s", env)
+	}
+	now = now.Add(2 * bootExpiry)
+	if _, env := prepare(true, nil); !sameJSON(env, user) {
+		t.Errorf("expired terminals or their start command stayed: %s", env)
+	}
+}
+
+// refuseEnvWrites lets reads through to the server that stubRPC installed and fails writes.
+func refuseEnvWrites(t *testing.T) {
+	t.Helper()
+	old := rpcHTTPClient
+	t.Cleanup(func() { rpcHTTPClient = old })
+	rpcHTTPClient = &http.Client{Transport: bootTransport(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/SetPersonalEnvironmentJson") {
+			return nil, errors.New("write refused")
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})}
+}
+
+// A snapshot with the stored terminal stays usable when its renewal fails.
+func TestPrepareGrokEnvKeepsSeedOnError(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	fakeGrokEnvServer(t, `{}`)
+	command := func(seed string, date time.Time) (string, error) {
+		return bootTestRendezvous().bootCommand(seed, date, bootTestKey)
+	}
+	const repo = "github.com/o/r"
+	seed, err := prepareGrokEnv(t.Context(), repo, false, bootTestDate, command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refuseEnvWrites(t)
+	if got, err := prepareGrokEnv(t.Context(), repo, false, bootTestDate.Add(bootRenew), command); err == nil || got != seed {
+		t.Errorf("renewal failed: seed %q, want %q, %v", got, seed, err)
+	}
+	other := func(seed string, date time.Time) (string, error) {
+		return bootTestRendezvous().bootCommand(seed, date, "ssh-ed25519 "+base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 51)))
+	}
+	if got, err := prepareGrokEnv(t.Context(), repo, false, bootTestDate, other); err == nil || got != "" {
+		t.Errorf("installation failed: seed %q, %v", got, err)
+	}
+	if names, err := PruneBootTerminals(t.Context(), "o/r", true); err == nil || len(names) != 0 {
+		t.Errorf("removal failed: reported %q, %v", names, err)
+	}
+}
+
+// Releases up to 0.30 remove exactly these.
+func TestBootNamesDifferFromLegacy(t *testing.T) {
+	if legacyBootStart != "true # sortie" || bootTerminal != "sortie-tailcat" || bootStart == legacyBootStart {
+		t.Errorf("start %q, legacy start %q, legacy terminal %q", bootStart, legacyBootStart, bootTerminal)
+	}
+}
+
+func TestPruneBootTerminals(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	const user = `{"install":"make deps","terminals":[{"name":"web","command":"make up"}]}`
+	fakeGrokEnvServer(t, user)
+	if names, err := PruneBootTerminals(t.Context(), "o/r", true); err != nil || len(names) != 0 {
+		t.Fatalf("nothing to remove: %q, %v", names, err)
+	}
+	command := func(seed string, date time.Time) (string, error) {
+		return bootTestRendezvous().bootCommand(seed, date, bootTestKey)
+	}
+	name, err := bootTerminalName(command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := command(bootTestSeed, bootTestDate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		terminals string
+		want      []string
+	}{
+		{`{"name":"` + bootTerminal + `","command":"old"},{"name":"` + name + `","command":"` + cmd + `"},{"name":"web","command":"make up"}`, []string{bootTerminal, name}},
+		{`{"name":"web","command":"make up"}`, nil}, // the terminals were deleted in the dashboard
+	} {
+		fakeGrokEnvServer(t, `{"install":"make deps","start":"`+bootStart+`","terminals":[`+tc.terminals+`]}`)
+		for _, apply := range []bool{false, true} {
+			names, err := PruneBootTerminals(t.Context(), "o/r", apply)
+			if err != nil || !slices.Equal(names, tc.want) {
+				t.Fatalf("apply=%v: %q, %v, want %q", apply, names, err, tc.want)
+			}
+			env, err := grokEnvJSON(t.Context(), "github.com/o/r")
+			if err != nil || sameJSON(env, user) != apply {
+				t.Errorf("apply=%v: environment %s, %v", apply, env, err)
+			}
+		}
+	}
+	fakeGrokEnvServer(t, `{"terminals":["x"]}`)
+	if _, err := PruneBootTerminals(t.Context(), "o/r", false); err == nil {
+		t.Error("no error for a malformed environment")
 	}
 }
 
 // A missing start command and an edited terminal are repaired. The user's own start stays.
 func TestLaunchEnvironmentRepairsBoot(t *testing.T) {
-	name, err := bootTerminalName(func(seed string) (string, error) { return bootTestRendezvous().bootCommand(seed, bootTestKey) })
+	name, err := bootTerminalName(func(seed string, date time.Time) (string, error) {
+		return bootTestRendezvous().bootCommand(seed, date, bootTestKey)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for given, start := range map[string]string{``: bootStart, `"start":"make up",`: "make up"} {
-		got, err := launchEnvironment(`{`+given+`"terminals":[{"name":"`+bootTerminal+`","command":"old"},{"name":"`+name+`","command":"edited"}]}`, false, name, "x")
+	for given, start := range map[string]string{``: bootStart, `"start":"` + legacyBootStart + `",`: bootStart, `"start":"make up",`: "make up"} {
+		got, err := launchEnvironment(`{`+given+`"terminals":[{"name":"`+bootTerminal+`","command":"old"},{"name":"`+name+`","command":"edited"}]}`, false, name, "x", dropAllBoot)
 		if err != nil || !sameJSON(got, `{"start":"`+start+`","terminals":[{"name":"`+name+`","command":"x"}]}`) {
 			t.Errorf("environment %s, %v", got, err)
 		}
@@ -252,6 +378,7 @@ func TestGrokProvisionBoot(t *testing.T) {
 			s := &session.Session{ID: "20261208-120000", Backend: "grok", Repo: "o/r", Branch: "main", Dir: t.TempDir()}
 			e := Env{
 				PubKey: bootTestKey, Log: log, PrepareGrok: func() bool { return true },
+				Now:        func() time.Time { return bootTestDate },
 				Rendezvous: BootRendezvous{NtfyRendezvous{&ntfy.Client{Base: srv.URL + "/", HTTP: srv.Client(), PollEvery: time.Millisecond}}},
 				Persist: func(s *session.Session) error {
 					if persisted == "" {
@@ -274,9 +401,14 @@ func TestGrokProvisionBoot(t *testing.T) {
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			name, err := bootTerminalName(func(seed string) (string, error) { return e.Rendezvous.(BootRendezvous).bootCommand(seed, bootTestKey) })
+			name, err := bootTerminalName(func(seed string, date time.Time) (string, error) {
+				return e.Rendezvous.(BootRendezvous).bootCommand(seed, date, bootTestKey)
+			})
 			if err != nil {
 				t.Fatal(err)
+			}
+			if !strings.Contains(env, "DATE="+bootTestDate.Format(bootDate)) {
+				t.Errorf("the terminal ignores the launch clock: %s", env)
 			}
 			if want := bootTopicFor(bootSeed(env, name), agentID); agentID == "" || persisted != want {
 				t.Errorf("session topic %s, want %s from the started agent %q", persisted, want, agentID)

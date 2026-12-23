@@ -7,7 +7,7 @@ sortie system prune
 sortie system prune --yes
 ```
 
-All three commands use only local state and cache.
+These commands use only local state and cache. `system prune-boot` changes the [Grok environment](../rendezvous/boot.md#remove-it).
 
 - `system df` skips links and reports file counts and logical bytes for session records, saved logs, lifecycle events, supervisor plans, managed Nomad state, Antigravity session logs and recognized release binaries. Only release binaries count as reclaimable. Logical sizes can differ from filesystem allocation.
 - `system orphans` lists saved logs, dropped-work records, supervisor plans and Antigravity logs without a matching session filename. Corrupt records count as present. Artifacts can survive removal, so orphan status says nothing about machine existence. Use `sortie recover --scan` for untracked Grok agents.
