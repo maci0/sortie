@@ -264,6 +264,10 @@ func nomadBusy(store session.Store, read func(string, any) bool) bool {
 	return false
 }
 
+func nomadCommand(dir, name string) *exec.Cmd {
+	return exec.Command(nomadPath(dir), "agent", "-config=server.hcl", "-data-dir="+filepath.Join(dir, "data"), "-node="+name, "-log-level=warn")
+}
+
 func superviseNomad(ctx context.Context, args []string) int {
 	if len(args) != 2 {
 		return 1
@@ -302,7 +306,7 @@ func superviseNomad(ctx context.Context, args []string) int {
 	defer client.CloseIdleConnections()
 	read := nomadReader(client)
 	store := session.Store{Dir: filepath.Dir(dir)}
-	cmd := exec.Command(nomadPath(dir), "agent", "-config=server.hcl", "-data-dir="+filepath.Join(dir, "data"), "-node="+args[0], "-log-level=warn")
+	cmd := nomadCommand(dir, args[0])
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	cmd.SysProcAttr = nomadProcAttr()
 	runtime.LockOSThread() // the kernel ties the parent-death signal to the thread that starts Nomad

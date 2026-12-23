@@ -3,14 +3,17 @@
 package cli
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/maci0/sortie/internal/session"
@@ -130,6 +133,93 @@ func TestNomadStatusStopAndLogsDispatch(t *testing.T) {
 		a := App{Store: store, Out: &out, Err: io.Discard}
 		if err := a.dispatch(t.Context(), []string{"nomad", tc.action}); err != nil || out.String() != tc.want {
 			t.Fatalf("nomad %s: %q, %v", tc.action, out.String(), err)
+		}
+	}
+}
+
+// On macOS the server outlives a supervisor that was killed.
+func TestNomadStopEndsServerWithoutSupervisor(t *testing.T) {
+	copyTestTool(t, "ps")
+	store := session.Store{Dir: t.TempDir()}
+	dir := filepath.Join(store.Dir, "nomad")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	name := "sortie-" + rand.Text()[:12]
+	copyTestWrite(t, filepath.Join(dir, "lease"), name, 0600)
+	lease, err := os.Open(filepath.Join(dir, "lease"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Close()
+	if err := syscall.Flock(int(lease.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	copyTestWrite(t, nomadPath(dir), "#!/bin/sh\nread -r line\n", 0700)
+	server := nomadCommand(dir, name)
+	server.ExtraFiles = []*os.File{lease}
+	stdin, err := server.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdin.Close()
+	if err := server.Start(); err != nil {
+		t.Fatal(err)
+	}
+	lease.Close()
+	done := make(chan error, 1)
+	go func() { done <- server.Wait() }()
+
+	jobs := `[{"Status":"running"}]`
+	old := localNomad
+	t.Cleanup(func() { localNomad = old })
+	localNomad = &http.Client{Transport: nomadTestTransport(func(r *http.Request) (string, error) {
+		switch r.URL.Path {
+		case "/v1/agent/self":
+			return fmt.Sprintf(`{"Config":{"NodeName":%q}}`, name), nil
+		case "/v1/status/leader":
+			return `"127.0.0.1:4647"`, nil
+		case "/v1/nodes":
+			return "[]", nil
+		case "/v1/jobs":
+			return jobs, nil
+		}
+		return "", fmt.Errorf("unexpected Nomad endpoint %s", r.URL.Path)
+	})}
+	var out strings.Builder
+	a := App{Store: store, Out: &out, Err: io.Discard}
+	if err := a.dispatch(t.Context(), []string{"nomad", "stop"}); !errors.Is(err, errNomadBusy) {
+		t.Fatalf("stop with a running job: %v", err)
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("stop ended a busy server: %v", err)
+	default:
+	}
+	jobs = "[]"
+	if err := a.dispatch(t.Context(), []string{"nomad", "stop"}); err != nil || out.String() != "stopped\n" {
+		t.Fatalf("stop: %q, %v", out.String(), err)
+	}
+	exit, ok := errors.AsType[*exec.ExitError](<-done)
+	if !ok || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGTERM {
+		t.Fatalf("server ended with %v, want SIGTERM", exit)
+	}
+}
+
+func TestOrphanedNomad(t *testing.T) {
+	const server = "/state dir/nomad agent -config=server.hcl -data-dir=/state dir/data -node=sortie-A -log-level=warn\n"
+	for name, tc := range map[string]struct {
+		processes string
+		want      int
+	}{
+		"supervisor killed":  {"    1     0 /sbin/launchd\n   20     1 " + server, 20},
+		"supervisor running": {"   20    10 " + server + "   10     1 " + supervisor + " sortie-A 10m0s\n", 0},
+		"other server":       {"   20     1 " + strings.Replace(server, "sortie-A", "sortie-B", 1), 0},
+		"mentions the name":  {"   20     1 grep -- -node=sortie-A x\n   21     1 vi\n", 0},
+		"no process list":    {"", 0},
+	} {
+		if got := orphanedNomad(tc.processes, "sortie-A"); got != tc.want {
+			t.Errorf("%s: process %d, want %d", name, got, tc.want)
 		}
 	}
 }

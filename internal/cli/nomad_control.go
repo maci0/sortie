@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -22,24 +25,32 @@ const nomadStopTimeout = 45 * time.Second
 
 var errNomadBusy = errors.New("managed Nomad has workers or unfinished jobs, or their state could not be verified")
 
-// The caller holds the directory lock while opening the lease and checking the server.
-func inspectManagedNomad(dir string) (nomadResult, error) {
-	stopped := nomadResult{Status: "stopped"}
+// openNomadLease returns the lease while a server or its supervisor holds it, nil if none runs.
+func openNomadLease(dir string) (*os.File, error) {
 	lease, err := textbound.OpenNoFollowRegular(filepath.Join(dir, "lease"))
 	if errors.Is(err, os.ErrNotExist) {
-		return stopped, nil
+		return nil, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	err = syscall.Flock(int(lease.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return lease, nil
+	}
+	return nil, errors.Join(err, lease.Close())
+}
+
+// The caller holds the directory lock while opening the lease and checking the server.
+func inspectManagedNomad(dir string) (nomadResult, error) {
+	lease, err := openNomadLease(dir)
 	if err != nil {
 		return nomadResult{}, err
 	}
+	if lease == nil {
+		return nomadResult{Status: "stopped"}, nil
+	}
 	defer lease.Close()
-	err = syscall.Flock(int(lease.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-	if err == nil {
-		return stopped, nil
-	}
-	if !errors.Is(err, syscall.EWOULDBLOCK) {
-		return nomadResult{}, err
-	}
 	const nameLen = len("sortie-") + 12
 	name, err := io.ReadAll(io.LimitReader(lease, int64(nameLen+1)))
 	if err != nil || len(name) != nameLen || !strings.HasPrefix(string(name), "sortie-") {
@@ -96,6 +107,16 @@ func (a *App) nomadControl(ctx context.Context, stop bool) (nomadResult, error) 
 		if nomadBusy(a.Store, nomadReader(client)) {
 			return result, errNomadBusy
 		}
+		name, err := os.ReadFile(filepath.Join(dir, "lease"))
+		if err != nil {
+			return result, err
+		}
+		// Without ps, the supervisor may still answer.
+		if processes, err := exec.CommandContext(ctx, "ps", "-xww", "-o", "pid=", "-o", "ppid=", "-o", "args=").Output(); err == nil {
+			if pid := orphanedNomad(string(processes), string(name)); pid != 0 {
+				return a.endOrphanedNomad(ctx, dir, pid)
+			}
+		}
 		if pending, err := nomadStopPending(request); err != nil {
 			return result, err
 		} else if pending {
@@ -131,6 +152,52 @@ func (a *App) nomadControl(ctx context.Context, stop bool) (nomadResult, error) 
 		}
 		if pending != nil {
 			return nomadResult{}, pending
+		}
+	}
+}
+
+// orphanedNomad finds the server called name in processes (PID, parent PID and arguments per line). It
+// returns 0 if there is none or its supervisor still runs. Only a supervisor accepts a stop request,
+// and only Linux ends the server when it is killed.
+func orphanedNomad(processes, name string) int {
+	var pid int
+	var parent string
+	supervisors := map[string]bool{}
+	for line := range strings.Lines(processes) {
+		f := strings.Fields(line)
+		switch {
+		case len(f) < 3:
+		case f[2] == supervisor:
+			supervisors[f[0]] = true
+		case slices.Contains(f, "-config=server.hcl") && f[len(f)-2] == "-node="+name:
+			pid, _ = strconv.Atoi(f[0])
+			parent = f[1]
+		}
+	}
+	if supervisors[parent] {
+		return 0
+	}
+	return pid
+}
+
+// endOrphanedNomad ends the server as its supervisor would. The caller holds the directory lock.
+func (a *App) endOrphanedNomad(ctx context.Context, dir string, pid int) (nomadResult, error) {
+	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return nomadResult{}, fmt.Errorf("stop managed Nomad process %d: %w", pid, err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, nomadStopTimeout)
+	defer cancel()
+	for {
+		lease, err := openNomadLease(dir)
+		if err != nil {
+			return nomadResult{}, err
+		}
+		if lease == nil {
+			return nomadResult{Status: "stopped"}, nil
+		}
+		lease.Close()
+		if err := a.sleep(ctx, 200*time.Millisecond); err != nil {
+			return nomadResult{}, fmt.Errorf("could not confirm managed Nomad process %d stopped: %w", pid, err)
 		}
 	}
 }
