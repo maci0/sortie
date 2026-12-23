@@ -12,7 +12,9 @@ command -v "$1" >/dev/null 2>&1 ||
   { echo "tailcat binary not found: $1" >&2; exit 2; }
 command -v curl >/dev/null 2>&1 ||
   { echo 'missing on this host: curl (the forward health check needs it)' >&2; exit 2; }
-if ! read -r relay < "$2" || [[ -z $relay ]]; then
+relay=
+read -r relay < "$2" || true # nonzero when the file lacks a final newline
+if [[ -z $relay ]]; then
   echo "no relay address in $2" >&2
   exit 2
 fi
