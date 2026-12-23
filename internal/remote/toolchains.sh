@@ -134,7 +134,10 @@ elif [ -f package-lock.json ] && command -v npm >/dev/null; then
 fi
 if [ -f Cargo.toml ] || [ -f rust-toolchain ] || [ -f rust-toolchain.toml ]; then
   command -v rustup >/dev/null || step rustup install_rustup
-  command -v cargo >/dev/null && step "cargo fetch" cargo fetch
+  if command -v cargo >/dev/null; then
+    # With its crates in subdirectories a root has nothing to fetch, and any cargo call installs its pin.
+    if [ -f Cargo.toml ]; then step "cargo fetch" cargo fetch; else step "rust toolchain" cargo --version; fi
+  fi
 fi
 shfiles=$(git ls-files "*.sh" 2>/dev/null) || shfiles=""
 if [ -n "$shfiles" ] && ! command -v shellcheck >/dev/null; then
