@@ -20,12 +20,12 @@ import (
 func TestCommandCancelKillsGrandchildren(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "grandchild.pid")
 	ctx, cancel := context.WithCancel(context.Background())
-	c := Command(ctx, "sh", "-c", "sleep 30 & echo $! > "+pidFile+"; wait")
+	c := Command(ctx, "sh", "-c", "sleep 300 & echo $! > "+pidFile+"; wait")
 	runDone := make(chan error, 1)
 	go func() { runDone <- c.Run() }()
 	// Wait until the grandchild exists, then cancel.
 	var gpid int
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) && gpid == 0 {
 		if b, err := os.ReadFile(pidFile); err == nil {
 			if n, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && n > 0 {

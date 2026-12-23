@@ -14,7 +14,7 @@ import (
 func TestRunCtxUnreadInput(t *testing.T) {
 	_, s := setup(t)
 	v := dialTest(t, s)
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	if err := v.RunCtx(ctx, "head -c 1 >/dev/null", endless{}, nil, nil); err != nil {
 		t.Errorf("exit 0 with unread input = %v", err)

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -62,28 +63,28 @@ func clientKey(t *testing.T) any {
 
 // A dial retries for longer than one agent request may take, so the agent must still sign afterwards.
 func TestAgentSignsAfterIdling(t *testing.T) {
-	_, s := setup(t)
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
 	keys := agent.NewKeyring()
-	if err := keys.Add(agent.AddedKey{PrivateKey: clientKey(t)}); err != nil {
+	if err := keys.Add(agent.AddedKey{PrivateKey: key}); err != nil {
 		t.Fatal(err)
 	}
-	useAgent(t, func(c net.Conn) { _ = agent.ServeAgent(keys, c) })
-	setVar(t, &agentTimeout, 100*time.Millisecond)
-	am, done, err := authFor(t.Context(), transportSSH)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer done()
-	hk, algos, err := knownHosts(s.Addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(300 * time.Millisecond)
-	v, err := dialSSH(t.Context(), s, am, hk, algos)
-	if err != nil {
-		t.Fatalf("login after the agent idled: %v", err)
-	}
-	v.Close()
+	synctest.Test(t, func(t *testing.T) {
+		conn, served := net.Pipe()
+		defer served.Close()
+		defer conn.Close()
+		go func() { _ = agent.ServeAgent(keys, served) }()
+		signers, err := agent.NewClient(agentConn{conn}).Signers()
+		if err != nil || len(signers) != 1 {
+			t.Fatalf("list keys = %d, %v", len(signers), err)
+		}
+		time.Sleep(2 * agentTimeout)
+		if _, err := signers[0].Sign(rand.Reader, []byte("session")); err != nil {
+			t.Errorf("sign after the agent idled: %v", err)
+		}
+	})
 }
 
 // More agent keys than the server lets a client try is a rejection, which no retry changes.

@@ -310,8 +310,7 @@ func auth(ctx context.Context) (ssh.AuthMethod, func(), error) {
 	}), closeAgent, nil
 }
 
-// agentTimeout is a var so tests can shrink it.
-var agentTimeout = dialTimeout
+const agentTimeout = dialTimeout
 
 // agentConn gives each ssh-agent request agentTimeout: closing the SSH connection does not unblock
 // a handshake waiting for a signature. A failed read closes it, since a late reply would answer

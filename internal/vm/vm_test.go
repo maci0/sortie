@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/maci0/sortie/internal/sshtest"
 )
@@ -72,31 +71,29 @@ func TestRunAndUpload(t *testing.T) {
 }
 
 func TestUnknownHostKeyFailsFast(t *testing.T) {
-	_, s := setup(t)
+	srv, s := setup(t)
 	if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), ".ssh", "known_hosts"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now()
 	_, err := Dial(context.Background(), s)
 	if !errors.Is(err, errHostKey) && (err == nil || !strings.Contains(err.Error(), errHostKey.Error())) {
 		t.Fatalf("err %v, want a host key error", err)
 	}
-	if time.Since(start) > 5*time.Second {
-		t.Errorf("host key failure was retried for %s", time.Since(start))
+	if n := srv.Conns(); n != 1 {
+		t.Errorf("host key failure: %d attempts, want 1", n)
 	}
 }
 
 func TestWrongClientKeyFailsFast(t *testing.T) {
-	_, s := setup(t)
+	srv, s := setup(t)
 	stranger := t.TempDir()
 	sshtest.Start(t, stranger, t.TempDir()) // mints a client key this server does not accept
 	t.Setenv("SORTIE_SSH_KEY", filepath.Join(stranger, ".ssh", "id_ed25519"))
-	start := time.Now()
 	if _, err := Dial(context.Background(), s); err == nil || !strings.Contains(err.Error(), "rejected") {
 		t.Fatalf("err %v, want key rejected", err)
 	}
-	if time.Since(start) > 5*time.Second {
-		t.Errorf("auth failure was retried for %s", time.Since(start))
+	if n := srv.Conns(); n != 1 {
+		t.Errorf("auth failure: %d attempts, want 1", n)
 	}
 }
 

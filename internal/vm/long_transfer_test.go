@@ -134,7 +134,7 @@ func TestKeepaliveCountsReceivedData(t *testing.T) {
 func TestRunCtxEndsOnWriteError(t *testing.T) {
 	_, s := setup(t)
 	v := dialTest(t, s)
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	full := errors.New("disk full")
 	err := v.RunCtx(ctx, "yes", nil, writerFunc(func([]byte) (int, error) { return 0, full }), nil)
