@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/maci0/sortie/internal/session"
 )
 
 // controlFixture is keptWorkload with a tmux stub that runs hook, a shell command, on every has-session.
@@ -244,5 +247,35 @@ func TestStopPassesPIDOfAnotherBoot(t *testing.T) {
 			default:
 			}
 		})
+	}
+}
+
+// rm stops the workload before it wipes the directory. A restart in between left one running without a session.
+func TestStartAndRestartYieldToRemoval(t *testing.T) {
+	f := controlFixture(t, ":")
+	if err := os.WriteFile(filepath.Join(f.remoteD, "launch.sh"), []byte("#!/bin/sh\ntouch \"$HOME/launched\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	op, _, err := f.app.lockOperation(f.s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"start", "restart"} {
+		if err := f.app.control(t.Context(), f.s, action); !errors.Is(err, errOperationBusy) {
+			t.Errorf("%s during a removal = %v", action, err)
+		}
+	}
+	if err := f.app.control(t.Context(), f.s, "stop"); err != nil {
+		t.Errorf("stop during a removal: %v", err)
+	}
+	if err := f.app.Store.Remove(f.s.ID); err != nil {
+		t.Fatal(err)
+	}
+	op.unlock()
+	if err := f.app.control(t.Context(), f.s, "restart"); !errors.As(err, new(session.NotFoundError)) {
+		t.Errorf("restart after a removal = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(f.srv.Home, "launched")); err == nil {
+		t.Error("the workload was started")
 	}
 }

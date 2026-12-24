@@ -70,6 +70,22 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 	if retry {
 		op = "start"
 	}
+	if op == "start" && !retry || op == "restart" {
+		// A removal stops the workload before it wipes the directory: one started in between would be left
+		// running on a server without a session. A retrying monitor already holds the lock.
+		lock, _, err := a.lockOperation(s.ID)
+		if err != nil {
+			return err
+		}
+		defer lock.unlock()
+		current, err := a.Store.Load(s.ID)
+		if err != nil {
+			return err
+		}
+		if !current.Created.Equal(s.Created) {
+			return fmt.Errorf("session %s changed; inspect its state before retrying", s.ID)
+		}
+	}
 	v, err := vm.Dial(ctx, connOf(s))
 	if err != nil {
 		return err
