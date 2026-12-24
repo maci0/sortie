@@ -416,8 +416,9 @@ func (a *App) workFiles(ctx context.Context, op string, args []string) error {
 		var cmd string
 		switch op {
 		case "top":
-			// Only the Linux ps has --sort. The macOS and BSD ps sorts with -r, the BusyBox ps not at all.
-			cmd = "ps -Ao pid,user,pcpu,pmem,comm --sort=-pcpu 2>/dev/null || ps -Aro pid,user,pcpu,pmem,comm 2>/dev/null || ps -Ao pid,user,time,vsz,comm"
+			// Only the Linux ps has --sort. The macOS and BSD ps sorts with -r, the BusyBox ps not at all,
+			// and on Debian and Ubuntu it has no time either.
+			cmd = "ps -Ao pid,user,pcpu,pmem,comm --sort=-pcpu 2>/dev/null || ps -Aro pid,user,pcpu,pmem,comm 2>/dev/null || ps -Ao pid,user,time,vsz,comm 2>/dev/null || ps -Ao pid,user,vsz,comm"
 		case "artifacts":
 			if !s.Runs() {
 				return errors.New("shell sessions have no artifacts")

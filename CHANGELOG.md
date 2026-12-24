@@ -49,7 +49,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - Without `flock` on the machine, a connection lost during `stop` or `restart` no longer blocks later ones when the login shell is zsh or dash.
 - On Windows, Ctrl-Z in `attach`, `ssh` and `exec -t` reaches the machine. It ended the keyboard input until the terminal was closed.
 - `attach`, `ssh` and `exec -t` show colors and full-screen programs in the classic Windows console. It printed the escape sequences as text.
-- `top` works on macOS and BusyBox machines. BusyBox shows CPU time and memory size instead of percentages.
+- `top` works on macOS and BusyBox machines. BusyBox shows memory size, and CPU time where it can, instead of percentages.
 - One session record that cannot be read, such as one a newer Sortie version wrote, no longer stops `info`, `stats --all`, session name completion, `run --dry-run` or `run --replicas`.
 - `prune` handles the other sessions beside a record it cannot read, names that record and exits 1. Its preview lists eligible sessions even when another session's agent cannot be read.
 - `run --dry-run`, `run --replicas` and Compose accept an upload inside a directory that an earlier upload of the same worker creates.

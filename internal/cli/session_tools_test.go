@@ -93,10 +93,14 @@ func TestTopWithOtherPS(t *testing.T) {
 	for _, tc := range []struct{ name, ps, want string }{
 		{"BSD", `case "$*" in *--*) echo "ps: illegal option -- -" >&2; exit 1 ;; esac; echo "$@"`, "-Aro pid,user,pcpu,pmem,comm"},
 		{"BusyBox", "exec " + busybox + ` ps "$@"`, "PID USER TIME VSZ COMMAND"},
+		{"BusyBox of Debian", `case "$*" in *time*) echo "ps: bad -o argument 'time'" >&2; exit 1 ;; esac; exec ` + busybox + ` ps "$@"`, "PID USER VSZ COMMAND"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.name == "BusyBox" && busybox == "" {
+			if tc.name != "BSD" && busybox == "" {
 				t.Skip("needs busybox")
+			}
+			if tc.name == "BusyBox" && exec.Command(busybox, "ps", "-o", "time").Run() != nil {
+				t.Skip("this busybox has no time column")
 			}
 			a, s, out := streamCmdFixture(t)
 			if err := a.Store.SaveNew(s); err != nil {
