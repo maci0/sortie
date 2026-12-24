@@ -450,6 +450,15 @@ Print this capability document, or only the named command's entry.
 
 JSON fields · `clispec`, `name`, `version`, `description`, `output`, `global_args`, `errors`, `outcomes`, `commands`, `extensions`
 
+## sortie screenshot
+
+Save the current frame of the machine's VNC server as a new PNG file. Uses the lowest port from 5900 to 5999 that listens on the machine's 127.0.0.1 or all IPv4 addresses. Requires a Linux machine and a VNC server without a password, such as the desktop of a Grok VM.
+
+- `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
+- `FILE` (path, required) new local file that ends in .png
+
+JSON fields · `id`, `path`, `width`, `height`
+
 ## sortie session
 
 Export session metadata as JSON, import an SSH export, or restore a trusted private session record.

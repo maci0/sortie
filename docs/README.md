@@ -43,7 +43,7 @@ See the [profile reference](profiles/README.md#profile-reference) for all worklo
 | Configure the launcher | [Backend contexts and launch defaults](setup/README.md) · [Validate and view configuration](setup/README.md#local-configuration-commands) · [Shell completion](setup/completion.md) · [Doctor and release cache](setup/diagnostics.md) |
 | Manage sessions | [Inspection](sessions/README.md) · [Supervision](sessions/supervision.md) · [Archives](sessions/archive.md) · [Local state](sessions/local-state.md) · [Recovery and failure handling](recovery.md) |
 | Troubleshoot | [SSH walkthrough](setup/troubleshooting.md) · [Support bundles](sessions/diagnose.md) · [Operation journal](sessions/journal.md) |
-| Monitor and transfer | [Resource dashboard](sessions/stats.md) · [virt-manager](sessions/libvirt.md) · [Resumable copies](sessions/copy.md) |
+| Monitor and transfer | [Resource dashboard](sessions/stats.md) · [virt-manager and screenshots](sessions/libvirt.md) · [Resumable copies](sessions/copy.md) |
 | Deploy services | [Init and watch](fleet/watch.md) · [Rolling updates](fleet/rolling.md) · [Profile locks](fleet/locks.md) · [Budgets](fleet/budget.md) |
 | Run fleets | [Compose, transfers and telemetry](fleet/README.md) · [Reproducible environments](fleet/environments.md) · [Sync and build caches](fleet/sync.md) · [Automatic replacement for opted-in workers](fleet/reconcile.md) · [Single-profile Compose examples](../examples/README.md) |
 | Manage Nomad | [Jobs and nodes](nomad/README.md) · [TLS and ACLs](nomad/security.md) |

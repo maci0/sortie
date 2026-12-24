@@ -88,6 +88,7 @@ FILES AND GIT
 MACHINES
   sortie port [ID] LOCAL:REMOTE        forward a loopback port through SSH
   sortie libvirt                       show sessions in virt-manager, with console and VNC
+  sortie screenshot [ID] FILE          save the current VNC frame as a PNG file
   sortie rename ID NAME                change a local session name
   sortie resume [ID...]                ask cloud agents to resume their turns
   sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted

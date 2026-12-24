@@ -7,6 +7,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 ### Added
 
 - `sortie libvirt` shows the saved sessions in virt-manager and virsh, with state, CPU, memory and network graphs, a shell as text console and the VNC server of a machine as display, such as the desktop of a Grok VM. It runs no libvirt on the machines and cannot change sessions.
+- `sortie screenshot [ID] FILE` saves the current frame of a machine's VNC server, such as the desktop of a Grok VM, as a PNG file.
 
 ### Fixed
 

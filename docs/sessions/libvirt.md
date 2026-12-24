@@ -31,6 +31,8 @@ sortie exec worker 'nohup Xvnc :1 -localhost -SecurityTypes None >/dev/null 2>&1
 
 Without a password, every user of the machine can open the display. It appears within a few seconds. If the window is already open, select it under View, Consoles.
 
+`sortie screenshot worker desktop.png` saves the current frame of the same display without virt-manager. It needs a server without a password, refuses an existing file and also runs on Windows. The frame travels uncompressed, about 9 MB for 1920x1200.
+
 ## Limits
 
 - Starting, stopping, deleting, editing and creating machines is refused. The error names the command to run, such as `sortie rm worker`.

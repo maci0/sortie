@@ -406,8 +406,7 @@ func sessionUUID(id string) (u libvirt.UUID) {
 }
 
 // libvirtSample prints the architecture, CPUs, clock ticks per second, busy ticks, memory total and
-// available in KiB, received and sent bytes, and in hex the lowest port from 5900 to 5999 that listens on
-// 127.0.0.1 or every address, or 0.
+// available in KiB, received and sent bytes, and the port of vncPortScript.
 const libvirtSample = `set -e
 uname -m
 awk '/^cpu[0-9]/ {n++} END{print n+0}' /proc/stat
@@ -415,7 +414,19 @@ getconf CLK_TCK 2>/dev/null || echo 100
 awk '/^cpu / {printf "%.0f\n",$2+$3+$4+$7+$8;exit}' /proc/stat
 awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2;ok=1} END{if(!ok||!t)exit 1; printf "%.0f %.0f\n",t,a}' /proc/meminfo
 awk 'NR>2 {sub(/^ */,""); i=index($0,":"); if(substr($0,1,i)!="lo:"){split(substr($0,i+1),f," ");r+=f[1];t+=f[9]}} END{printf "%.0f %.0f\n",r,t}' /proc/net/dev
-cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk 'BEGIN{p="0"} $4=="0A" {split($2,a,":"); if((a[1]=="0100007F"||a[1]=="7F000001"||a[1]~/^0+$/) && a[2]>="170C" && a[2]<="176F" && (p=="0"||a[2]<p)) p=a[2]} END{print p}'`
+` + vncPortScript
+
+// vncPortScript prints in hex the lowest port from 5900 to 5999 that listens on 127.0.0.1 or every address,
+// or 0.
+const vncPortScript = `cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk 'BEGIN{p="0"} $4=="0A" {split($2,a,":"); if((a[1]=="0100007F"||a[1]=="7F000001"||a[1]~/^0+$/) && a[2]>="170C" && a[2]<="176F" && (p=="0"||a[2]<p)) p=a[2]} END{print p}'`
+
+func parseVNCPort(s string) (uint16, error) {
+	port, err := strconv.ParseUint(s, 16, 16)
+	if err != nil || port != 0 && (port < 5900 || port > 5999) {
+		return 0, errors.New("invalid Linux reading")
+	}
+	return uint16(port), nil
+}
 
 var archPattern = regexp.MustCompile(`^[A-Za-z0-9_]{1,32}$`)
 
@@ -433,15 +444,15 @@ func parseMachine(raw string, now time.Time) (machine, error) {
 		}
 		n[i] = v
 	}
-	vnc, err := strconv.ParseUint(fields[8], 16, 16)
-	if err != nil || vnc != 0 && (vnc < 5900 || vnc > 5999) {
-		return m, errors.New("invalid Linux reading")
+	vnc, err := parseVNCPort(fields[8])
+	if err != nil {
+		return m, err
 	}
 	cpus, hz, busy, total, free := n[0], n[1], n[2], n[3], n[4]
 	if cpus == 0 || cpus > 1<<16 || hz == 0 || hz > 1e6 || busy/hz > 1<<33 || free > total {
 		return m, errors.New("invalid Linux reading")
 	}
-	m.arch, m.cpus, m.memory, m.vnc = fields[0], uint32(cpus), total, uint16(vnc)
+	m.arch, m.cpus, m.memory, m.vnc = fields[0], uint32(cpus), total, vnc
 	m.sample = libvirt.Sample{At: now, UsedKiB: total - free,
 		CPUTime: time.Duration(busy) * (time.Second / time.Duration(hz)), RxBytes: n[5], TxBytes: n[6]}
 	return m, nil
