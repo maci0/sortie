@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -451,5 +452,35 @@ func TestValidateCaches(t *testing.T) {
 	}
 	if err := validateCaches([]string{"~/compiler cache", "/var/tmp/build", "dependency-cache"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Windows reports no executable bit: sync uploaded every script again each time and took the bit away.
+func TestSyncWithoutLocalExecBits(t *testing.T) {
+	requireSyncTools(t)
+	localExecBits = false
+	t.Cleanup(func() { localExecBits = runtime.GOOS != "windows" })
+	_, s, _ := streamCmdFixture(t)
+	v, err := vm.Dial(t.Context(), connOf(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	file := filepath.Join(t.TempDir(), "run")
+	sync := func(contents string, want int) {
+		t.Helper()
+		copyTestWrite(t, file, contents, 0600)
+		if n, err := syncTree(t.Context(), v, file, "~/bin/run"); err != nil || n != want {
+			t.Fatalf("sync = %d, %v, want %d uploads", n, err, want)
+		}
+	}
+	sync("one", 1)
+	if err := v.RunCtx(t.Context(), `test ! -x "$HOME/bin/run" && chmod u+x "$HOME/bin/run"`, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	sync("one", 0)
+	sync("two", 1)
+	if got, err := v.OutputCtx(t.Context(), `test -x "$HOME/bin/run" && cat "$HOME/bin/run"`); err != nil || got != "two" {
+		t.Errorf("remote script = %q, %v, want the new one, still executable", got, err)
 	}
 }

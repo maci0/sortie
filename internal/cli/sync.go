@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -163,6 +164,9 @@ func syncTree(ctx context.Context, v *vm.VM, local, dst string) (int, error) {
 	return uploaded, err
 }
 
+// localExecBits is false where the file system reports no executable bit, so a missing one says nothing. A var for tests.
+var localExecBits = runtime.GOOS != "windows"
+
 const syncDigest = "{ if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; } < "
 
 func syncUploadFile(ctx context.Context, v *vm.VM, local, dst string) (bool, error) {
@@ -182,6 +186,9 @@ func syncUploadFile(ctx context.Context, v *vm.VM, local, dst string) (bool, err
 	mode, executable := os.FileMode(0600), "test ! -x "
 	if info.Mode()&0100 != 0 {
 		mode, executable = 0700, "test -x "
+	}
+	if !localExecBits {
+		executable = "test -e "
 	}
 	q := remote.Path(dst)
 	guard := syncParents(dst) + syncNoLink(dst) + " && " + syncRequire(dst, "not a regular file", "! -e", "-f")
@@ -210,6 +217,9 @@ func syncUploadFile(ctx context.Context, v *vm.VM, local, dst string) (bool, err
 	}
 	if first(strings.Fields(got)) != sum {
 		return false, fmt.Errorf("staged file checksum mismatch")
+	}
+	if !localExecBits {
+		guard += " && { ! test -x " + q + " || chmod u+x " + remote.Path(syncOperand(stage)) + "; }"
 	}
 	if err = runTransfer(ctx, v, guard+" && mv -fT -- "+staged+" "+q, nil, nil); err != nil {
 		return false, err

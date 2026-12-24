@@ -7,7 +7,7 @@ sortie sync worker ./src '~/src'
 sortie -o json sync worker ./src '~/src'
 ```
 
-Sync compares each file's SHA-256 and executable status, uploads whole files that differ and preserves remote-only entries. It rejects symlinks (also in the parents of `REMOTE`, such as `/tmp` on macOS), special files and file/directory conflicts. Each changed file is verified before it replaces the destination. A failure can leave earlier files updated; rerun the same command to finish. JSON output includes the resolved session `id` and the number of files `uploaded`.
+Sync compares each file's SHA-256 and executable status, uploads whole files that differ and preserves remote-only entries. It rejects symlinks (also in the parents of `REMOTE`, such as `/tmp` on macOS), special files and file/directory conflicts. Each changed file is verified before it replaces the destination. A failure can leave earlier files updated; rerun the same command to finish. JSON output includes the resolved session `id` and the number of files `uploaded`. Windows reports no executable permission, so from there `sync` keeps that of the remote file, and new files get none.
 
 ## Reuse a build cache
 
