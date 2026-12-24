@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Two racing pulls of one session (double-click, retried script) both succeed
@@ -42,5 +43,33 @@ func TestConcurrentPull(t *testing.T) {
 	}
 	if got := git(t, f.local, "show", "sortie-"+f.s.ID+"/wip:new.md"); got != "fixed docs" {
 		t.Errorf("wip new.md after rerun = %q", got)
+	}
+}
+
+// Each pull replaces the snapshot refs, so a second one waits for the first.
+func TestPullWaitsForAnotherPull(t *testing.T) {
+	f := newFixture(t)
+	if err := os.WriteFile(filepath.Join(f.remoteD, "repo", "new.md"), []byte("fixed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := f.app.lockPull(t.Context(), f.s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waits := 0
+	f.app.Sleep = func(context.Context, time.Duration) error {
+		if waits++; waits == 2 {
+			if refs := git(t, filepath.Join(f.remoteD, "repo"), "for-each-ref", "refs/sortie"); refs != "" {
+				t.Errorf("the waiting pull wrote %s", refs)
+			}
+			unlock()
+		}
+		return nil
+	}
+	if err := f.app.pull(t.Context(), f.s); err != nil || waits != 2 {
+		t.Fatalf("pull = %v after %d waits, want 2", err, waits)
+	}
+	if got := git(t, f.local, "show", "sortie-"+f.s.ID+"/wip:new.md"); got != "fixed" {
+		t.Errorf("wip = %q", got)
 	}
 }

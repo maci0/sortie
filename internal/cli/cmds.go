@@ -679,6 +679,11 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if err != nil {
 		return fmt.Errorf("local repo %s: %w", textbound.DisplayPath(s.Dir), err)
 	}
+	unlock, err := a.lockPull(ctx, s.ID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	// Sweep bundles (up to maxBundleBytes each, in .git) a killed pull never
 	// removed. The age must exceed pullTimeout (a live temp's longest stream);
 	// 2*pullTimeout spares a just-timed-out peer's temp one more round.
@@ -781,6 +786,29 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	// Commit subjects are remote-controlled: strip controls/bidi.
 	fmt.Fprintln(a.Out, textbound.Snippet(refs))
 	return nil
+}
+
+// lockPull waits for other pulls of session id. Each pull replaces the snapshot refs, on the machine and here,
+// so two at once could drop the work the other had just saved.
+func (a *App) lockPull(ctx context.Context, id string) (func(), error) {
+	if err := ensureLogDir(a.journalDir()); err != nil {
+		return nil, fmt.Errorf("journal directory: %w", textbound.RedactFSErr(err))
+	}
+	for told := false; ; told = true {
+		unlock, err := lockJournalFile(filepath.Join(a.journalDir(), id+".pull.lock"))
+		if err == nil {
+			return unlock, nil
+		}
+		if !errors.Is(err, errOperationBusy) {
+			return nil, fmt.Errorf("lock pull of %s: %w", id, textbound.RedactFSErr(err))
+		}
+		if !told {
+			fmt.Fprintf(a.Err, "==> waiting for another pull of %s\n", id)
+		}
+		if err := a.sleep(ctx, 200*time.Millisecond); err != nil {
+			return nil, err
+		}
+	}
 }
 
 // commonGitDir returns the git dir that holds dir's objects and refs, which a linked worktree shares.
