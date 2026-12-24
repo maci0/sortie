@@ -50,7 +50,7 @@ func TestAptWaitsForLocks(t *testing.T) {
 				"sleep":   "exit 0",
 				"apt-get": "echo x >> \"$HOME/calls\"\n[ \"$(wc -l < \"$HOME/calls\")\" -lt 3 ] || exit 0\necho '" + tc.message + "' >&2\nexit 100",
 			})
-			cmd := exec.Command("bash", "-c", "set -euo pipefail\nas_root() { \"$@\"; }\n"+string(aptHelper.Find(b))+"apt_get update")
+			cmd := exec.Command("bash", "-c", "set -euo pipefail\nroot=(env)\n"+string(aptHelper.Find(b))+"apt_get update")
 			cmd.Env = []string{"HOME=" + home, "PATH=" + stub + ":/usr/bin:/bin"}
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != (tc.calls == "3") || (tc.calls == "1") != strings.Contains(string(out), tc.message) {
