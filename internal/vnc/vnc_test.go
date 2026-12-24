@@ -177,7 +177,9 @@ func TestHandshakeRefusals(t *testing.T) {
 		server, near := pair(t)
 		write(t, server, in)
 		if want == "EOF" {
-			server.Close()
+			if err := server.(*net.TCPConn).CloseWrite(); err != nil { // Close could reset the connection first
+				t.Fatal(err)
+			}
 		}
 		if s, err := Handshake(near); s != nil || err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", want, err)
