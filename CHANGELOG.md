@@ -2,6 +2,12 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Changed
+
+- `sortie screenshot` transfers the frame compressed if the VNC server supports ZRLE, as TigerVNC and QEMU do. The desktop of a Grok VM takes half the data.
+
 ## 0.34.0
 
 ### Added

@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
+	"compress/zlib"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -28,7 +30,7 @@ func init() {
 }
 
 const (
-	frameTimeout   = 2 * time.Minute // for a full uncompressed frame over a slow connection
+	frameTimeout   = 2 * time.Minute // for a full frame, uncompressed at worst, over a slow connection
 	maxFramePixels = 1 << 25         // 8K; an RGBA frame takes 128 MiB
 	maxVNCReason   = 1 << 10
 )
@@ -105,8 +107,8 @@ func writePNG(path string, img image.Image) error {
 	return nil
 }
 
-// readFrame is a VNC client (RFC 6143) that reads one full frame in the raw encoding, which every server
-// has, without a password.
+// readFrame is a VNC client (RFC 6143) that reads one full frame without a password. It takes ZRLE, which
+// compresses without loss, and raw, which every server has.
 func readFrame(c io.ReadWriter) (*image.RGBA, error) {
 	r := bufio.NewReaderSize(c, 1<<16)
 	if err := vncHandshake(r, c); err != nil {
@@ -132,20 +134,19 @@ func readFrame(c io.ReadWriter) (*image.RGBA, error) {
 	}
 	setup := []byte{
 		0, 0, 0, 0, 32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0, // SetPixelFormat: B, G, R, unused
-		2, 0, 0, 1, 0, 0, 0, 0, // SetEncodings: raw
+		2, 0, 0, 2, 0, 0, 0, encodingZRLE, 0, 0, 0, encodingRaw, // SetEncodings, preferred first
 	}
 	if _, err := c.Write(append(setup, updateRequest(0, init.W, init.H)...)); err != nil {
 		return nil, err
 	}
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	row := make([]byte, 4*w)
+	f := &frame{img: image.NewRGBA(image.Rect(0, 0, w, h)), row: make([]byte, 4*w)}
 	for missing := w * h; ; { // a pixel with alpha 0 has not arrived
-		n, err := readUpdate(r, img, row)
+		n, err := f.readUpdate(r)
 		if err != nil {
 			return nil, err
 		}
 		if missing -= n; missing == 0 {
-			return img, nil
+			return f.img, nil
 		}
 		if n > 0 { // a server may split the frame
 			if _, err := c.Write(updateRequest(1, init.W, init.H)); err != nil {
@@ -236,8 +237,37 @@ func vncRefusal(r io.Reader) error {
 	return fmt.Errorf("the VNC server refused: %q", reason)
 }
 
-// readUpdate reads one server message into img and returns how many pixels arrived for the first time.
-func readUpdate(r io.Reader, img *image.RGBA, row []byte) (int, error) {
+const (
+	encodingRaw  = 0
+	encodingZRLE = 16
+)
+
+var errVNCRect = errors.New("invalid VNC rectangle")
+
+// frame is a partly received display.
+type frame struct {
+	img *image.RGBA
+	row []byte
+	// All ZRLE rectangles of a connection are one zlib stream. packed holds what arrived but is not yet
+	// inflated, so inflating never waits for the server.
+	packed bytes.Buffer
+	zlib   io.Reader
+	tiles  *bufio.Reader
+}
+
+// set stores a pixel sent as B, G, R and returns 1 if it arrived for the first time.
+func (f *frame) set(x, y int, bgr []byte) int {
+	pix := f.img.Pix[f.img.PixOffset(x, y):][:4]
+	first := 0
+	if pix[3] == 0 {
+		first = 1
+	}
+	pix[0], pix[1], pix[2], pix[3] = bgr[2], bgr[1], bgr[0], 255
+	return first
+}
+
+// readUpdate reads one server message and returns how many pixels arrived for the first time.
+func (f *frame) readUpdate(r io.Reader) (int, error) {
 	var kind [1]byte
 	if _, err := io.ReadFull(r, kind[:]); err != nil {
 		return 0, err
@@ -286,23 +316,168 @@ func readUpdate(r io.Reader, img *image.RGBA, row []byte) (int, error) {
 			return 0, err
 		}
 		x, y, w, h := int(rect.X), int(rect.Y), int(rect.W), int(rect.H)
-		if rect.Encoding != 0 || x+w > img.Rect.Dx() || y+h > img.Rect.Dy() {
-			return 0, errors.New("invalid VNC rectangle")
+		if x+w > f.img.Rect.Dx() || y+h > f.img.Rect.Dy() {
+			return 0, errVNCRect
 		}
-		if w == 0 {
-			continue
+		var n int
+		var err error
+		switch rect.Encoding {
+		case encodingRaw:
+			n, err = f.readRaw(r, x, y, w, h)
+		case encodingZRLE:
+			n, err = f.readZRLE(r, x, y, w, h)
+		default:
+			err = errVNCRect
 		}
-		for line := y; line < y+h; line++ {
-			if _, err := io.ReadFull(r, row[:4*w]); err != nil {
+		if err != nil {
+			return 0, err
+		}
+		arrived += n
+	}
+	return arrived, nil
+}
+
+func (f *frame) readRaw(r io.Reader, x, y, w, h int) (int, error) {
+	if w == 0 {
+		return 0, nil
+	}
+	arrived := 0
+	for line := y; line < y+h; line++ {
+		if _, err := io.ReadFull(r, f.row[:4*w]); err != nil {
+			return 0, err
+		}
+		for i := range w {
+			arrived += f.set(x+i, line, f.row[4*i:])
+		}
+	}
+	return arrived, nil
+}
+
+func (f *frame) readZRLE(r io.Reader, x, y, w, h int) (int, error) {
+	var length uint32
+	if err := binary.Read(r, binary.BigEndian, &length); err != nil {
+		return 0, err
+	}
+	if int64(f.packed.Len())+int64(length) > int64(len(f.img.Pix))+1<<16 { // more than the raw display
+		return 0, errVNCRect
+	}
+	if _, err := io.CopyN(&f.packed, r, int64(length)); err != nil {
+		return 0, err
+	}
+	if w == 0 || h == 0 {
+		return 0, nil
+	}
+	if f.zlib == nil {
+		z, err := zlib.NewReader(&f.packed)
+		if err != nil {
+			return 0, err
+		}
+		f.zlib, f.tiles = z, bufio.NewReader(z)
+	}
+	arrived := 0
+	const size = 64
+	for ty := y; ty < y+h; ty += size {
+		for tx := x; tx < x+w; tx += size {
+			n, err := f.readTile(tx, ty, min(size, x+w-tx), min(size, y+h-ty))
+			if err != nil {
 				return 0, err
 			}
-			pix := img.Pix[img.PixOffset(x, line):][:4*w]
-			for i := 0; i < len(pix); i += 4 {
-				if pix[i+3] == 0 {
-					arrived++
+			arrived += n
+		}
+	}
+	return arrived, nil
+}
+
+// readTile reads one ZRLE tile. Its first byte selects raw pixels (0), one color (1), packed palette
+// indexes (2 to 16), runs (128) or runs of palette indexes (130 to 255).
+func (f *frame) readTile(x, y, w, h int) (int, error) {
+	kind, err := f.tiles.ReadByte()
+	if err != nil {
+		return 0, err
+	}
+	runs, colors := kind >= 128, int(kind&127)
+	if !runs && colors > 16 || runs && colors == 1 {
+		return 0, errVNCRect
+	}
+	var palette [127 * 3]byte
+	if _, err := io.ReadFull(f.tiles, palette[:3*colors]); err != nil {
+		return 0, err
+	}
+	arrived := 0
+	if !runs {
+		bits := 0 // per index
+		switch {
+		case colors > 4:
+			bits = 4
+		case colors > 2:
+			bits = 2
+		case colors == 2:
+			bits = 1
+		}
+		var pixel [3]byte
+		for line := y; line < y+h; line++ {
+			var packed byte
+			left := 0
+			for col := x; col < x+w; col++ {
+				bgr := palette[:3]
+				if colors == 0 {
+					if _, err := io.ReadFull(f.tiles, pixel[:]); err != nil {
+						return 0, err
+					}
+					bgr = pixel[:]
+				} else if bits > 0 {
+					if left == 0 {
+						if packed, err = f.tiles.ReadByte(); err != nil {
+							return 0, err
+						}
+						left = 8
+					}
+					index := int(packed >> (8 - bits))
+					packed <<= bits
+					left -= bits
+					if index >= colors {
+						return 0, errVNCRect
+					}
+					bgr = palette[3*index:]
 				}
-				pix[i], pix[i+1], pix[i+2], pix[i+3] = row[i+2], row[i+1], row[i], 255
+				arrived += f.set(col, line, bgr)
 			}
+		}
+		return arrived, nil
+	}
+	for at := 0; at < w*h; {
+		var bgr [3]byte
+		more := true
+		if colors == 0 {
+			if _, err := io.ReadFull(f.tiles, bgr[:]); err != nil {
+				return 0, err
+			}
+		} else {
+			index, err := f.tiles.ReadByte()
+			if err != nil {
+				return 0, err
+			}
+			more = index >= 128
+			if int(index&127) >= colors {
+				return 0, errVNCRect
+			}
+			copy(bgr[:], palette[3*int(index&127):])
+		}
+		run := 1
+		for more {
+			n, err := f.tiles.ReadByte()
+			if err != nil {
+				return 0, err
+			}
+			run += int(n)
+			more = n == 255
+			if run > w*h-at {
+				return 0, errVNCRect
+			}
+		}
+		for ; run > 0; run-- {
+			arrived += f.set(x+at%w, y+at/w, bgr[:])
+			at++
 		}
 	}
 	return arrived, nil

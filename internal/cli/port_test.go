@@ -11,7 +11,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/sshtest"
 )
 
 // forwardingServer accepts SSH connections that only open direct-tcpip channels, and sends each one.
@@ -68,43 +68,13 @@ func forwardingServer(t *testing.T) (addr string, conns <-chan *ssh.ServerConn) 
 			go ssh.DiscardRequests(requests)
 			go func() {
 				for channel := range channels {
-					go forwardChannel(channel)
+					go sshtest.Forward(channel)
 				}
 			}()
 			accepted <- conn
 		}
 	}()
 	return listener.Addr().String(), accepted
-}
-
-func forwardChannel(channel ssh.NewChannel) {
-	var target struct {
-		Host       string
-		Port       uint32
-		OriginHost string
-		OriginPort uint32
-	}
-	if channel.ChannelType() != "direct-tcpip" || ssh.Unmarshal(channel.ExtraData(), &target) != nil {
-		_ = channel.Reject(ssh.UnknownChannelType, "direct-tcpip only")
-		return
-	}
-	service, err := net.Dial("tcp", net.JoinHostPort(target.Host, strconv.Itoa(int(target.Port))))
-	if err != nil {
-		_ = channel.Reject(ssh.ConnectionFailed, err.Error())
-		return
-	}
-	defer service.Close()
-	ch, requests, err := channel.Accept()
-	if err != nil {
-		return
-	}
-	defer ch.Close()
-	go ssh.DiscardRequests(requests)
-	go func() {
-		_, _ = io.Copy(service, ch)
-		_ = service.(*net.TCPConn).CloseWrite()
-	}()
-	_, _ = io.Copy(ch, service)
 }
 
 func TestPortForwardsAndReconnects(t *testing.T) {

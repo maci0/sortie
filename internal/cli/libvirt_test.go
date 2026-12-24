@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -94,8 +95,8 @@ func TestListenPrivate(t *testing.T) {
 
 // The reader, console and display against one SSH server.
 func TestLibvirtMachine(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("Linux /proc telemetry")
+	if runtime.GOOS == "windows" {
+		t.Skip("sortie libvirt requires Linux or macOS")
 	}
 	a, s, _ := streamCmdFixture(t)
 	if err := a.Store.SaveNew(s); err != nil {
@@ -115,7 +116,7 @@ func TestLibvirtMachine(t *testing.T) {
 	stop()
 	<-done
 	m := w.seen[s.ID]
-	if m.state != libvirt.Running || m.cpus == 0 || m.memory == 0 || m.sample.CPUTime == 0 {
+	if m.state != libvirt.Running || runtime.GOOS == "linux" && (m.cpus == 0 || m.memory == 0 || m.sample.CPUTime == 0) {
 		t.Fatalf("%+v", m)
 	}
 
@@ -131,4 +132,36 @@ func TestLibvirtMachine(t *testing.T) {
 	if _, err := w.graphics(ctx, sessionUUID(s.ID)); err == nil || !strings.Contains(err.Error(), "no VNC server") {
 		t.Fatalf("display without a server: %v", err)
 	}
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		if c, err := l.Accept(); err == nil {
+			_, _ = io.Copy(c, c)
+			c.Close()
+		}
+	}()
+	w.seen[s.ID] = machine{state: libvirt.Running, vnc: uint16(l.Addr().(*net.TCPAddr).Port)}
+	serve, err := w.graphics(ctx, sessionUUID(s.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewer, server := net.Pipe()
+	defer viewer.Close()
+	relayed := make(chan struct{})
+	go func() { defer close(relayed); serve(server) }()
+	if err := viewer.SetDeadline(time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(viewer, "RFB"); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, 3)
+	if _, err := io.ReadFull(viewer, got); err != nil || string(got) != "RFB" {
+		t.Fatalf("display: %q, %v", got, err)
+	}
+	viewer.Close()
+	<-relayed
 }

@@ -1,5 +1,6 @@
 // Package sshtest runs an in-process SSH server for tests: it accepts one client key and runs each exec
-// request with bash -c in a given home directory, like a real server's login shell.
+// request with bash -c in a given home directory, like a real server's login shell. It also forwards
+// connections, like ssh -L.
 package sshtest
 
 import (
@@ -8,10 +9,12 @@ import (
 	"encoding/binary"
 	"encoding/pem"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -131,7 +134,7 @@ func (s *Server) serve(conn net.Conn, cfg *ssh.ServerConfig) {
 	acceptWg.Go(func() {
 		for nc := range chans {
 			if nc.ChannelType() != "session" {
-				_ = nc.Reject(ssh.UnknownChannelType, "session only")
+				wg.Go(func() { Forward(nc) })
 				continue
 			}
 			if limit := s.MaxSessions.Load(); limit > 0 && open.Load() >= limit {
@@ -150,6 +153,37 @@ func (s *Server) serve(conn net.Conn, cfg *ssh.ServerConfig) {
 	})
 	acceptWg.Wait()
 	wg.Wait()
+}
+
+// Forward serves a direct-tcpip channel and rejects any other.
+func Forward(nc ssh.NewChannel) {
+	var target struct {
+		Host       string
+		Port       uint32
+		OriginHost string
+		OriginPort uint32
+	}
+	if nc.ChannelType() != "direct-tcpip" || ssh.Unmarshal(nc.ExtraData(), &target) != nil {
+		_ = nc.Reject(ssh.UnknownChannelType, "unknown channel type")
+		return
+	}
+	service, err := net.Dial("tcp", net.JoinHostPort(target.Host, strconv.Itoa(int(target.Port))))
+	if err != nil {
+		_ = nc.Reject(ssh.ConnectionFailed, err.Error())
+		return
+	}
+	defer service.Close()
+	ch, requests, err := nc.Accept()
+	if err != nil {
+		return
+	}
+	defer ch.Close()
+	go ssh.DiscardRequests(requests)
+	go func() {
+		_, _ = io.Copy(service, ch)
+		_ = service.(*net.TCPConn).CloseWrite()
+	}()
+	_, _ = io.Copy(ch, service)
 }
 
 // session handles exec requests. It accepts a PTY request but runs the command on pipes.

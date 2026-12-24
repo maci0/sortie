@@ -31,7 +31,7 @@ sortie exec worker 'nohup Xvnc :1 -localhost -SecurityTypes None >/dev/null 2>&1
 
 Without a password, every user of the machine can open the display. It appears within a few seconds. If the window is already open, select it under View, Consoles.
 
-`sortie screenshot worker desktop.png` saves the current frame of the same display without virt-manager. It needs a server without a password, refuses an existing file and also runs on Windows. The frame travels uncompressed, about 9 MB for 1920x1200.
+`sortie screenshot worker desktop.png` saves the current frame of the same display without virt-manager. It needs a server without a password, refuses an existing file and also runs on Windows. The frame is compressed without loss: 4.7 MB for the 1920x1200 desktop of a Grok VM with its photo wallpaper.
 
 ## Limits
 
