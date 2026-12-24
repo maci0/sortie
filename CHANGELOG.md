@@ -2,6 +2,16 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Fixed
+
+- Two `pull`s of one session on the same computer run one after the other. One could remove the uncommitted work, stashes or detached commits the other had just saved.
+- `start` and `restart` refuse while the session is being removed. On your own server the workload could start again after `rm` had stopped it, and kept running without a session.
+- `sync` and Compose watch from Windows keep the executable permission of remote files and skip unchanged ones. They uploaded every executable file again and took its permission away.
+- Launches wait when GitHub limits how fast deploy keys are created. They failed at once and were rolled back.
+- The `docker`, `nomad` and `ghrunner` profiles and Grok Builds wait up to 5 minutes for another `apt`, such as the automatic upgrade of a new machine. They failed at once.
+
 ## 0.33.1
 
 ### Fixed
