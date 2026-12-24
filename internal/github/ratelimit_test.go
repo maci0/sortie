@@ -112,3 +112,27 @@ func TestPruneKeepsRecentlyFetchedVersions(t *testing.T) {
 		}
 	}
 }
+
+// GitHub refuses a request over a limit before it takes effect. A fleet's launches reached the limit on creating
+// keys, and each one over it failed and was rolled back.
+func TestCreateRetriesOnlyAfterRateLimit(t *testing.T) {
+	for _, tc := range []struct{ status, posts int }{{http.StatusTooManyRequests, 2}, {http.StatusServiceUnavailable, 1}} {
+		posts := 0
+		c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet {
+				_, _ = w.Write([]byte("[]"))
+				return
+			}
+			if posts++; posts == 1 {
+				w.WriteHeader(tc.status)
+				return
+			}
+			_, _ = w.Write([]byte(`{"id":7}`))
+		}))
+		c.retryPolicy = &retry.Policy{Attempts: 3}
+		id, err := c.AddDeployKey(t.Context(), "o/r", "sortie x", "ssh-ed25519 AAAA")
+		if posts != tc.posts || (err == nil) != (tc.posts == 2) || err == nil && id != 7 {
+			t.Errorf("%d: id %d, %v after %d creations, want %d", tc.status, id, err, posts, tc.posts)
+		}
+	}
+}

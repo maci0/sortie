@@ -208,6 +208,7 @@ type statusError struct {
 	Body   string // trimmed response body, already capped by the caller
 	// Retryable marks a status a later call may not get: transient, or a rate-limit 403.
 	Retryable bool
+	limited   bool // refused by a rate limit, without any effect
 	// Err records the body read/drain failure that cut the snippet short.
 	Err error
 }
@@ -234,11 +235,15 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 	// callers reconcile by listing first). Exception: DELETE /keys/{id} is
 	// idempotent (a rerun gets 404, which DeleteDeployKey maps to success),
 	// so it retries instead of stranding rm/rollback on one 503.
-	policy := c.policy()
-	if method != http.MethodGet && method != http.MethodHead && !retrySafeDelete(method, path) {
-		policy.Attempts = 1
-	}
-	return retry.Do(ctx, policy, func() error {
+	// A rate limit refuses the request before it takes effect, so there every method retries.
+	once := method != http.MethodGet && method != http.MethodHead && !retrySafeDelete(method, path)
+	return retry.Do(ctx, c.policy(), func() (err error) {
+		limited := false
+		defer func() {
+			if once && !limited && !retry.IsPermanent(err) {
+				err = retry.Permanent(err)
+			}
+		}()
 		// Fresh reader per attempt: a retry must not resend a drained body.
 		req, err := http.NewRequestWithContext(ctx, method, apiBase+path, bytes.NewReader(payload))
 		if err != nil {
@@ -265,8 +270,9 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 		defer resp.Body.Close()
 		if resp.StatusCode/100 != 2 {
 			body, rerr := textbound.StatusSnippet(resp.Body)
+			limited = resp.StatusCode == http.StatusTooManyRequests || rateLimited(resp, body)
 			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: body, Err: rerr,
-				Retryable: transient(resp.StatusCode) || rateLimited(resp, body)}
+				Retryable: transient(resp.StatusCode) || limited, limited: limited}
 			if err.Retryable {
 				// Honor the server's Retry-After (429 rate limits, 503).
 				wait := retry.ParseRetryAfter(resp.Header, c.nowTime())
@@ -895,7 +901,7 @@ func (c *Client) FindDeployKey(ctx context.Context, repo, title, pubkey string) 
 // Idempotent per (title, pubkey), which the caller generates once per session: a re-call
 // returns the existing key's id, so a launch-step retry after a lost POST response adopts the
 // key the first attempt created (rm/rollback deletes exactly that key). The POST itself is
-// never retried (see api); a 422 "already exists" from a racing create is reconciled the same way.
+// retried only after a rate limit (see api); a 422 "already exists" from a racing create is reconciled the same way.
 func (c *Client) AddDeployKey(ctx context.Context, repo, title, pubkey string) (int64, error) {
 	if id, err := c.FindDeployKey(ctx, repo, title, pubkey); err != nil {
 		return 0, err
@@ -913,6 +919,9 @@ func (c *Client) AddDeployKey(ctx context.Context, repo, title, pubkey string) (
 	err = c.api(ctx, http.MethodPost, "/repos/"+esc+"/keys", body, &out)
 	if err == nil {
 		return out.ID, nil
+	}
+	if se, ok := errors.AsType[*statusError](err); ok && se.limited {
+		return 0, err
 	}
 	// A concurrent attempt may have created this key since the list (422). Reconcile once.
 	if id, ferr := c.FindDeployKey(ctx, repo, title, pubkey); ferr == nil && id != 0 {
