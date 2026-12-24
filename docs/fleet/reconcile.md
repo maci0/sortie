@@ -8,6 +8,7 @@ services:
     backend: provider
     provider: your-provider
     profile: ./worker.sh
+    profile_name: queue-worker
     replicas: 2
     reconcile: true
 

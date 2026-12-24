@@ -37,7 +37,7 @@ func TestComposeRollingReadiness(t *testing.T) {
 		if check == "false" {
 			limit = "250ms" // only this check runs until its limit
 		}
-		write("sortie.yaml", fmt.Sprintf("services:\n  worker:\n    backend: ssh\n    host: tester@%s\n    profile: ./worker.sh\n    replicas: 2\n    labels: {rolling: %q}\n    healthcheck:\n      command: %q\n      interval: 20ms\n      timeout: %s\nprovisioning:\n  max_sessions: %d\n", f.srv.Addr, label, check, limit, cap))
+		write("sortie.yaml", fmt.Sprintf("services:\n  worker:\n    backend: ssh\n    host: tester@%s\n    profile: ./worker.sh\n    profile_name: queue\n    replicas: 2\n    labels: {rolling: %q}\n    healthcheck:\n      command: %q\n      interval: 20ms\n      timeout: %s\nprovisioning:\n  max_sessions: %d\n", f.srv.Addr, label, check, limit, cap))
 	}
 	manifest("true", "true", 3)
 	if err := f.run("compose", "up"); err != nil {
@@ -147,7 +147,7 @@ func TestRollingUpdateKeepsPredecessorOfRemovedReplacement(t *testing.T) {
 	for name, body := range map[string]string{
 		"tmux":        "#!/bin/sh\ncase $1 in new-session) shift; while [ $# -gt 2 ]; do case $1 in -d) shift ;; -s|-x|-y) shift 2 ;; *) exit 2 ;; esac; done; exec \"$@\" ;; esac\nexit 1\n",
 		"worker.sh":   "#!/bin/sh\nexit 0\n",
-		"sortie.yaml": fmt.Sprintf("services:\n  worker:\n    backend: ssh\n    host: tester@%s\n    profile: ./worker.sh\n    restart: on-failure\n    labels: {rolling: \"true\"}\n    healthcheck: {command: \"true\"}\n", f.srv.Addr),
+		"sortie.yaml": fmt.Sprintf("services:\n  worker:\n    backend: ssh\n    host: tester@%s\n    profile: ./worker.sh\n    profile_name: queue\n    restart: on-failure\n    labels: {rolling: \"true\"}\n    healthcheck: {command: \"true\"}\n", f.srv.Addr),
 	} {
 		if err := os.WriteFile(name, []byte(body), 0700); err != nil {
 			t.Fatal(err)

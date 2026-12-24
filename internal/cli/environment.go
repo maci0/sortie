@@ -52,6 +52,9 @@ func (x ServiceExtras) prepareEnvironment(f *runFlags, launch bool) error {
 		}
 	}
 	f.versions = x.Versions
+	if launch && f.profile == remote.ProfileCustom && x.ProfileName == "" { // running services without one can still be removed
+		return usageErrf("profile_name is required when profile is a script path; ls shows it as the profile")
+	}
 	if x.ProfileName != "" {
 		switch {
 		case f.profile != remote.ProfileCustom:

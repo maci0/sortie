@@ -8,6 +8,7 @@ services:
     backend: ssh
     host: builder
     profile: ./scripts/worker.sh
+    profile_name: queue-worker
     workdir: /srv/build
     upload:
       - ./src:/srv/build/src

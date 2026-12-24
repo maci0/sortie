@@ -20,7 +20,7 @@ Pass environment variables with `--env-file=PATH` using literal `NAME=VALUE` lin
 
 ## Name a script
 
-`sortie ls` shows a script's profile as `custom`. Set `profile_name` in the Compose service to show another name:
+`sortie ls` shows the profile of a script started with `sortie run` as `custom`. A Compose service names its script with `profile_name`, which `ls` shows instead. Commands that launch or check a manifest refuse a script without one:
 
 ```yaml
 services:
@@ -29,7 +29,7 @@ services:
     profile_name: brute
 ```
 
-The name follows the rules of session names and cannot be that of a built-in profile. It is recorded at launch, so running sessions keep theirs. `sortie ls -f profile=brute` selects by it, and `profile=custom` still matches every script. `sortie session export` records `custom`.
+The name follows the rules of session names and cannot be that of a built-in profile. It is recorded at launch, so running sessions keep theirs. `ps`, `logs`, `wait` and `down` accept a manifest without a name, so sessions that an older Sortie started from it can still be collected and removed. `sortie ls -f profile=brute` selects by it, and `profile=custom` still matches every script. `sortie session export` records `custom`.
 
 ## Collect files
 

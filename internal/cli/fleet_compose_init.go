@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/maci0/sortie/internal/remote"
@@ -82,19 +83,24 @@ func (a *App) composeInit(ctx context.Context, args []string) error {
 	case *backend == "ssh" && *host == "":
 		return usageErrf("--backend=ssh needs --host")
 	}
+	shown := ""
+	if strings.ContainsAny(*profile, "/"+string(os.PathSeparator)) {
+		shown = scriptName(*profile, *name)
+	}
 	cfg := composeSpec{Services: map[string]service{
-		*name: {Profile: *profile, Backend: *backend, Host: *host},
+		*name: {Profile: *profile, Backend: *backend, Host: *host, ServiceExtras: ServiceExtras{ProfileName: shown}},
 	}, project: "compose=init"}
 	if _, err := cfg.jobs(newFleetState()); err != nil {
 		return err
 	}
 	type initService struct {
-		Profile string
-		Backend string
-		Host    string `yaml:"host,omitempty"`
+		Profile     string
+		ProfileName string `yaml:"profile_name,omitempty"`
+		Backend     string
+		Host        string `yaml:"host,omitempty"`
 	}
 	b, err := yaml.Marshal(struct{ Services map[string]initService }{
-		Services: map[string]initService{*name: {*profile, *backend, *host}},
+		Services: map[string]initService{*name: {*profile, shown, *backend, *host}},
 	})
 	if err != nil {
 		return err
@@ -138,4 +144,15 @@ func promptComposeInit(in io.Reader, out io.Writer, name, profile, backend, host
 		}
 	}
 	return nil
+}
+
+// scriptName suggests a profile_name for a script: its file name, or else the service's name.
+func scriptName(path, service string) string {
+	base := filepath.Base(path)
+	for _, name := range []string{strings.TrimSuffix(base, filepath.Ext(base)), service} {
+		if session.ValidName(name) && !remote.KnownProfile(name) {
+			return name
+		}
+	}
+	return "script"
 }

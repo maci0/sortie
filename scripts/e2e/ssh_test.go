@@ -434,6 +434,7 @@ printf '%s\n' ready > ready
     backend: ssh
     host: %q
     profile: ./worker.sh
+    profile_name: ready-check
     workdir: %q
     setup: [./first.sh, ./second.sh]
     healthcheck:

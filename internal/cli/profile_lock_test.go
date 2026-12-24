@@ -26,7 +26,7 @@ func TestProfileLockCustom(t *testing.T) {
 	if code != 0 || errOut != "" || lockLine != fmt.Sprintf("profile_lock: %q\n", want) {
 		t.Fatalf("lock: exit %d, stdout %q, stderr %q", code, lockLine, errOut)
 	}
-	content := fmt.Sprintf("services:\n  worker:\n    backend: ssh\n    host: builder\n    profile: %q\n    %s", script, lockLine)
+	content := fmt.Sprintf("services:\n  worker:\n    backend: ssh\n    host: builder\n    profile: %q\n    profile_name: job\n    %s", script, lockLine)
 	if err := os.WriteFile(config, []byte(content), 0600); err != nil {
 		t.Fatal(err)
 	}
