@@ -361,18 +361,20 @@ func TestRunNestedUploads(t *testing.T) {
 	}
 	ssh := "run -d --backend ssh --host tester@" + s.Addr + " "
 	const nested = "--upload src:~/app --upload conf:app/etc/conf shell"
-	for _, mode := range []string{"--dry-run ", ""} {
-		if err := a.dispatch(t.Context(), strings.Fields(ssh+mode+nested)); err != nil {
-			t.Errorf("%s%s: %v", mode, nested, err)
-		}
-	}
-	out.Reset()
-	if err := a.streamCmd(t.Context(), s, "cat app/main app/etc/conf"); err != nil || out.String() != "src/mainconf" {
-		t.Errorf("uploaded %q, %v", out, err)
+	if err := a.dispatch(t.Context(), strings.Fields(ssh+"--dry-run "+nested)); err != nil {
+		t.Errorf("--dry-run %s: %v", nested, err)
 	}
 	for _, args := range []string{
 		"--upload src:new --upload conf:~/new shell", "--upload conf:new/conf --upload src:new shell", "--replicas 2 " + nested,
 	} {
 		wantUsage(t, a, ssh+"--dry-run "+args, "overlapping upload destinations")
+	}
+	requireSyncTools(t)
+	if err := a.dispatch(t.Context(), strings.Fields(ssh+nested)); err != nil {
+		t.Errorf("%s: %v", nested, err)
+	}
+	out.Reset()
+	if err := a.streamCmd(t.Context(), s, "cat app/main app/etc/conf"); err != nil || out.String() != "src/mainconf" {
+		t.Errorf("uploaded %q, %v", out, err)
 	}
 }
