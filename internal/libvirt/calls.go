@@ -1,0 +1,488 @@
+package libvirt
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"slices"
+)
+
+const (
+	program    = 0x20008086 // REMOTE_PROGRAM
+	headerSize = 24
+
+	// virNetMessageType
+	kindCall     = 0
+	kindReply    = 1
+	kindMessage  = 2
+	kindStream   = 3
+	kindReplyFDs = 5
+
+	// virNetMessageStatus
+	statusOK       = 0
+	statusError    = 1
+	statusContinue = 2
+
+	// virErrorNumber
+	errNoSupport   = 3
+	errRPC         = 39
+	errNoDomain    = 42
+	errInvalid     = 55 // the domain is in the wrong state for the call
+	errUnsupported = 84
+
+	fromRemote = 13 // VIR_FROM_REMOTE
+	levelError = 2  // VIR_ERR_ERROR
+
+	version = 1_000_000 // libvirt's encoding of 1.0.0
+
+	featureFDPassing     = 8  // VIR_DRV_FEATURE_FD_PASSING
+	featureEventCallback = 14 // VIR_DRV_FEATURE_REMOTE_EVENT_CALLBACK: events carry callback IDs
+	eventIDLifecycle     = 0  // VIR_DOMAIN_EVENT_ID_LIFECYCLE
+)
+
+// remote_procedure values.
+const (
+	procOpen                   = 1
+	procClose                  = 2
+	procGetType                = 3
+	procGetVersion             = 4
+	procGetMaxVcpus            = 5
+	procNodeGetInfo            = 6
+	procGetCapabilities        = 7
+	procDomainCreate           = 9
+	procDomainDestroy          = 12
+	procDomainGetXMLDesc       = 14
+	procDomainGetAutostart     = 15
+	procDomainGetInfo          = 16
+	procDomainGetMaxMemory     = 17
+	procDomainGetMaxVcpus      = 18
+	procDomainGetOSType        = 19
+	procListDefinedDomains     = 21
+	procLookupByID             = 22
+	procLookupByName           = 23
+	procLookupByUUID           = 24
+	procNumOfDefinedDomains    = 25
+	procDomainShutdown         = 33
+	procListDomains            = 37
+	procNumOfDomains           = 51
+	procGetHostname            = 59
+	procSupportsFeature        = 60
+	procAuthList               = 66
+	procGetURI                 = 110
+	procIsSecure               = 149
+	procDomainIsActive         = 150
+	procDomainIsPersistent     = 151
+	procGetLibVersion          = 157
+	procHasManagedSave         = 183
+	procSnapshotNum            = 187
+	procDomainIsUpdated        = 202
+	procDomainOpenConsole      = 201
+	procDomainGetState         = 212
+	procDomainUndefineFlags    = 231
+	procDomainDestroyFlags     = 234
+	procListAllDomains         = 273
+	procListAllSnapshots       = 274
+	procListAllPools           = 281
+	procListAllNetworks        = 283
+	procListAllInterfaces      = 284
+	procListAllNodeDevices     = 285
+	procListAllNWFilters       = 286
+	procListAllSecrets         = 287
+	procNetworkEventRegister   = 313
+	procNetworkEventDeregister = 314
+	procDomainEventRegister    = 316
+	procDomainEventDeregister  = 317
+	procEventLifecycle         = 318
+	procDomainOpenGraphicsFD   = 343
+	procGetAllDomainStats      = 344
+	procPoolEventRegister      = 368
+	procPoolEventDeregister    = 369
+	procNodeDevEventRegister   = 374
+	procNodeDevEventDeregister = 375
+)
+
+type header struct {
+	prog, vers uint32
+	proc       int32
+	kind       uint32
+	serial     uint32
+	status     uint32
+}
+
+func (h header) message(payload []byte) []byte {
+	e := encoder{b: make([]byte, 0, 4+headerSize+len(payload))}
+	e.count(4 + headerSize + len(payload)) // the length counts itself
+	e.u32(h.prog)
+	e.u32(h.vers)
+	e.i32(h.proc)
+	e.u32(h.kind)
+	e.u32(h.serial)
+	e.u32(h.status)
+	return append(e.b, payload...)
+}
+
+// errLater means that the reply follows when the call is done.
+var errLater = errors.New("reply pending")
+
+type rpcError struct {
+	code int32
+	msg  string
+}
+
+func (e *rpcError) Error() string { return e.msg }
+
+func (e *encoder) fail(err error) {
+	r, ok := errors.AsType[*rpcError](err)
+	if !ok {
+		r = &rpcError{errRPC, err.Error()}
+	}
+	e.i32(r.code)
+	e.i32(fromRemote)
+	e.optStr(r.msg)
+	e.i32(levelError)
+	e.flag(false) // dom
+	e.optStr(r.msg)
+	e.optStr("")
+	e.optStr("")
+	e.i32(0)
+	e.i32(0)
+	e.flag(false) // net
+}
+
+func (e *encoder) domain(d *domain) {
+	e.str(d.Name)
+	e.b = append(e.b, d.UUID[:]...)
+	if d.State.active() {
+		e.i32(d.id)
+	} else {
+		e.i32(-1)
+	}
+}
+
+// Domain list filters (virConnectListAllDomainsFlags). Each group matches when none or any of its bits
+// that hold for the domain is set.
+func (d *domain) listed(flags uint32) bool {
+	pick := func(cond bool, yes, no uint32) uint32 {
+		if cond {
+			return yes
+		}
+		return no
+	}
+	var state uint32
+	switch d.State {
+	case Running:
+		state = 16
+	case Paused:
+		state = 32
+	case Shutoff:
+		state = 64
+	default:
+		state = 128
+	}
+	for _, g := range [...]struct{ mask, has uint32 }{
+		{1 | 2, pick(d.State.active(), 1, 2)},
+		{4 | 8, 4}, // persistent
+		{16 | 32 | 64 | 128, state},
+		{256 | 512, 512},       // no managed save
+		{1024 | 2048, 2048},    // no autostart
+		{4096 | 8192, 8192},    // no snapshot
+		{16384 | 32768, 32768}, // no checkpoint
+	} {
+		if f := flags & g.mask; f != 0 && f&g.has == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// call runs one request with s.mu held and encodes its reply.
+func (c *client) call(h header, d *decoder, e *encoder) error {
+	if h.prog != program || h.vers != 1 {
+		return &rpcError{errRPC, fmt.Sprintf("unknown RPC program %#x version %d", h.prog, h.vers)}
+	}
+	if err := c.dispatch(h, d, e); err != nil {
+		return err
+	}
+	return d.err
+}
+
+func (c *client) dispatch(h header, d *decoder, e *encoder) error {
+	s, proc := c.s, h.proc
+	switch proc {
+	case procAuthList:
+		e.count(1)
+		e.i32(0) // REMOTE_AUTH_NONE: the socket's permissions decide who connects
+	case procOpen, procClose:
+	case procGetType:
+		e.str("QEMU")
+	case procGetVersion, procGetLibVersion:
+		e.u64(version)
+	case procGetHostname:
+		e.str(s.Hostname)
+	case procGetURI:
+		e.str("qemu:///system")
+	case procGetCapabilities:
+		e.str(capabilities())
+	case procIsSecure:
+		e.i32(1)
+	case procSupportsFeature:
+		f := d.i32()
+		e.flag(f == featureFDPassing || f == featureEventCallback)
+	case procNodeGetInfo:
+		s.nodeInfo(e)
+	case procGetMaxVcpus:
+		cpus, _ := s.totals()
+		e.i32(cpus)
+	case procListAllDomains:
+		need, flags := d.i32() != 0, d.u32()
+		var found []*domain
+		for _, dom := range s.domains {
+			if dom.listed(flags) {
+				found = append(found, dom)
+			}
+		}
+		if need {
+			e.count(len(found))
+			for _, dom := range found {
+				e.domain(dom)
+			}
+		} else {
+			e.count(0)
+		}
+		e.count(len(found))
+	case procNumOfDomains, procNumOfDefinedDomains:
+		n := 0
+		for _, dom := range s.domains {
+			if dom.State.active() == (proc == procNumOfDomains) {
+				n++
+			}
+		}
+		e.count(n)
+	case procListDomains, procListDefinedDomains:
+		limit := int(max(d.i32(), 0))
+		var found []*domain
+		for _, dom := range s.domains {
+			if len(found) < limit && dom.State.active() == (proc == procListDomains) {
+				found = append(found, dom)
+			}
+		}
+		e.count(len(found))
+		for _, dom := range found {
+			if proc == procListDomains {
+				e.i32(dom.id)
+			} else {
+				e.str(dom.Name)
+			}
+		}
+	case procListAllPools, procListAllNetworks, procListAllInterfaces, procListAllNodeDevices,
+		procListAllNWFilters, procListAllSecrets:
+		e.count(0)
+		e.count(0)
+	case procLookupByName:
+		name := d.str()
+		return e.found(s.find(func(x *domain) bool { return x.Name == name }))
+	case procLookupByUUID:
+		id := d.uuid()
+		return e.found(s.find(func(x *domain) bool { return x.UUID == id }))
+	case procLookupByID:
+		id := d.i32()
+		return e.found(s.find(func(x *domain) bool { return x.id == id && x.State.active() }))
+	case procDomainEventRegister:
+		c.nextCB++
+		if d.i32() == eventIDLifecycle {
+			c.lifecycle = append(c.lifecycle, c.nextCB)
+		}
+		e.i32(c.nextCB)
+	case procNetworkEventRegister, procPoolEventRegister, procNodeDevEventRegister:
+		// These lists stay empty, so the events never fire. Registering stops the client from polling.
+		c.nextCB++
+		e.i32(c.nextCB)
+	case procDomainEventDeregister, procNetworkEventDeregister, procPoolEventDeregister, procNodeDevEventDeregister:
+		id := d.i32()
+		c.lifecycle = slices.DeleteFunc(c.lifecycle, func(cb int32) bool { return cb == id })
+	case procGetAllDomainStats:
+		return s.allStats(d, e)
+	default:
+		return c.domainCall(h, d, e)
+	}
+	return nil
+}
+
+func (e *encoder) found(d *domain, err error) error {
+	if err == nil {
+		e.domain(d)
+	}
+	return err
+}
+
+// arg reads a remote_nonnull_domain and finds it by UUID, the only part a rename keeps.
+func (s *Server) arg(d *decoder) (*domain, error) {
+	d.str()
+	id := d.uuid()
+	d.i32()
+	if d.err != nil {
+		return nil, d.err
+	}
+	return s.find(func(x *domain) bool { return x.UUID == id })
+}
+
+func (c *client) domainCall(h header, d *decoder, e *encoder) error {
+	proc := h.proc
+	switch proc {
+	case procDomainCreate, procDomainShutdown, procDomainDestroy, procDomainDestroyFlags, procDomainUndefineFlags:
+		dom, err := c.s.arg(d)
+		if err != nil {
+			return err
+		}
+		command := map[int32]string{procDomainCreate: "start", procDomainUndefineFlags: "rm"}[proc]
+		if command == "" {
+			command = "stop"
+		}
+		return &rpcError{errUnsupported, fmt.Sprintf("this connection cannot change sessions, run: sortie %s %s", command, dom.Name)}
+	case procDomainGetXMLDesc, procDomainGetAutostart, procDomainGetInfo, procDomainGetMaxMemory,
+		procDomainGetMaxVcpus, procDomainGetOSType, procDomainIsActive, procDomainIsPersistent,
+		procHasManagedSave, procSnapshotNum, procDomainIsUpdated, procDomainGetState, procListAllSnapshots,
+		procDomainOpenConsole, procDomainOpenGraphicsFD:
+	default:
+		return &rpcError{errNoSupport, fmt.Sprintf("sortie does not support this function (procedure %d)", proc)}
+	}
+	dom, err := c.s.arg(d)
+	if err != nil {
+		return err
+	}
+	switch proc {
+	case procDomainOpenConsole:
+		return c.openConsole(h, dom) // each domain has one console, whatever name the client gives
+	case procDomainOpenGraphicsFD:
+		if d.u32() != 0 {
+			return &rpcError{errInvalid, "no such display"}
+		}
+		if err := c.openGraphics(h, dom); err != nil {
+			return err
+		}
+		return errLater
+	case procDomainGetXMLDesc:
+		desc, err := domainDesc(dom.Domain, dom.id)
+		if err != nil {
+			return err
+		}
+		e.str(desc)
+	case procDomainGetInfo:
+		e.i32(int32(dom.State)) // XDR widens the char and the short to four bytes
+		e.u64(dom.MemoryKiB)
+		e.u64(dom.MemoryKiB)
+		e.u32(max(dom.CPUs, 1))
+		e.u64(uint64(dom.at(c.s.now()).CPUTime))
+	case procDomainGetMaxMemory:
+		e.u64(dom.MemoryKiB)
+	case procDomainGetMaxVcpus:
+		e.u32(max(dom.CPUs, 1))
+	case procDomainGetOSType:
+		e.str(osType)
+	case procDomainIsActive:
+		e.flag(dom.State.active())
+	case procDomainIsPersistent:
+		e.flag(true)
+	case procDomainGetState:
+		e.i32(int32(dom.State))
+		e.i32(0) // reason
+	case procListAllSnapshots:
+		e.count(0)
+		e.count(0)
+	default: // autostart, managed save, snapshot count, updated
+		e.i32(0)
+	}
+	return nil
+}
+
+func (s *Server) totals() (cpus int32, memoryKiB uint64) {
+	for _, d := range s.domains {
+		cpus += int32(min(d.CPUs, 1<<16))
+		memoryKiB += d.MemoryKiB
+	}
+	return max(cpus, 1), max(memoryKiB, 1024) // clients divide by the CPUs and the MiB
+}
+
+// nodeInfo describes a host with the CPUs and memory of all domains, so that the client's host totals
+// are those of the fleet.
+func (s *Server) nodeInfo(e *encoder) {
+	cpus, memory := s.totals()
+	model := make([]byte, 32)
+	copy(model, hostArch())
+	for _, b := range model {
+		e.u32(uint32(b)) // char model[32]: XDR encodes each char in four bytes
+	}
+	e.u64(memory)
+	for _, v := range [...]int32{cpus, 0, 1, 1, cpus, 1} { // cpus, MHz, NUMA nodes, sockets, cores, threads
+		e.i32(v)
+	}
+}
+
+// virTypedParameterType values.
+const (
+	paramInt    = 1
+	paramUint   = 2
+	paramUllong = 4
+	paramString = 7
+)
+
+func (s *Server) allStats(d *decoder, e *encoder) error {
+	n := d.u32()
+	if uint64(n) > uint64(len(d.b)) {
+		return errShort
+	}
+	want := map[UUID]bool{}
+	for range n {
+		d.str()
+		want[d.uuid()] = true
+		d.i32()
+	}
+	d.u32() // stats: which groups; the client ignores more than it asked for
+	flags := d.u32()
+	if d.err != nil {
+		return d.err
+	}
+	now := s.now()
+	var records encoder
+	count := 0
+	for _, dom := range s.domains {
+		if n > 0 && !want[dom.UUID] || !dom.listed(flags&0xffff) {
+			continue
+		}
+		count++
+		records.domain(dom)
+		var p encoder
+		params := 0
+		add := func(name string, kind int32) {
+			params++
+			p.str(name)
+			p.i32(kind)
+		}
+		num := func(name string, v uint64) { add(name, paramUllong); p.u64(v) }
+		add("state.state", paramInt)
+		p.i32(int32(dom.State))
+		add("state.reason", paramInt)
+		p.i32(0)
+		add("vcpu.current", paramUint)
+		p.u32(max(dom.CPUs, 1))
+		add("vcpu.maximum", paramUint)
+		p.u32(max(dom.CPUs, 1))
+		if sample := dom.at(now); dom.State.active() && !sample.At.IsZero() {
+			num("cpu.time", uint64(sample.CPUTime))
+			num("balloon.current", dom.MemoryKiB)
+			num("balloon.maximum", dom.MemoryKiB)
+			num("balloon.unused", dom.MemoryKiB-min(sample.UsedKiB, dom.MemoryKiB))
+			add("net.count", paramUint)
+			p.u32(1)
+			add("net.0.name", paramString)
+			p.str("all")
+			num("net.0.rx.bytes", sample.RxBytes)
+			num("net.0.tx.bytes", sample.TxBytes)
+		}
+		records.count(params)
+		records.b = append(records.b, p.b...)
+	}
+	e.b = binary.BigEndian.AppendUint32(e.b, uint32(count))
+	e.b = append(e.b, records.b...)
+	return nil
+}

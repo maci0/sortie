@@ -136,6 +136,7 @@ sortie diff [ID]                     show tracked changes since Gauntlet launche
 
 MACHINES
 sortie port [ID] LOCAL:REMOTE        forward a loopback port through SSH
+sortie libvirt                       show sessions in virt-manager, with console and VNC
 sortie rename ID NAME                change a local session name
 sortie resume [ID...]                ask cloud agents to resume their turns
 sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
@@ -324,7 +325,7 @@ The [profile lab](docs/labs/address-discovery-and-profile-e2e.md) verified a k0s
 ## Docs
 
 - [Create a manifest and watch source files](docs/fleet/watch.md), [lock profile scripts](docs/fleet/locks.md), [roll out replacements](docs/fleet/rolling.md) and [limit machine hours](docs/fleet/budget.md).
-- [Watch resource use](docs/sessions/stats.md), [resume copies](docs/sessions/copy.md) and [recover interrupted operations](docs/sessions/journal.md).
+- [Watch resource use](docs/sessions/stats.md), [open sessions in virt-manager](docs/sessions/libvirt.md), [resume copies](docs/sessions/copy.md) and [recover interrupted operations](docs/sessions/journal.md).
 - [Troubleshoot an SSH session](docs/setup/troubleshooting.md) or [create a private support bundle](docs/sessions/diagnose.md).
 
 [Documentation index](docs/README.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)

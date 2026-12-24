@@ -152,10 +152,14 @@ func (s *Server) serve(conn net.Conn, cfg *ssh.ServerConfig) {
 	wg.Wait()
 }
 
-// session handles exec requests only; tests do not open PTYs.
+// session handles exec requests. It accepts a PTY request but runs the command on pipes.
 func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan struct{}) {
 	defer ch.Close()
 	for req := range reqs {
+		if req.Type == "pty-req" {
+			_ = req.Reply(true, nil)
+			continue
+		}
 		if req.Type != "exec" || len(req.Payload) < 4 {
 			_ = req.Reply(false, nil)
 			continue

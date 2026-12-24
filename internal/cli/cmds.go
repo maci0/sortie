@@ -281,12 +281,14 @@ func (a *App) ssh(ctx context.Context, args []string, requireCommand bool) error
 	return exitCodeForRemote(err)
 }
 
+const loginShell = `exec "${SHELL:-bash}" -l`
+
 func (a *App) sshShell(ctx context.Context, s *session.Session, cd string) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return withKind(kindTTYRequired, fmt.Errorf("ssh with no command needs a terminal; give a COMMAND (sortie ssh %s COMMAND)", s.ID))
 	}
 	defer a.resumeWhile(ctx, s)()
-	return vm.Attach(ctx, connOf(s), cd+`exec "${SHELL:-bash}" -l`, a.reconnecting)
+	return vm.Attach(ctx, connOf(s), cd+loginShell, a.reconnecting)
 }
 
 // exitCodeForRemote maps a remote command's *ssh.ExitError to this process's exit

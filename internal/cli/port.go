@@ -133,18 +133,23 @@ func (a *App) forwardPortOnce(ctx context.Context, s *session.Session, l, r stri
 				return
 			}
 			defer d.Close()
-			var copies sync.WaitGroup
-			pump := func(dst, src net.Conn) {
-				_, err := io.Copy(dst, src)
-				if w, ok := dst.(interface{ CloseWrite() error }); ok && err == nil {
-					_ = w.CloseWrite()
-				} else {
-					dst.Close()
-				}
-			}
-			copies.Go(func() { pump(c, d) })
-			pump(d, c)
-			copies.Wait()
+			relay(c, d)
 		})
 	}
+}
+
+// relay copies both ways until each side has ended.
+func relay(c, d net.Conn) {
+	var copies sync.WaitGroup
+	pump := func(dst, src net.Conn) {
+		_, err := io.Copy(dst, src)
+		if w, ok := dst.(interface{ CloseWrite() error }); ok && err == nil {
+			_ = w.CloseWrite()
+		} else {
+			dst.Close()
+		}
+	}
+	copies.Go(func() { pump(c, d) })
+	pump(d, c)
+	copies.Wait()
 }

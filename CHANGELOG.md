@@ -4,6 +4,10 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ## Unreleased
 
+### Added
+
+- `sortie libvirt` shows the saved sessions in virt-manager and virsh, with state, CPU, memory and network graphs, a shell as text console and the VNC server of a machine as display. It runs no libvirt on the machines and cannot change sessions.
+
 ### Fixed
 
 - Two `pull`s of one session on the same computer run one after the other. One could remove the uncommitted work, stashes or detached commits the other had just saved.

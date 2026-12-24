@@ -24,6 +24,7 @@ Sortie ships one Go binary. Backends establish SSH access. Upload, setup, attach
 | `internal/version` | release-tag parse/order (`Parse`/`Compare`/`CompareTags`); cli's three-component self-update rule and github's cache pruning both use it, so a tag means the same in both |
 | `internal/textbound` | rune-safe truncation of untrusted error bodies; shareable path/error rendering (`DisplayPath`, `RedactFSErr`), `HomeDir`, `SyncDir` (the durable-publish fsync shared by every writer layer), `HasControl` (the one control/invisible-format rule for shell-bound fields) plus `HasVariationSelector` (the variation selectors `HasControl` lets through for emoji, which a login, agent name or provider handle must also refuse), and `ReadCappedFile` |
 | `internal/sshtest` | in-process SSH server for tests |
+| `internal/libvirt` | the part of libvirt's RPC protocol that virt-manager and virsh need to list, describe and graph machines and open their console and VNC display; hand-written because the subset is small and a Go client library has no server side. Knows no sessions: `internal/cli/libvirt.go` feeds it |
 | `internal/deadnet` | HTTP connection that stops answering, for tests |
 | `internal/tools` | build-tagged `tools` only: pins `govulncheck` (`golang.org/x/vuln`) in go.mod so `make vuln` runs the go.sum-verified binary, never a floating fetch; never compiled into the shipped binary |
 

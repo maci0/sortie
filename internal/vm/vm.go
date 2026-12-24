@@ -1349,6 +1349,32 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 	}
 }
 
+// Terminal runs cmd on a remote 80 by 24 PTY wired to in and out. Like RunCtx it closes the connection when
+// ctx ends. It does not wait for a Read of in, which may outlive it.
+func (v *VM) Terminal(ctx context.Context, cmd string, in io.Reader, out io.Writer) error {
+	s, err := v.openSession(ctx)
+	if err != nil {
+		return err
+	}
+	defer v.sessions.Add(-1)
+	defer s.Close()
+	defer context.AfterFunc(ctx, func() { v.Close() })()
+	if err := s.RequestPty("xterm-256color", 24, 80, ssh.TerminalModes{ssh.ECHO: 1}); err != nil {
+		return errors.Join(err, ctx.Err())
+	}
+	stdin, err := s.StdinPipe() // Wait would wait for s.Stdin
+	if err != nil {
+		return err
+	}
+	gate := &writeGate{failed: make(chan struct{})} // the two copies must not write out at once
+	s.Stdout, s.Stderr = gate.wrap(out), gate.wrap(out)
+	go func() {
+		_, _ = io.Copy(stdin, in)
+		_ = stdin.Close()
+	}()
+	return errors.Join(runSession(s, cmd), ctx.Err())
+}
+
 // attachWait pauses one second between reconnect attempts, on DialSleep
 // when set, else the real timer. DialRetry's Sleep does not apply: this
 // loop has no retry policy.

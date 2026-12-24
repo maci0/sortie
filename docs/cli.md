@@ -259,6 +259,10 @@ Poll cloud agents and resume ended turns until interrupted.
 - `--interval` (duration) time between polls · default `10m`
 - `ID` (string[], required) session IDs or names
 
+## sortie libvirt
+
+Show the saved sessions in virt-manager and virsh as virtual machines, with a shell as text console and the VNC server of a machine as display. Prints the connection URI and serves it on a private Unix socket in $XDG_RUNTIME_DIR, or in the session store without one, until interrupted. Requires Linux or macOS.
+
 ## sortie lock
 
 Print a Compose lock for a script profile.
