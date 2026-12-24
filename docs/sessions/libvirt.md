@@ -4,7 +4,7 @@
 sortie libvirt
 ```
 
-The command prints a connection URI and serves it until you press Ctrl-C. Connect from another terminal with `virt-manager -c 'URI'` or `virsh -c 'URI' list --all`, or in virt-manager choose File, Add Connection, Custom URI. It needs Linux or macOS and installs nothing on the machines.
+The command prints a connection URI and serves it until you press Ctrl-C. Connect from another terminal with `virt-manager -c 'URI'` or `virsh -c 'URI' list --all`, or in virt-manager choose File, Add Connection, Custom URI. libvirt refuses a URI with a space or line break at the end. It needs Linux or macOS and installs nothing on the machines.
 
 Each saved session appears as a virtual machine with its name, or its ID if it has none. The domains report themselves as QEMU/KVM, whatever the machine is.
 
@@ -30,6 +30,8 @@ sortie exec worker 'nohup Xvnc :1 -localhost -SecurityTypes None >/dev/null 2>&1
 ```
 
 Without a password, every user of the machine can open the display. It appears within a few seconds. If the window is already open, select it under View, Consoles.
+
+Sortie speeds up the display of a server without a password. Photos and video arrive as JPEG and become exact once they rest, while text stays exact. A server with continuous updates, such as TigerVNC, sends changes without waiting for requests. For a round trip under 30 ms, the JPEG quality is higher. A server with a password, or one older than protocol 3.8, is passed through unchanged.
 
 `sortie screenshot worker desktop.png` saves the current frame of the same display without virt-manager. It needs a server without a password, refuses an existing file and also runs on Windows. The frame is compressed without loss: 4.7 MB for the 1920x1200 desktop of a Grok VM with its photo wallpaper.
 

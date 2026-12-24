@@ -24,6 +24,7 @@ import (
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
 	"github.com/maci0/sortie/internal/vm"
+	"github.com/maci0/sortie/internal/vnc"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -34,6 +35,10 @@ func init() {
 const (
 	libvirtRefresh = 5 * time.Second  // between readings of the session list and of each machine
 	libvirtRetry   = 30 * time.Second // after a machine did not answer
+	// libvirtReading limits one reading. A late one closes the connection, which displays share, so it
+	// leaves a lost machine to the SSH keepalive.
+	libvirtReading = time.Minute
+	displayTimeout = 10 * time.Second
 )
 
 func (a *App) libvirt(ctx context.Context, args []string) error {
@@ -119,6 +124,34 @@ type libvirtWatch struct {
 	changed chan struct{}
 	mu      sync.Mutex
 	seen    map[string]machine
+	links   map[string]*link // open connections of the readers
+}
+
+// link is an SSH connection of a reader that displays use too, since a new one takes seconds.
+type link struct {
+	v     *vm.VM
+	users int // guarded by libvirtWatch.mu
+}
+
+// borrow returns the open connection to a machine, or nil without one. The caller gives it back.
+func (w *libvirtWatch) borrow(id string) *link {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	l := w.links[id]
+	if l != nil {
+		l.users++
+	}
+	return l
+}
+
+func (w *libvirtWatch) giveBack(l *link) {
+	w.mu.Lock()
+	l.users--
+	unused := l.users == 0
+	w.mu.Unlock()
+	if unused {
+		l.v.Close()
+	}
 }
 
 func (a *App) serveLibvirt(ctx context.Context, l net.Listener) error {
@@ -127,7 +160,7 @@ func (a *App) serveLibvirt(ctx context.Context, l net.Listener) error {
 	if err != nil {
 		host = "localhost"
 	}
-	w := &libvirtWatch{a: a, slots: make(chan struct{}, listProbes), changed: make(chan struct{}, 1), seen: map[string]machine{}}
+	w := &libvirtWatch{a: a, slots: make(chan struct{}, listProbes), changed: make(chan struct{}, 1), seen: map[string]machine{}, links: map[string]*link{}}
 	srv := &libvirt.Server{Hostname: "sortie on " + host, Connected: w.wake, Console: w.console, Graphics: w.graphics}
 	sessions, err := a.readableSessions()
 	if err != nil {
@@ -244,9 +277,20 @@ func (w *libvirtWatch) connect(ctx context.Context, s *session.Session) bool {
 		return false
 	}
 	<-w.slots
-	defer v.Close()
+	l := &link{v: v, users: 1}
+	w.mu.Lock()
+	w.links[s.ID] = l
+	w.mu.Unlock()
+	defer func() {
+		w.mu.Lock()
+		if w.links[s.ID] == l {
+			delete(w.links, s.ID)
+		}
+		w.mu.Unlock()
+		w.giveBack(l)
+	}()
 	for {
-		out, stop := context.WithTimeout(ctx, versionProbeTimeout)
+		out, stop := context.WithTimeout(ctx, libvirtReading)
 		raw, err := v.OutputCtx(out, libvirtSample)
 		stop()
 		if _, exited := errors.AsType[*ssh.ExitError](err); err != nil && !exited {
@@ -341,19 +385,60 @@ func (w *libvirtWatch) graphics(ctx context.Context, id libvirt.UUID) (func(net.
 	if port == 0 {
 		return nil, errors.New("the machine has no VNC server")
 	}
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port)))
+	l := w.borrow(s.ID)
+	if l != nil {
+		serve, err := openDisplay(ctx, l.v, addr)
+		if err == nil {
+			return func(c net.Conn) {
+				defer w.giveBack(l)
+				serve(c)
+			}, nil
+		}
+		w.giveBack(l) // it may be lost without either side knowing yet
+	}
 	dial, stop := context.WithTimeout(ctx, versionProbeTimeout)
 	defer stop()
 	v, err := vm.Probe(dial, connOf(s))
 	if err != nil {
 		return nil, shown(err)
 	}
-	d, err := v.DialLoopback(dial, net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))))
+	serve, err := openDisplay(ctx, v, addr)
 	if err != nil {
 		v.Close()
 		return nil, shown(err)
 	}
 	return func(c net.Conn) {
 		defer v.Close()
+		serve(c)
+	}, nil
+}
+
+// openDisplay connects to a VNC server and returns what serves it to a viewer: accelerated, or for a
+// server that wants a password or is too old, byte for byte.
+func openDisplay(ctx context.Context, v *vm.VM, addr string) (func(net.Conn), error) {
+	ctx, stop := context.WithTimeout(ctx, displayTimeout)
+	defer stop()
+	d, err := v.DialLoopback(ctx, addr)
+	if err != nil {
+		return nil, err
+	}
+	unwatch := context.AfterFunc(ctx, func() { d.Close() }) // an SSH channel has no deadlines
+	srv, err := vnc.Handshake(d)
+	if !unwatch() && err == nil {
+		err = ctx.Err()
+	}
+	if err == nil {
+		return func(c net.Conn) { _ = srv.Serve(c) }, nil
+	}
+	d.Close()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if d, err = v.DialLoopback(ctx, addr); err != nil {
+		return nil, err
+	}
+	return func(c net.Conn) {
 		defer d.Close()
 		relay(c, d)
 	}, nil

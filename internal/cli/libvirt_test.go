@@ -15,6 +15,7 @@ import (
 	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/libvirt"
 	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 func TestParseMachine(t *testing.T) {
@@ -102,7 +103,7 @@ func TestLibvirtMachine(t *testing.T) {
 	if err := a.Store.SaveNew(s); err != nil {
 		t.Fatal(err)
 	}
-	w := &libvirtWatch{a: a, slots: make(chan struct{}, 1), changed: make(chan struct{}, 1), seen: map[string]machine{}}
+	w := &libvirtWatch{a: a, slots: make(chan struct{}, 1), changed: make(chan struct{}, 1), seen: map[string]machine{}, links: map[string]*link{}}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	rctx, stop := context.WithCancel(ctx)
@@ -132,36 +133,94 @@ func TestLibvirtMachine(t *testing.T) {
 	if _, err := w.graphics(ctx, sessionUUID(s.ID)); err == nil || !strings.Contains(err.Error(), "no VNC server") {
 		t.Fatalf("display without a server: %v", err)
 	}
+	// An accelerated display, and one of a server that wants a password, which reaches the viewer as it is.
+	for _, security := range []string{"\x01\x01", "\x01\x02"} {
+		w.seen[s.ID] = machine{state: libvirt.Running, vnc: vncServer(t, security)}
+		serve, err := w.graphics(ctx, sessionUUID(s.ID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		viewer, server := net.Pipe()
+		served := make(chan struct{})
+		go func() { defer close(served); serve(server) }()
+		if err := viewer.SetDeadline(time.Now().Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		hello := make([]byte, 14)
+		if _, err := io.ReadFull(viewer, hello[:12]); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(viewer, "RFB 003.008\n"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(viewer, hello[12:]); err != nil || string(hello) != "RFB 003.008\n"+security {
+			t.Fatalf("display: %q, %v", hello, err)
+		}
+		viewer.Close()
+		<-served
+	}
+}
+
+// vncServer accepts connections until the test ends and sends each the start of a handshake.
+func vncServer(t *testing.T, security string) uint16 {
+	t.Helper()
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
+	t.Cleanup(func() { l.Close() })
 	go func() {
-		if c, err := l.Accept(); err == nil {
-			_, _ = io.Copy(c, c)
-			c.Close()
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				_, _ = io.WriteString(c, "RFB 003.008\n"+security)
+				if security == "\x01\x01" {
+					_, _ = c.Write(append(be(uint32(0)), vncInit(9, 9)...))
+				}
+				_, _ = io.Copy(io.Discard, c)
+			}()
 		}
 	}()
-	w.seen[s.ID] = machine{state: libvirt.Running, vnc: uint16(l.Addr().(*net.TCPAddr).Port)}
-	serve, err := w.graphics(ctx, sessionUUID(s.ID))
+	return uint16(l.Addr().(*net.TCPAddr).Port)
+}
+
+// Displays use the reader's connection, which stays open until the last of them ends.
+func TestLibvirtSharesTheConnection(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sortie libvirt requires Linux or macOS")
+	}
+	a, s, _ := streamCmdFixture(t)
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	w := &libvirtWatch{a: a, slots: make(chan struct{}, 1), changed: make(chan struct{}, 1), seen: map[string]machine{}, links: map[string]*link{}}
+	v, err := vm.Dial(t.Context(), connOf(s))
 	if err != nil {
 		t.Fatal(err)
 	}
+	reader := &link{v: v, users: 1}
+	w.links[s.ID] = reader
+	s.Addr = "127.0.0.1:1" // so that a second connection fails
+	if err := a.Store.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	w.seen[s.ID] = machine{state: libvirt.Running, vnc: vncServer(t, "\x01\x01")}
+	serve, err := w.graphics(t.Context(), sessionUUID(s.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.giveBack(reader)
+	if _, err := v.OutputCtx(t.Context(), "true"); err != nil {
+		t.Fatalf("closed under an open display: %v", err)
+	}
 	viewer, server := net.Pipe()
-	defer viewer.Close()
-	relayed := make(chan struct{})
-	go func() { defer close(relayed); serve(server) }()
-	if err := viewer.SetDeadline(time.Now().Add(time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.WriteString(viewer, "RFB"); err != nil {
-		t.Fatal(err)
-	}
-	got := make([]byte, 3)
-	if _, err := io.ReadFull(viewer, got); err != nil || string(got) != "RFB" {
-		t.Fatalf("display: %q, %v", got, err)
-	}
 	viewer.Close()
-	<-relayed
+	serve(server)
+	if _, err := v.OutputCtx(t.Context(), "true"); err == nil {
+		t.Fatal("still open without a user")
+	}
 }

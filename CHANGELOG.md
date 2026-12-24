@@ -2,6 +2,17 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Breaking
+
+- Compose manifests need a `profile_name` for each service whose `profile` is a script path. `sortie ls` shows it instead of `custom`. `up`, `config` and other commands that launch refuse a manifest without it, while `ps`, `logs`, `wait` and `down` still accept one.
+
+### Changed
+
+- The VNC display of `sortie libvirt` opens faster and keeps up with changes on distant machines. Photos and video arrive as JPEG and become exact once they rest, updates no longer wait for a request each, and the display uses the SSH connection that is already open.
+- `sortie compose init` writes a `profile_name` for a script.
+
 ## 0.35.0
 
 ### Changed
