@@ -27,7 +27,7 @@ The counters only grow, and every wake-up after one prompt belongs to the same r
 
 ## What it takes
 
-- **An API key.** Create a user key under [API Keys](https://grok.com/dashboard/api-keys) and export it as `CURSOR_API_KEY`. The endpoint answered Sortie's Grok login with `401 Invalid User API Key`.
+- **An API key, created in the browser.** The v1 usage endpoint rejected Sortie's Grok login with `401 Invalid User API Key`. Minting a key headlessly is blocked: `DashboardService/CreateGrokApiKey` on `api2.cursor.sh` returned `401 Not authenticated` to the same session token that `GetMe` accepts, because key creation wants the browser's `castle_request_token` and an interactive-session assurance the stored JWT lacks. Create a user key under [API Keys](https://grok.com/dashboard/api-keys) and export it as `CURSOR_API_KEY`.
 - **The agent ID.** `agent` in the [session record](../sessions/local-state.md).
 - **A reading before removal.** `sortie rm` deletes the conversation.
 
@@ -58,6 +58,7 @@ printf 'Authorization: Bearer %s' "$CURSOR_API_KEY" |
 | `DashboardService/GetFilteredUsageEvents` | Accepts Sortie's login and lists every model call with these counters, cost and conversation ID. The newest of 67,197 events was from 2026-10-17, and none belonged to a current session |
 | `DashboardService/GetCurrentPeriodUsage` | Accepts Sortie's login. One percentage for the whole account and week, unchanged for 15 minutes while about 40 agents ran |
 | `GetBackgroundComposerConversation` | Messages, tool calls and times, no token counts. Used for the estimate below |
+| `DashboardService/CreateGrokApiKey` (mint a key) | `401 Not authenticated` to Sortie's session token, which `GetMe` accepts. Key creation needs the browser `castle_request_token` and interactive assurance, so Sortie cannot mint the key the usage endpoint requires |
 
 ## Estimate from conversations
 
