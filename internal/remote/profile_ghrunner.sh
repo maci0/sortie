@@ -74,13 +74,29 @@ if [ "$uid" -ne 0 ] && ! sudo -n true 2>/dev/null; then
 fi
 root=()
 if [ "$uid" -ne 0 ]; then root=(sudo -n); fi
+as_root() { "${root[@]}" "$@"; }
+# apt waits only for dpkg's lock, and only if told to. A machine that is updating itself holds the others too.
+apt_get() {
+  local end=$((SECONDS + 300)) log rc
+  log=$(mktemp)
+  while :; do
+    rc=0
+    # A file, not a pipe: a service the packages start could hold a pipe open.
+    as_root env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get -o DPkg::Lock::Timeout=60 "$@" </dev/null 2>"$log" || rc=$?
+    if [ "$rc" -eq 0 ] || [ "$SECONDS" -ge "$end" ] || [[ $(<"$log") != *"Could not get lock"* ]]; then break; fi
+    echo "waiting for another apt to finish" >&2
+    sleep 5
+  done
+  [ ! -s "$log" ] || printf '%s\n' "$(<"$log")" >&2
+  rm -f "$log"
+  return "$rc"
+}
 
 if ! command -v podman >/dev/null || ! command -v crun >/dev/null; then
   echo "ghrunner profile: installing podman with apt-get"
   # force-confold and no stdin: fuse3's /etc/fuse.conf prompt otherwise fails the install.
-  "${root[@]}" apt-get -qq update </dev/null
-  "${root[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -qq -o Dpkg::Options::=--force-confold \
-    install -y podman crun uidmap slirp4netns fuse-overlayfs </dev/null
+  apt_get -qq update
+  apt_get -qq -o Dpkg::Options::=--force-confold install -y podman crun uidmap slirp4netns fuse-overlayfs
 fi
 if ! id "$RUNNER_USER" >/dev/null 2>&1; then
   "${root[@]}" useradd -m -s /usr/sbin/nologin "$RUNNER_USER" 2>/dev/null || id "$RUNNER_USER" >/dev/null

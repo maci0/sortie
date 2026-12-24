@@ -232,7 +232,7 @@ func TestNomadProfileUnzipInstallAsksNothing(t *testing.T) {
 `,
 	})
 	// A PATH without unzip: only the tools the profile uses before the install.
-	for _, tool := range []string{"bash", "env", "curl", "sha256sum", "mktemp", "mkdir"} {
+	for _, tool := range []string{"bash", "env", "curl", "sha256sum", "mktemp", "mkdir", "rm"} {
 		p, err := exec.LookPath(tool)
 		if err != nil {
 			t.Skipf("%s not on PATH", tool)

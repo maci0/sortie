@@ -91,6 +91,22 @@ done
 
 uid=$(id -u)
 as_root() { if [ "$uid" -eq 0 ]; then "$@"; else sudo -n "$@"; fi; }
+# apt waits only for dpkg's lock, and only if told to. A machine that is updating itself holds the others too.
+apt_get() {
+  local end=$((SECONDS + 300)) log rc
+  log=$(mktemp)
+  while :; do
+    rc=0
+    # A file, not a pipe: a service the packages start could hold a pipe open.
+    as_root env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get -o DPkg::Lock::Timeout=60 "$@" </dev/null 2>"$log" || rc=$?
+    if [ "$rc" -eq 0 ] || [ "$SECONDS" -ge "$end" ] || [[ $(<"$log") != *"Could not get lock"* ]]; then break; fi
+    echo "waiting for another apt to finish" >&2
+    sleep 5
+  done
+  [ ! -s "$log" ] || printf '%s\n' "$(<"$log")" >&2
+  rm -f "$log"
+  return "$rc"
+}
 
 D=$PWD
 if [[ ${BASH_SOURCE[0]} == */profile ]]; then D=${BASH_SOURCE[0]%/*}; fi
@@ -130,8 +146,8 @@ if [ ! -x "$dir/nomad" ]; then
   if ! command -v unzip >/dev/null; then
     echo "nomad profile: unzip is missing; installing it with apt-get"
     # needrestart's question about services, asked on the pane's terminal, would hold the launch.
-    as_root apt-get -qq update </dev/null
-    as_root env DEBIAN_FRONTEND=noninteractive apt-get -qq install -y unzip </dev/null
+    apt_get -qq update
+    apt_get -qq install -y unzip
   fi
   mkdir -p "$HOME/.sortie/nomad"
   # Per-process temp beside the destination; mv -T refuses a non-empty target, so the
