@@ -26,7 +26,7 @@ name=sortie-buildkit-${session##*/}-$$
 stop() {
   [[ -z $pid ]] || kill "$pid" 2>/dev/null || :
   "${docker_local[@]}" kill "$name" >/dev/null 2>&1 || :
-  wait
+  wait || : # a second signal makes it fail, which would end the script here with that status
   exit "$1"
 }
 pid=''

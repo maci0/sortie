@@ -16,20 +16,24 @@ import (
 // buildctl-daemonless.sh is the container's first process and ignores the signals the Docker client
 // forwards, so a stopped session kept building in a privileged container. The stub container ends only
 // on docker kill. rm sends TERM, then closes the pane, whose HUP can end the first docker kill early.
+// Rarely the HUP also fails the wait inside the TERM trap. An exported wait function does so every time.
 func TestBuildKitProfileStopKillsContainer(t *testing.T) {
 	machineOnly(t)
 	for _, tc := range []struct {
 		name string
 		stop func(pid int) error
 		code int
+		env  []string
 	}{
 		{"rm", func(pid int) error {
 			if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
 				return err
 			}
 			return syscall.Kill(-pid, syscall.SIGHUP)
-		}, 143},
-		{"ctrl-c", func(pid int) error { return syscall.Kill(-pid, syscall.SIGINT) }, 130},
+		}, 143, nil},
+		{"interrupted wait", func(pid int) error { return syscall.Kill(pid, syscall.SIGTERM) }, 143,
+			[]string{`BASH_FUNC_wait%%=() { builtin wait "$@"; [ $# -gt 0 ] || return 129; }`}},
+		{"ctrl-c", func(pid int) error { return syscall.Kill(-pid, syscall.SIGINT) }, 130, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
@@ -61,7 +65,7 @@ esac
 `})
 			cmd := exec.Command("bash", filepath.Join(d, "profile"), "--frontend", "dockerfile.v0")
 			cmd.Dir = d
-			cmd.Env = []string{"HOME=" + home, "PATH=" + stub + ":/usr/bin:/bin"}
+			cmd.Env = append([]string{"HOME=" + home, "PATH=" + stub + ":/usr/bin:/bin"}, tc.env...)
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
