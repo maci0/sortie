@@ -15,11 +15,36 @@ Each saved session appears as a virtual machine with its name, or its ID if it h
 | Shut off | The provider reports it stopped, or its agent finished |
 | Crashed | The provider reports a failure or refusal |
 
-CPU, memory and network graphs need a Linux machine. The host totals are the sums of all machines read so far.
+A machine without an answer keeps its name and description. The other values below need Linux on the machine and appear after its first reading, then every 5 seconds. Sortie connects to 32 machines at a time and to 8 at one address. At a round trip of 238 ms, 100 machines are read within 8 seconds.
+
+| Page of a machine | Shows |
+|---|---|
+| Overview | Name, profile and architecture. The description has the system and kernel, the backend with an SSH address, the repository with branch and checkout, the session ID and creation time, and below these the image and labels |
+| OS information | The distribution, if libosinfo knows it |
+| Performance | CPU, memory, disk and network use |
+| CPUs, Memory | Number and model of the CPUs, size of the memory |
+| Disk | Device and size of the root filesystem |
+| NIC | MAC and IP addresses of the interface with the default IPv4 route. The IP addresses need the `ip` command, which minimal images lack |
+
+| Tab under Edit, Connection Details | Shows |
+|---|---|
+| Overview | CPUs and memory of all machines read so far |
+| Virtual Networks | One network per session with the interface and its subnets |
+| Storage | One pool per session with the size and use of the root filesystem |
+
+A network or pool is inactive while its machine is not read. Other values on these pages are virt-manager's defaults, such as the chipset and a disabled DHCP range.
+
+virt-manager draws the memory, disk and network graphs only with their polling switched on under Edit, Preferences, Polling, or with:
+
+```sh
+for graph in memory disk net; do
+  gsettings set org.virt-manager.virt-manager.stats enable-$graph-poll true
+done
+```
 
 ## Text console
 
-The console opens the shell of `sortie ssh`, in the checkout for a Gauntlet session, on its own SSH connection. libvirt does not transmit the window size, so the terminal has 80 columns and 24 rows. Change that in the shell with `stty cols 160 rows 48`.
+The console opens the shell of `sortie ssh`, in the checkout for a Gauntlet session. It takes over the open SSH connection, and Sortie opens another one for the readings. libvirt does not transmit the window size, so the terminal has 80 columns and 24 rows. Change that in the shell with `stty cols 160 rows 48`.
 
 ## VNC
 
@@ -31,6 +56,8 @@ sortie exec worker 'nohup Xvnc :1 -localhost -SecurityTypes None >/dev/null 2>&1
 
 Without a password, every user of the machine can open the display. It appears within a few seconds. If the window is already open, select it under View, Consoles.
 
+The window opens before the display is connected. If that fails, virt-manager says only that the viewer was disconnected, and the terminal of `sortie libvirt` prints the reason.
+
 Sortie speeds up the display of a server without a password. Photos and video arrive as JPEG and become exact once they rest, while text stays exact. A server with continuous updates, such as TigerVNC, sends changes without waiting for requests. For a round trip under 30 ms, the JPEG quality is higher. A server with a password, or one older than protocol 3.8, is passed through unchanged.
 
 `sortie screenshot worker desktop.png` saves the current frame of the same display without virt-manager. It needs a server without a password, refuses an existing file and also runs on Windows. The frame is compressed without loss: 4.7 MB for the 1920x1200 desktop of a Grok VM with its photo wallpaper.
@@ -38,7 +65,7 @@ Sortie speeds up the display of a server without a password. Photos and video ar
 ## Limits
 
 - Starting, stopping, deleting, editing and creating machines is refused. The error names the command to run, such as `sortie rm worker`.
-- Sortie connects to the machines only while a client is connected, and keeps one SSH connection to each. An open connection keeps a cloud agent from ending its unused machine. Disconnect or close virt-manager when you are done.
+- Sortie connects to the machines only while a client is connected, and keeps one SSH connection to each, plus one per open console. An open connection keeps a cloud agent from ending its unused machine. Disconnect or close virt-manager when you are done.
 - The socket is `$XDG_RUNTIME_DIR/sortie/libvirt.sock`, or `libvirt/libvirt.sock` in the [session store](local-state.md) without that variable. Only your user can connect.
 
-[Sessions](README.md) · [Resource dashboard](stats.md) · [Documentation](../README.md)
+[Sessions](README.md) · [Resource dashboard](stats.md) · [Measured latency](../labs/virt-manager-latency.md) · [Documentation](../README.md)

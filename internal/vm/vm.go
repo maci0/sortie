@@ -1349,30 +1349,46 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 	}
 }
 
-// Terminal runs cmd on a remote 80 by 24 PTY wired to in and out. Like RunCtx it closes the connection when
-// ctx ends. It does not wait for a Read of in, which may outlive it.
-func (v *VM) Terminal(ctx context.Context, cmd string, in io.Reader, out io.Writer) error {
+// OpenTerminal opens a session with an 80 by 24 PTY and returns what runs one command on it, wired to in and
+// out. The end of ctx closes the connection only while the session opens, afterwards the session alone, since others
+// may share the connection. The PTY is requested without waiting for the answer, which saves a round trip, so
+// cmd has to check for one. The command does not wait for a Read of in, which may outlive it.
+func (v *VM) OpenTerminal(ctx context.Context) (func(ctx context.Context, cmd string, in io.Reader, out io.Writer) error, error) {
 	s, err := v.openSession(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer v.sessions.Add(-1)
-	defer s.Close()
-	defer context.AfterFunc(ctx, func() { v.Close() })()
-	if err := s.RequestPty("xterm-256color", 24, 80, ssh.TerminalModes{ssh.ECHO: 1}); err != nil {
-		return errors.Join(err, ctx.Err())
-	}
-	stdin, err := s.StdinPipe() // Wait would wait for s.Stdin
-	if err != nil {
-		return err
-	}
-	gate := &writeGate{failed: make(chan struct{})} // the two copies must not write out at once
-	s.Stdout, s.Stderr = gate.wrap(out), gate.wrap(out)
-	go func() {
-		_, _ = io.Copy(stdin, in)
-		_ = stdin.Close()
-	}()
-	return errors.Join(runSession(s, cmd), ctx.Err())
+	return func(ctx context.Context, cmd string, in io.Reader, out io.Writer) error {
+		defer v.sessions.Add(-1)
+		defer s.Close()
+		pty := struct { // RFC 4254, 6.2
+			Term                string
+			Cols, Rows          uint32
+			WidthPix, HeightPix uint32
+			Modes               string
+		}{Term: "xterm-256color", Cols: 80, Rows: 24, Modes: "\x00"}
+		if _, err := s.SendRequest("pty-req", false, ssh.Marshal(pty)); err != nil {
+			return err
+		}
+		stdin, err := s.StdinPipe() // Wait would wait for s.Stdin
+		if err != nil {
+			return err
+		}
+		gate := &writeGate{failed: make(chan struct{})} // the two copies must not write out at once
+		s.Stdout, s.Stderr = gate.wrap(out), gate.wrap(out)
+		go func() {
+			_, _ = io.Copy(stdin, in)
+			_ = stdin.Close()
+		}()
+		done := make(chan error, 1)
+		go func() { done <- runSession(s, cmd) }()
+		select {
+		case err := <-done:
+			return err
+		case <-ctx.Done(): // a command that ignores the hangup would keep Wait from returning
+			return ctx.Err()
+		}
+	}, nil
 }
 
 // attachWait pauses one second between reconnect attempts, on DialSleep

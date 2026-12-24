@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -19,19 +22,57 @@ import (
 )
 
 func TestParseMachine(t *testing.T) {
-	const good = "x86_64\n4\n100\n12345\n8000 6000\n10 20\n170D\n"
-	m, err := parseMachine(good, time.Unix(1, 0))
-	if err != nil || m.arch != "x86_64" || m.cpus != 4 || m.memory != 8000 || m.vnc != 5901 || m.state != libvirt.Running ||
-		m.sample.UsedKiB != 2000 || m.sample.CPUTime != 123450*time.Millisecond || m.sample.RxBytes != 10 || m.sample.TxBytes != 20 {
+	const counters = "x86_64\n4\n100\n12345\n8000 6000\n10 20\n170D\n"
+	const good = counters + `disk 5000 20000
+root /dev/vda1 ext4
+io 4096 8192
+nic eth0 52:54:00:AB:00:01
+inet 10.0.0.5/24
+inet 10.0.0.6/24
+inet6 2001:db8::5/64
+os ubuntu 24.04
+system Ubuntu 24.04.1 LTS
+kernel 6.8.0-45-generic
+cpu AMD EPYC 7763 64-Core Processor
+`
+	hw := libvirt.Hardware{Arch: "x86_64", CPUs: 4, MemoryKiB: 8000, VNC: 5901}
+	m, err := parseMachine(counters, time.Unix(1, 0))
+	if err != nil || m.state != libvirt.Running || m.hardware != hw ||
+		m.sample != (libvirt.Sample{At: time.Unix(1, 0), UsedKiB: 2000, CPUTime: 123450 * time.Millisecond, RxBytes: 10, TxBytes: 20}) {
+		t.Fatalf("%+v, %v", m, err)
+	}
+	hw.DiskKiB, hw.DiskDevice, hw.DiskFormat, hw.NIC, hw.MAC = 20000, "/dev/vda1", "ext4", "eth0", "52:54:00:ab:00:01"
+	hw.IPv4, hw.IPv6 = netip.MustParsePrefix("10.0.0.5/24"), netip.MustParsePrefix("2001:db8::5/64")
+	hw.OS, hw.CPUModel = "http://ubuntu.com/ubuntu/24.04", "AMD EPYC 7763 64-Core Processor"
+	m, err = parseMachine(good, time.Unix(1, 0))
+	if err != nil || m.hardware != hw || m.diskUsed != 5000 || m.system != "Ubuntu 24.04.1 LTS" || m.kernel != "6.8.0-45-generic" ||
+		m.sample.ReadBytes != 4096 || m.sample.WriteBytes != 8192 {
 		t.Fatalf("%+v, %v", m, err)
 	}
 	for _, bad := range []string{
 		"", "x86_64 4 100", strings.Replace(good, "x86_64", "<x>", 1), strings.Replace(good, "\n4\n", "\n0\n", 1),
 		strings.Replace(good, "\n100\n", "\n0\n", 1), strings.Replace(good, "6000", "9000", 1),
-		strings.Replace(good, "170D", "0016", 1), strings.Replace(good, "12345", "9223372036854775807", 1), good + "1",
+		strings.Replace(good, "170D", "0016", 1), strings.Replace(good, "12345", "9223372036854775807", 1),
+		strings.Replace(good, "10 20", "10 20 30", 1),
 	} {
-		if m, err := parseMachine(bad, time.Unix(1, 0)); err == nil || m.memory != 0 {
+		if m, err := parseMachine(bad, time.Unix(1, 0)); err == nil || m.hardware != (libvirt.Hardware{}) {
 			t.Errorf("%q: %+v, %v", bad, m, err)
+		}
+	}
+	m, err = parseMachine(counters+"disk 20001 20000\nio x 1\nnic tun0 \ninet 10.0.0.300/24\nos plan9 4\ncpu a\x1b[2J"+strings.Repeat("x", 300)+"\nother 1\n", time.Unix(1, 0))
+	if h := m.hardware; err != nil || h.DiskKiB != 0 || h.NIC != "" || h.IPv4.IsValid() || h.OS != "" || strings.Contains(h.CPUModel, "\x1b") || len([]rune(h.CPUModel)) != 200 {
+		t.Fatalf("invalid facts: %+v, %v", m, err)
+	}
+}
+
+func TestOSInfoID(t *testing.T) {
+	for in, want := range map[[2]string]string{
+		{"ubuntu", "24.04"}: "http://ubuntu.com/ubuntu/24.04", {"debian", "12"}: "http://debian.org/debian/12",
+		{"alpine", "3.20.3"}: "http://alpinelinux.org/alpinelinux/3.20", {"arch", ""}: "http://archlinux.org/archlinux/rolling",
+		{"rocky", "9.4"}: "http://rockylinux.org/rocky/9", {"plan9", "4"}: "",
+	} {
+		if got := osinfoID(in[0], in[1]); got != want {
+			t.Errorf("%v: %q, want %q", in, got, want)
 		}
 	}
 }
@@ -55,6 +96,22 @@ func TestLibvirtDomainNamesAreUnique(t *testing.T) {
 	}
 	if got[0].State != libvirt.Paused || len(w.seen) != 0 {
 		t.Fatalf("state %d, %d readings of removed sessions", got[0].State, len(w.seen))
+	}
+}
+
+func TestDescribe(t *testing.T) {
+	s := &session.Session{ID: "1207-150000", Backend: "provider", Provider: "acme", Transport: session.TransportSSH, Addr: "vm.example:22",
+		Repo: "o/r", Branch: "b", Workdir: "~/r", Labels: []string{"x", "y"}, Created: time.Unix(0, 0)}
+	const known = "Backend: provider, acme, vm.example:22\nRepository: o/r@b in ~/r\nSession: 1207-150000, created 1970-01-01T00:00:00Z\nLabels: x, y"
+	if got := describe(s, machine{}); got != known {
+		t.Errorf("before a reading: %q", got)
+	}
+	if got := describe(s, machine{system: "Ubuntu 24.04.1 LTS", kernel: "6.8.0"}); got != "System: Ubuntu 24.04.1 LTS, kernel 6.8.0\n"+known {
+		t.Errorf("%q", got)
+	}
+	s = &session.Session{ID: "1207-150001", Backend: "grok", Transport: session.TransportTailcat, Addr: "secret", Created: time.Unix(0, 0)}
+	if got := describe(s, machine{}); strings.Contains(got, "secret") {
+		t.Errorf("a tailcat address: %q", got)
 	}
 }
 
@@ -103,7 +160,7 @@ func TestLibvirtMachine(t *testing.T) {
 	if err := a.Store.SaveNew(s); err != nil {
 		t.Fatal(err)
 	}
-	w := &libvirtWatch{a: a, slots: make(chan struct{}, 1), changed: make(chan struct{}, 1), seen: map[string]machine{}, links: map[string]*link{}}
+	w := newLibvirtWatch(a)
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	rctx, stop := context.WithCancel(ctx)
@@ -117,7 +174,7 @@ func TestLibvirtMachine(t *testing.T) {
 	stop()
 	<-done
 	m := w.seen[s.ID]
-	if m.state != libvirt.Running || runtime.GOOS == "linux" && (m.cpus == 0 || m.memory == 0 || m.sample.CPUTime == 0) {
+	if m.state != libvirt.Running || runtime.GOOS == "linux" && (m.hardware.CPUs == 0 || m.hardware.MemoryKiB == 0 || m.sample.CPUTime == 0 || m.kernel == "") {
 		t.Fatalf("%+v", m)
 	}
 
@@ -130,19 +187,20 @@ func TestLibvirtMachine(t *testing.T) {
 	}
 
 	w.seen[s.ID] = machine{state: libvirt.Running}
-	if _, err := w.graphics(ctx, sessionUUID(s.ID)); err == nil || !strings.Contains(err.Error(), "no VNC server") {
-		t.Fatalf("display without a server: %v", err)
+	var log bytes.Buffer
+	a.Err = &log
+	viewer, server := net.Pipe()
+	w.graphics(ctx, sessionUUID(s.ID), server)
+	if !strings.Contains(log.String(), "display of "+s.ID+": the machine has no VNC server") {
+		t.Fatalf("display without a server: %q", &log)
 	}
+	viewer.Close()
 	// An accelerated display, and one of a server that wants a password, which reaches the viewer as it is.
 	for _, security := range []string{"\x01\x01", "\x01\x02"} {
-		w.seen[s.ID] = machine{state: libvirt.Running, vnc: vncServer(t, security)}
-		serve, err := w.graphics(ctx, sessionUUID(s.ID))
-		if err != nil {
-			t.Fatal(err)
-		}
+		w.seen[s.ID] = machine{state: libvirt.Running, hardware: libvirt.Hardware{VNC: vncServer(t, security)}}
 		viewer, server := net.Pipe()
 		served := make(chan struct{})
-		go func() { defer close(served); serve(server) }()
+		go func() { defer close(served); w.graphics(ctx, sessionUUID(s.ID), server) }()
 		if err := viewer.SetDeadline(time.Now().Add(time.Minute)); err != nil {
 			t.Fatal(err)
 		}
@@ -188,7 +246,7 @@ func vncServer(t *testing.T, security string) uint16 {
 	return uint16(l.Addr().(*net.TCPAddr).Port)
 }
 
-// Displays use the reader's connection, which stays open until the last of them ends.
+// Displays and a console use the reader's connection, which stays open until the last of them ends.
 func TestLibvirtSharesTheConnection(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("sortie libvirt requires Linux or macOS")
@@ -197,30 +255,71 @@ func TestLibvirtSharesTheConnection(t *testing.T) {
 	if err := a.Store.SaveNew(s); err != nil {
 		t.Fatal(err)
 	}
-	w := &libvirtWatch{a: a, slots: make(chan struct{}, 1), changed: make(chan struct{}, 1), seen: map[string]machine{}, links: map[string]*link{}}
+	w := newLibvirtWatch(a)
 	v, err := vm.Dial(t.Context(), connOf(s))
 	if err != nil {
 		t.Fatal(err)
 	}
 	reader := &link{v: v, users: 1}
+	reader.idle, reader.taken = context.WithCancel(t.Context())
 	w.links[s.ID] = reader
 	s.Addr = "127.0.0.1:1" // so that a second connection fails
 	if err := a.Store.Save(s); err != nil {
 		t.Fatal(err)
 	}
-	w.seen[s.ID] = machine{state: libvirt.Running, vnc: vncServer(t, "\x01\x01")}
-	serve, err := w.graphics(t.Context(), sessionUUID(s.ID))
+	w.seen[s.ID] = machine{state: libvirt.Running, hardware: libvirt.Hardware{VNC: vncServer(t, "\x01\x01")}}
+	viewer, server := net.Pipe()
+	served := make(chan struct{})
+	go func() { defer close(served); w.graphics(t.Context(), sessionUUID(s.ID), server) }()
+	if _, err := io.ReadFull(viewer, make([]byte, 12)); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	keys, typed := io.Pipe()
+	defer typed.Close()
+	screen, out := io.Pipe()
+	ended := make(chan error, 1)
+	go func() { ended <- w.console(ctx, sessionUUID(s.ID), keys, out) }()
+	go func() { _, _ = io.WriteString(typed, "echo $((6*7))\n") }()
+	if _, err := bufio.NewReader(screen).ReadString('2'); err != nil {
+		t.Fatal(err)
+	}
+	if reader.idle.Err() == nil || w.links[s.ID] != nil {
+		t.Fatal("the reader keeps the connection of a console")
+	}
+	w.giveBack(reader) // as the reader does then
+	go func() { _, _ = io.Copy(io.Discard, screen) }()
+	cancel()
+	<-ended
+	if _, err := v.OutputCtx(t.Context(), "true"); err != nil {
+		t.Fatalf("the end of a console closed the connection of a display: %v", err)
+	}
+	viewer.Close()
+	<-served
+	if _, err := v.OutputCtx(t.Context(), "true"); err == nil {
+		t.Fatal("still open without a user")
+	}
+}
+
+func TestLibvirtDialsPerHost(t *testing.T) {
+	w := newLibvirtWatch(&App{})
+	ctx, cancel := context.WithCancel(t.Context())
+	for range libvirtHostDials {
+		if _, err := w.slot(ctx, "busy"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done, err := w.slot(ctx, "other")
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.giveBack(reader)
-	if _, err := v.OutputCtx(t.Context(), "true"); err != nil {
-		t.Fatalf("closed under an open display: %v", err)
+	done()
+	cancel()
+	if _, err := w.slot(ctx, "busy"); !errors.Is(err, context.Canceled) {
+		t.Errorf("one more attempt at a busy host: %v", err)
 	}
-	viewer, server := net.Pipe()
-	viewer.Close()
-	serve(server)
-	if _, err := v.OutputCtx(t.Context(), "true"); err == nil {
-		t.Fatal("still open without a user")
+	if n := len(w.slots); n != libvirtHostDials {
+		t.Errorf("%d attempts counted, want %d", n, libvirtHostDials)
 	}
 }

@@ -57,6 +57,19 @@ Runs the bootstrap and the boot terminal's script on this Linux host as a VM wou
 address to a launcher over tailcat's public relays, and logs in over SSH. It starts no cloud VM. It
 needs outbound access to `tailcat.dev` and the relays, and downloads the pinned tailcat release.
 
+## virt-manager latency
+
+```sh
+go build -o .scratch/sortie-new ./cmd/sortie
+scripts/e2e/virt_manager.py .scratch/sortie-old .scratch/sortie-new
+```
+
+Clicks through the real virt-manager on a hidden display, against machines simulated by a local sshd
+and VNC server with a delay, and compares the given binaries in alternating runs. `--machines`,
+`--rtt` and `--runs` set the scale, and `--shots DIR` saves each page. It needs Linux, virt-manager 5,
+sshd, Xvnc, Xvfb and `dbus-run-session`, and an otherwise idle computer. See the
+[results](../labs/virt-manager-latency.md).
+
 ## Live matrix
 
 Use `scripts/e2e/live.py` on Linux with Python 3.10+ and a locally built

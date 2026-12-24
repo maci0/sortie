@@ -186,11 +186,13 @@ func Forward(nc ssh.NewChannel) {
 	_, _ = io.Copy(ch, service)
 }
 
-// session handles exec requests. It accepts a PTY request but runs the command on pipes.
+// session handles exec requests. It accepts a PTY request but runs the command on pipes, with SSH_TTY set.
 func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan struct{}) {
 	defer ch.Close()
+	env := []string{"HOME=" + s.Home, "PATH=" + os.Getenv("PATH"), "SHELL=/bin/bash"}
 	for req := range reqs {
 		if req.Type == "pty-req" {
+			env = append(env, "SSH_TTY=none")
 			_ = req.Reply(true, nil)
 			continue
 		}
@@ -205,7 +207,7 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan
 		_ = req.Reply(true, nil)
 		cmd := exec.Command("bash", "-c", cmdline)
 		cmd.Dir = s.Home
-		cmd.Env = []string{"HOME=" + s.Home, "PATH=" + os.Getenv("PATH"), "SHELL=/bin/bash"}
+		cmd.Env = env
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = ch, ch, ch.Stderr()
 		setPgid(cmd)
 		// Kill the child's group when the channel closes, like sshd on

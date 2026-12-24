@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,7 +40,11 @@ const (
 	// libvirtReading limits one reading. A late one closes the connection, which displays share, so it
 	// leaves a lost machine to the SSH keepalive.
 	libvirtReading = time.Minute
-	displayTimeout = 10 * time.Second
+	displayTimeout = 10 * time.Second // to open a display or a console on an open connection
+	// Connection attempts at once, in total and to one address. They mostly wait, but sshd refuses some above
+	// 10 (MaxStartups).
+	libvirtDials     = 32
+	libvirtHostDials = 8
 )
 
 func (a *App) libvirt(ctx context.Context, args []string) error {
@@ -109,12 +115,12 @@ func listenPrivate(ctx context.Context, path string) (net.Listener, error) {
 
 // machine is the last reading of one session.
 type machine struct {
-	state  libvirt.State
-	arch   string
-	cpus   uint32
-	memory uint64
-	vnc    uint16
-	sample libvirt.Sample
+	state    libvirt.State
+	hardware libvirt.Hardware
+	diskUsed uint64 // KiB
+	system   string // name of the operating system
+	kernel   string
+	sample   libvirt.Sample
 }
 
 // libvirtWatch reads machines while a client is connected.
@@ -123,14 +129,46 @@ type libvirtWatch struct {
 	slots   chan struct{} // limits connection attempts
 	changed chan struct{}
 	mu      sync.Mutex
+	hosts   map[string]chan struct{} // limits the attempts at each address
 	seen    map[string]machine
 	links   map[string]*link // open connections of the readers
 }
 
-// link is an SSH connection of a reader that displays use too, since a new one takes seconds.
+func newLibvirtWatch(a *App) *libvirtWatch {
+	return &libvirtWatch{a: a, slots: make(chan struct{}, libvirtDials), changed: make(chan struct{}, 1),
+		hosts: map[string]chan struct{}{}, seen: map[string]machine{}, links: map[string]*link{}}
+}
+
+// slot waits until addr may be dialed. The caller calls done after the attempt.
+func (w *libvirtWatch) slot(ctx context.Context, addr string) (done func(), err error) {
+	w.mu.Lock()
+	host := w.hosts[addr]
+	if host == nil {
+		host = make(chan struct{}, libvirtHostDials)
+		w.hosts[addr] = host
+	}
+	w.mu.Unlock()
+	select {
+	case host <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	select {
+	case w.slots <- struct{}{}:
+	case <-ctx.Done():
+		<-host
+		return nil, ctx.Err()
+	}
+	return func() { <-w.slots; <-host }, nil
+}
+
+// link is an SSH connection of a reader that displays use too, since a new one takes seconds. A console takes
+// it over.
 type link struct {
 	v     *vm.VM
-	users int // guarded by libvirtWatch.mu
+	users int             // guarded by libvirtWatch.mu
+	idle  context.Context // between readings; ends when a console takes the link
+	taken context.CancelFunc
 }
 
 // borrow returns the open connection to a machine, or nil without one. The caller gives it back.
@@ -140,6 +178,20 @@ func (w *libvirtWatch) borrow(id string) *link {
 	l := w.links[id]
 	if l != nil {
 		l.users++
+	}
+	return l
+}
+
+// take is borrow for a console, which the reader leaves the connection to: a machine can limit the sessions of
+// one connection, and a late reading closes its own.
+func (w *libvirtWatch) take(id string) *link {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	l := w.links[id]
+	if l != nil {
+		l.users++
+		l.taken()
+		delete(w.links, id)
 	}
 	return l
 }
@@ -160,7 +212,7 @@ func (a *App) serveLibvirt(ctx context.Context, l net.Listener) error {
 	if err != nil {
 		host = "localhost"
 	}
-	w := &libvirtWatch{a: a, slots: make(chan struct{}, listProbes), changed: make(chan struct{}, 1), seen: map[string]machine{}, links: map[string]*link{}}
+	w := newLibvirtWatch(a)
 	srv := &libvirt.Server{Hostname: "sortie on " + host, Connected: w.wake, Console: w.console, Graphics: w.graphics}
 	sessions, err := a.readableSessions()
 	if err != nil {
@@ -248,8 +300,8 @@ func (w *libvirtWatch) set(ctx context.Context, id string, m machine) {
 func (w *libvirtWatch) read(ctx context.Context, id string) {
 	for {
 		delay := libvirtRetry
-		if s, err := w.a.Store.Load(id); err == nil && w.connect(ctx, s) { // the address may have arrived since
-			delay = libvirtRefresh
+		if s, err := w.a.Store.Load(id); err == nil { // the address may have arrived since
+			delay = w.connect(ctx, s)
 		}
 		if w.a.sleep(ctx, delay) != nil {
 			return
@@ -257,12 +309,11 @@ func (w *libvirtWatch) read(ctx context.Context, id string) {
 	}
 }
 
-// connect samples s until the connection ends, and reports whether there was one.
-func (w *libvirtWatch) connect(ctx context.Context, s *session.Session) bool {
-	select {
-	case w.slots <- struct{}{}:
-	case <-ctx.Done():
-		return false
+// connect samples s until the connection ends, and returns when to try again.
+func (w *libvirtWatch) connect(ctx context.Context, s *session.Session) time.Duration {
+	done, err := w.slot(ctx, s.Addr)
+	if err != nil {
+		return 0
 	}
 	dial, stop := context.WithTimeout(ctx, versionProbeTimeout)
 	v, err := vm.Probe(dial, connOf(s))
@@ -272,16 +323,18 @@ func (w *libvirtWatch) connect(ctx context.Context, s *session.Session) bool {
 		if s.Backend != "ssh" { // whose status is the same SSH connection
 			state = w.providerState(ctx, s)
 		}
-		<-w.slots
+		done()
 		w.set(ctx, s.ID, machine{state: state})
-		return false
+		return libvirtRetry
 	}
-	<-w.slots
+	done()
 	l := &link{v: v, users: 1}
+	l.idle, l.taken = context.WithCancel(ctx)
 	w.mu.Lock()
 	w.links[s.ID] = l
 	w.mu.Unlock()
 	defer func() {
+		l.taken()
 		w.mu.Lock()
 		if w.links[s.ID] == l {
 			delete(w.links, s.ID)
@@ -294,7 +347,7 @@ func (w *libvirtWatch) connect(ctx context.Context, s *session.Session) bool {
 		raw, err := v.OutputCtx(out, libvirtSample)
 		stop()
 		if _, exited := errors.AsType[*ssh.ExitError](err); err != nil && !exited {
-			return true
+			return libvirtRefresh
 		}
 		m, delay := machine{state: libvirt.Running}, libvirtRefresh
 		if err == nil {
@@ -304,8 +357,8 @@ func (w *libvirtWatch) connect(ctx context.Context, s *session.Session) bool {
 			delay = libvirtRetry
 		}
 		w.set(ctx, s.ID, m)
-		if w.a.sleep(ctx, delay) != nil {
-			return true
+		if w.a.sleep(l.idle, delay) != nil {
+			return 0
 		}
 	}
 }
@@ -350,68 +403,104 @@ func shown(err error) error {
 	return errors.New(textbound.SingleLine(textbound.RedactHome(err.Error())))
 }
 
-// console runs the shell of sortie ssh. It has its own connection, which a cancelled reading of the
-// counters cannot close.
+// console runs the shell of sortie ssh.
 func (w *libvirtWatch) console(ctx context.Context, id libvirt.UUID, in io.Reader, out io.Writer) error {
 	s, err := w.session(id)
 	if err != nil {
 		return shown(err)
 	}
-	v, err := vm.Dial(ctx, connOf(s))
+	run, done, err := w.terminal(ctx, s)
 	if err != nil {
 		return shown(err)
 	}
-	defer v.Close()
+	defer done()
 	defer w.a.resumeWhile(ctx, s)()
-	var cd string
+	cmd := `test -t 0 || test -n "$SSH_TTY"` + " || { echo 'the machine refused a terminal'; exit 1; }; "
 	if s.Gauntlet() {
-		cd = "cd " + remote.Path(s.Workdir) + " 2>/dev/null; "
+		cmd += "cd " + remote.Path(s.Workdir) + " 2>/dev/null; "
 	}
-	err = v.Terminal(ctx, cd+loginShell, in, out)
+	err = run(ctx, cmd+loginShell, in, out)
 	if _, exited := errors.AsType[*ssh.ExitError](err); err == nil || exited {
 		return nil // the status of the last command, as in a shell
 	}
 	return shown(err)
 }
 
-func (w *libvirtWatch) graphics(ctx context.Context, id libvirt.UUID) (func(net.Conn), error) {
-	s, err := w.session(id)
-	if err != nil {
-		return nil, shown(err)
-	}
-	w.mu.Lock()
-	port := w.seen[s.ID].vnc
-	w.mu.Unlock()
-	if port == 0 {
-		return nil, errors.New("the machine has no VNC server")
-	}
-	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port)))
-	l := w.borrow(s.ID)
-	if l != nil {
-		serve, err := openDisplay(ctx, l.v, addr)
+type terminal = func(ctx context.Context, cmd string, in io.Reader, out io.Writer) error
+
+// terminal opens one on the reader's connection, or without a working one on a new connection. The caller
+// calls done after it.
+func (w *libvirtWatch) terminal(ctx context.Context, s *session.Session) (run terminal, done func(), err error) {
+	if l := w.take(s.ID); l != nil {
+		// Its end closes the connection, which displays can share, so it does not come from the client.
+		opening, stop := context.WithTimeout(context.WithoutCancel(ctx), displayTimeout)
+		run, err := l.v.OpenTerminal(opening)
+		stop()
 		if err == nil {
-			return func(c net.Conn) {
-				defer w.giveBack(l)
-				serve(c)
-			}, nil
+			return run, func() { w.giveBack(l) }, nil
 		}
 		w.giveBack(l) // it may be lost without either side knowing yet
+	}
+	v, err := vm.Dial(ctx, connOf(s))
+	if err != nil {
+		return nil, nil, err
+	}
+	if run, err = v.OpenTerminal(ctx); err != nil {
+		v.Close()
+		return nil, nil, err
+	}
+	return run, v.Close, nil
+}
+
+// graphics serves the VNC display of a machine to a viewer. A viewer cannot show why that failed, so the
+// terminal of sortie libvirt does.
+func (w *libvirtWatch) graphics(ctx context.Context, id libvirt.UUID, viewer net.Conn) {
+	s, err := w.session(id)
+	if err == nil {
+		err = w.display(ctx, s, viewer)
+	}
+	if err != nil && ctx.Err() == nil {
+		name := id.String()
+		if s != nil {
+			name = cmp.Or(s.Name, s.ID)
+		}
+		w.a.step("display of %s: %v", name, err)
+	}
+}
+
+// display returns an error only if it did not reach the server.
+func (w *libvirtWatch) display(ctx context.Context, s *session.Session, viewer net.Conn) error {
+	w.mu.Lock()
+	port := w.seen[s.ID].hardware.VNC
+	w.mu.Unlock()
+	if port == 0 {
+		return errors.New("the machine has no VNC server")
+	}
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port)))
+	if l := w.borrow(s.ID); l != nil {
+		serve, err := openDisplay(ctx, l.v, addr)
+		if err == nil {
+			serve(viewer)
+		}
+		w.giveBack(l)
+		if err == nil {
+			return nil
+		}
+		// The connection may be lost without either side knowing yet.
 	}
 	dial, stop := context.WithTimeout(ctx, versionProbeTimeout)
 	defer stop()
 	v, err := vm.Probe(dial, connOf(s))
 	if err != nil {
-		return nil, shown(err)
+		return err
 	}
+	defer v.Close()
 	serve, err := openDisplay(ctx, v, addr)
 	if err != nil {
-		v.Close()
-		return nil, shown(err)
+		return err
 	}
-	return func(c net.Conn) {
-		defer v.Close()
-		serve(c)
-	}, nil
+	serve(viewer)
+	return nil
 }
 
 // openDisplay connects to a VNC server and returns what serves it to a viewer: accelerated, or for a
@@ -461,17 +550,8 @@ func (w *libvirtWatch) domains(sessions []*session.Session) []libvirt.Domain {
 			name = s.ID
 		}
 		names[name] = true
-		d := libvirt.Domain{Name: name, UUID: sessionUUID(s.ID), Title: name + " (" + s.ProfileName() + ")",
-			State: m.state, Arch: m.arch, CPUs: m.cpus, MemoryKiB: m.memory, VNC: m.vnc, Sample: m.sample}
-		d.Description = "Session: " + s.ID + "\nProfile: " + s.ProfileName() + "\nBackend: " + s.Backend
-		if s.Provider != "" {
-			d.Description += " (" + s.Provider + ")"
-		}
-		if s.Repo != "" {
-			d.Description += "\nRepository: " + s.Repo + "@" + s.Branch
-		}
-		d.Description += "\nCreated: " + s.Created.UTC().Format(time.RFC3339)
-		domains = append(domains, d)
+		domains = append(domains, libvirt.Domain{Name: name, UUID: sessionUUID(s.ID), Title: name + " (" + s.ProfileName() + ")",
+			Description: describe(s, m), State: m.state, Hardware: m.hardware, DiskUsedKiB: m.diskUsed, Sample: m.sample})
 	}
 	for id := range w.seen {
 		if !live[id] {
@@ -479,6 +559,34 @@ func (w *libvirtWatch) domains(sessions []*session.Session) []libvirt.Domain {
 		}
 	}
 	return domains
+}
+
+// describe lists what virt-manager has no field for. Its window shows four lines without scrolling. No line
+// changes with each reading, since clients read the domain again after a change.
+func describe(s *session.Session, m machine) string {
+	var lines []string
+	add := func(name string, values ...string) {
+		if v := strings.Join(slices.DeleteFunc(values, func(v string) bool { return v == "" }), ", "); v != "" {
+			lines = append(lines, name+": "+v)
+		}
+	}
+	kernel, address, repo := "", "", ""
+	if m.kernel != "" {
+		kernel = "kernel " + m.kernel
+	}
+	if s.Transport == session.TransportSSH {
+		address = s.Addr
+	}
+	if s.Repo != "" {
+		repo = s.Repo + "@" + s.Branch + " in " + s.Workdir
+	}
+	add("System", m.system, kernel)
+	add("Backend", s.Backend, s.Provider, address)
+	add("Repository", repo)
+	add("Session", s.ID, "created "+s.Created.UTC().Format(time.RFC3339))
+	add("Image", s.Image)
+	add("Labels", s.Labels...)
+	return strings.Join(lines, "\n")
 }
 
 // sessionUUID derives a stable version 8 UUID from a session ID.
@@ -491,7 +599,8 @@ func sessionUUID(id string) (u libvirt.UUID) {
 }
 
 // libvirtSample prints the architecture, CPUs, clock ticks per second, busy ticks, memory total and
-// available in KiB, received and sent bytes, and the port of vncPortScript.
+// available in KiB, received and sent bytes, and the port of vncPortScript. Any of the lines after those can
+// be missing. Each starts with a name that parseMachine knows.
 const libvirtSample = `set -e
 uname -m
 awk '/^cpu[0-9]/ {n++} END{print n+0}' /proc/stat
@@ -499,7 +608,21 @@ getconf CLK_TCK 2>/dev/null || echo 100
 awk '/^cpu / {printf "%.0f\n",$2+$3+$4+$7+$8;exit}' /proc/stat
 awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2;ok=1} END{if(!ok||!t)exit 1; printf "%.0f %.0f\n",t,a}' /proc/meminfo
 awk 'NR>2 {sub(/^ */,""); i=index($0,":"); if(substr($0,1,i)!="lo:"){split(substr($0,i+1),f," ");r+=f[1];t+=f[9]}} END{printf "%.0f %.0f\n",r,t}' /proc/net/dev
-` + vncPortScript
+` + vncPortScript + `
+set +e
+exec 2>/dev/null
+df -Pk / | awk 'NR==2{print "disk",$3,$2}'
+awk '$2=="/"{d=$1;f=$3} END{print "root",d,f}' /proc/mounts
+awk '$3~/^(loop|ram|zram|dm-|md|sr|fd)/{next} d!=""&&index($3,d)==1{next} {d=$3;r+=$6;w+=$10} END{printf "io %.0f %.0f\n",r*512,w*512}' /proc/diskstats
+nic=$(awk '$2=="00000000"&&$8=="00000000"{print $1;exit}' /proc/net/route)
+if test -n "$nic"; then
+echo "nic $nic $(cat "/sys/class/net/$nic/address")"
+ip -o addr show dev "$nic" scope global | awk '{print $3,$4}'
+fi
+(. /etc/os-release; echo "os $ID $VERSION_ID"; echo "system $PRETTY_NAME")
+echo "kernel $(uname -r)"
+awk -F': *' '/^model name/{print "cpu",$2;exit}' /proc/cpuinfo
+exit 0`
 
 // vncPortScript prints in hex the lowest port from 5900 to 5999 that listens on 127.0.0.1 or every address,
 // or 0.
@@ -517,7 +640,12 @@ var archPattern = regexp.MustCompile(`^[A-Za-z0-9_]{1,32}$`)
 
 func parseMachine(raw string, now time.Time) (machine, error) {
 	m := machine{state: libvirt.Running}
-	fields := strings.Fields(raw)
+	lines := strings.Split(raw, "\n")
+	const counters = 7 // lines
+	if len(lines) < counters {
+		return m, errors.New("missing Linux metrics")
+	}
+	fields := strings.Fields(strings.Join(lines[:counters], " "))
 	if len(fields) != 9 || !archPattern.MatchString(fields[0]) {
 		return m, errors.New("missing Linux metrics")
 	}
@@ -529,7 +657,7 @@ func parseMachine(raw string, now time.Time) (machine, error) {
 		}
 		n[i] = v
 	}
-	vnc, err := parseVNCPort(fields[8])
+	port, err := parseVNCPort(fields[8])
 	if err != nil {
 		return m, err
 	}
@@ -537,8 +665,89 @@ func parseMachine(raw string, now time.Time) (machine, error) {
 	if cpus == 0 || cpus > 1<<16 || hz == 0 || hz > 1e6 || busy/hz > 1<<33 || free > total {
 		return m, errors.New("invalid Linux reading")
 	}
-	m.arch, m.cpus, m.memory, m.vnc = fields[0], uint32(cpus), total, vnc
+	m.hardware = libvirt.Hardware{Arch: fields[0], CPUs: uint32(cpus), MemoryKiB: total, VNC: port}
 	m.sample = libvirt.Sample{At: now, UsedKiB: total - free,
 		CPUTime: time.Duration(busy) * (time.Second / time.Duration(hz)), RxBytes: n[5], TxBytes: n[6]}
+	for _, line := range lines[counters:] {
+		name, value, _ := strings.Cut(line, " ")
+		m.fact(name, clip(value))
+	}
 	return m, nil
+}
+
+// clip words a machine's text for a client's window.
+func clip(s string) string {
+	s = strings.TrimSpace(textbound.SingleLine(s))
+	if r := []rune(s); len(r) > 200 {
+		return string(r[:200])
+	}
+	return s
+}
+
+// fact stores one of the lines a machine can leave out, unless it is invalid.
+func (m *machine) fact(name, value string) {
+	h := &m.hardware
+	first, second, _ := strings.Cut(value, " ")
+	a, errA := strconv.ParseUint(first, 10, 53) // bytes stay in range as KiB times 1024
+	b, errB := strconv.ParseUint(second, 10, 53)
+	numbers := errA == nil && errB == nil
+	switch name {
+	case "disk":
+		if numbers && a <= b {
+			m.diskUsed, h.DiskKiB = a, b
+		}
+	case "io":
+		if numbers {
+			m.sample.ReadBytes, m.sample.WriteBytes = a, b
+		}
+	case "root":
+		h.DiskDevice, h.DiskFormat = first, second
+	case "nic":
+		if mac, err := net.ParseMAC(second); err == nil && len(mac) == 6 {
+			h.NIC, h.MAC = first, mac.String()
+		}
+	case "inet", "inet6":
+		if p, err := netip.ParsePrefix(value); err == nil {
+			if p.Addr().Is4() && !h.IPv4.IsValid() {
+				h.IPv4 = p
+			} else if p.Addr().Is6() && !h.IPv6.IsValid() {
+				h.IPv6 = p
+			}
+		}
+	case "os":
+		h.OS = osinfoID(first, second)
+	case "system":
+		m.system = value
+	case "kernel":
+		m.kernel = value
+	case "cpu":
+		h.CPUModel = value
+	}
+}
+
+// osinfoID translates ID and VERSION_ID of os-release to the libosinfo ID, by which virt-manager knows an
+// operating system. It is empty for others.
+func osinfoID(id, version string) string {
+	const major, minor, full = 1, 2, 9 // parts of the version that libosinfo uses
+	os, ok := map[string]struct {
+		prefix string
+		parts  int
+	}{
+		"almalinux": {"almalinux.org/almalinux", major},
+		"alpine":    {"alpinelinux.org/alpinelinux", minor},
+		"arch":      {"archlinux.org/archlinux", 0},
+		"centos":    {"centos.org/centos-stream", major},
+		"debian":    {"debian.org/debian", major},
+		"fedora":    {"fedoraproject.org/fedora", major},
+		"nixos":     {"nixos.org/nixos", minor},
+		"rhel":      {"redhat.com/rhel", minor},
+		"rocky":     {"rockylinux.org/rocky", major},
+		"ubuntu":    {"ubuntu.com/ubuntu", full},
+	}[id]
+	if !ok {
+		return ""
+	}
+	parts := strings.Split(version, ".")
+	version = strings.Join(parts[:min(os.parts, len(parts))], ".")
+	return "http://" + os.prefix + "/" + cmp.Or(version, "rolling")
 }

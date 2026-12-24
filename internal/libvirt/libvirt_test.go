@@ -7,8 +7,10 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -218,6 +220,217 @@ func TestLifecycleEvents(t *testing.T) {
 	expect("removal", "renamed-")
 }
 
+// virt-manager reads its pool list once, then relies on events. An event for a pool it does not have makes
+// it list all again, so 100 pools that appear one by one cost it seconds.
+func TestStoragePoolEvents(t *testing.T) {
+	s := &Server{}
+	d := worker(Running)
+	s.Update([]Domain{d})
+	c := serve(t, s)
+	register := func(event int32) int32 {
+		r, _, msg := c.call(procPoolEventRegister, func(e *encoder) { e.i32(event); e.flag(false) })
+		if r == nil {
+			t.Fatal(msg)
+		}
+		return r.i32()
+	}
+	lifecycle, refresh := register(eventIDLifecycle), register(eventIDPoolRefresh)
+	update := func(what string, want ...string) {
+		t.Helper()
+		s.Update([]Domain{d})
+		for _, w := range want {
+			h, r := c.next()
+			id, got := r.i32(), r.str()
+			r.uuid()
+			switch {
+			case h.proc == procEventPoolRefresh && id == refresh:
+				got += " refreshed"
+			case h.proc == procEventPoolLifecycle && id == lifecycle:
+				got += map[int32]string{eventDefined: "+", eventUndefined: "-", eventStarted: " started", eventActive(false): " stopped"}[r.i32()]
+				r.i32()
+			default:
+				t.Fatalf("%s: %+v callback %d", what, h, id)
+			}
+			if h.kind != kindMessage || got != w || r.err != nil || len(r.b) != 0 {
+				t.Fatalf("%s: %q, want %q (%v)", what, got, w, r.err)
+			}
+		}
+	}
+	d.DiskKiB, d.DiskUsedKiB = 20<<20, 5<<20
+	update("first reading", "worker started", "worker refreshed")
+	for range 3 { // too little to show, until it adds up
+		d.DiskUsedKiB += toldStep / 4
+		update("small change")
+	}
+	d.DiskUsedKiB += toldStep / 4
+	update("change", "worker refreshed")
+	d.Name = "renamed"
+	update("rename", "worker-", "renamed+")
+	d.DiskKiB = 0
+	update("machine lost", "renamed stopped")
+	d.DiskKiB = 20 << 20
+	update("machine back", "renamed started", "renamed refreshed")
+	s.Update(nil)
+	if _, r := c.next(); r.i32() != lifecycle || r.str() != "renamed" {
+		t.Fatal("no event for a removed session")
+	}
+	c.call(procPoolEventDeregister, func(e *encoder) { e.i32(lifecycle) })
+	s.Update([]Domain{d})
+	if _, code, msg := c.call(procGetType, nil); code != 0 { // fails on an event before the reply
+		t.Fatal(msg)
+	}
+}
+
+// virt-manager handles each event in its user interface, so those of many machines must not arrive at once.
+func TestEventsOfTwoDomainsAreSpaced(t *testing.T) {
+	a, b := worker(Paused), worker(Paused)
+	b.Name, b.UUID = "second", UUID{2}
+	s := &Server{}
+	s.Update([]Domain{a, b})
+	c := serve(t, s)
+	for _, proc := range []int32{procDomainEventRegister, procPoolEventRegister} {
+		if r, _, msg := c.call(proc, func(e *encoder) { e.i32(eventIDLifecycle); e.flag(false) }); r == nil {
+			t.Fatal(msg)
+		}
+	}
+	a.State, a.DiskKiB, b.State = Running, 1, Running
+	start := time.Now()
+	s.Update([]Domain{a, b})
+	for _, want := range []struct {
+		proc int32
+		name string
+	}{{procEventLifecycle, "worker"}, {procEventPoolLifecycle, "worker"}, {procEventLifecycle, "second"}} {
+		h, r := c.next()
+		r.i32()
+		if name := r.str(); h.proc != want.proc || name != want.name {
+			t.Fatalf("event %d of %q, want %d of %q", h.proc, name, want.proc, want.name)
+		}
+	}
+	if d := time.Since(start); d < eventPause {
+		t.Errorf("the events of two domains came within %v", d)
+	}
+}
+
+func TestQueuedEventIsNotRepeated(t *testing.T) {
+	s := &Server{clients: map[*client]struct{}{{}: {}}} // nothing delivers
+	d := worker(Running)
+	s.Update([]Domain{d})
+	s.events = nil
+	for i := range 5 {
+		d.CPUs = uint32(i + 2)
+		s.Update([]Domain{d})
+	}
+	if len(s.events) != 1 {
+		t.Errorf("%d events queued for one change of the hardware after another", len(s.events))
+	}
+	for _, st := range []State{Shutoff, Running} {
+		d.State = st
+		s.Update([]Domain{d})
+	}
+	if n := len(s.events); n != 3 || s.events[2].values[0] != eventStarted {
+		t.Errorf("%d events, the last has to be the current state", n)
+	}
+}
+
+func TestNetworks(t *testing.T) {
+	d, none := worker(Running), worker(Running)
+	none.Name, none.UUID = "none", UUID{2}
+	s := &Server{}
+	s.Update([]Domain{d, none})
+	c := serve(t, s)
+	r, _, msg := c.call(procNetworkEventRegister, func(e *encoder) { e.i32(eventIDLifecycle); e.flag(false) })
+	if r == nil {
+		t.Fatal(msg)
+	}
+	cb := r.i32()
+	expect := func(what string, want int32) {
+		t.Helper()
+		s.Update([]Domain{d, none})
+		h, r := c.next()
+		if id, name, _, kind, _ := r.i32(), r.str(), r.uuid(), r.i32(), r.i32(); h.proc != procEventNetworkLifecycle || id != cb || name != "worker" || kind != want || r.err != nil || len(r.b) != 0 {
+			t.Fatalf("%s: %+v callback %d, %q event %d", what, h, id, name, kind)
+		}
+	}
+	d.NIC, d.MAC, d.IPv4 = "eth0", "52:54:00:00:00:01", netip.MustParsePrefix("10.0.0.5/24")
+	expect("first reading", eventStarted)
+	d.IPv6 = netip.MustParsePrefix("2001:db8::5/64")
+	expect("new address", eventDefined)
+
+	for flags, want := range map[uint32][]string{0: {"worker", "none"}, 1: {"none"}, 2: {"worker"}, 3: {"worker", "none"}} {
+		r, _, msg = c.call(procListAllNetworks, func(e *encoder) { e.i32(1); e.u32(flags) })
+		if r == nil {
+			t.Fatal(msg)
+		}
+		var got []string
+		for range r.u32() {
+			got = append(got, r.str())
+			r.uuid()
+		}
+		if !slices.Equal(got, want) || r.u32() != uint32(len(want)) || r.err != nil {
+			t.Fatalf("flags %d: networks %q, want %q", flags, got, want)
+		}
+	}
+	if r, _, msg = c.call(procNumOfNetworks, nil); r == nil || r.u32() != 1 {
+		t.Fatalf("not one network, %s", msg)
+	}
+	if r, _, msg = c.call(procListNetworks, func(e *encoder) { e.i32(9) }); r == nil || r.u32() != 1 || r.str() != "worker" {
+		t.Fatalf("network not listed, %s", msg)
+	}
+	r, _, msg = c.call(procNetworkGetXMLDesc, func(e *encoder) { poolArg(d.UUID)(e); e.u32(0) })
+	if r == nil {
+		t.Fatal(msg)
+	}
+	var x networkXML
+	if err := xml.Unmarshal([]byte(r.str()), &x); err != nil {
+		t.Fatal(err)
+	}
+	if x.Bridge.Name != "eth0" || len(x.IPs) != 2 || x.IPs[0] != (ipXML{"ipv4", "10.0.0.5", 24}) || x.IPs[1] != (ipXML{"ipv6", "2001:db8::5", 64}) {
+		t.Fatalf("%+v", x)
+	}
+	for id, want := range map[UUID]bool{d.UUID: true, none.UUID: false} {
+		if r, _, msg = c.call(procNetworkIsActive, poolArg(id)); r == nil || r.i32() != 0 != want {
+			t.Errorf("network %v is not active=%v %s", id, want, msg)
+		}
+	}
+	if _, code, _ := c.call(procNetworkIsActive, poolArg(UUID{9})); code != errNoNetwork {
+		t.Errorf("unknown network: code %d", code)
+	}
+	d.MAC = ""
+	expect("machine lost", eventActive(false))
+}
+
+func TestDescriptionHasTheHardware(t *testing.T) {
+	d := worker(Running)
+	d.CPUModel, d.OS = "AMD EPYC <x>", "http://ubuntu.com/ubuntu/24.04"
+	d.NIC, d.MAC, d.IPv4 = "eth0", "52:54:00:00:00:01", netip.MustParsePrefix("10.0.0.5/24")
+	s := &Server{}
+	s.Update([]Domain{d})
+	c := serve(t, s)
+	r, _, msg := c.call(procDomainGetXMLDesc, func(e *encoder) { domainArg(d.UUID)(e); e.u32(0) })
+	if r == nil {
+		t.Fatal(msg)
+	}
+	desc := r.str()
+	var x domainXML
+	if err := xml.Unmarshal([]byte(desc), &x); err != nil {
+		t.Fatal(err)
+	}
+	if n := x.Devices.Interface; x.CPU == nil || x.CPU.Model != d.CPUModel || n == nil || n.MAC.Address != d.MAC || n.Source.Network != "worker" || n.Source.Bridge != "eth0" || x.Devices.Disk != nil {
+		t.Fatalf("%+v", x)
+	}
+	if !strings.Contains(desc, `<libosinfo:libosinfo xmlns:libosinfo="http://libosinfo.org/xmlns/libvirt/domain/1.0">`) || !strings.Contains(desc, `<libosinfo:os id="http://ubuntu.com/ubuntu/24.04">`) {
+		t.Fatal(desc)
+	}
+	r, _, msg = c.call(procDomainInterfaceAddresses, func(e *encoder) { domainArg(d.UUID)(e); e.u32(2); e.u32(0) })
+	if r == nil {
+		t.Fatal(msg)
+	}
+	if n, name, _, mac, addrs, kind, addr, bits := r.u32(), r.str(), r.u32(), r.str(), r.u32(), r.i32(), r.str(), r.u32(); n != 1 || name != "eth0" ||
+		mac != d.MAC || addrs != 1 || kind != 0 || addr != "10.0.0.5" || bits != 24 || r.err != nil || len(r.b) != 0 {
+		t.Fatalf("%d interfaces, %q %q, %d addresses, %d %q/%d, %v", n, name, mac, addrs, kind, addr, bits, r.err)
+	}
+}
+
 func TestCountersAdvanceSmoothly(t *testing.T) {
 	at := time.Unix(1000, 0)
 	d := worker(Running)
@@ -327,7 +540,7 @@ func FuzzCall(f *testing.F) {
 	var e encoder
 	domainArg(UUID{1})(&e)
 	e.u32(0)
-	for _, proc := range []int32{procDomainGetXMLDesc, procGetAllDomainStats, procListAllDomains, procLookupByName} {
+	for _, proc := range []int32{procDomainGetXMLDesc, procGetAllDomainStats, procListAllDomains, procLookupByName, procStoragePoolGetXMLDesc, procStorageVolGetXMLDesc, procDomainInterfaceAddresses} {
 		f.Add(proc, e.b)
 	}
 	f.Fuzz(func(t *testing.T, proc int32, args []byte) {
@@ -335,12 +548,105 @@ func FuzzCall(f *testing.F) {
 			t.Skip("no display descriptors")
 		}
 		s := &Server{}
-		s.Update([]Domain{worker(Running)})
-		c := &client{s: s, streams: map[uint32]*stream{}}
+		d := worker(Running)
+		d.DiskKiB, d.MAC, d.IPv4 = 9, "52:54:00:00:00:01", netip.MustParsePrefix("10.0.0.5/24")
+		s.Update([]Domain{d})
+		c := &client{s: s, streams: map[uint32]*stream{}, callbacks: map[int32][]int32{}}
 		var out encoder
 		_ = c.call(header{prog: program, vers: 1, proc: proc}, &decoder{b: args}, &out)
 		if len(out.b)%4 != 0 {
 			t.Fatalf("procedure %d: reply of %d bytes is not aligned", proc, len(out.b))
 		}
 	})
+}
+
+// poolArg also encodes a network.
+func poolArg(id UUID) func(*encoder) {
+	return func(e *encoder) {
+		e.str("x")
+		e.b = append(e.b, id[:]...)
+	}
+}
+
+func TestStoragePoolReportsDisk(t *testing.T) {
+	disk := worker(Running)
+	disk.DiskKiB, disk.DiskUsedKiB, disk.DiskDevice, disk.DiskFormat = 20000, 5000, "/dev/vda1", "ext4"
+	none := worker(Running)
+	none.Name, none.UUID = "none", UUID{2} // never read, so its pool is inactive
+	s := &Server{}
+	s.Update([]Domain{disk, none})
+	c := serve(t, s)
+
+	r, _, msg := c.call(procListAllPools, func(e *encoder) { e.i32(1); e.u32(2) })
+	if r == nil {
+		t.Fatal(msg)
+	}
+	if n := r.u32(); n != 1 {
+		t.Fatalf("listed %d active pools, want 1", n)
+	}
+	if name, id := r.str(), r.uuid(); name != "worker" || id != (UUID{1}) {
+		t.Fatalf("pool %q %v", name, id)
+	}
+
+	r, _, msg = c.call(procStoragePoolGetInfo, poolArg(UUID{1}))
+	if r == nil {
+		t.Fatal(msg)
+	}
+	if state, cap, alloc, avail := r.u32(), r.u64(), r.u64(), r.u64(); state != 2 || cap != 20000*1024 || alloc != 5000*1024 || avail != 15000*1024 {
+		t.Fatalf("info state=%d cap=%d alloc=%d avail=%d", state, cap, alloc, avail)
+	}
+
+	r, _, msg = c.call(procStoragePoolGetXMLDesc, func(e *encoder) { poolArg(UUID{1})(e); e.u32(0) })
+	if r == nil {
+		t.Fatal(msg)
+	}
+	var x poolXML
+	if err := xml.Unmarshal([]byte(r.str()), &x); err != nil {
+		t.Fatal(err)
+	}
+	if x.Type != "dir" || x.Name != "worker" || x.Capacity.Value != 20000*1024 || x.Available.Value != 15000*1024 || x.Target.Path != "/" {
+		t.Fatalf("pool xml %+v", x)
+	}
+
+	r, _, msg = c.call(procStoragePoolListAllVolumes, func(e *encoder) { poolArg(UUID{1})(e); e.i32(1); e.u32(0) })
+	if r == nil {
+		t.Fatal(msg)
+	}
+	if n, pool, name, key := r.u32(), r.str(), r.str(), r.str(); n != 1 || pool != "worker" || name != "vda1" || key != "worker:/dev/vda1" {
+		t.Fatalf("%d volumes, %q %q %q", n, pool, name, key)
+	}
+	vol := func(e *encoder) { e.str("worker"); e.str("vda1"); e.str("worker:/dev/vda1") }
+	r, _, msg = c.call(procStorageVolGetXMLDesc, func(e *encoder) { vol(e); e.u32(0) })
+	if r == nil {
+		t.Fatal(msg)
+	}
+	var v volXML
+	if err := xml.Unmarshal([]byte(r.str()), &v); err != nil {
+		t.Fatal(err)
+	}
+	r, _, msg = c.call(procDomainGetXMLDesc, func(e *encoder) { domainArg(UUID{1})(e); e.u32(0) })
+	if r == nil {
+		t.Fatal(msg)
+	}
+	var dom domainXML
+	if err := xml.Unmarshal([]byte(r.str()), &dom); err != nil {
+		t.Fatal(err)
+	}
+	// virt-manager shows a disk's size by looking its source up among the paths of all volumes.
+	if k := dom.Devices.Disk; k == nil || k.Source.Dev != v.Target.Path || k.Target.Bus != "virtio" || v.Capacity.Value != 20000*1024 || v.Target.Format.Type != "ext4" {
+		t.Fatalf("disk %+v of volume %+v", dom.Devices.Disk, v)
+	}
+	if _, code, _ := c.call(procStorageVolLookupByPath, func(e *encoder) { e.str("none:root") }); code != errNoStorageVol {
+		t.Errorf("lookup of a volume without a size: code %d", code)
+	}
+
+	if r, _, msg = c.call(procStoragePoolGetInfo, poolArg(UUID{2})); r == nil || r.u32() != 0 || r.u64() != 0 {
+		t.Errorf("the pool of an unread machine is not inactive %s", msg)
+	}
+	if _, code, _ := c.call(procStoragePoolListAllVolumes, func(e *encoder) { poolArg(UUID{2})(e); e.i32(1); e.u32(0) }); code != errInvalid {
+		t.Errorf("volumes of an inactive pool: code %d", code)
+	}
+	if _, code, _ := c.call(procStoragePoolLookupByName, func(e *encoder) { e.str("missing") }); code != errNoStoragePool {
+		t.Errorf("lookup of an unknown pool: code %d", code)
+	}
 }

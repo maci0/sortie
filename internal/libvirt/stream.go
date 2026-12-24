@@ -3,8 +3,6 @@ package libvirt
 import (
 	"context"
 	"io"
-	"net"
-	"os"
 )
 
 const (
@@ -138,8 +136,9 @@ func (c *client) streamPacket(h header, payload []byte) {
 	c.send(item{msg: h.message(nil)})
 }
 
-// openGraphics answers the call h with a descriptor connected to the display, once it is. The caller
-// holds s.mu.
+// openGraphics answers the call h with a descriptor at once and connects it to the display afterwards. Clients
+// wait for the answer in their user interface, which would freeze for the round trips to the machine. The
+// caller holds s.mu.
 func (c *client) openGraphics(h header, d *domain) error {
 	if c.s.Graphics == nil || d.VNC == 0 {
 		return &rpcError{errInvalid, "the machine has no VNC server"}
@@ -147,6 +146,14 @@ func (c *client) openGraphics(h header, d *domain) error {
 	if c.displays >= maxStreams {
 		return &rpcError{errInvalid, "too many open displays"}
 	}
+	conn, file, err := socketPair()
+	if err != nil {
+		return err
+	}
+	h.kind = kindReplyFDs
+	var e encoder
+	e.count(1)
+	c.send(item{msg: h.message(e.b), file: file})
 	c.displays++
 	id := d.UUID
 	c.jobs.Go(func() {
@@ -155,35 +162,9 @@ func (c *client) openGraphics(h header, d *domain) error {
 			c.displays--
 			c.s.mu.Unlock()
 		}()
-		conn, file, serve, err := c.display(id)
-		if err != nil {
-			var e encoder
-			e.fail(&rpcError{errInvalid, err.Error()})
-			h.status = statusError
-			c.lockedSend(item{msg: h.message(e.b)})
-			return
-		}
 		defer conn.Close()
 		defer context.AfterFunc(c.ctx, func() { conn.Close() })()
-		h.kind = kindReplyFDs
-		var e encoder
-		e.count(1)
-		c.lockedSend(item{msg: h.message(e.b), file: file})
-		serve(conn)
+		c.s.Graphics(c.ctx, id, conn)
 	})
 	return nil
-}
-
-func (c *client) display(id UUID) (net.Conn, *os.File, func(net.Conn), error) {
-	conn, file, err := socketPair()
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	serve, err := c.s.Graphics(c.ctx, id)
-	if err != nil {
-		conn.Close()
-		file.Close()
-		return nil, nil, nil, err
-	}
-	return conn, file, serve, nil
 }

@@ -62,6 +62,13 @@ func (d *decoder) u32() uint32 {
 
 func (d *decoder) i32() int32 { return int32(d.u32()) }
 
+func (d *decoder) u64() uint64 {
+	if v := d.take(8); v != nil {
+		return binary.BigEndian.Uint64(v)
+	}
+	return 0
+}
+
 func (d *decoder) str() string {
 	n := d.u32()
 	if uint64(n) > uint64(len(d.b)) {
