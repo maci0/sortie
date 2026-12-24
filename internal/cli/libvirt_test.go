@@ -22,6 +22,7 @@ import (
 )
 
 func TestParseMachine(t *testing.T) {
+	swapOSInfoDir(t) // without a database every ID counts as known
 	const counters = "x86_64\n4\n100\n12345\n8000 6000\n10 20\n170D\n"
 	const good = counters + `disk 5000 20000
 root /dev/vda1 ext4
@@ -30,7 +31,7 @@ nic eth0 52:54:00:AB:00:01
 inet 10.0.0.5/24
 inet 10.0.0.6/24
 inet6 2001:db8::5/64
-os ubuntu 24.04
+os ubuntu 24.04 debian
 system Ubuntu 24.04.1 LTS
 kernel 6.8.0-45-generic
 cpu AMD EPYC 7763 64-Core Processor
@@ -59,21 +60,56 @@ cpu AMD EPYC 7763 64-Core Processor
 			t.Errorf("%q: %+v, %v", bad, m, err)
 		}
 	}
-	m, err = parseMachine(counters+"disk 20001 20000\nio x 1\nnic tun0 \ninet 10.0.0.300/24\nos plan9 4\ncpu a\x1b[2J"+strings.Repeat("x", 300)+"\nother 1\n", time.Unix(1, 0))
+	m, err = parseMachine(counters+"disk 20001 20000\nio x 1\nnic tun0 \ninet 10.0.0.300/24\ncpu a\x1b[2J"+strings.Repeat("x", 300)+"\nother 1\n", time.Unix(1, 0))
 	if h := m.hardware; err != nil || h.DiskKiB != 0 || h.NIC != "" || h.IPv4.IsValid() || h.OS != "" || strings.Contains(h.CPUModel, "\x1b") || len([]rune(h.CPUModel)) != 200 {
 		t.Fatalf("invalid facts: %+v, %v", m, err)
 	}
 }
 
 func TestOSInfoID(t *testing.T) {
-	for in, want := range map[[2]string]string{
-		{"ubuntu", "24.04"}: "http://ubuntu.com/ubuntu/24.04", {"debian", "12"}: "http://debian.org/debian/12",
-		{"alpine", "3.20.3"}: "http://alpinelinux.org/alpinelinux/3.20", {"arch", ""}: "http://archlinux.org/archlinux/rolling",
-		{"rocky", "9.4"}: "http://rockylinux.org/rocky/9", {"plan9", "4"}: "",
+	const generic = "http://libosinfo.org/linux/2024"
+	for in, want := range map[string]string{
+		"ubuntu 24.04 debian":            "http://ubuntu.com/ubuntu/24.04",
+		"debian 12":                      "http://debian.org/debian/12",
+		"debian - ":                      generic, // unstable has no version
+		"alpine 3.20.3":                  "http://alpinelinux.org/alpinelinux/3.20",
+		"rocky 9.4 rhel centos fedora":   "http://rockylinux.org/rocky/9",
+		"arch -":                         "http://archlinux.org/archlinux/rolling",
+		"cachyos - arch":                 "http://archlinux.org/archlinux/rolling",
+		"opensuse-tumbleweed 20261220 x": "http://opensuse.org/opensuse/tumbleweed",
+		"amzn 2 centos rhel fedora":      generic, // not Fedora 2
+		"ubuntu ../24 debian":            generic,
+		"ubuntu 99.04 debian":            generic,
+		"linux -":                        generic,
+		"":                               generic,
 	} {
-		if got := osinfoID(in[0], in[1]); got != want {
-			t.Errorf("%v: %q, want %q", in, got, want)
+		has := func(id string) bool { return id != "ubuntu.com/ubuntu/99.04" }
+		if got := osinfoID(strings.Fields(in), has); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
 		}
+	}
+}
+
+// swapOSInfoDir points osinfoDir at a directory that does not exist yet.
+func swapOSInfoDir(t *testing.T) {
+	old := osinfoDir
+	osinfoDir = filepath.Join(t.TempDir(), "os")
+	t.Cleanup(func() { osinfoDir = old })
+}
+
+func TestOSInfoHas(t *testing.T) {
+	swapOSInfoDir(t)
+	if !osinfoHas("debian.org/debian/12") {
+		t.Error("unknown without a database")
+	}
+	if err := os.MkdirAll(filepath.Join(osinfoDir, "debian.org"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(osinfoDir, "debian.org", "debian-12.xml"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !osinfoHas("debian.org/debian/12") || osinfoHas("debian.org/debian/99") {
+		t.Error("does not tell what the database has")
 	}
 }
 

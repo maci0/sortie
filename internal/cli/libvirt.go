@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -619,7 +620,7 @@ if test -n "$nic"; then
 echo "nic $nic $(cat "/sys/class/net/$nic/address")"
 ip -o addr show dev "$nic" scope global | awk '{print $3,$4}'
 fi
-(. /etc/os-release; echo "os $ID $VERSION_ID"; echo "system $PRETTY_NAME")
+(. /etc/os-release; echo "os ${ID:-linux} ${VERSION_ID:--} $ID_LIKE"; echo "system $PRETTY_NAME")
 echo "kernel $(uname -r)"
 awk -F': *' '/^model name/{print "cpu",$2;exit}' /proc/cpuinfo
 exit 0`
@@ -715,7 +716,7 @@ func (m *machine) fact(name, value string) {
 			}
 		}
 	case "os":
-		h.OS = osinfoID(first, second)
+		h.OS = osinfoID(strings.Fields(value), osinfoHas)
 	case "system":
 		m.system = value
 	case "kernel":
@@ -725,29 +726,67 @@ func (m *machine) fact(name, value string) {
 	}
 }
 
-// osinfoID translates ID and VERSION_ID of os-release to the libosinfo ID, by which virt-manager knows an
-// operating system. It is empty for others.
-func osinfoID(id, version string) string {
-	const major, minor, full = 1, 2, 9 // parts of the version that libosinfo uses
-	os, ok := map[string]struct {
-		prefix string
-		parts  int
-	}{
-		"almalinux": {"almalinux.org/almalinux", major},
-		"alpine":    {"alpinelinux.org/alpinelinux", minor},
-		"arch":      {"archlinux.org/archlinux", 0},
-		"centos":    {"centos.org/centos-stream", major},
-		"debian":    {"debian.org/debian", major},
-		"fedora":    {"fedoraproject.org/fedora", major},
-		"nixos":     {"nixos.org/nixos", minor},
-		"rhel":      {"redhat.com/rhel", minor},
-		"rocky":     {"rockylinux.org/rocky", major},
-		"ubuntu":    {"ubuntu.com/ubuntu", full},
-	}[id]
-	if !ok {
-		return ""
+// osinfoIDs maps ID of os-release to libosinfo IDs without "http://".
+var osinfoIDs = map[string]string{
+	"almalinux":           "almalinux.org/almalinux/MAJOR",
+	"alpine":              "alpinelinux.org/alpinelinux/MINOR",
+	"arch":                "archlinux.org/archlinux/rolling",
+	"centos":              "centos.org/centos-stream/MAJOR",
+	"debian":              "debian.org/debian/MAJOR",
+	"fedora":              "fedoraproject.org/fedora/MAJOR",
+	"gentoo":              "gentoo.org/gentoo/rolling",
+	"mageia":              "mageia.org/mageia/MAJOR",
+	"manjaro":             "manjaro.org/manjaro/rolling",
+	"nixos":               "nixos.org/nixos/MINOR",
+	"ol":                  "oracle.com/ol/MINOR",
+	"opensuse-leap":       "opensuse.org/opensuse/MINOR",
+	"opensuse-tumbleweed": "opensuse.org/opensuse/tumbleweed",
+	"raspbian":            "debian.org/debian/MAJOR",
+	"rhel":                "redhat.com/rhel/MINOR",
+	"rocky":               "rockylinux.org/rocky/MAJOR",
+	"sles":                "suse.com/sle/MINOR",
+	"ubuntu":              "ubuntu.com/ubuntu/MINOR",
+	"void":                "voidlinux.org/voidlinux/rolling",
+}
+
+var numericVersion = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
+
+// osinfoID translates ID, VERSION_ID and the IDs of ID_LIKE in os-release to the libosinfo ID by which
+// virt-manager names an operating system. For one that libosinfo does not have it is the rolling system it
+// derives from, else a generic Linux. The version of any other base is not known.
+func osinfoID(release []string, has func(id string) bool) string {
+	const generic = "http://libosinfo.org/linux/2024"
+	if len(release) < 2 {
+		return generic
 	}
-	parts := strings.Split(version, ".")
-	version = strings.Join(parts[:min(os.parts, len(parts))], ".")
-	return "http://" + os.prefix + "/" + cmp.Or(version, "rolling")
+	major, version := "", release[1]
+	if numericVersion.MatchString(version) {
+		parts := strings.Split(version, ".")
+		major, version = parts[0], strings.Join(parts[:min(2, len(parts))], ".")
+	}
+	for i, name := range slices.Delete(slices.Clone(release), 1, 2) {
+		id := osinfoIDs[name]
+		rolling := !strings.HasSuffix(id, "/MAJOR") && !strings.HasSuffix(id, "/MINOR")
+		if id == "" || !rolling && (i > 0 || major == "") {
+			continue
+		}
+		if id = strings.NewReplacer("MAJOR", major, "MINOR", version).Replace(id); has(id) {
+			return "http://" + id
+		}
+	}
+	return generic
+}
+
+// osinfoDir is a var so tests can replace it.
+var osinfoDir = "/usr/share/osinfo/os"
+
+// osinfoHas tells whether the database of libosinfo on this computer, where the clients run, has an ID. It is
+// true without a database there.
+func osinfoHas(id string) bool {
+	if _, err := os.Stat(osinfoDir); err != nil {
+		return true
+	}
+	base, version := path.Split(id)
+	_, err := os.Stat(filepath.Join(osinfoDir, strings.TrimSuffix(base, "/")+"-"+version+".xml"))
+	return err == nil
 }

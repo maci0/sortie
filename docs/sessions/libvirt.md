@@ -20,7 +20,7 @@ A machine without an answer keeps its name and description. The other values bel
 | Page of a machine | Shows |
 |---|---|
 | Overview | Name, profile and architecture. The description has the system and kernel, the backend with an SSH address, the repository with branch and checkout, the session ID and creation time, and below these the image and labels |
-| OS information | The distribution, if libosinfo knows it |
+| OS information | The distribution and version. virt-manager names only systems in the libosinfo database of your computer. For others it shows the rolling distribution they are based on, such as Arch Linux for CachyOS, or Generic Linux. The description always has the exact name |
 | Performance | CPU, memory, disk and network use |
 | CPUs, Memory | Number and model of the CPUs, size of the memory |
 | Disk | Device and size of the root filesystem |
