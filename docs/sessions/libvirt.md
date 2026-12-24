@@ -23,13 +23,13 @@ The console opens the shell of `sortie ssh`, in the checkout for a Gauntlet sess
 
 ## VNC
 
-The display is the VNC server with the lowest port from 5900 to 5999 on the machine that listens on 127.0.0.1 or all IPv4 addresses. Sortie does not start one. With TigerVNC installed on the machine:
+The display is the VNC server with the lowest port from 5900 to 5999 on the machine that listens on 127.0.0.1 or all IPv4 addresses. Grok VMs run one with a desktop on port 5901, without a password. Sortie starts none on other machines. With TigerVNC installed there:
 
 ```sh
 sortie exec worker 'nohup Xvnc :1 -localhost -SecurityTypes None >/dev/null 2>&1 &'
 ```
 
-Without a password, every user of that machine can open the display. The display appears within a few seconds. If the window is already open, select it under View, Consoles.
+Without a password, every user of the machine can open the display. It appears within a few seconds. If the window is already open, select it under View, Consoles.
 
 ## Limits
 
