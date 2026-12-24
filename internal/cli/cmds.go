@@ -2025,7 +2025,8 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 	logW := textbound.NewBoundedWriter(tmp, int64(maxLogBytes))
 	log := remote.Path(sessionDirPath(s) + "/run.log")
 	// Refusing a longer log would keep the machine: no removal without --force could ever finish.
-	rerr := v.RunCtx(ctx, fmt.Sprintf("if [ -e %[1]s ] || [ -L %[1]s ]; then tail -c %[2]d %[1]s; fi", log, maxLogBytes), nil, logW, nil)
+	// cat takes the others, as the macOS tail can exit 0 on what it cannot read.
+	rerr := v.RunCtx(ctx, fmt.Sprintf(`if [ -e %[1]s ] || [ -L %[1]s ]; then if [ "$(wc -c <%[1]s)" -gt %[2]d ]; then tail -c %[2]d %[1]s; else cat %[1]s; fi; fi`, log, maxLogBytes), nil, logW, nil)
 	if rerr == nil {
 		rerr = logW.Err()
 	}

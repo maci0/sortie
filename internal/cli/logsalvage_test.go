@@ -130,6 +130,11 @@ func TestRemoveKeepsSessionWhenMachineLogCannotBeRead(t *testing.T) {
 	if err := os.Mkdir(logPath, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	bin := t.TempDir() // the macOS tail exits 0 here
+	if err := os.WriteFile(filepath.Join(bin, "tail"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if err := f.run("rm", f.s.ID); err == nil || !strings.Contains(err.Error(), "log transfer failed") {
 		t.Fatalf("rm with unreadable log = %v", err)
 	}
