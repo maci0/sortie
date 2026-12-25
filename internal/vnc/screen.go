@@ -276,7 +276,13 @@ func (z *zstream) more(r *bufio.Reader, n int64) (io.Reader, error) {
 	if n > 0 {
 		z.packed.Grow(int(min(n, maxRetainedPacked)))
 	}
-	if _, err := io.CopyN(&z.packed, r, n); err != nil {
+	if n <= maxRetainedPacked {
+		dst := z.packed.AvailableBuffer()[:n]
+		if _, err := io.ReadFull(r, dst); err != nil {
+			return nil, err
+		}
+		_, _ = z.packed.Write(dst)
+	} else if _, err := io.CopyN(&z.packed, r, n); err != nil {
 		return nil, err
 	}
 	if z.plain == nil {
@@ -413,52 +419,78 @@ func (s *screen) paintTight(r *bufio.Reader, area image.Rectangle) error {
 	if len(s.batch) < need {
 		s.batch = make([]byte, need)
 	}
-	if cap(s.tightRow) < size {
-		s.tightRow = make([]byte, size)
-		s.tightAbove = make([]byte, size)
+	batchInNeed := batchRows * size
+	if cap(s.tightRow) < batchInNeed {
+		s.tightRow = make([]byte, batchInNeed)
 	}
-	row, above := s.tightRow[:size], s.tightAbove[:size]
+	var above []byte
 	if filter == gradient {
+		if cap(s.tightAbove) < size {
+			s.tightAbove = make([]byte, size)
+		}
+		above = s.tightAbove[:size]
 		clear(above)
+	}
+	var pal32 [256]uint32
+	palLen := len(palette) / 3
+	if filter == colors {
+		for i := range palLen {
+			q := 3 * i
+			b := [4]byte{palette[q+2], palette[q+1], palette[q], 0}
+			pal32[i] = binary.NativeEndian.Uint32(b[:])
+		}
 	}
 	for y := 0; y < h; y += batchRows {
 		n := min(batchRows, h-y)
+		in := s.tightRow[:n*size]
+		if _, err := io.ReadFull(data, in); err != nil {
+			return err
+		}
 		for dy := range n {
-			if _, err := io.ReadFull(data, row); err != nil {
-				return err
-			}
+			row := in[dy*size : (dy+1)*size]
 			if filter == gradient {
 				predict(row, above)
+				above = row
 			}
 			dst := s.batch[dy*rowBytes : (dy+1)*rowBytes]
-			if filter != colors {
+			switch {
+			case filter != colors:
 				for x := range w {
 					p, q := 4*x, 3*x
 					dst[p], dst[p+1], dst[p+2], dst[p+3] = row[q+2], row[q+1], row[q], 0
 				}
-			} else if len(palette) == 2*3 {
+			case palLen == 2:
+				p0, p1 := pal32[0], pal32[1]
 				for x := range w {
-					c := int(row[x/8]>>(7-x%8)&1) * 3
-					p := 4 * x
-					dst[p], dst[p+1], dst[p+2], dst[p+3] = palette[c+2], palette[c+1], palette[c], 0
+					if row[x>>3]>>(7-(x&7))&1 != 0 {
+						binary.NativeEndian.PutUint32(dst[4*x:], p1)
+					} else {
+						binary.NativeEndian.PutUint32(dst[4*x:], p0)
+					}
 				}
-			} else {
+			case palLen == 256:
 				for x := range w {
-					c := int(row[x]) * 3
-					if c >= len(palette) {
+					binary.NativeEndian.PutUint32(dst[4*x:], pal32[row[x]])
+				}
+			default:
+				for x := range w {
+					idx := int(row[x])
+					if idx >= palLen {
 						return errRect
 					}
-					p := 4 * x
-					dst[p], dst[p+1], dst[p+2], dst[p+3] = palette[c+2], palette[c+1], palette[c], 0
+					binary.NativeEndian.PutUint32(dst[4*x:], pal32[idx])
 				}
 			}
-			row, above = above, row
 		}
 		s.mu.Lock()
 		for dy := range n {
 			copy(s.row(area, y+dy), s.batch[dy*rowBytes:(dy+1)*rowBytes])
 		}
 		s.mu.Unlock()
+		if filter == gradient && y+batchRows < h {
+			copy(s.tightAbove[:size], above)
+			above = s.tightAbove[:size]
+		}
 	}
 	return nil
 }
@@ -491,13 +523,30 @@ func (s *screen) paintJPEG(b []byte, area image.Rectangle) error {
 	switch img := img.(type) {
 	case *image.YCbCr:
 		s.mu.Lock()
-		for y := range h {
-			dst := s.row(area, y)
-			for x := range w {
-				i := img.COffset(x, y)
-				r, g, b := color.YCbCrToRGB(img.Y[img.YOffset(x, y)], img.Cb[i], img.Cr[i])
-				p := 4 * x
-				dst[p], dst[p+1], dst[p+2], dst[p+3] = b, g, r, 0
+		if img.SubsampleRatio == image.YCbCrSubsampleRatio420 && img.Rect.Min.X == 0 && img.Rect.Min.Y == 0 {
+			for y := range h {
+				dst := s.row(area, y)
+				yRow := img.Y[y*img.YStride : y*img.YStride+w]
+				cw := (w + 1) >> 1
+				co := (y >> 1) * img.CStride
+				cbRow := img.Cb[co : co+cw]
+				crRow := img.Cr[co : co+cw]
+				for x, yv := range yRow {
+					cx := x >> 1
+					r, g, b := color.YCbCrToRGB(yv, cbRow[cx], crRow[cx])
+					p := 4 * x
+					dst[p], dst[p+1], dst[p+2], dst[p+3] = b, g, r, 0
+				}
+			}
+		} else {
+			for y := range h {
+				dst := s.row(area, y)
+				for x := range w {
+					i := img.COffset(x, y)
+					r, g, b := color.YCbCrToRGB(img.Y[img.YOffset(x, y)], img.Cb[i], img.Cr[i])
+					p := 4 * x
+					dst[p], dst[p+1], dst[p+2], dst[p+3] = b, g, r, 0
+				}
 			}
 		}
 		s.mu.Unlock()

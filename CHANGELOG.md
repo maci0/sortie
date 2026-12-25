@@ -2,6 +2,13 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Changed
+
+- `internal/vnc/screen.go` replaces `io.CopyN` in `zstream.more` with `AvailableBuffer()` + `io.ReadFull` (eliminating `io.LimitReader` heap allocations), batches Tight row reads, pre-packs native-endian BGRA palette entries, and adds a `YCbCrSubsampleRatio420` scanline fast path in `paintJPEG` (`BenchmarkPaint/text` `-13.9%` latency, `-96.1%` B/op, `-16` allocs/op vs 0.37.0; `photo` `-9.9%` latency, `-31.9%` B/op, `-3` allocs/op vs 0.37.0).
+- `internal/cli` extracts `openNomadClient`, `readRegularFileCapped`, `openAgentIfEnabled`, `eventsDirWatcher`, `lockAndReadFleetState`, and `runBounded`, and consolidates `probeStatusOn` (`-33` net production LoC across 21 files).
+
 ## 0.37.2
 
 ### Changed

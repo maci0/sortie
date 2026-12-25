@@ -107,21 +107,16 @@ func configPath() (string, error) {
 
 func loadSortieConfig(path string) (sortieConfig, []byte, error) {
 	var cfg sortieConfig
-	file, err := textbound.OpenNoFollowRegular(path)
+	const maxConfigBytes = 1 << 20
+	data, err := readRegularFileCapped(path, maxConfigBytes, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return cfg, nil, nil
 	}
-	if err != nil {
-		return cfg, nil, fmt.Errorf("read config.yaml: %w", textbound.RedactFSErr(err))
-	}
-	defer file.Close()
-	const maxConfigBytes = 1 << 20
-	data, err := io.ReadAll(io.LimitReader(file, maxConfigBytes+1))
-	if err != nil {
-		return cfg, nil, fmt.Errorf("read config.yaml: %w", textbound.RedactFSErr(err))
-	}
-	if len(data) > maxConfigBytes {
+	if errors.Is(err, errFileTooLarge) {
 		return cfg, nil, usageErrf("config.yaml exceeds 1 MiB")
+	}
+	if err != nil {
+		return cfg, nil, fmt.Errorf("read config.yaml: %w", textbound.RedactFSErr(err))
 	}
 	d := yaml.NewDecoder(bytes.NewReader(data))
 	d.KnownFields(true)

@@ -42,11 +42,7 @@ func (a *App) drainNomad(ctx context.Context, id string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	security, err := readNomadSecurity(dir)
-	if err != nil {
-		return err
-	}
-	client, err := security.client(localNomad)
+	client, _, err := openNomadClient(dir)
 	if err != nil {
 		return err
 	}

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -28,20 +27,15 @@ type nomadSecurity struct {
 
 func readNomadSecurity(dir string) (nomadSecurity, error) {
 	var config nomadSecurity
-	f, err := textbound.OpenNoFollowRegular(filepath.Join(dir, "security.json"))
+	data, err := readRegularFileCapped(filepath.Join(dir, "security.json"), 16384, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return config, nil
 	}
-	if err != nil {
-		return config, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, 16385))
-	if err != nil {
-		return config, err
-	}
-	if len(data) > 16384 {
+	if errors.Is(err, errFileTooLarge) {
 		return config, errors.New("managed Nomad security configuration exceeds size limit")
+	}
+	if err != nil {
+		return config, err
 	}
 	if err := json.Unmarshal(data, &config); err != nil {
 		return config, err
@@ -227,24 +221,9 @@ func verifyNomadCertificate(cert tls.Certificate, pool *x509.CertPool, options x
 }
 
 func readNomadSecret(path string, limit int) ([]byte, error) {
-	f, err := textbound.OpenNoFollowRegular(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if info.Mode().Perm()&0077 != 0 {
-		return nil, fmt.Errorf("managed Nomad secret file %s must be private (mode 0600)", textbound.DisplayPath(path))
-	}
-	data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > limit {
+	data, err := readRegularFileCapped(path, int64(limit), true)
+	if errors.Is(err, errFileTooLarge) {
 		return nil, errors.New("managed Nomad secret file exceeds size limit")
 	}
-	return data, nil
+	return data, err
 }

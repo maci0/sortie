@@ -117,27 +117,15 @@ func (a *App) composeTemplate(ctx context.Context, args []string) error {
 }
 
 func (a *App) composeEvents(ctx context.Context, cfg composeSpec, follow, dry bool) error {
-	const eventsFallbackScan = 30 * time.Second
-	eventsDir := filepath.Join(a.Store.Dir, "events")
-	var lastMod, lastScan time.Time
+	watcher := eventsDirWatcher{dir: filepath.Join(a.Store.Dir, "events")}
 	seen := map[string]bool{}
 	for {
-		now := a.now()
-		curMod := lastMod
-		if follow && !lastScan.IsZero() && now.Sub(lastScan) < eventsFallbackScan {
-			if fi, err := os.Stat(eventsDir); err == nil {
-				curMod = fi.ModTime()
+		if follow && !watcher.changed(a.now()) {
+			if err := a.sleep(ctx, 2*time.Second); err != nil {
+				return err
 			}
-			if curMod.Equal(lastMod) {
-				if err := a.sleep(ctx, 2*time.Second); err != nil {
-					return err
-				}
-				continue
-			}
-		} else if fi, err := os.Stat(eventsDir); err == nil {
-			curMod = fi.ModTime()
+			continue
 		}
-		lastMod, lastScan = curMod, now
 		st, err := a.readFleetState(cfg)
 		if err != nil {
 			return err

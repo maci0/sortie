@@ -56,11 +56,7 @@ func inspectManagedNomad(dir string) (nomadResult, error) {
 	if err != nil || len(name) != nameLen || !strings.HasPrefix(string(name), "sortie-") {
 		return nomadResult{}, errors.New("could not read managed Nomad lease identity")
 	}
-	security, err := readNomadSecurity(dir)
-	if err != nil {
-		return nomadResult{}, err
-	}
-	client, err := security.client(localNomad)
+	client, security, err := openNomadClient(dir)
 	if err != nil {
 		return nomadResult{}, err
 	}
@@ -95,11 +91,7 @@ func (a *App) nomadControl(ctx context.Context, stop bool) (nomadResult, error) 
 		if err != nil || !stop || result.Status == "stopped" {
 			return result, err
 		}
-		security, err := readNomadSecurity(dir)
-		if err != nil {
-			return result, err
-		}
-		client, err := security.client(localNomad)
+		client, _, err := openNomadClient(dir)
 		if err != nil {
 			return result, err
 		}
@@ -244,11 +236,7 @@ func acceptNomadStopRequest(ctx context.Context, dir, name string, store session
 }
 
 func canAcceptNomadStop(dir, name string, store session.Store) bool {
-	security, err := readNomadSecurity(dir)
-	if err != nil {
-		return false
-	}
-	client, err := security.client(localNomad)
+	client, _, err := openNomadClient(dir)
 	if err != nil {
 		return false
 	}

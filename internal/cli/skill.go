@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,17 +42,12 @@ func (a *App) installSkill(_ context.Context, args []string) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 	changed := err == nil
 	if errors.Is(err, os.ErrExist) {
-		existing, err := textbound.OpenNoFollowRegular(path)
-		if err != nil {
-			return err
-		}
-		defer existing.Close()
-		data, err := io.ReadAll(io.LimitReader(existing, int64(len(sortie.Guide)+1)))
-		if err != nil {
-			return err
-		}
-		if string(data) != sortie.Guide {
+		data, err := readRegularFileCapped(path, int64(len(sortie.Guide)), false)
+		if errors.Is(err, errFileTooLarge) || (err == nil && string(data) != sortie.Guide) {
 			return fmt.Errorf("preserving modified skill at %s", textbound.DisplayPath(path))
+		}
+		if err != nil {
+			return err
 		}
 	} else if err != nil {
 		return err

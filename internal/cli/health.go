@@ -60,29 +60,26 @@ func probeHealthWith(ctx context.Context, s *session.Session, openAgent func(con
 	}
 
 	result.Check = "workload"
-	if openAgent != nil && agentEnabled() {
-		ag, aerr := openAgent(pctx, v)
-		if aerr != nil {
-			return result, aerr
+	ag, aerr := openAgentIfEnabled(pctx, openAgent, v)
+	if aerr != nil {
+		return result, aerr
+	}
+	if ag != nil {
+		defer ag.Close()
+		var hr agent.HealthResult
+		err := ag.Call(pctx, "health", agent.HealthParams{
+			Dir:       sessionDirPath(s),
+			Target:    "=sortie-" + s.ID + ":",
+			Profile:   cmp.Or(s.Profile, remote.ProfileGauntlet),
+			Image:     s.Image,
+			Container: "sortie-" + s.ID,
+		}, &hr)
+		if err == nil {
+			result.Status, result.Check, result.ExitCode = hr.Status, hr.Check, hr.ExitCode
+			return result, ctx.Err()
 		}
-		if ag != nil {
-			defer ag.Close()
-			var hr agent.HealthResult
-			err := ag.Call(pctx, "health", agent.HealthParams{
-				Dir:       sessionDirPath(s),
-				Target:    "=sortie-" + s.ID + ":",
-				Profile:   cmp.Or(s.Profile, remote.ProfileGauntlet),
-				Image:     s.Image,
-				Container: "sortie-" + s.ID,
-			}, &hr)
-			if err == nil {
-				result.Status, result.Check, result.ExitCode = hr.Status, hr.Check, hr.ExitCode
-				return result, ctx.Err()
-			}
-			var re *agent.RPCError
-			if !errors.As(err, &re) || re.Code != "unsupported" {
-				return result, ctx.Err()
-			}
+		if re, ok := errors.AsType[*agent.RPCError](err); !ok || re.Code != "unsupported" {
+			return result, ctx.Err()
 		}
 	}
 	// Without the colon tmux finds no pane for an exact session name, and still exits 0.

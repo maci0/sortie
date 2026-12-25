@@ -26,6 +26,18 @@ const supervisor = "sortie-nomad-supervisor"
 
 var localNomad = &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
+func openNomadClient(dir string) (*http.Client, nomadSecurity, error) {
+	security, err := readNomadSecurity(dir)
+	if err != nil {
+		return nil, security, err
+	}
+	client, err := security.client(localNomad)
+	if err != nil {
+		return nil, security, err
+	}
+	return client, security, nil
+}
+
 func nomadReader(client *http.Client) func(string, any) bool {
 	return func(path string, v any) bool { return nomadReadAPI(context.Background(), client, path, v) == nil }
 }
@@ -300,12 +312,7 @@ func superviseNomad(ctx context.Context, args []string) int {
 	if err != nil || !os.SameFile(held, expected) {
 		return 1
 	}
-	security, err := readNomadSecurity(dir)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	client, err := security.client(localNomad)
+	client, _, err := openNomadClient(dir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

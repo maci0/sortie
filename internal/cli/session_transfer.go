@@ -132,17 +132,12 @@ func exportSession(s *session.Session) sessionExport {
 }
 
 func importSession(ctx context.Context, path string) (*session.Session, error) {
-	f, err := textbound.OpenNoFollowRegular(path)
-	if err != nil {
-		return nil, fmt.Errorf("open session export: %w", textbound.RedactFSErr(err))
+	data, err := readRegularFileCapped(path, maxSessionExportBytes, false)
+	if errors.Is(err, errFileTooLarge) || (err == nil && !utf8.Valid(data)) {
+		return nil, errors.New("session export exceeds 16 KiB or contains invalid UTF-8")
 	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxSessionExportBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("read session export: %w", textbound.RedactFSErr(err))
-	}
-	if len(data) > maxSessionExportBytes || !utf8.Valid(data) {
-		return nil, errors.New("session export exceeds 16 KiB or contains invalid UTF-8")
 	}
 	var input sessionTransferResult
 	dec := json.NewDecoder(bytes.NewReader(data))

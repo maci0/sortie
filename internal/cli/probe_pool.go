@@ -150,20 +150,18 @@ func (p *probePool) call(ctx context.Context, s *session.Session, refresh func(*
 	if err != nil {
 		return "", err
 	}
-	if p.openAgent != nil && agentEnabled() {
-		ag, aerr := p.openAgent(pctx, v)
-		if aerr != nil {
-			v.Close()
-			return "", aerr
+	ag, aerr := openAgentIfEnabled(pctx, p.openAgent, v)
+	if aerr != nil {
+		v.Close()
+		return "", aerr
+	}
+	if ag != nil {
+		c := &probeConn{conn: conn, v: v, ag: ag}
+		if !p.spec.callOnOpen {
+			return finish(c, "", nil, nil)
 		}
-		if ag != nil {
-			c := &probeConn{conn: conn, v: v, ag: ag}
-			if !p.spec.callOnOpen {
-				return finish(c, "", nil, nil)
-			}
-			out, err := p.spec.agentCall(pctx, ag, s)
-			return finish(c, out, err, p.spec.agentKeepErr)
-		}
+		out, err := p.spec.agentCall(pctx, ag, s)
+		return finish(c, out, err, p.spec.agentKeepErr)
 	}
 	st, err := v.OpenStream(pctx, p.spec.streamSetup(s), p.spec.streamBody)
 	if err != nil {
@@ -228,8 +226,8 @@ func (c *runStateCursor) read(ctx context.Context, s *session.Session) (string, 
 		} else {
 			c.v, err = vm.Probe(pctx, conn)
 		}
-		if err == nil && c.openAgent != nil && agentEnabled() {
-			c.ag, err = c.openAgent(pctx, c.v)
+		if err == nil {
+			c.ag, err = openAgentIfEnabled(pctx, c.openAgent, c.v)
 		}
 		if err == nil && c.ag == nil {
 			c.st, err = c.v.OpenStream(pctx, runStateSetup(s), runStateBody)

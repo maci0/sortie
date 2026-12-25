@@ -139,19 +139,17 @@ func (a *App) fleetStatePath(cfg composeSpec) string {
 
 func (a *App) readFleetState(cfg composeSpec) (fleetState, error) {
 	st := newFleetState()
-	f, err := textbound.OpenNoFollowRegular(a.fleetStatePath(cfg) + ".json")
+	b, err := readRegularFileCapped(a.fleetStatePath(cfg)+".json", maxProfileFileBytes, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return st, nil
 	}
+	if errors.Is(err, errFileTooLarge) {
+		return st, errors.New("invalid Compose state")
+	}
 	if err != nil {
 		return st, err
 	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, maxProfileFileBytes+1))
-	if err != nil {
-		return st, err
-	}
-	if len(b) > maxProfileFileBytes || json.Unmarshal(b, &st) != nil ||
+	if json.Unmarshal(b, &st) != nil ||
 		st.Desired == nil || st.High == nil || st.Attempts == nil || st.Idle == nil || st.Retire == nil || st.Sessions == nil || st.Started == nil || st.AutoZero == nil || st.Retired == nil {
 		return st, errors.New("invalid Compose state")
 	}
@@ -163,6 +161,19 @@ func (a *App) readFleetState(cfg composeSpec) (fleetState, error) {
 		}
 	}
 	return st, nil
+}
+
+func (a *App) lockAndReadFleetState(cfg composeSpec) (fleetState, func(), error) {
+	unlock, err := a.lockFleet(cfg)
+	if err != nil {
+		return fleetState{}, nil, err
+	}
+	st, err := a.readFleetState(cfg)
+	if err != nil {
+		unlock()
+		return fleetState{}, nil, err
+	}
+	return st, unlock, nil
 }
 
 func newFleetState() fleetState {

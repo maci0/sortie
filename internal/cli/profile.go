@@ -291,6 +291,35 @@ func (l *launch) readEnvFile() error {
 	return nil
 }
 
+var errFileTooLarge = errors.New("file exceeds size limit")
+
+// readRegularFileCapped opens path without following a final symlink, optionally
+// checks mode 0600, and reads up to limit bytes.
+func readRegularFileCapped(path string, limit int64, private bool) ([]byte, error) {
+	f, err := textbound.OpenNoFollowRegular(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if private {
+		info, err := f.Stat()
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode().Perm()&0o077 != 0 {
+			return nil, fmt.Errorf("managed Nomad secret file %s must be private (mode 0600)", textbound.DisplayPath(path))
+		}
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, errFileTooLarge
+	}
+	return data, nil
+}
+
 // readLocalFile reads a regular file without following a final symlink (the env file carries
 // secrets), up to maxProfileFileBytes.
 func readLocalFile(p string) ([]byte, error) {
@@ -301,17 +330,12 @@ func readLocalFile(p string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := textbound.OpenNoFollowRegular(abs)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", textbound.DisplayPath(abs), textbound.RedactFSErr(err))
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, maxProfileFileBytes+1))
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", textbound.DisplayPath(abs), textbound.RedactFSErr(err))
-	}
-	if len(b) > maxProfileFileBytes {
+	b, err := readRegularFileCapped(abs, maxProfileFileBytes, false)
+	if errors.Is(err, errFileTooLarge) {
 		return nil, fmt.Errorf("%s is over %d bytes", textbound.DisplayPath(abs), maxProfileFileBytes)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", textbound.DisplayPath(abs), textbound.RedactFSErr(err))
 	}
 	return b, nil
 }

@@ -241,15 +241,12 @@ func (a *App) reconcileProjectWith(ctx context.Context, cfg composeSpec, paralle
 		if err := a.preflightFleet(ctx, active, true); err != nil {
 			return err
 		}
-		unlock, err := a.lockFleet(cfg)
+		var unlock func()
+		st, unlock, err = a.lockAndReadFleetState(cfg)
 		if err != nil {
 			return err
 		}
 		defer unlock()
-		st, err = a.readFleetState(cfg)
-		if err != nil {
-			return err
-		}
 		jobs, err = cfg.reconcileJobs(st)
 		if err != nil {
 			return err
@@ -291,28 +288,22 @@ func (a *App) reconcileStatesWith(ctx context.Context, jobs []job, current []*se
 	}
 	states := map[string]workerState{}
 	var mu sync.Mutex
-	var wg sync.WaitGroup
-	slots := make(chan struct{}, listProbes)
-	for _, head := range heads {
-		wg.Go(func() {
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			var w workerState
-			if ctx.Err() == nil {
-				w.replace, w.reason = reconcileStateWith(ctx, head, pool)
+	runBounded(len(heads), listProbes, func(i int) {
+		head := heads[i]
+		var w workerState
+		if ctx.Err() == nil {
+			w.replace, w.reason = reconcileStateWith(ctx, head, pool)
+		}
+		// A live monitor may still restart a failed worker: replacing it too would run the work twice.
+		if w.replace && strings.HasPrefix(w.reason, "exited ") && w.reason != "exited 0" {
+			if live, err := startMonitor(filepath.Join(a.Store.Dir, "supervisor", head.ID), false); err == nil && live {
+				w = workerState{false, "held: restart monitor is active"}
 			}
-			// A live monitor may still restart a failed worker: replacing it too would run the work twice.
-			if w.replace && strings.HasPrefix(w.reason, "exited ") && w.reason != "exited 0" {
-				if live, err := startMonitor(filepath.Join(a.Store.Dir, "supervisor", head.ID), false); err == nil && live {
-					w = workerState{false, "held: restart monitor is active"}
-				}
-			}
-			mu.Lock()
-			states[head.ID] = w
-			mu.Unlock()
-		})
-	}
-	wg.Wait()
+		}
+		mu.Lock()
+		states[head.ID] = w
+		mu.Unlock()
+	})
 	return states
 }
 

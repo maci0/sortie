@@ -215,6 +215,19 @@ func (a *App) resolveAll(ctx context.Context, ids []string) (targets []*session.
 	return targets, missing, nil
 }
 
+func runBounded(n, limit int, fn func(i int)) {
+	slots := make(chan struct{}, limit)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			fn(i)
+		})
+	}
+	wg.Wait()
+}
+
 // controlAll runs op on several sessions at once and prints the ones that succeeded, in argument order.
 func (a *App) controlAll(ctx context.Context, ids []string, op string) error {
 	targets, failed, err := a.resolveAll(ctx, ids)
@@ -222,16 +235,9 @@ func (a *App) controlAll(ctx context.Context, ids []string, op string) error {
 		return err
 	}
 	errs := make([]error, len(targets))
-	slots := make(chan struct{}, listProbes)
-	var wg sync.WaitGroup
-	for i, s := range targets {
-		wg.Go(func() {
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			errs[i] = a.control(ctx, s, op)
-		})
-	}
-	wg.Wait()
+	runBounded(len(targets), listProbes, func(i int) {
+		errs[i] = a.control(ctx, targets[i], op)
+	})
 	results := []map[string]string{}
 	for i, s := range targets {
 		if errs[i] != nil {

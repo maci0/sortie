@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -38,12 +37,7 @@ func (a *App) lockManagedNomad(ctx context.Context) (*http.Client, string, func(
 		unlock()
 		return nil, "", nil, stopped
 	}
-	security, err := readNomadSecurity(dir)
-	if err != nil {
-		unlock()
-		return nil, "", nil, err
-	}
-	client, err := security.client(localNomad)
+	client, _, err := openNomadClient(dir)
 	if err != nil {
 		unlock()
 		return nil, "", nil, err
@@ -92,18 +86,13 @@ func (a *App) managedJob(ctx context.Context, action string, args []string) erro
 }
 
 func readNomadJobspec(path string) ([]byte, error) {
-	f, err := textbound.OpenNoFollowRegular(path)
-	if err != nil {
-		return nil, textbound.RedactFSErr(err)
-	}
-	defer f.Close()
 	const limit = 1 << 20
-	hcl, err := io.ReadAll(io.LimitReader(f, limit+1))
+	hcl, err := readRegularFileCapped(path, limit, false)
+	if errors.Is(err, errFileTooLarge) {
+		return nil, errors.New("Nomad jobspec exceeds 1 MiB")
+	}
 	if err != nil {
 		return nil, textbound.RedactFSErr(err)
-	}
-	if len(hcl) > limit {
-		return nil, errors.New("Nomad jobspec exceeds 1 MiB")
 	}
 	return hcl, nil
 }

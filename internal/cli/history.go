@@ -158,6 +158,30 @@ func (a *App) lastExit(id string) (code int, ok bool) {
 	return code, ok
 }
 
+// eventsDirWatcher skips ReadDir calls when dir's ModTime is unchanged within 30s.
+type eventsDirWatcher struct {
+	dir      string
+	lastMod  time.Time
+	lastScan time.Time
+}
+
+func (w *eventsDirWatcher) changed(now time.Time) bool {
+	const fallback = 30 * time.Second
+	cur := w.lastMod
+	if !w.lastScan.IsZero() && now.Sub(w.lastScan) < fallback {
+		if fi, err := os.Stat(w.dir); err == nil {
+			cur = fi.ModTime()
+		}
+		if cur.Equal(w.lastMod) {
+			return false
+		}
+	} else if fi, err := os.Stat(w.dir); err == nil {
+		cur = fi.ModTime()
+	}
+	w.lastMod, w.lastScan = cur, now
+	return true
+}
+
 func (a *App) history(ctx context.Context, args []string, follow bool) error {
 	name := "history"
 	if follow {
@@ -197,28 +221,17 @@ func (a *App) history(ctx context.Context, args []string, follow bool) error {
 	if sinceSet {
 		cutoff = a.now().Add(-*since)
 	}
-	const eventsFallbackScan = 30 * time.Second
-	var lastMod, lastScan time.Time
+	watcher := eventsDirWatcher{dir: dir}
 	seen := map[string]bool{}
 	items := []event{}
 	shown := 0
 	for {
-		now := a.now()
-		curMod := lastMod
-		if follow && !lastScan.IsZero() && now.Sub(lastScan) < eventsFallbackScan {
-			if fi, err := os.Stat(dir); err == nil {
-				curMod = fi.ModTime()
+		if follow && !watcher.changed(a.now()) {
+			if err := a.sleep(ctx, 2*time.Second); err != nil {
+				return err
 			}
-			if curMod.Equal(lastMod) {
-				if err := a.sleep(ctx, 2*time.Second); err != nil {
-					return err
-				}
-				continue
-			}
-		} else if fi, err := os.Stat(dir); err == nil {
-			curMod = fi.ModTime()
+			continue
 		}
-		lastMod, lastScan = curMod, now
 		files, err := os.ReadDir(dir)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err

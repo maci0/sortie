@@ -48,6 +48,13 @@ func agentEnabled() bool {
 	}
 }
 
+func openAgentIfEnabled(ctx context.Context, open func(context.Context, *vm.VM) (*agent.Client, error), v *vm.VM) (*agent.Client, error) {
+	if open == nil || !agentEnabled() {
+		return nil, nil
+	}
+	return open(ctx, v)
+}
+
 func agentDaemonEnabled() bool {
 	if !agentEnabled() {
 		return false

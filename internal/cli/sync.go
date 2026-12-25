@@ -330,35 +330,30 @@ func syncCollectedWith(ctx context.Context, v *vm.VM, dst string, dirs []string,
 	var existingDirs map[int]bool
 	var remoteFiles map[int]syncRemoteFile
 	inspected := false
-	if openAgent != nil && agentEnabled() {
-		ag, aerr := openAgent(ctx, v)
-		if aerr != nil {
-			return 0, aerr
+	ag, aerr := openAgentIfEnabled(ctx, openAgent, v)
+	if aerr != nil {
+		return 0, aerr
+	}
+	if ag != nil {
+		fileRels := make([]string, len(files))
+		for i, f := range files {
+			fileRels[i] = f.rel
 		}
-		if ag != nil {
-			fileRels := make([]string, len(files))
-			for i, f := range files {
-				fileRels[i] = f.rel
+		var si agent.SyncInspectResult
+		ierr := ag.Call(ctx, "sync_inspect", agent.SyncInspectParams{Root: dst, Dirs: dirs, Files: fileRels}, &si)
+		ag.Close()
+		if ierr == nil {
+			existingDirs = make(map[int]bool, len(si.ExistingDirs))
+			for _, idx := range si.ExistingDirs {
+				existingDirs[idx] = true
 			}
-			var si agent.SyncInspectResult
-			ierr := ag.Call(ctx, "sync_inspect", agent.SyncInspectParams{Root: dst, Dirs: dirs, Files: fileRels}, &si)
-			ag.Close()
-			if ierr == nil {
-				existingDirs = make(map[int]bool, len(si.ExistingDirs))
-				for _, idx := range si.ExistingDirs {
-					existingDirs[idx] = true
-				}
-				remoteFiles = make(map[int]syncRemoteFile, len(si.Files))
-				for idx, rf := range si.Files {
-					remoteFiles[idx] = syncRemoteFile{exec: rf.Exec, sum: rf.Sum}
-				}
-				inspected = true
-			} else {
-				var re *agent.RPCError
-				if !errors.As(ierr, &re) || (re.Code != "unsupported" && re.Code != "method_not_found") {
-					return 0, ierr
-				}
+			remoteFiles = make(map[int]syncRemoteFile, len(si.Files))
+			for idx, rf := range si.Files {
+				remoteFiles[idx] = syncRemoteFile{exec: rf.Exec, sum: rf.Sum}
 			}
+			inspected = true
+		} else if re, ok := errors.AsType[*agent.RPCError](ierr); !ok || (re.Code != "unsupported" && re.Code != "method_not_found") {
+			return 0, ierr
 		}
 	}
 	if !inspected {

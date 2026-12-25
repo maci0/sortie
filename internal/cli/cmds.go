@@ -420,61 +420,56 @@ func (a *App) readStatus(ctx context.Context, s *session.Session, allowResume bo
 	}, nil
 }
 
+func optionalBounded(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return optional(textbound.SingleLine(textbound.TruncateBytes([]byte(s), 64)))
+}
+
+func positivePtr(n uint64) *uint64 {
+	if n == 0 {
+		return nil
+	}
+	v := n
+	return &v
+}
+
 func (a *App) probeStatusOn(ctx context.Context, v *vm.VM, s *session.Session, wantInventory bool) (run string, runErr error, resources *inventory) {
-	if agentEnabled() {
-		ag, err := a.openAgent(ctx, v)
-		if err != nil {
-			if s.Runs() {
-				runErr = err
-			} else {
-				run = "disabled"
-			}
-			if wantInventory {
-				resources = &inventory{}
-			}
-			return run, runErr, resources
+	if !s.Runs() {
+		run = "disabled"
+	}
+	if wantInventory {
+		resources = &inventory{}
+	}
+	ag, err := openAgentIfEnabled(ctx, a.openAgent, v)
+	if err != nil {
+		if s.Runs() {
+			runErr = err
 		}
-		if ag != nil {
-			defer ag.Close()
-			if s.Runs() {
-				var rs agent.RunStateResult
-				runErr = ag.Call(ctx, "run_state", agent.RunStateParams{Dir: sessionDirPath(s), Target: "=sortie-" + s.ID + ":"}, &rs)
-				run = rs.State
-			} else {
-				run = "disabled"
-			}
-			if wantInventory {
-				var inv agent.InventoryResult
-				var got inventory
-				if ag.Call(ctx, "inventory", nil, &inv) == nil {
-					if inv.OS != "" {
-						got.OS = optional(textbound.SingleLine(textbound.TruncateBytes([]byte(inv.OS), 64)))
-					}
-					if inv.Arch != "" {
-						got.Arch = optional(textbound.SingleLine(textbound.TruncateBytes([]byte(inv.Arch), 64)))
-					}
-					if inv.LogicalCPUs > 0 {
-						n := inv.LogicalCPUs
-						got.LogicalCPUs = &n
-					}
-					if inv.MemoryTotalKiB > 0 {
-						n := inv.MemoryTotalKiB
-						got.MemoryTotalKiB = &n
-					}
-					if inv.DiskTotalKiB > 0 {
-						n := inv.DiskTotalKiB
-						got.DiskTotalKiB = &n
-					}
+		return run, runErr, resources
+	}
+	if ag != nil {
+		defer ag.Close()
+		if s.Runs() {
+			run, runErr = callRunStateAgent(ctx, ag, s)
+		}
+		if wantInventory {
+			var inv agent.InventoryResult
+			if ag.Call(ctx, "inventory", nil, &inv) == nil {
+				*resources = inventory{
+					OS:             optionalBounded(inv.OS),
+					Arch:           optionalBounded(inv.Arch),
+					LogicalCPUs:    positivePtr(inv.LogicalCPUs),
+					MemoryTotalKiB: positivePtr(inv.MemoryTotalKiB),
+					DiskTotalKiB:   positivePtr(inv.DiskTotalKiB),
 				}
-				resources = &got
 			}
-			return run, runErr, resources
 		}
+		return run, runErr, resources
 	}
 	if s.Runs() {
 		run, runErr = runStateOn(ctx, s, v)
-	} else {
-		run = "disabled"
 	}
 	if wantInventory {
 		got := inspectInventoryOn(ctx, v)

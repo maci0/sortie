@@ -58,14 +58,16 @@ func (a *App) composeRolling(ctx context.Context, args []string) error {
 	}
 
 	preview := !apply
+	var st fleetState
 	if !preview {
-		unlock, err := a.lockFleet(cfg)
-		if err != nil {
-			return err
+		var unlock func()
+		st, unlock, err = a.lockAndReadFleetState(cfg)
+		if err == nil {
+			defer unlock()
 		}
-		defer unlock()
+	} else {
+		st, err = a.readFleetState(cfg)
 	}
-	st, err := a.readFleetState(cfg)
 	if err != nil {
 		return err
 	}

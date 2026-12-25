@@ -169,15 +169,12 @@ func (a *App) compose(ctx context.Context, args []string) error {
 		}
 	}
 	if !*dry && slices.Contains([]string{"up", "scale", "restart", "down"}, op) {
-		unlock, err := a.lockFleet(cfg)
+		var unlock func()
+		st, unlock, err = a.lockAndReadFleetState(cfg)
 		if err != nil {
 			return err
 		}
 		defer unlock()
-		st, err = a.readFleetState(cfg)
-		if err != nil {
-			return err
-		}
 	}
 	if op == "scale" {
 		return a.composeScale(ctx, cfg, st, rest[0], *parallel, *dry)
