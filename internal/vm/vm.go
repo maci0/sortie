@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ed25519"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -54,11 +56,8 @@ type Conn struct {
 	HostKey   string // optional pinned SSH host public key ("<type> <base64>") for ssh
 }
 
-// sshKeyExchanges is the library default reordered PQ-first: hybrid
-// ML-KEM-768/X25519 (harvest-now-decrypt-later resistance for key material
-// and machine secrets in transit), then the other secure exchanges so a
-// classical-only peer still connects. x/crypto/ssh ignores unsupported
-// names, so this holds across its versions.
+// sshKeyExchanges prefers hybrid ML-KEM-768/X25519 over classical exchanges
+// (x/crypto/ssh ignores unsupported names).
 var sshKeyExchanges = []string{ssh.KeyExchangeMLKEM768X25519, ssh.KeyExchangeCurve25519, ssh.KeyExchangeECDHP256, ssh.KeyExchangeECDHP384, ssh.KeyExchangeECDHP521, ssh.KeyExchangeDH14SHA256, ssh.KeyExchangeDH16SHA512, ssh.KeyExchangeDHGEXSHA256}
 
 // keepaliveMisses unanswered keepalives, one per keepaliveEvery, with no byte
@@ -88,11 +87,7 @@ func KeyPath() string {
 	return filepath.Join(home, ".ssh", "id_ed25519")
 }
 
-// KeyPathErr reports a set-but-relative SORTIE_SSH_KEY (it resolves against
-// the launch cwd, so another directory would authorize a different or
-// planted key) or, with it unset or blank, a missing home for the
-// ~/.ssh/id_ed25519 default. KeyPath stays total for display; fileKeySigner
-// and auth enforce this, and prepare/doctor check it up front.
+// KeyPathErr rejects relative SORTIE_SSH_KEY or missing HOME for the default key.
 func KeyPathErr() error {
 	if p := strings.Trim(os.Getenv("SORTIE_SSH_KEY"), " \t\r\n"); p != "" {
 		if !filepath.IsAbs(p) {
@@ -106,11 +101,7 @@ func KeyPathErr() error {
 	return nil
 }
 
-// AgentSockErr reports a set-but-relative SSH_AUTH_SOCK (blank counts as
-// unset): it resolves against the launch cwd, so another directory would
-// dial a different or planted agent. auth() skips such a socket; agent
-// callers check this first (doctor's SSH-key line, prepare via
-// HasUsableKey).
+// AgentSockErr rejects relative SSH_AUTH_SOCK (blank = unset).
 func AgentSockErr() error {
 	if p := strings.Trim(os.Getenv("SSH_AUTH_SOCK"), " \t\r\n"); p != "" && !filepath.IsAbs(p) {
 		return fmt.Errorf("path in $SSH_AUTH_SOCK is relative (set an absolute path or unset it)")
@@ -255,11 +246,8 @@ func auth(ctx context.Context) (ssh.AuthMethod, func(), error) {
 	}), done, nil
 }
 
-// sshSigners returns the unencrypted key file's signer and every ssh-agent key's; a passphrase-protected
-// key file works only through the agent. Agent signers sign over the agent connection (ssh/agent
-// delegates Sign to the client), so it must stay open through the handshake: callers call the
-// returned closer once their Dial finishes. Closing earlier makes signers fail with "use of
-// closed network connection", so agent-only logins never authenticate.
+// sshSigners returns the unencrypted file-key signer plus all ssh-agent signers.
+// Callers must keep the returned closer open through the handshake.
 func sshSigners(ctx context.Context) ([]ssh.Signer, func(), error) {
 	var signers []ssh.Signer
 	var reasons []string
@@ -518,10 +506,93 @@ func Probe(ctx context.Context, s Conn) (*VM, error) {
 	return dial(ctx, s, retry.Policy{Attempts: 1})
 }
 
+type wakeContextKey struct{}
+
+// WithWake attaches a best-effort VM wake callback to ctx. When a dial's first
+// attempt fails with a transient error (not host-key or auth rejection), dial
+// invokes wake once and retries.
+func WithWake(ctx context.Context, wake func(context.Context) error) context.Context {
+	if wake == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, wakeContextKey{}, wake)
+}
+
+func wakeFromContext(ctx context.Context) func(context.Context) error {
+	fn, _ := ctx.Value(wakeContextKey{}).(func(context.Context) error)
+	return fn
+}
+
 func dial(ctx context.Context, s Conn, policy retry.Policy) (*VM, error) {
+	wake := wakeFromContext(ctx)
+	if wake == nil {
+		v, _, err := dialCore(ctx, s, policy)
+		return v, err
+	}
+	v, perm, err := dialCore(ctx, s, retry.Policy{Attempts: 1, Sleep: policy.Sleep})
+	if err == nil || perm || ctx.Err() != nil {
+		return v, err
+	}
+	if werr := wake(ctx); werr == nil && ctx.Err() == nil {
+		v, _, err = dialCore(ctx, s, policy)
+		return v, err
+	}
+	if policy.Attempts <= 1 || ctx.Err() != nil {
+		return nil, err
+	}
+	sleepFn := policy.Sleep
+	if sleepFn == nil {
+		sleepFn = retry.Sleep
+	}
+	if serr := sleepFn(ctx, policy.Base); serr != nil {
+		return nil, errors.Join(err, serr)
+	}
+	rem := policy
+	rem.Attempts = policy.Attempts - 1
+	v, _, err = dialCore(ctx, s, rem)
+	return v, err
+}
+
+func dialCore(ctx context.Context, s Conn, policy retry.Policy) (*VM, bool, error) {
+	if sock := muxSocket(); sock != "" {
+		am, done, err := authFor(ctx, s.Transport)
+		if err != nil {
+			return nil, true, err
+		}
+		_ = am
+		done()
+		if s.Transport == transportSSH {
+			var herr error
+			if s.HostKey != "" {
+				_, _, herr = pinnedHostKey(s.HostKey)
+			} else {
+				_, _, herr = knownHosts(s.Addr)
+			}
+			if herr != nil {
+				if errors.Is(herr, errHostKey) {
+					return nil, true, herr
+				}
+				return nil, true, fmt.Errorf("machine unreachable (stopped, or not up yet): %w", herr)
+			}
+		}
+		if fp, fperr := authFingerprint(ctx, s); fperr == nil {
+			v, used, perm, merr := dialMux(ctx, sock, s, fp, policy)
+			if used {
+				if merr != nil {
+					return nil, perm, merr
+				}
+				v.conn = s
+				return v, false, nil
+			}
+		}
+	}
+	return dialNoMux(ctx, s, policy)
+}
+
+func dialNoMux(ctx context.Context, s Conn, policy retry.Policy) (*VM, bool, error) {
 	am, done, err := authFor(ctx, s.Transport)
 	if err != nil {
-		return nil, err
+		return nil, true, err
 	}
 	defer done() // agent signers need their connection until the handshake below finishes
 	defer context.AfterFunc(ctx, done)()
@@ -538,12 +609,13 @@ func dial(ctx context.Context, s Conn, policy retry.Policy) (*VM, error) {
 		}
 		if herr != nil {
 			if errors.Is(herr, errHostKey) {
-				return nil, herr
+				return nil, true, herr
 			}
-			return nil, fmt.Errorf("machine unreachable (stopped, or not up yet): %w", herr)
+			return nil, true, fmt.Errorf("machine unreachable (stopped, or not up yet): %w", herr)
 		}
 	}
 	var v *VM
+	var perm bool
 	err = retry.Do(ctx, policy, func() error {
 		var err error
 		switch s.Transport {
@@ -554,16 +626,17 @@ func dial(ctx context.Context, s Conn, policy retry.Policy) (*VM, error) {
 		default:
 			err = retry.Permanent(fmt.Errorf("session %s: unknown transport", s.ID))
 		}
+		perm = retry.IsPermanent(err)
 		return err
 	})
 	if err != nil {
 		if errors.Is(err, errHostKey) || strings.Contains(err.Error(), errHostKey.Error()) {
-			return nil, fmt.Errorf("%w: %w", errHostKey, err)
+			return nil, true, fmt.Errorf("%w: %w", errHostKey, err)
 		}
-		return nil, fmt.Errorf("machine unreachable (stopped, or not up yet): %w", err)
+		return nil, perm, fmt.Errorf("machine unreachable (stopped, or not up yet): %w", err)
 	}
 	v.conn = s
-	return v, nil
+	return v, false, nil
 }
 
 // sshLoginName strips a Windows domain qualifier: user.Current on Windows
@@ -731,12 +804,7 @@ func (v *VM) keepalive(every time.Duration, maxMisses int) {
 			_, _, err := v.ssh.SendRequest("keepalive@openssh.com", true, nil)
 			reply <- err
 		}()
-		// Reply timeout: a per-iteration timer stopped on every exit (not
-		// time.After, which keeps a live timer per keepalive until it
-		// fires), selected on directly (a forwarder goroutine would block
-		// forever once the timer stops early). In virtual mode, a DialSleep
-		// wait raced against the reply, so a hung peer also times out on
-		// simulated time.
+		// Per-iteration reply timer (stopped on exit; in virtual mode races DialSleep).
 		var kt *time.Timer
 		var timeout <-chan time.Time
 		// tickCancel ends this iteration's virtual timeout helper when the
@@ -808,11 +876,8 @@ func (v *VM) teardown() {
 	}
 }
 
-// Close ends the connection and the tunnel, then joins the keepalive
-// goroutine, so no SendRequest blocked on a dead peer outlives Close holding
-// the VM and its ssh.Client. The join cannot deadlock: done is closed and
-// ssh.Close unblocks any in-flight SendRequest first, and the miss path
-// calls teardown (not Close) and returns, closing kaDone.
+// Close ends the SSH connection and tunnel, then joins keepalive (safe: done
+// and ssh.Close unblock SendRequest first, and miss path calls teardown).
 func (v *VM) Close() {
 	v.once.Do(v.teardown)
 	if v.kaDone != nil {
@@ -924,13 +989,9 @@ func (c cappedWriter) Write(p []byte) (int, error) {
 	return written, err
 }
 
-// RunCtx runs cmd through the remote login shell, bounded by ctx. SSH sessions have no
-// context: cancelling ctx closes the whole connection (v.Close), the only teardown that
-// unblocks a Run whose peer ignores a channel close. Callers therefore own a connection per
-// bounded run (every caller here dials per operation) and must not reuse v after a cancelled
-// run. A failing stdout or stderr writer (disk full, size cap) ends the run with that error, and a
-// connection lost before the end of the output with *ssh.ExitMissingError, whatever the command
-// reported.
+// RunCtx runs cmd in the remote login shell bounded by ctx; cancelling ctx
+// closes v (do not reuse v afterward). Writer errors fail the run; early drops
+// return *ssh.ExitMissingError.
 func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
 	s, err := v.openSession(ctx)
 	if err != nil {
@@ -1158,34 +1219,17 @@ func readerSize(r io.Reader) int64 {
 	return -1
 }
 
-// uploadCmd is the remote half of UploadCtx: stage to a unique temp,
-// chmod, fsync the temp, rename over the destination, then fsync the
-// destination directory, so the deploy key, microagent config, and binaries
-// setup.sh execs never ack and then roll back to absent or short on a VM
-// crash/power loss. mv falls back to cp when unavailable or refused
-// cross-filesystem (temp and destination are siblings, so mv should be
-// atomic; cp keeps the upload whole-or-fail on odd hosts). A host with no
-// sync mechanism fails the upload via the && chain instead of acking, and
-// the caller removes the temp. A size of 0 or more is checked before the
-// rename: cat sees a dropped connection as a normal end of input.
+// uploadCmd stages to a unique temp, chmods, checks size (>=0), fsyncs file and
+// parent dir, and renames atomically (cp fallback on odd hosts) so crashes never
+// leave absent/short secrets or binaries; no sync support fails the && chain.
 func uploadCmd(q, tmp string, mode os.FileMode, size int64) string {
 	check := ""
 	if size >= 0 {
 		check = fmt.Sprintf(`{ [ "$(($(wc -c < %s)))" -eq %d ] || { echo "incomplete upload" >&2; false; }; } && `, tmp, size)
 	}
-	// Each sync is a fallback chain, since some shells lack sync(1) or
-	// reject a file operand: sync FILE, whole-system sync, python3 fsync,
-	// perl IO::Handle sync. The directory target is dirname of the
-	// already-quoted path, never spliced.
-	//
-	// The EXIT trap removes the staged temp when a step fails and when the
-	// connection dies mid-upload: cancelling ctx closes it (RunCtx), and the
-	// caller's cleanup run needs that same dead connection. This shell then
-	// gets SIGPIPE from its own message, or SIGHUP. Only bash runs an EXIT
-	// trap for both, so the second trap makes them an exit. tmp reaches
-	// the trap via $SORTIE_UPLOAD_TMP, never spliced into the trap string:
-	// it is quoted remote.Path output, so nesting it breaks the quoting. On
-	// success the temp is gone and the rm is a no-op.
+	// Sync fallback chain: sync FILE, sync, python3 fsync, perl IO::Handle sync.
+	// EXIT trap cleans $SORTIE_UPLOAD_TMP (never spliced into trap string);
+	// HUP/PIPE/TERM trap ensures non-bash shells run EXIT on mid-upload drops.
 	return fmt.Sprintf(`SORTIE_UPLOAD_TMP=%[2]s && trap 'rm -f "$SORTIE_UPLOAD_TMP"' EXIT && trap 'exit 1' HUP PIPE TERM && umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[2]s && %[4]schmod %[3]o %[2]s && `+
 		`(sync %[2]s 2>/dev/null || sync 2>/dev/null || python3 -c "import os,sys; fd=os.open(sys.argv[1],os.O_RDONLY); os.fsync(fd); os.close(fd)" %[2]s || perl -e 'open(F, $ARGV[0]) or exit 1; F->sync()' %[2]s) && `+
 		`{ mv -f %[2]s %[1]s 2>/dev/null || cp %[2]s %[1]s; } && `+
@@ -1233,12 +1277,7 @@ func (v *VM) UploadVerifiedCtx(ctx context.Context, local, dst string, mode os.F
 // ErrLost means the connection dropped while an interactive command ran; reconnecting may resume.
 var ErrLost = errors.New("connection to the VM lost")
 
-// hasBadTermChars reports whether s cannot be a terminfo name: invalid
-// UTF-8, a control or invisible format rune (textbound.HasControl covers
-// every control rune: category Cc is exactly r<0x20 and 0x7f..0x9f), or any
-// Unicode whitespace (unicode.IsSpace, including NBSP, U+202F, U+3000,
-// U+0085, so "xterm<NBSP>foo" falls back like "xterm foo", matching the
-// help's "containing whitespace/controls").
+// hasBadTermChars rejects invalid UTF-8, controls/format runes, or Unicode whitespace.
 func hasBadTermChars(s string) bool {
 	return !utf8.ValidString(s) || textbound.HasControl(s) || strings.ContainsFunc(s, unicode.IsSpace)
 }
@@ -1254,12 +1293,9 @@ func terminalSize(in, out *os.File) (w, h int) {
 	return 80, 24
 }
 
-// Interactive runs cmd on a remote PTY wired to this terminal in raw mode, forwarding resizes. It returns
-// nil only when the remote command exits 0 (a tmux detach included), *ssh.ExitError on a nonzero
-// remote exit so callers map it to their own exit status, and ErrLost when the connection drops.
-// ctx ending (Ctrl-C/SIGTERM, or the Attach caller's cancel) closes the connection like RunCtx, so
-// a hung peer cannot pin the session; the error then wraps ctx.Err() (Main maps it to 130)
-// instead of ErrLost.
+// Interactive runs cmd on a raw-mode remote PTY forwarding resizes. Returns
+// nil on exit 0 (including tmux detach), *ssh.ExitError on nonzero exit,
+// wrapped ctx.Err() on cancel (closes v), or ErrLost on drop.
 func (v *VM) Interactive(ctx context.Context, cmd string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -1417,3 +1453,263 @@ func (v *VM) DialLoopback(ctx context.Context, addr string) (net.Conn, error) {
 }
 
 func (v *VM) Wait() { _ = v.ssh.Wait() }
+
+// maxStreamReplyBytes caps one Stream.Call reply (including its marker line).
+const maxStreamReplyBytes = 1 << 20
+
+// StreamExitError reports a nonzero exit status from one Stream.Call while the
+// stream itself stays synchronized for subsequent calls.
+type StreamExitError struct{ Code int }
+
+func (e *StreamExitError) Error() string {
+	return fmt.Sprintf("stream command exited with status %d", e.Code)
+}
+
+// Stream runs a single shell loop over one SSH session channel so repeated
+// probes avoid opening a new channel or connection per tick.
+type Stream struct {
+	v      *VM
+	s      *ssh.Session
+	stdin  io.WriteCloser
+	stdout *bufio.Reader
+	marker string
+	done   chan struct{}
+	closed atomic.Bool
+}
+
+// OpenStream starts a POSIX sh loop that executes body once per line written
+// to stdin (reading from /dev/null inside body) and terminates each reply with
+// a random in-band marker and exit status. setup runs once before the loop.
+// body must not call shell exit, which would terminate the loop.
+func (v *VM) OpenStream(ctx context.Context, setup, body string) (*Stream, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var mb [16]byte
+	if _, err := rand.Read(mb[:]); err != nil {
+		return nil, fmt.Errorf("stream marker: %w", err)
+	}
+	marker := "__sortie_eom_" + hex.EncodeToString(mb[:]) + "__"
+	var script strings.Builder
+	if setup != "" {
+		script.WriteString(setup)
+		script.WriteByte('\n')
+	}
+	script.WriteString("while IFS= read -r _sortie_req; do\n{\n")
+	script.WriteString(body)
+	script.WriteString("\n} </dev/null\nprintf '\\n")
+	script.WriteString(marker)
+	script.WriteString(" %d\\n' \"$?\"\ndone")
+	cmd := "sh -c " + remote.Quote(script.String())
+
+	s, err := v.openSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	stdin, err := s.StdinPipe()
+	if err != nil {
+		_ = s.Close()
+		v.sessions.Add(-1)
+		return nil, err
+	}
+	stdout, err := s.StdoutPipe()
+	if err != nil {
+		_ = stdin.Close()
+		_ = s.Close()
+		v.sessions.Add(-1)
+		return nil, err
+	}
+	s.Stderr = io.Discard
+
+	stop := context.AfterFunc(ctx, func() { v.Close() })
+	err = s.Start(cmd)
+	stop()
+	if err != nil {
+		_ = stdin.Close()
+		_ = s.Close()
+		v.sessions.Add(-1)
+		if refused(err) {
+			return nil, errors.Join(errRefused, ctx.Err())
+		}
+		return nil, errors.Join(err, ctx.Err())
+	}
+
+	st := &Stream{
+		v:      v,
+		s:      s,
+		stdin:  stdin,
+		stdout: bufio.NewReader(stdout),
+		marker: marker,
+		done:   make(chan struct{}),
+	}
+	go func() {
+		defer close(st.done)
+		defer v.sessions.Add(-1)
+		_ = s.Wait()
+	}()
+	return st, nil
+}
+
+// Call sends one request line (no CR/LF) and returns the command output with
+// the framing separator and one trailing LF/CRLF trimmed (matching
+// LongOutputCtx). Nonzero body exit returns *StreamExitError and keeps the
+// stream reusable. Cancelling ctx closes the stream and underlying VM.
+func (st *Stream) Call(ctx context.Context, req string) (string, error) {
+	if strings.ContainsAny(req, "\r\n") {
+		return "", errors.New("stream request contains newline")
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if st.closed.Load() {
+		return "", errors.New("stream closed")
+	}
+	stop := context.AfterFunc(ctx, func() {
+		st.closed.Store(true)
+		_ = st.s.Close()
+		st.v.Close()
+	})
+	defer stop()
+
+	if _, err := io.WriteString(st.stdin, req+"\n"); err != nil {
+		st.Close()
+		if cerr := ctx.Err(); cerr != nil {
+			return "", errors.Join(err, cerr)
+		}
+		return "", err
+	}
+
+	prefix := st.marker + " "
+	rem := maxStreamReplyBytes
+	var out strings.Builder
+	for {
+		line, err := readBoundedLine(st.stdout, &rem)
+		if err != nil {
+			st.Close()
+			if cerr := ctx.Err(); cerr != nil {
+				return "", errors.Join(err, cerr)
+			}
+			return "", err
+		}
+		trimmed := strings.TrimSuffix(strings.TrimSuffix(string(line), "\n"), "\r")
+		if codeStr, ok := strings.CutPrefix(trimmed, prefix); ok {
+			code, err := strconv.Atoi(codeStr)
+			if err != nil {
+				st.Close()
+				return "", fmt.Errorf("stream exit status: %w", err)
+			}
+			body := strings.TrimSuffix(out.String(), "\n")
+			body = strings.TrimSuffix(body, "\n")
+			body = strings.TrimSuffix(body, "\r")
+			if code != 0 {
+				return body, &StreamExitError{Code: code}
+			}
+			return body, nil
+		}
+		out.Write(line)
+	}
+}
+
+// Close ends the stream without closing the underlying VM.
+func (st *Stream) Close() {
+	if !st.closed.CompareAndSwap(false, true) {
+		return
+	}
+	_ = st.stdin.Close()
+	if waitStreamDone(st.done, st.v.done, 100*time.Millisecond) {
+		return
+	}
+	_ = st.s.Close()
+	waitStreamDone(st.done, st.v.done, 500*time.Millisecond)
+}
+
+func waitStreamDone(done, vmDone <-chan struct{}, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-done:
+		return true
+	case <-vmDone:
+		return true
+	case <-t.C:
+		return false
+	}
+}
+
+func readBoundedLine(r *bufio.Reader, rem *int) ([]byte, error) {
+	var line []byte
+	for {
+		frag, err := r.ReadSlice('\n')
+		if len(frag) > *rem {
+			return nil, fmt.Errorf("stream reply exceeds %d byte limit", maxStreamReplyBytes)
+		}
+		*rem -= len(frag)
+		if err == nil {
+			if len(line) == 0 {
+				return frag, nil
+			}
+			return append(line, frag...), nil
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			line = append(line, frag...)
+			continue
+		}
+		return nil, err
+	}
+}
+
+// OpenStdio starts cmd on a session channel with stdin/stdout pipes and stderr
+// discarded. closeFn ends the channel without closing the underlying VM.
+func (v *VM) OpenStdio(ctx context.Context, cmd string) (io.WriteCloser, io.Reader, func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, nil, err
+	}
+	s, err := v.openSession(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	stdin, err := s.StdinPipe()
+	if err != nil {
+		_ = s.Close()
+		v.sessions.Add(-1)
+		return nil, nil, nil, err
+	}
+	stdout, err := s.StdoutPipe()
+	if err != nil {
+		_ = stdin.Close()
+		_ = s.Close()
+		v.sessions.Add(-1)
+		return nil, nil, nil, err
+	}
+	s.Stderr = io.Discard
+	stop := context.AfterFunc(ctx, func() { v.Close() })
+	err = s.Start(cmd)
+	stop()
+	if err != nil {
+		_ = stdin.Close()
+		_ = s.Close()
+		v.sessions.Add(-1)
+		if refused(err) {
+			return nil, nil, nil, errors.Join(errRefused, ctx.Err())
+		}
+		return nil, nil, nil, errors.Join(err, ctx.Err())
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer v.sessions.Add(-1)
+		_ = s.Wait()
+	}()
+	var once sync.Once
+	closeFn := func() {
+		once.Do(func() {
+			_ = stdin.Close()
+			if waitStreamDone(done, v.done, 100*time.Millisecond) {
+				return
+			}
+			_ = s.Close()
+			waitStreamDone(done, v.done, 500*time.Millisecond)
+		})
+	}
+	return stdin, stdout, closeFn, nil
+}
