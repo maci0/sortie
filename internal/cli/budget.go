@@ -78,13 +78,11 @@ func (a *App) budget(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("budget", flag.ContinueOnError)
 	daily := fs.Float64("daily-hours", 0, "")
 	active := fs.Int("max-active", 0, "")
-	extra, help, err := a.parseMixed(fs, args)
+	help, err := a.parseNoArgs(fs, args, "budget takes no arguments")
 	if err != nil || help {
 		return err
 	}
 	switch {
-	case len(extra) != 0:
-		return usageErrf("budget takes no arguments")
 	case !validBudgetLimits(*daily, 0) || math.Signbit(*daily):
 		return usageErrf("--daily-hours expects a finite nonnegative number")
 	case *active < 0:

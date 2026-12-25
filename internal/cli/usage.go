@@ -108,15 +108,7 @@ func (a *App) usageOne(ctx context.Context, s *session.Session, watch bool) erro
 
 func (a *App) usageAll(ctx context.Context, watch bool) error {
 	previous := map[string]backend.Usage{}
-	for {
-		sessions, err := a.readableSessions()
-		if err != nil {
-			return err
-		}
-		if len(sessions) == 0 {
-			a.note("no sessions")
-			return nil
-		}
+	return a.watchReadableSessions(ctx, !watch, usageWatchInterval, func(sessions []*session.Session) (bool, error) {
 		failed := false
 		for _, s := range sessions {
 			u, err := a.readUsage(ctx, s)
@@ -127,26 +119,17 @@ func (a *App) usageAll(ctx context.Context, watch bool) error {
 			}
 			a.recordUsage(s, u)
 			prev, ok := previous[s.ID]
-			delta := ok
 			out := u
 			if ok {
 				out = usageDiff(u, prev)
 			}
-			if err := a.emitUsage(s.ID, delta, out); err != nil {
-				return err
+			if err := a.emitUsage(s.ID, ok, out); err != nil {
+				return failed, err
 			}
 			previous[s.ID] = u
 		}
-		if !watch {
-			if failed {
-				return errors.New("usage unavailable for one or more sessions")
-			}
-			return nil
-		}
-		if err := a.sleep(ctx, usageWatchInterval); err != nil {
-			return err
-		}
-	}
+		return failed, nil
+	}, "usage unavailable for one or more sessions")
 }
 
 func (a *App) readUsage(ctx context.Context, s *session.Session) (backend.Usage, error) {

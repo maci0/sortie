@@ -185,13 +185,8 @@ func (w *libvirtWatch) file() string { return filepath.Join(w.a.Store.Dir, "libv
 // load takes the last readings of an earlier run, whose states are unknown now. A file it cannot use is as
 // good as none, since the machines are read again.
 func (w *libvirtWatch) load() {
-	f, err := textbound.OpenNoFollowRegular(w.file())
-	if err != nil {
-		return
-	}
-	defer f.Close()
 	var saved map[string]string
-	if json.NewDecoder(io.LimitReader(f, 64<<20)).Decode(&saved) != nil {
+	if readRegularJSON(w.file(), 64<<20, &saved) != nil {
 		return
 	}
 	for id, raw := range saved {

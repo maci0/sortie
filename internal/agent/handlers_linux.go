@@ -3,10 +3,12 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
-	"net/http"
+	"math"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,13 +20,143 @@ import (
 	"time"
 )
 
+const (
+	defaultProcBufCap = 8192
+	maxProcBufCap     = 256 << 10
+)
+
+var procBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, defaultProcBufCap)
+		return &b
+	},
+}
+
+func getProcBuf() *[]byte {
+	bp := procBufPool.Get().(*[]byte)
+	*bp = (*bp)[:0]
+	return bp
+}
+
+func putProcBuf(bp *[]byte) {
+	if cap(*bp) > maxProcBufCap {
+		return
+	}
+	*bp = (*bp)[:0]
+	procBufPool.Put(bp)
+}
+
+func readProcFile(path string, buf []byte) ([]byte, error) {
+	var fd int
+	var err error
+	for {
+		fd, err = syscall.Open(path, syscall.O_RDONLY|syscall.O_CLOEXEC, 0)
+		if err != syscall.EINTR {
+			break
+		}
+	}
+	if err != nil {
+		return buf[:0], &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	defer func() { _ = syscall.Close(fd) }()
+	buf = buf[:0]
+	for {
+		if len(buf) == cap(buf) {
+			nextCap := max(cap(buf)*2, defaultProcBufCap)
+			next := make([]byte, len(buf), nextCap)
+			copy(next, buf)
+			buf = next
+		}
+		n, rerr := syscall.Read(fd, buf[len(buf):cap(buf)])
+		if n > 0 {
+			buf = buf[:len(buf)+n]
+		}
+		if rerr == syscall.EINTR {
+			continue
+		}
+		if rerr != nil {
+			return buf, &os.PathError{Op: "read", Path: path, Err: rerr}
+		}
+		if n == 0 {
+			return buf, nil
+		}
+	}
+}
+
+func isASCIISpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r'
+}
+
+func nextFieldBytes(b []byte, i int) (field []byte, next int) {
+	n := len(b)
+	for i < n && isASCIISpace(b[i]) {
+		i++
+	}
+	start := i
+	for i < n && !isASCIISpace(b[i]) {
+		i++
+	}
+	return b[start:i], i
+}
+
+func parseUintBytes(b []byte) (uint64, bool) {
+	if len(b) == 0 {
+		return 0, false
+	}
+	var v uint64
+	for _, c := range b {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		d := uint64(c - '0')
+		if v > (math.MaxUint64-d)/10 {
+			return 0, false
+		}
+		v = v*10 + d
+	}
+	return v, true
+}
+
+func parseHexUint16Bytes(b []byte) (uint16, bool) {
+	if len(b) == 0 || len(b) > 4 {
+		return 0, false
+	}
+	var v uint16
+	for _, c := range b {
+		var d uint16
+		switch {
+		case c >= '0' && c <= '9':
+			d = uint16(c - '0')
+		case c >= 'a' && c <= 'f':
+			d = uint16(c - 'a' + 10)
+		case c >= 'A' && c <= 'F':
+			d = uint16(c - 'A' + 10)
+		default:
+			return 0, false
+		}
+		v = v<<4 | d
+	}
+	return v, true
+}
+
+func nextLineBytes(b []byte) (line, rest []byte) {
+	if before, after, ok := bytes.Cut(b, []byte{'\n'}); ok {
+		return before, after
+	}
+	return b, nil
+}
+
 func (s *Server) handleStats(ctx context.Context) (StatsResult, error) {
+	bp := getProcBuf()
+	defer putProcBuf(bp)
+
 	readCPU := func() (uint64, uint64, error) {
-		b, err := os.ReadFile("/proc/stat")
+		var err error
+		*bp, err = readProcFile("/proc/stat", *bp)
 		if err != nil {
 			return 0, 0, err
 		}
-		return parseCPUStats(string(b))
+		return parseCPUStatsBytes(*bp)
 	}
 	s.cpuMu.Lock()
 	hasPrev, prevTot, prevIdle := s.hasPrevCPU, s.prevTotal, s.prevIdle
@@ -69,7 +201,8 @@ func (s *Server) handleStats(ctx context.Context) (StatsResult, error) {
 	s.hasPrevCPU, s.prevTotal, s.prevIdle = true, tot, idle
 	s.cpuMu.Unlock()
 
-	memTotal, memAvail, err := readMeminfo()
+	var memTotal, memAvail uint64
+	memTotal, memAvail, *bp, err = readMeminfoBuf(*bp)
 	if err != nil {
 		return StatsResult{}, err
 	}
@@ -77,7 +210,8 @@ func (s *Server) handleStats(ctx context.Context) (StatsResult, error) {
 	if err != nil {
 		return StatsResult{}, err
 	}
-	rx, tx := readNetDev()
+	var rx, tx uint64
+	rx, tx, *bp = readNetDevBuf(*bp)
 	return StatsResult{
 		CPUPercent:     cpuPct,
 		MemoryUsedKiB:  memTotal - memAvail,
@@ -88,6 +222,16 @@ func (s *Server) handleStats(ctx context.Context) (StatsResult, error) {
 		TxBytes:        tx,
 		GPUs:           s.readNVIDIA(ctx),
 	}, nil
+}
+
+func readCPUStats() (total, idle uint64, err error) {
+	bp := getProcBuf()
+	defer putProcBuf(bp)
+	*bp, err = readProcFile("/proc/stat", *bp)
+	if err != nil {
+		return 0, 0, err
+	}
+	return parseCPUStatsBytes(*bp)
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
@@ -102,17 +246,26 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 }
 
 func parseCPUStats(content string) (total, idle uint64, err error) {
-	for line := range strings.SplitSeq(content, "\n") {
-		if !strings.HasPrefix(line, "cpu ") {
+	return parseCPUStatsBytes([]byte(content))
+}
+
+func parseCPUStatsBytes(b []byte) (total, idle uint64, err error) {
+	for len(b) > 0 {
+		var line []byte
+		line, b = nextLineBytes(b)
+		if len(line) < 4 || line[0] != 'c' || line[1] != 'p' || line[2] != 'u' || line[3] != ' ' {
 			continue
 		}
-		fields := strings.Fields(line)
-		if len(fields) < 9 {
-			return 0, 0, &RPCError{Code: "proc", Message: "invalid /proc/stat"}
-		}
+		pos := 3
 		for i := 1; i <= 8; i++ {
-			v, perr := strconv.ParseUint(fields[i], 10, 64)
-			if perr != nil {
+			var f []byte
+			f, pos = nextFieldBytes(line, pos)
+			if len(f) == 0 {
+				return 0, 0, &RPCError{Code: "proc", Message: "invalid /proc/stat"}
+			}
+			v, ok := parseUintBytes(f)
+			if !ok {
+				_, perr := strconv.ParseUint(string(f), 10, 64)
 				return 0, 0, perr
 			}
 			total += v
@@ -125,23 +278,51 @@ func parseCPUStats(content string) (total, idle uint64, err error) {
 	return 0, 0, &RPCError{Code: "proc", Message: "missing cpu line in /proc/stat"}
 }
 
+var (
+	memTotalPrefix = []byte("MemTotal:")
+	memAvailPrefix = []byte("MemAvailable:")
+)
+
 func readMeminfo() (total, avail uint64, err error) {
-	b, err := os.ReadFile("/proc/meminfo")
+	bp := getProcBuf()
+	total, avail, *bp, err = readMeminfoBuf(*bp)
+	putProcBuf(bp)
+	return total, avail, err
+}
+
+func readMeminfoBuf(buf []byte) (total, avail uint64, out []byte, err error) {
+	buf, err = readProcFile("/proc/meminfo", buf)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, buf, err
 	}
-	hasAvail := false
-	for line := range strings.SplitSeq(string(b), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
+	total, avail, err = parseMeminfoBytes(buf)
+	return total, avail, buf, err
+}
+
+func parseMeminfoBytes(b []byte) (total, avail uint64, err error) {
+	hasTotal, hasAvail := false, false
+	for len(b) > 0 {
+		var line []byte
+		line, b = nextLineBytes(b)
+		if bytes.HasPrefix(line, memTotalPrefix) {
+			if len(line) > len(memTotalPrefix) && isASCIISpace(line[len(memTotalPrefix)]) {
+				f, _ := nextFieldBytes(line, len(memTotalPrefix))
+				if len(f) > 0 {
+					total, _ = parseUintBytes(f)
+					hasTotal = true
+				}
+			}
+		} else if bytes.HasPrefix(line, memAvailPrefix) {
+			if len(line) > len(memAvailPrefix) && isASCIISpace(line[len(memAvailPrefix)]) {
+				f, _ := nextFieldBytes(line, len(memAvailPrefix))
+				if len(f) > 0 {
+					avail, _ = parseUintBytes(f)
+					hasAvail = true
+				}
+			}
 		}
-		switch fields[0] {
-		case "MemTotal:":
-			total, _ = strconv.ParseUint(fields[1], 10, 64)
-		case "MemAvailable:":
-			avail, _ = strconv.ParseUint(fields[1], 10, 64)
-			hasAvail = true
+		if hasTotal && hasAvail {
+			break
 		}
 	}
 	if total == 0 || !hasAvail {
@@ -166,25 +347,57 @@ func rootDiskKiB() (used, total uint64, err error) {
 }
 
 func readNetDev() (rx, tx uint64) {
-	b, err := os.ReadFile("/proc/net/dev")
+	bp := getProcBuf()
+	rx, tx, *bp = readNetDevBuf(*bp)
+	putProcBuf(bp)
+	return rx, tx
+}
+
+func readNetDevBuf(buf []byte) (rx, tx uint64, out []byte) {
+	var err error
+	buf, err = readProcFile("/proc/net/dev", buf)
 	if err != nil {
-		return 0, 0
+		return 0, 0, buf
 	}
-	i := 0
-	for line := range strings.SplitSeq(string(b), "\n") {
-		i++
-		if i <= 2 {
+	rx, tx = parseNetDevBytes(buf)
+	return rx, tx, buf
+}
+
+func parseNetDevBytes(b []byte) (rx, tx uint64) {
+	lineNum := 0
+	for len(b) > 0 {
+		var line []byte
+		line, b = nextLineBytes(b)
+		lineNum++
+		if lineNum <= 2 {
 			continue
 		}
-		line = strings.TrimLeft(line, " ")
-		colon := strings.IndexByte(line, ':')
-		if colon <= 0 || line[:colon] == "lo" {
+		for len(line) > 0 && line[0] == ' ' {
+			line = line[1:]
+		}
+		colon := bytes.IndexByte(line, ':')
+		if colon <= 0 || (colon == 2 && line[0] == 'l' && line[1] == 'o') {
 			continue
 		}
-		fields := strings.Fields(line[colon+1:])
-		if len(fields) >= 9 {
-			r, _ := strconv.ParseUint(fields[0], 10, 64)
-			t, _ := strconv.ParseUint(fields[8], 10, 64)
+		rest := line[colon+1:]
+		var r, t uint64
+		pos := 0
+		var ok bool
+		for i := range 9 {
+			var f []byte
+			f, pos = nextFieldBytes(rest, pos)
+			if len(f) == 0 {
+				ok = false
+				break
+			}
+			if i == 0 {
+				r, _ = parseUintBytes(f)
+			} else if i == 8 {
+				t, _ = parseUintBytes(f)
+				ok = true
+			}
+		}
+		if ok {
 			rx += r
 			tx += t
 		}
@@ -339,37 +552,27 @@ func handleInventory(_ context.Context) (InventoryResult, error) {
 }
 
 func handleMachine(_ context.Context) (MachineResult, error) {
-	b, err := os.ReadFile("/proc/stat")
+	bp := getProcBuf()
+	defer putProcBuf(bp)
+
+	var err error
+	*bp, err = readProcFile("/proc/stat", *bp)
 	if err != nil {
 		return MachineResult{}, err
 	}
-	var cpus uint32
-	var busy uint64
-	hasCPU := false
-	for line := range strings.SplitSeq(string(b), "\n") {
-		if len(line) > 3 && line[:3] == "cpu" && line[3] >= '0' && line[3] <= '9' {
-			cpus++
-			continue
-		}
-		if strings.HasPrefix(line, "cpu ") {
-			f := strings.Fields(line)
-			if len(f) >= 9 {
-				for _, idx := range []int{1, 2, 3, 6, 7} {
-					v, _ := strconv.ParseUint(f[idx], 10, 64)
-					busy += v
-				}
-				hasCPU = true
-			}
-		}
-	}
+	cpus, busy, hasCPU := parseMachineStatBytes(*bp)
 	if !hasCPU {
 		return MachineResult{}, &RPCError{Code: "proc", Message: "missing cpu line in /proc/stat"}
 	}
-	memTotal, memAvail, err := readMeminfo()
+	var memTotal, memAvail uint64
+	memTotal, memAvail, *bp, err = readMeminfoBuf(*bp)
 	if err != nil {
 		return MachineResult{}, err
 	}
-	rx, tx := readNetDev()
+	var rx, tx uint64
+	rx, tx, *bp = readNetDevBuf(*bp)
+	var vnc uint16
+	vnc, *bp = findVNCPortBuf(procNetTCPPaths, *bp)
 	return MachineResult{
 		Arch:           archName(),
 		CPUs:           cpus,
@@ -379,80 +582,216 @@ func handleMachine(_ context.Context) (MachineResult, error) {
 		MemoryAvailKiB: memAvail,
 		RxBytes:        rx,
 		TxBytes:        tx,
-		VNCPort:        findVNCPort(),
+		VNCPort:        vnc,
 	}, nil
+}
+
+func parseMachineStatBytes(b []byte) (cpus uint32, busy uint64, hasCPU bool) {
+	for len(b) > 0 {
+		var line []byte
+		line, b = nextLineBytes(b)
+		if len(line) > 3 && line[0] == 'c' && line[1] == 'p' && line[2] == 'u' {
+			if line[3] >= '0' && line[3] <= '9' {
+				cpus++
+				continue
+			}
+			if line[3] == ' ' {
+				pos := 3
+				var sum uint64
+				ok := true
+				for i := 1; i <= 8; i++ {
+					var f []byte
+					f, pos = nextFieldBytes(line, pos)
+					if len(f) == 0 {
+						ok = false
+						break
+					}
+					if i == 1 || i == 2 || i == 3 || i == 6 || i == 7 {
+						v, _ := parseUintBytes(f)
+						sum += v
+					}
+				}
+				if ok {
+					busy = sum
+					hasCPU = true
+				}
+			}
+		}
+	}
+	return cpus, busy, hasCPU
 }
 
 var procNetTCPPaths = []string{"/proc/net/tcp", "/proc/net/tcp6"}
 
-var loopbackHealthClient = &http.Client{
-	Timeout: 2 * time.Second,
-	Transport: &http.Transport{
-		Proxy:               nil,
-		MaxIdleConns:        4,
-		MaxIdleConnsPerHost: 2,
-		IdleConnTimeout:     30 * time.Second,
-	},
+func loopbackHTTPGetOK(ctx context.Context, host, port, path string) bool {
+	if host != "127.0.0.1" && host != "[::1]" {
+		return false
+	}
+	hctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	var d net.Dialer
+	conn, err := d.DialContext(hctx, "tcp", host+":"+port)
+	if err != nil {
+		return false
+	}
+	defer conn.Close()
+	if dl, ok := hctx.Deadline(); ok {
+		_ = conn.SetDeadline(dl)
+	}
+	stop := context.AfterFunc(hctx, func() { _ = conn.SetDeadline(time.Now()) })
+	defer stop()
+
+	req := "GET " + path + " HTTP/1.1\r\nHost: " + host + ":" + port + "\r\nConnection: close\r\n\r\n"
+	if _, err := io.WriteString(conn, req); err != nil {
+		return false
+	}
+	var buf [4096]byte
+	n := 0
+	for n < len(buf) {
+		r, err := conn.Read(buf[n:])
+		n += r
+		if nl := bytes.IndexByte(buf[:n], '\n'); nl >= 0 {
+			return parseHTTPStatus2xx(buf[:nl])
+		}
+		if err != nil {
+			if n > 0 {
+				return parseHTTPStatus2xx(buf[:n])
+			}
+			return false
+		}
+	}
+	return false
 }
 
-func scanTCPListeners(paths []string, visit func(isV6 bool, host, portHex string, fields []string) bool) {
+func parseHTTPStatus2xx(line []byte) bool {
+	line = bytes.TrimSuffix(line, []byte{'\r'})
+	// Match "HTTP/1.x NNN" followed by end-of-line or space.
+	if len(line) < 12 || !bytes.HasPrefix(line, []byte("HTTP/1.")) {
+		return false
+	}
+	if (line[7] != '0' && line[7] != '1') || line[8] != ' ' {
+		return false
+	}
+	if len(line) > 12 && line[12] != ' ' {
+		return false
+	}
+	code := 0
+	for _, c := range line[9:12] {
+		if c < '0' || c > '9' {
+			return false
+		}
+		code = code*10 + int(c-'0')
+	}
+	return code >= 200 && code < 300
+}
+
+func scanTCPListenersBuf(paths []string, buf []byte, visit func(isV6 bool, host, portHex, inode []byte) bool) []byte {
 	for _, path := range paths {
-		b, err := os.ReadFile(path)
+		var err error
+		buf, err = readProcFile(path, buf)
 		if err != nil {
 			continue
 		}
-		if scanTCPListenersText(string(b), strings.HasSuffix(path, "6"), visit) {
-			return
+		if scanTCPListenersBytes(buf, len(path) > 0 && path[len(path)-1] == '6', visit) {
+			return buf
 		}
 	}
+	return buf
 }
 
 func scanTCPListenersText(content string, isV6 bool, visit func(isV6 bool, host, portHex string, fields []string) bool) bool {
-	for line := range strings.SplitSeq(content, "\n") {
-		f := strings.Fields(line)
-		if len(f) < 4 || f[3] != "0A" {
+	return scanTCPListenersBytes([]byte(content), isV6, func(isV6 bool, host, portHex, inode []byte) bool {
+		var fields []string
+		if len(inode) > 0 {
+			fields = make([]string, 10)
+			fields[9] = string(inode)
+		}
+		return visit(isV6, string(host), string(portHex), fields)
+	})
+}
+
+func scanTCPListenersBytes(b []byte, isV6 bool, visit func(isV6 bool, host, portHex, inode []byte) bool) bool {
+	for len(b) > 0 {
+		var line []byte
+		line, b = nextLineBytes(b)
+		pos := 0
+		var localAddr, state, inode []byte
+		var f []byte
+		f, pos = nextFieldBytes(line, pos) // 0: sl
+		if len(f) == 0 {
 			continue
 		}
-		host, portHex, ok := strings.Cut(f[1], ":")
-		if !ok {
+		localAddr, pos = nextFieldBytes(line, pos) // 1: local_address
+		if len(localAddr) == 0 {
 			continue
 		}
-		if visit(isV6, host, portHex, f) {
+		f, pos = nextFieldBytes(line, pos) // 2: rem_address
+		if len(f) == 0 {
+			continue
+		}
+		state, pos = nextFieldBytes(line, pos) // 3: st
+		if len(state) != 2 || state[0] != '0' || state[1] != 'A' {
+			continue
+		}
+		colon := bytes.IndexByte(localAddr, ':')
+		if colon < 0 {
+			continue
+		}
+		// Advance to field 9 (inode) if present.
+		for i := 4; i <= 9; i++ {
+			f, pos = nextFieldBytes(line, pos)
+			if len(f) == 0 {
+				break
+			}
+			if i == 9 {
+				inode = f
+			}
+		}
+		if visit(isV6, localAddr[:colon], localAddr[colon+1:], inode) {
 			return true
 		}
 	}
 	return false
 }
 
-func loopbackFamily(isV6 bool, h string) string {
+var (
+	v4LoopbackLE   = []byte("0100007F")
+	v4LoopbackBE   = []byte("7F000001")
+	v6LoopbackLE   = []byte("00000000000000000000000001000000")
+	v6LoopbackBE   = []byte("00000000000000000000000000000001")
+	v6MappedLoopLE = []byte("0000000000000000FFFF00000100007F")
+	v6MappedLoopBE = []byte("00000000000000000000FFFF7F000001")
+)
+
+func loopbackFamilyBytes(isV6 bool, h []byte) string {
 	if !isV6 {
-		if h == "0100007F" || h == "7F000001" {
+		if bytes.Equal(h, v4LoopbackLE) || bytes.Equal(h, v4LoopbackBE) {
 			return "127.0.0.1"
 		}
 		return ""
 	}
-	switch h {
-	case "00000000000000000000000001000000", "00000000000000000000000000000001":
+	if bytes.Equal(h, v6LoopbackLE) || bytes.Equal(h, v6LoopbackBE) {
 		return "[::1]"
-	case "0000000000000000FFFF00000100007F", "00000000000000000000FFFF7F000001":
+	}
+	if bytes.Equal(h, v6MappedLoopLE) || bytes.Equal(h, v6MappedLoopBE) {
 		return "127.0.0.1"
 	}
 	return ""
 }
 
-func isLoopbackHex(isV6 bool, h string) bool {
-	return loopbackFamily(isV6, h) != ""
+func isLoopbackHexBytes(isV6 bool, h []byte) bool {
+	return loopbackFamilyBytes(isV6, h) != ""
 }
 
-func isLoopbackOrAnyHex(isV6 bool, h string) bool {
-	if isLoopbackHex(isV6, h) {
+func isLoopbackOrAnyHexBytes(isV6 bool, h []byte) bool {
+	if isLoopbackHexBytes(isV6, h) {
 		return true
 	}
 	if len(h) == 0 {
 		return false
 	}
-	for i := range len(h) {
-		if h[i] != '0' {
+	for _, c := range h {
+		if c != '0' {
 			return false
 		}
 	}
@@ -464,21 +803,29 @@ func findVNCPort() uint16 {
 }
 
 func findVNCPortIn(paths []string) uint16 {
+	bp := getProcBuf()
+	port, out := findVNCPortBuf(paths, *bp)
+	*bp = out
+	putProcBuf(bp)
+	return port
+}
+
+func findVNCPortBuf(paths []string, buf []byte) (uint16, []byte) {
 	var lowest uint16
-	scanTCPListeners(paths, func(isV6 bool, host, portHex string, _ []string) bool {
-		if !isLoopbackOrAnyHex(isV6, host) {
+	buf = scanTCPListenersBuf(paths, buf, func(isV6 bool, host, portHex, _ []byte) bool {
+		if !isLoopbackOrAnyHexBytes(isV6, host) {
 			return false
 		}
-		p, err := strconv.ParseUint(portHex, 16, 16)
-		if err != nil || p < 5900 || p > 5999 {
+		p, ok := parseHexUint16Bytes(portHex)
+		if !ok || p < 5900 || p > 5999 {
 			return false
 		}
-		if lowest == 0 || uint16(p) < lowest {
-			lowest = uint16(p)
+		if lowest == 0 || p < lowest {
+			lowest = p
 		}
 		return false
 	})
-	return lowest
+	return lowest, buf
 }
 
 func isBenchComm(comm string) bool {
@@ -641,17 +988,9 @@ func handleHealth(ctx context.Context, p HealthParams) (HealthResult, error) {
 			if hosts := loopbackListenHosts(procNetTCPPaths, port); len(hosts) > 0 {
 				state = "starting"
 				for _, host := range hosts {
-					req, rerr := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+host+":"+port+path, nil)
-					if rerr != nil {
-						continue
-					}
-					if resp, derr := loopbackHealthClient.Do(req); derr == nil {
-						_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-						resp.Body.Close()
-						if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-							state = "ready"
-							break
-						}
+					if loopbackHTTPGetOK(ctx, host, port, path) {
+						state = "ready"
+						break
 					}
 				}
 			}
@@ -668,32 +1007,45 @@ func findMatchingPIDs(panePID, rootPID int, isImage bool, want func(string) bool
 	if err != nil {
 		return nil, err
 	}
-	parent := make(map[int]int)
+	bp := getProcBuf()
+	defer putProcBuf(bp)
+
+	parent := make(map[int]int, len(entries))
 	var hits []int
+	var pathBuf [32]byte
 	for _, e := range entries {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil || pid <= 0 {
+		name := e.Name()
+		pidU, ok := parseUintBytes([]byte(name))
+		if !ok || pidU == 0 || pidU > math.MaxInt {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join("/proc", e.Name(), "stat"))
+		pid := int(pidU)
+		p := append(pathBuf[:0], "/proc/"...)
+		p = append(p, name...)
+		p = append(p, "/stat"...)
+		*bp, err = readProcFile(string(p), *bp)
 		if err != nil {
 			continue
 		}
-		line := string(b)
-		open := strings.IndexByte(line, '(')
-		closeIdx := strings.LastIndexByte(line, ')')
-		if open < 0 || closeIdx <= open || closeIdx+2 >= len(line) {
+		buf := *bp
+		open := bytes.IndexByte(buf, '(')
+		closeIdx := bytes.LastIndexByte(buf, ')')
+		if open < 0 || closeIdx <= open || closeIdx+2 >= len(buf) {
 			continue
 		}
-		comm := line[open+1 : closeIdx]
-		rest := strings.Fields(line[closeIdx+2:])
-		if len(rest) < 2 {
+		comm := buf[open+1 : closeIdx]
+		rest := buf[closeIdx+2:]
+		stat, pos := nextFieldBytes(rest, 0)
+		if len(stat) == 0 {
 			continue
 		}
-		stat := rest[0]
-		ppid, _ := strconv.Atoi(rest[1])
-		parent[pid] = ppid
-		if !strings.HasPrefix(stat, "Z") && want(comm) {
+		ppidField, _ := nextFieldBytes(rest, pos)
+		if len(ppidField) == 0 {
+			continue
+		}
+		ppidU, _ := parseUintBytes(ppidField)
+		parent[pid] = int(ppidU)
+		if stat[0] != 'Z' && want(string(comm)) {
 			hits = append(hits, pid)
 		}
 	}
@@ -743,9 +1095,11 @@ func inodesHaveLoopbackListener(paths []string, inodes map[string]bool) bool {
 	if len(inodes) == 0 {
 		return false
 	}
+	bp := getProcBuf()
+	defer putProcBuf(bp)
 	found := false
-	scanTCPListeners(paths, func(isV6 bool, host, _ string, f []string) bool {
-		if len(f) >= 10 && isLoopbackHex(isV6, host) && inodes[f[9]] {
+	*bp = scanTCPListenersBuf(paths, *bp, func(isV6 bool, host, _, inode []byte) bool {
+		if len(inode) > 0 && isLoopbackHexBytes(isV6, host) && inodes[string(inode)] {
 			found = true
 			return true
 		}
@@ -759,13 +1113,15 @@ func loopbackListenHosts(paths []string, portStr string) []string {
 	if err != nil {
 		return nil
 	}
+	bp := getProcBuf()
+	defer putProcBuf(bp)
 	var hasV4, hasV6 bool
-	scanTCPListeners(paths, func(isV6 bool, host, portHex string, _ []string) bool {
-		fam := loopbackFamily(isV6, host)
+	*bp = scanTCPListenersBuf(paths, *bp, func(isV6 bool, host, portHex, _ []byte) bool {
+		fam := loopbackFamilyBytes(isV6, host)
 		if fam == "" {
 			return false
 		}
-		if p, perr := strconv.ParseUint(portHex, 16, 16); perr == nil && uint16(p) == uint16(port) {
+		if p, ok := parseHexUint16Bytes(portHex); ok && p == uint16(port) {
 			if fam == "127.0.0.1" {
 				hasV4 = true
 			} else {

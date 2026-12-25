@@ -324,36 +324,59 @@ func runTransfer(ctx context.Context, v *vm.VM, cmd string, stdin io.Reader, std
 	return err
 }
 
+type tempArchive struct {
+	file *os.File
+	bw   *bufio.Writer
+	w    io.Writer
+	sum  func() string
+}
+
+func newTempArchive(pattern string) (*tempArchive, func(), error) {
+	f, err := os.CreateTemp("", pattern)
+	if err != nil {
+		return nil, nil, err
+	}
+	bw := bufio.NewWriterSize(f, 128<<10)
+	h := sha256.New()
+	cleanup := func() {
+		f.Close()
+		os.Remove(f.Name())
+	}
+	return &tempArchive{file: f, bw: bw, w: io.MultiWriter(bw, h), sum: func() string { return fmt.Sprintf("%x", h.Sum(nil)) }}, cleanup, nil
+}
+
+func stageRollback(v *vm.VM, cmd string) (markClean func(), cleanup func()) {
+	cleaned := false
+	return func() { cleaned = true }, func() {
+		if cleaned {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
+		defer cancel()
+		_ = v.CleanupCtx(ctx, cmd)
+	}
+}
+
 func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) error {
 	p, err := copyRemotePath(t.remote)
 	if err != nil {
 		return err
 	}
 	parent := path.Dir(p)
-	f, err := os.CreateTemp("", "sortie-copy-*")
+	arc, closeArc, err := newTempArchive("sortie-copy-*")
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
-	defer f.Close()
-	bw := bufio.NewWriterSize(f, 128<<10)
-	sum := sha256.New()
-	w := io.MultiWriter(bw, sum)
+	defer closeArc()
+	f, bw, w := arc.file, arc.bw, arc.w
 	if !down {
 		stage := parent + "/.sortie-" + rand.Text()
 		q, gone := remote.Path(stage), remote.Path(stage+"-gone")
-		cleaned := false
-		defer func() {
-			if cleaned {
-				return
-			}
-			cleanup, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
-			defer cancel()
-			// sshd leaves a cancelled command running. Without its stage it cannot publish a tree that rm
-			// has begun to remove. An empty archive ends its tar, whose new files would fail every rm. -T
-			// refuses a directory that another user made, where archive could be a link.
-			_ = v.CleanupCtx(cleanup, "mv -T "+q+" "+gone+" && cp /dev/null "+gone+"/archive; for i in 1 2 3 4 5 6 7 8 9 10; do rm -rf "+q+" "+gone+" && break; sleep 1; done")
-		}()
+		// sshd leaves a cancelled command running. Without its stage it cannot publish a tree that rm
+		// has begun to remove. An empty archive ends its tar, whose new files would fail every rm. -T
+		// refuses a directory that another user made, where archive could be a link.
+		markClean, rollback := stageRollback(v, "mv -T "+q+" "+gone+" && cp /dev/null "+gone+"/archive; for i in 1 2 3 4 5 6 7 8 9 10; do rm -rf "+q+" "+gone+" && break; sleep 1; done")
+		defer rollback()
 		if err = runTransfer(ctx, v, "umask 077; mkdir -p "+remote.Path(parent)+" && mkdir "+q, nil, nil); err != nil {
 			return fmt.Errorf("create transfer directory: %w", err)
 		}
@@ -363,7 +386,7 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 		if err = bw.Flush(); err != nil {
 			return err
 		}
-		if err = v.UploadVerifiedCtx(ctx, f.Name(), stage+"/archive", 0600, fmt.Sprintf("%x", sum.Sum(nil))); err != nil {
+		if err = v.UploadVerifiedCtx(ctx, f.Name(), stage+"/archive", 0600, arc.sum()); err != nil {
 			return err
 		}
 		dst := remote.Path(p)
@@ -371,7 +394,7 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 		if err = runTransfer(ctx, v, cmd, nil, nil); err != nil {
 			return fmt.Errorf("publish upload (destination must be new, requires mv -nT): %w", err)
 		}
-		cleaned = true
+		markClean()
 		return nil
 	}
 	local := filepath.Clean(t.local)
@@ -401,7 +424,7 @@ COPYFILE_DISABLE=1 tar $h -cf - -C ` + remote.Path(parent) + " -- " + remote.Quo
 	if err = bw.Flush(); err != nil {
 		return err
 	}
-	if !digest.ready || first(strings.Fields(string(digest.header))) != fmt.Sprintf("%x", sum.Sum(nil)) {
+	if !digest.ready || first(strings.Fields(string(digest.header))) != arc.sum() {
 		return errors.New("download checksum mismatch")
 	}
 	if _, err = f.Seek(0, io.SeekStart); err != nil {

@@ -23,15 +23,9 @@ func (a *App) update(ctx context.Context, args []string) error {
 	a.setUsage(fs, "sortie update [--check]", "Install the latest checksum-verified release. With --check, exit 3 if an update is available.\n\nExample: sortie update --check")
 	checkOnly := fs.Bool("check", false, "only report whether a newer release exists")
 	fs.BoolVar(checkOnly, "c", false, "short for --check")
-	extra, help, err := a.parseMixed(fs, args)
-	if help {
-		return nil
-	}
-	if err != nil {
+	help, err := a.parseNoArgs(fs, args, "update takes no arguments")
+	if help || err != nil {
 		return err
-	}
-	if len(extra) > 0 {
-		return usageErrf("update takes no arguments")
 	}
 	// Windows has no release binary (README: compile-only). replaceFileAt refuses it
 	// too, but only after the API check and a download. --check only reads the tag.

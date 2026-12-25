@@ -176,17 +176,9 @@ func (a *App) stats(ctx context.Context, args []string) error {
 		pool.openAgent = a.openAgent
 		defer pool.closeAll()
 	}
-	for {
-		sessions, err := a.readableSessions()
-		if err != nil {
-			return err
-		}
-		if len(sessions) == 0 {
-			a.note("no sessions")
-			return nil
-		}
+	return a.watchReadableSessions(ctx, *once, time.Second, func(sessions []*session.Session) (bool, error) {
 		failed := false
-		err = statsRound(ctx, pool, sessions, func(id, raw string, sampleErr error) error {
+		err := statsRound(ctx, pool, sessions, func(id, raw string, sampleErr error) error {
 			var writeErr error
 			if sampleErr == nil {
 				sampleErr, writeErr = a.writeSample(id, raw)
@@ -197,16 +189,31 @@ func (a *App) stats(ctx context.Context, args []string) error {
 			}
 			return writeErr
 		})
+		return failed, err
+	}, "stats unavailable for one or more sessions")
+}
+
+func (a *App) watchReadableSessions(ctx context.Context, once bool, interval time.Duration, round func([]*session.Session) (bool, error), unavailableMsg string) error {
+	for {
+		sessions, err := a.readableSessions()
 		if err != nil {
 			return err
 		}
-		if *once {
+		if len(sessions) == 0 {
+			a.note("no sessions")
+			return nil
+		}
+		failed, err := round(sessions)
+		if err != nil {
+			return err
+		}
+		if once {
 			if failed {
-				return errors.New("stats unavailable for one or more sessions")
+				return errors.New(unavailableMsg)
 			}
 			return nil
 		}
-		if err = a.sleep(ctx, time.Second); err != nil {
+		if err = a.sleep(ctx, interval); err != nil {
 			return err
 		}
 	}

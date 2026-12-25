@@ -14,6 +14,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -55,12 +56,14 @@ type muxServer struct {
 	signer ssh.Signer
 	hostKB string
 
-	mu      sync.Mutex
-	entries map[muxKey]*muxEntry
-	flights map[muxKey]*muxFlight
-	stopped bool
-	clients chan struct{}
-	wg      sync.WaitGroup
+	mu        sync.Mutex
+	entries   map[muxKey]*muxEntry
+	flights   map[muxKey]*muxFlight
+	stopped   bool
+	reapWake  chan struct{}
+	reapScans atomic.Int64
+	clients   chan struct{}
+	wg        sync.WaitGroup
 }
 
 // ServeMux serves pooled SSH connections over l until ctx ends or a client sends "stop".
@@ -78,15 +81,16 @@ func ServeMux(ctx context.Context, l net.Listener, idle time.Duration) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	m := &muxServer{
-		ctx:     ctx,
-		cancel:  cancel,
-		l:       l,
-		idle:    idle,
-		signer:  signer,
-		hostKB:  strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey()))),
-		entries: make(map[muxKey]*muxEntry),
-		flights: make(map[muxKey]*muxFlight),
-		clients: make(chan struct{}, muxMaxClients),
+		ctx:      ctx,
+		cancel:   cancel,
+		l:        l,
+		idle:     idle,
+		signer:   signer,
+		hostKB:   strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey()))),
+		entries:  make(map[muxKey]*muxEntry),
+		flights:  make(map[muxKey]*muxFlight),
+		reapWake: make(chan struct{}, 1),
+		clients:  make(chan struct{}, muxMaxClients),
 	}
 	defer func() {
 		cancel()
@@ -97,8 +101,7 @@ func ServeMux(ctx context.Context, l net.Listener, idle time.Duration) error {
 	stopWatch := context.AfterFunc(ctx, func() { _ = l.Close() })
 	defer stopWatch()
 
-	reapEvery := min(30*time.Second, max(idle/2, 25*time.Millisecond))
-	m.wg.Go(func() { m.reap(reapEvery) })
+	m.wg.Go(m.reap)
 
 	for {
 		c, err := l.Accept()
@@ -140,6 +143,9 @@ func (m *muxServer) dropWhere(stop bool, pred func(muxKey, *muxEntry) bool) {
 		delete(m.entries, k)
 	}
 	m.mu.Unlock()
+	if stop || len(drop) > 0 {
+		m.wakeReap()
+	}
 	for _, c := range clientConns {
 		_ = c.Close()
 	}
@@ -152,17 +158,94 @@ func (m *muxServer) closeAll() {
 	m.dropWhere(true, func(muxKey, *muxEntry) bool { return true })
 }
 
-func (m *muxServer) reap(every time.Duration) {
-	tk := time.NewTicker(every)
-	defer tk.Stop()
+func (m *muxServer) wakeReap() {
+	select {
+	case m.reapWake <- struct{}{}:
+	default:
+	}
+}
+
+func stopTimer(t *time.Timer) {
+	if !t.Stop() {
+		select {
+		case <-t.C:
+		default:
+		}
+	}
+}
+
+func (m *muxServer) reapExpired(now time.Time) (next time.Duration, hasIdle bool) {
+	var drop []*muxEntry
+	var clientConns []net.Conn
+	var earliest time.Time
+
+	m.mu.Lock()
+	for k, e := range m.entries {
+		if e.users != 0 || e.idleSince.IsZero() {
+			continue
+		}
+		exp := e.idleSince.Add(m.idle)
+		if !now.Before(exp) {
+			e.dead = true
+			drop = append(drop, e)
+			for c := range e.clients {
+				clientConns = append(clientConns, c)
+			}
+			delete(m.entries, k)
+			continue
+		}
+		if !hasIdle || exp.Before(earliest) {
+			earliest = exp
+			hasIdle = true
+		}
+	}
+	m.mu.Unlock()
+
+	for _, c := range clientConns {
+		_ = c.Close()
+	}
+	for _, e := range drop {
+		e.v.Close()
+	}
+	if hasIdle {
+		return earliest.Sub(now), true
+	}
+	return 0, false
+}
+
+func (m *muxServer) reap() {
+	var timer *time.Timer
+	var timerC <-chan time.Time
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
 	for {
+		if m.ctx.Err() != nil {
+			return
+		}
+		m.reapScans.Add(1)
+		wait, hasIdle := m.reapExpired(time.Now())
+		if hasIdle {
+			if timer == nil {
+				timer = time.NewTimer(wait)
+			} else {
+				stopTimer(timer)
+				timer.Reset(wait)
+			}
+			timerC = timer.C
+		} else {
+			if timer != nil {
+				stopTimer(timer)
+			}
+			timerC = nil
+		}
 		select {
 		case <-m.ctx.Done():
 			return
-		case now := <-tk.C:
-			m.dropWhere(false, func(_ muxKey, e *muxEntry) bool {
-				return e.users == 0 && !e.idleSince.IsZero() && now.Sub(e.idleSince) >= m.idle
-			})
+		case <-m.reapWake:
+		case <-timerC:
 		}
 	}
 }
@@ -281,9 +364,13 @@ func (m *muxServer) acquire(req muxRequest) (*muxEntry, bool, error) {
 			return nil, true, errors.New("SSH mux daemon stopping")
 		}
 		if e := m.entries[k]; e != nil && !e.dead {
+			wasIdle := !e.idleSince.IsZero()
 			e.users++
 			e.idleSince = time.Time{}
 			m.mu.Unlock()
+			if wasIdle {
+				m.wakeReap()
+			}
 			return e, false, nil
 		}
 		if f := m.flights[k]; f != nil {
@@ -354,6 +441,7 @@ func (m *muxServer) watchEntry(e *muxEntry) {
 	var clientConns []net.Conn
 	m.mu.Lock()
 	e.dead = true
+	wasIdle := !e.idleSince.IsZero()
 	if m.entries[e.key] == e {
 		delete(m.entries, e.key)
 	}
@@ -362,6 +450,9 @@ func (m *muxServer) watchEntry(e *muxEntry) {
 		delete(e.clients, c)
 	}
 	m.mu.Unlock()
+	if wasIdle {
+		m.wakeReap()
+	}
 	for _, c := range clientConns {
 		_ = c.Close()
 	}
@@ -371,13 +462,18 @@ func (m *muxServer) watchEntry(e *muxEntry) {
 func (m *muxServer) release(e *muxEntry, c net.Conn) {
 	m.mu.Lock()
 	delete(e.clients, c)
+	becameIdle := false
 	if e.users > 0 {
 		e.users--
 		if e.users == 0 && !e.dead {
 			e.idleSince = time.Now()
+			becameIdle = true
 		}
 	}
 	m.mu.Unlock()
+	if becameIdle {
+		m.wakeReap()
+	}
 }
 
 func (m *muxServer) handleDial(c net.Conn, req muxRequest) {

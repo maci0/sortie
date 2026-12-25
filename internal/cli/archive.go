@@ -76,12 +76,9 @@ func (a *App) archive(ctx context.Context, args []string) error {
 		flags.BoolVar(&confirmed, "yes", false, "delete eligible snapshots")
 		flags.BoolVar(&confirmed, "y", false, "short for --yes")
 		dry := flags.Bool("dry-run", false, "preview")
-		extra, help, err := a.parseMixed(flags, args[1:])
+		help, err := a.parseNoArgs(flags, args[1:], "archive prune takes no arguments")
 		if help || err != nil {
 			return err
-		}
-		if len(extra) != 0 {
-			return usageErrf("archive prune takes no arguments")
 		}
 		if olderThan = *age; olderThan <= 0 {
 			return usageErrf("archive prune needs a positive --older-than duration")

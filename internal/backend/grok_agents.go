@@ -119,27 +119,23 @@ func GrokSortieAgents(ctx context.Context) ([]GrokAgent, error) {
 	// titled its runs the same way).
 	ours := make([]bool, len(candidates))
 	errs := make([]error, len(candidates))
-	jobs := make(chan int)
+	slots := make(chan struct{}, max(1, min(grokPromptReads, len(candidates))))
 	var wg sync.WaitGroup
-	for range min(grokPromptReads, len(candidates)) {
+	for i := range candidates {
 		wg.Go(func() {
-			for i := range jobs {
-				conv, err := grokConversation(ctx, candidates[i].ID)
-				if grokAgentMissing(err) { // deleted since the list was read
-					continue
-				}
-				if err != nil {
-					errs[i] = err
-					continue
-				}
-				ours[i] = len(conv) > 0 && conv[0].Type == "MESSAGE_TYPE_HUMAN" && strings.Contains(conv[0].Text, promptMark)
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			conv, err := grokConversation(ctx, candidates[i].ID)
+			if grokAgentMissing(err) { // deleted since the list was read
+				return
 			}
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			ours[i] = len(conv) > 0 && conv[0].Type == "MESSAGE_TYPE_HUMAN" && strings.Contains(conv[0].Text, promptMark)
 		})
 	}
-	for i := range candidates {
-		jobs <- i
-	}
-	close(jobs)
 	wg.Wait()
 	var agents []GrokAgent
 	for i, ag := range candidates {

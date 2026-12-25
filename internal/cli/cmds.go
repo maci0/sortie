@@ -1334,86 +1334,69 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 	}
 	// Fixed worker pool: a goroutine per session would grow without bound as the
 	// store accumulates sessions.
-	jobs := make(chan int)
-	var wg sync.WaitGroup
-	workers := min(listProbes, len(all))
-	for range workers {
-		wg.Go(func() {
-			for i := range jobs {
-				if ctx.Err() != nil {
-					continue
+	runBoundedCtx(ctx, len(all), listProbes, func(i int) {
+		if ctx.Err() != nil {
+			return
+		}
+		b, err := backendFor(all[i])
+		if err != nil {
+			probeErrs[i] = err
+			return
+		}
+		// ssh Status is an SSH dial: probe once and refresh versions on that
+		// connection. provider/cloud/agy use StatusErrOf (no dial; recorded versions).
+		if all[i].Backend == "ssh" {
+			// versionProbeTimeout (20s), the ssh backend's own Status
+			// bound, not probeTimeout (a minute).
+			pctx, pcancel := context.WithTimeout(ctx, versionProbeTimeout)
+			var perr error
+			if sshPool != nil {
+				var refresh func(*vm.VM)
+				if all[i].Gauntlet() {
+					refresh = func(v *vm.VM) { a.refreshVersionsOn(ctx, v, all[i]) }
 				}
-				b, err := backendFor(all[i])
-				if err != nil {
-					probeErrs[i] = err
-					continue
-				}
-				// ssh Status is an SSH dial: probe once and refresh versions on that
-				// connection. provider/cloud/agy use StatusErrOf (no dial; recorded versions).
-				if all[i].Backend == "ssh" {
-					// versionProbeTimeout (20s), the ssh backend's own Status
-					// bound, not probeTimeout (a minute).
-					pctx, pcancel := context.WithTimeout(ctx, versionProbeTimeout)
-					var perr error
-					if sshPool != nil {
-						var refresh func(*vm.VM)
-						if all[i].Gauntlet() {
-							refresh = func(v *vm.VM) { a.refreshVersionsOn(ctx, v, all[i]) }
-						}
-						perr = sshPool.probe(pctx, all[i], refresh)
-					} else {
-						v, err := vm.Probe(pctx, connOf(all[i]))
-						perr = err
-						if perr == nil {
-							if all[i].Gauntlet() {
-								a.refreshVersionsOn(ctx, v, all[i])
-							}
-							v.Close()
-						}
+				perr = sshPool.probe(pctx, all[i], refresh)
+			} else {
+				v, err := vm.Probe(pctx, connOf(all[i]))
+				perr = err
+				if perr == nil {
+					if all[i].Gauntlet() {
+						a.refreshVersionsOn(ctx, v, all[i])
 					}
-					pcancel()
-					if perr != nil {
-						probeErrs[i] = fmt.Errorf("probe %s: %w", all[i].Addr, perr)
-						continue
-					}
-					states[i] = backend.Running
-					continue
-				}
-				// A cloud machine's state comes from the provider API; ls shows the
-				// versions recorded at launch rather than dialing each running machine
-				// (~4 s a connection over the relay) only to re-read them.
-				read := true
-				if all[i].Backend == "grok" && shared {
-					<-grokDone
-					st, ok := grokStates[all[i].Agent]
-					// Over listProbes the listing is the only read. Otherwise an
-					// agent it lacks or reports Unknown is read alone, which names
-					// the cause.
-					if ok && st != backend.Unknown || grokCount > listProbes {
-						read = false
-						if ok {
-							states[i] = st
-						}
-					}
-				}
-				if read {
-					pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-					states[i], probeErrs[i] = backend.StatusErrOf(pctx, b, all[i])
-					cancel()
+					v.Close()
 				}
 			}
-		})
-	}
-feed:
-	for i := range all {
-		select {
-		case jobs <- i:
-		case <-ctx.Done():
-			break feed
+			pcancel()
+			if perr != nil {
+				probeErrs[i] = fmt.Errorf("probe %s: %w", all[i].Addr, perr)
+				return
+			}
+			states[i] = backend.Running
+			return
 		}
-	}
-	close(jobs)
-	wg.Wait()
+		// A cloud machine's state comes from the provider API; ls shows the
+		// versions recorded at launch rather than dialing each running machine
+		// (~4 s a connection over the relay) only to re-read them.
+		read := true
+		if all[i].Backend == "grok" && shared {
+			<-grokDone
+			st, ok := grokStates[all[i].Agent]
+			// Over listProbes the listing is the only read. Otherwise an
+			// agent it lacks or reports Unknown is read alone, which names
+			// the cause.
+			if ok && st != backend.Unknown || grokCount > listProbes {
+				read = false
+				if ok {
+					states[i] = st
+				}
+			}
+		}
+		if read {
+			pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+			states[i], probeErrs[i] = backend.StatusErrOf(pctx, b, all[i])
+			cancel()
+		}
+	})
 	<-grokDone
 	if grokErr != nil && grokCount > listProbes {
 		fmt.Fprintln(a.Err, "warning: Grok fleet status unavailable; reporting unknown")
@@ -1702,27 +1685,16 @@ var prunable = func(ctx context.Context, b backend.Backend, s *session.Session) 
 func probeStore(ctx context.Context, sessions []*session.Session) (stopped []bool, errs []error) {
 	stopped = make([]bool, len(sessions))
 	errs = make([]error, len(sessions))
-	jobs := make(chan int)
-	var wg sync.WaitGroup
-	for range min(listProbes, len(sessions)) {
-		wg.Go(func() {
-			for i := range jobs {
-				b, err := backendFor(sessions[i])
-				if err != nil {
-					errs[i] = err
-					continue
-				}
-				pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-				stopped[i], errs[i] = prunable(pctx, b, sessions[i])
-				cancel()
-			}
-		})
-	}
-	for i := range sessions {
-		jobs <- i
-	}
-	close(jobs)
-	wg.Wait()
+	runBounded(len(sessions), listProbes, func(i int) {
+		b, err := backendFor(sessions[i])
+		if err != nil {
+			errs[i] = err
+			return
+		}
+		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+		stopped[i], errs[i] = prunable(pctx, b, sessions[i])
+		cancel()
+	})
 	return stopped, errs
 }
 

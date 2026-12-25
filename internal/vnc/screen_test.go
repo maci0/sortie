@@ -440,9 +440,132 @@ func BenchmarkAppendPixels(b *testing.B) {
 		pixels[i] = byte(i * 37)
 	}
 	rgb565 := [16]byte{16, 16, 0, 1, 0, 31, 0, 63, 0, 31, 11, 5, 0}
-	out := make([]byte, 0, len(pixels)/2)
-	b.SetBytes(int64(len(pixels)))
-	for b.Loop() {
-		out = appendPixels(out[:0], rgb565, pixels)
+	bgrx32Depth32 := [16]byte{32, 32, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0}
+	out := make([]byte, 0, len(pixels))
+	b.Run("rgb565", func(b *testing.B) {
+		b.SetBytes(int64(len(pixels)))
+		for b.Loop() {
+			out = appendPixels(out[:0], rgb565, pixels)
+		}
+	})
+	b.Run("bgrx32_depth32", func(b *testing.B) {
+		b.SetBytes(int64(len(pixels)))
+		for b.Loop() {
+			out = appendPixels(out[:0], bgrx32Depth32, pixels)
+		}
+	})
+	b.Run("plain", func(b *testing.B) {
+		b.SetBytes(int64(len(pixels)))
+		for b.Loop() {
+			out = appendPixels(out[:0], plainFormat, pixels)
+		}
+	})
+}
+
+func TestYCbCrToBGRABitExact(t *testing.T) {
+	ys := []uint8{0, 1, 15, 16, 17, 63, 64, 127, 128, 129, 200, 235, 236, 254, 255}
+	for _, y := range ys {
+		for cb := range 256 {
+			for cr := range 256 {
+				rOff, gOff, bOff := ycbcrChroma(uint8(cb), uint8(cr))
+				got := ycbcrToBGRA(y, rOff, gOff, bOff)
+				r, g, b := color.YCbCrToRGB(y, uint8(cb), uint8(cr))
+				want := uint32(b) | uint32(g)<<8 | uint32(r)<<16
+				if got != want {
+					t.Fatalf("y=%d cb=%d cr=%d: got 0x%08x, want 0x%08x", y, cb, cr, got, want)
+				}
+			}
+		}
+	}
+}
+
+func TestPaintJPEG420MatchesStdlib(t *testing.T) {
+	for _, dim := range [][2]int{{1, 1}, {1, 3}, {3, 1}, {15, 17}, {16, 16}, {17, 18}, {18, 17}} {
+		w, h := dim[0], dim[1]
+		src := image.NewYCbCr(image.Rect(0, 0, w, h), image.YCbCrSubsampleRatio420)
+		rng := rand.New(rand.NewPCG(uint64(w*31+h), 7))
+		for i := range src.Y {
+			src.Y[i] = byte(rng.IntN(256))
+		}
+		for i := range src.Cb {
+			src.Cb[i] = byte(rng.IntN(256))
+			src.Cr[i] = byte(rng.IntN(256))
+		}
+		var jb bytes.Buffer
+		if err := jpeg.Encode(&jb, src, &jpeg.Options{Quality: 85}); err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := jpeg.Decode(bytes.NewReader(jb.Bytes()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ycc, ok := decoded.(*image.YCbCr)
+		if !ok {
+			t.Fatalf("%dx%d: decoded %T, want *image.YCbCr", w, h, decoded)
+		}
+		s, err := newScreen(w+4, h+4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		area := image.Rect(2, 1, 2+w, 1+h)
+		if err := s.paintJPEG(jb.Bytes(), area); err != nil {
+			t.Fatalf("%dx%d: %v", w, h, err)
+		}
+		for y := range h {
+			gotRow := s.row(area, y)
+			for x := range w {
+				ci := ycc.COffset(x, y)
+				r, g, b := color.YCbCrToRGB(ycc.Y[ycc.YOffset(x, y)], ycc.Cb[ci], ycc.Cr[ci])
+				p := 4 * x
+				if gotRow[p] != b || gotRow[p+1] != g || gotRow[p+2] != r || gotRow[p+3] != 0 {
+					t.Fatalf("%dx%d (%d,%d): got %v, want [%d %d %d 0]", w, h, x, y, gotRow[p:p+4], b, g, r)
+				}
+			}
+		}
+	}
+}
+
+func TestPredictMatchesReference(t *testing.T) {
+	rng := rand.New(rand.NewPCG(42, 99))
+	for _, n := range []int{0, 1, 2, 3, 4, 5, 15, 64, 1024} {
+		above := make([]byte, n)
+		raw := make([]byte, n)
+		for i := range n {
+			above[i] = byte(rng.IntN(256))
+			raw[i] = byte(rng.IntN(256))
+		}
+		got := bytes.Clone(raw)
+		want := bytes.Clone(raw)
+		predict(got, above)
+		for i := range want {
+			var left, corner int
+			if i >= 3 {
+				left, corner = int(want[i-3]), int(above[i-3])
+			}
+			want[i] += byte(min(max(left+int(above[i])-corner, 0), 255))
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("len=%d: mismatch", n)
+		}
+	}
+}
+
+func TestAppendPixelsBGRX32FastPath(t *testing.T) {
+	pixels := []byte{10, 20, 30, 0, 255, 128, 0, 0, 1, 2, 3, 0, 99} // trailing odd byte tests truncation
+	for _, format := range [][16]byte{
+		plainFormat,
+		{32, 32, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0},
+		{32, 24, 0, 2, 0, 255, 0, 255, 0, 255, 16, 8, 0},
+		{32, 32, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 7, 8, 9},
+	} {
+		in := pixels
+		if format == plainFormat {
+			in = pixels[:12]
+		}
+		got := appendPixels(nil, format, in)
+		want := pixels[:12]
+		if !bytes.Equal(got, want) {
+			t.Fatalf("format=%v: got %v, want %v", format, got, want)
+		}
 	}
 }

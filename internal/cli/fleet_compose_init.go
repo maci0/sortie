@@ -26,12 +26,9 @@ func (a *App) composeInit(ctx context.Context, args []string) error {
 	backend := fs.String("backend", defaultBackend, "backend `name`")
 	host := fs.String("host", "", "server `[USER@]HOST[:PORT]` for the ssh backend")
 	a.setUsage(fs, "sortie compose init [OPTIONS]", "Create a single-service manifest. An existing file is preserved.\n\nExample: sortie compose init --backend ssh --host user@worker")
-	extra, help, err := a.parseMixed(fs, args)
+	help, err := a.parseNoArgs(fs, args, "compose init takes no positional arguments; name the manifest with --file")
 	if help || err != nil {
 		return err
-	}
-	if len(extra) != 0 {
-		return usageErrf("compose init takes no positional arguments; name the manifest with --file")
 	}
 	*name = strings.TrimSpace(*name)
 	*profile = strings.TrimSpace(*profile)

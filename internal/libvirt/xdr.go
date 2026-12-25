@@ -23,10 +23,14 @@ func (e *encoder) flag(v bool) {
 	}
 }
 
+var xdrPad [3]byte
+
 func (e *encoder) str(s string) {
 	e.count(len(s))
 	e.b = append(e.b, s...)
-	e.b = append(e.b, make([]byte, -len(s)&3)...)
+	if pad := -len(s) & 3; pad != 0 {
+		e.b = append(e.b, xdrPad[:pad]...)
+	}
 }
 
 // optStr encodes a remote_string; "" is NULL.

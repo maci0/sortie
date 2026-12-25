@@ -28,12 +28,9 @@ func (a *App) pruneConfirmed(action string, args []string) (confirmed, help bool
 	yes := fs.Bool("yes", false, "confirm")
 	fs.BoolVar(yes, "y", false, "short for --yes")
 	dry := fs.Bool("dry-run", false, "preview")
-	operands, help, err := a.parseMixed(fs, args)
+	help, err = a.parseNoArgs(fs, args, action+" takes no arguments")
 	if help || err != nil {
 		return false, help, err
-	}
-	if len(operands) != 0 {
-		return false, false, usageErrf("%s takes no arguments", action)
 	}
 	confirmed, err = previewChoice(fs, *yes, *dry)
 	return confirmed, false, err

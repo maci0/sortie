@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"net/netip"
 	"slices"
 )
 
@@ -198,37 +197,78 @@ func (e *encoder) domain(d *domain) {
 // Domain list filters (virConnectListAllDomainsFlags). Each group matches when none or any of its bits
 // that hold for the domain is set.
 func (d *domain) listed(flags uint32) bool {
-	pick := func(cond bool, yes, no uint32) uint32 {
-		if cond {
-			return yes
+	if f := flags & (1 | 2); f != 0 {
+		has := uint32(2)
+		if d.State.active() {
+			has = 1
 		}
-		return no
-	}
-	var state uint32
-	switch d.State {
-	case Running:
-		state = 16
-	case Paused:
-		state = 32
-	case Shutoff:
-		state = 64
-	default:
-		state = 128
-	}
-	for _, g := range [...]struct{ mask, has uint32 }{
-		{1 | 2, pick(d.State.active(), 1, 2)},
-		{4 | 8, 4}, // persistent
-		{16 | 32 | 64 | 128, state},
-		{256 | 512, 512},       // no managed save
-		{1024 | 2048, 2048},    // no autostart
-		{4096 | 8192, 8192},    // no snapshot
-		{16384 | 32768, 32768}, // no checkpoint
-	} {
-		if f := flags & g.mask; f != 0 && f&g.has == 0 {
+		if f&has == 0 {
 			return false
 		}
 	}
+	if f := flags & (4 | 8); f != 0 && f&4 == 0 { // persistent
+		return false
+	}
+	if f := flags & (16 | 32 | 64 | 128); f != 0 {
+		var state uint32
+		switch d.State {
+		case Running:
+			state = 16
+		case Paused:
+			state = 32
+		case Shutoff:
+			state = 64
+		default:
+			state = 128
+		}
+		if f&state == 0 {
+			return false
+		}
+	}
+	if f := flags & (256 | 512); f != 0 && f&512 == 0 { // no managed save
+		return false
+	}
+	if f := flags & (1024 | 2048); f != 0 && f&2048 == 0 { // no autostart
+		return false
+	}
+	if f := flags & (4096 | 8192); f != 0 && f&8192 == 0 { // no snapshot
+		return false
+	}
+	if f := flags & (16384 | 32768); f != 0 && f&32768 == 0 { // no checkpoint
+		return false
+	}
 	return true
+}
+
+func (s *Server) encodeListAll(e *encoder, need bool, match func(*domain) bool, write func(*domain)) {
+	countPos := len(e.b)
+	e.count(0)
+	count := 0
+	for _, dom := range s.domains {
+		if match(dom) {
+			count++
+			if need {
+				write(dom)
+			}
+		}
+	}
+	if need {
+		binary.BigEndian.PutUint32(e.b[countPos:], uint32(count))
+	}
+	e.count(count)
+}
+
+func (s *Server) encodeListLimit(e *encoder, limit int, match func(*domain) bool, write func(*domain)) {
+	countPos := len(e.b)
+	e.count(0)
+	count := 0
+	for _, dom := range s.domains {
+		if count < limit && match(dom) {
+			count++
+			write(dom)
+		}
+	}
+	binary.BigEndian.PutUint32(e.b[countPos:], uint32(count))
 }
 
 // call runs one request with s.mu held and encodes its reply.
@@ -272,21 +312,7 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 	case procListAllDomains:
 		c.listing(procDomainGetXMLDesc)
 		need, flags := d.i32() != 0, d.u32()
-		var found []*domain
-		for _, dom := range s.domains {
-			if dom.listed(flags) {
-				found = append(found, dom)
-			}
-		}
-		if need {
-			e.count(len(found))
-			for _, dom := range found {
-				e.domain(dom)
-			}
-		} else {
-			e.count(0)
-		}
-		e.count(len(found))
+		s.encodeListAll(e, need, func(dom *domain) bool { return dom.listed(flags) }, e.domain)
 	case procNumOfDomains, procNumOfDefinedDomains:
 		n := 0
 		for _, dom := range s.domains {
@@ -297,20 +323,14 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 		e.count(n)
 	case procListDomains, procListDefinedDomains:
 		limit := int(max(d.i32(), 0))
-		var found []*domain
-		for _, dom := range s.domains {
-			if len(found) < limit && dom.State.active() == (proc == procListDomains) {
-				found = append(found, dom)
-			}
-		}
-		e.count(len(found))
-		for _, dom := range found {
-			if proc == procListDomains {
+		wantActive := proc == procListDomains
+		s.encodeListLimit(e, limit, func(dom *domain) bool { return dom.State.active() == wantActive }, func(dom *domain) {
+			if wantActive {
 				e.i32(dom.id)
 			} else {
 				e.str(dom.Name)
 			}
-		}
+		})
 	case procListAllInterfaces, procListAllNodeDevices, procListAllNWFilters, procListAllSecrets:
 		e.count(0)
 		e.count(0)
@@ -322,25 +342,14 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 			active = Domain.networkActive
 		}
 		c.listing(listProc)
-		var found []*domain
-		for _, dom := range s.domains {
+		mask := flags & 3
+		s.encodeListAll(e, need, func(dom *domain) bool {
 			has := uint32(1) // the bit for inactive ones, then the one for active ones
 			if active(dom.Domain) {
 				has = 2
 			}
-			if f := flags & 3; f == 0 || f&has != 0 {
-				found = append(found, dom)
-			}
-		}
-		if need {
-			e.count(len(found))
-			for _, dom := range found {
-				e.object(dom)
-			}
-		} else {
-			e.count(0)
-		}
-		e.count(len(found))
+			return mask == 0 || mask&has != 0
+		}, e.object)
 	case procNumOfNetworks: // virt-manager takes a failure of this and the next for a server without networks
 		n := 0
 		for _, dom := range s.domains {
@@ -351,16 +360,9 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 		e.count(n)
 	case procListNetworks:
 		limit := int(max(d.i32(), 0))
-		var names []string
-		for _, dom := range s.domains {
-			if len(names) < limit && dom.networkActive() {
-				names = append(names, dom.Name)
-			}
-		}
-		e.count(len(names))
-		for _, name := range names {
-			e.str(name)
-		}
+		s.encodeListLimit(e, limit, func(dom *domain) bool { return dom.networkActive() }, func(dom *domain) {
+			e.str(dom.Name)
+		})
 	case procNetworkLookupByName:
 		name := d.str()
 		return e.foundObject(s.object(errNoNetwork, func(x *domain) bool { return x.Name == name }))
@@ -710,17 +712,23 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 		e.count(1)
 		e.str(dom.NIC)
 		e.optStr(dom.MAC)
-		var known []netip.Prefix
-		for _, p := range [...]netip.Prefix{dom.IPv4, dom.IPv6} {
-			if p.IsValid() {
-				known = append(known, p)
-			}
+		addrCount := 0
+		if dom.IPv4.IsValid() {
+			addrCount++
 		}
-		e.count(len(known))
-		for _, p := range known {
-			e.flag(p.Addr().Is6()) // virIPAddrType
-			e.str(p.Addr().String())
-			e.count(p.Bits())
+		if dom.IPv6.IsValid() {
+			addrCount++
+		}
+		e.count(addrCount)
+		if dom.IPv4.IsValid() {
+			e.flag(dom.IPv4.Addr().Is6()) // virIPAddrType
+			e.str(dom.IPv4.Addr().String())
+			e.count(dom.IPv4.Bits())
+		}
+		if dom.IPv6.IsValid() {
+			e.flag(dom.IPv6.Addr().Is6()) // virIPAddrType
+			e.str(dom.IPv6.Addr().String())
+			e.count(dom.IPv6.Bits())
 		}
 	default: // autostart, managed save, snapshot count, updated
 		e.i32(0)
@@ -742,8 +750,8 @@ func (s *Server) totals() (cpus int32, memoryKiB uint64) {
 // are those of the fleet.
 func (s *Server) nodeInfo(e *encoder) {
 	cpus, memory := s.totals()
-	model := make([]byte, 32)
-	copy(model, hostArch())
+	var model [32]byte
+	copy(model[:], hostArch())
 	for _, b := range model {
 		e.u32(uint32(b)) // char model[32]: XDR encodes each char in four bytes
 	}
@@ -766,11 +774,14 @@ func (s *Server) allStats(d *decoder, e *encoder) error {
 	if uint64(n) > uint64(len(d.b)) {
 		return errShort
 	}
-	want := map[UUID]bool{}
-	for range n {
-		d.str()
-		want[d.uuid()] = true
-		d.i32()
+	var want map[UUID]struct{}
+	if n > 0 {
+		want = make(map[UUID]struct{}, min(n, uint32(len(d.b)/24)+1))
+		for range n {
+			d.str()
+			want[d.uuid()] = struct{}{}
+			d.i32()
+		}
 	}
 	d.u32() // stats: which groups; the client ignores more than it asked for
 	flags := d.u32()
@@ -778,52 +789,62 @@ func (s *Server) allStats(d *decoder, e *encoder) error {
 		return d.err
 	}
 	now := s.now()
-	var records encoder
+	est := len(s.domains)
+	if n > 0 && int(n) < est {
+		est = int(n)
+	}
+	e.b = slices.Grow(e.b, 4+est*512)
+	countPos := len(e.b)
+	e.count(0)
 	count := 0
 	for _, dom := range s.domains {
-		if n > 0 && !want[dom.UUID] || !dom.listed(flags&0xffff) {
+		if n > 0 {
+			if _, ok := want[dom.UUID]; !ok {
+				continue
+			}
+		}
+		if !dom.listed(flags & 0xffff) {
 			continue
 		}
 		count++
-		records.domain(dom)
-		var p encoder
+		e.domain(dom)
+		paramsPos := len(e.b)
+		e.count(0)
 		params := 0
 		add := func(name string, kind int32) {
 			params++
-			p.str(name)
-			p.i32(kind)
+			e.str(name)
+			e.i32(kind)
 		}
-		num := func(name string, v uint64) { add(name, paramUllong); p.u64(v) }
+		num := func(name string, v uint64) { add(name, paramUllong); e.u64(v) }
 		add("state.state", paramInt)
-		p.i32(int32(dom.State))
+		e.i32(int32(dom.State))
 		add("state.reason", paramInt)
-		p.i32(0)
+		e.i32(0)
 		add("vcpu.current", paramUint)
-		p.u32(max(dom.CPUs, 1))
+		e.u32(max(dom.CPUs, 1))
 		add("vcpu.maximum", paramUint)
-		p.u32(max(dom.CPUs, 1))
+		e.u32(max(dom.CPUs, 1))
 		if sample := dom.at(now); dom.State.active() && !sample.At.IsZero() {
 			num("cpu.time", uint64(sample.CPUTime))
 			num("balloon.current", dom.MemoryKiB)
 			num("balloon.maximum", dom.MemoryKiB)
 			num("balloon.unused", dom.MemoryKiB-min(sample.UsedKiB, dom.MemoryKiB))
 			add("net.count", paramUint)
-			p.u32(1)
+			e.u32(1)
 			add("net.0.name", paramString)
-			p.str("all")
+			e.str("all")
 			num("net.0.rx.bytes", sample.RxBytes)
 			num("net.0.tx.bytes", sample.TxBytes)
 			add("block.count", paramUint)
-			p.u32(1)
+			e.u32(1)
 			add("block.0.name", paramString)
-			p.str("all")
+			e.str("all")
 			num("block.0.rd.bytes", sample.ReadBytes)
 			num("block.0.wr.bytes", sample.WriteBytes)
 		}
-		records.count(params)
-		records.b = append(records.b, p.b...)
+		binary.BigEndian.PutUint32(e.b[paramsPos:], uint32(params))
 	}
-	e.b = binary.BigEndian.AppendUint32(e.b, uint32(count))
-	e.b = append(e.b, records.b...)
+	binary.BigEndian.PutUint32(e.b[countPos:], uint32(count))
 	return nil
 }

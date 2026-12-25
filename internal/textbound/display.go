@@ -24,7 +24,11 @@ func normalizedHome(home string) (nfc, clean string) {
 	if c := cachedHome.Load(); c != nil && c.raw == home {
 		return c.nfc, c.clean
 	}
-	nfc = norm.NFC.String(home)
+	if isASCII(home) {
+		nfc = home
+	} else {
+		nfc = norm.NFC.String(home)
+	}
 	clean = filepath.Clean(nfc)
 	cachedHome.Store(&homeCache{raw: home, nfc: nfc, clean: clean})
 	return nfc, clean
@@ -33,14 +37,18 @@ func normalizedHome(home string) (nfc, clean string) {
 // DisplayPath formats p for shareable output: collapses $HOME to ~/... using
 // the platform separator, else keeps at most the last two path components.
 func DisplayPath(p string) string {
-	if !utf8.ValidString(p) {
+	ascii := isASCII(p)
+	if !ascii && !utf8.ValidString(p) {
 		p = strings.ToValidUTF8(p, "\ufffd")
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		// NFC both sides (macOS NFD $HOME vs NFC config); filepath.Rel handles
 		// Windows separators, trailing slashes, and $HOME2 siblings.
 		nh, _ := normalizedHome(home)
-		np := norm.NFC.String(p)
+		np := p
+		if !ascii {
+			np = norm.NFC.String(p)
+		}
 		if rel, err := filepath.Rel(nh, np); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			if rel == "." {
 				return "~"
@@ -67,10 +75,13 @@ func RedactHome(s string) string {
 	if err != nil || home == "" {
 		return s
 	}
-	ns := norm.NFC.String(s)
 	h, clean := normalizedHome(home)
 	if filepath.Dir(clean) == clean {
 		return s
+	}
+	ns := s
+	if !isASCII(s) {
+		ns = norm.NFC.String(s)
 	}
 	found := false
 	// Check raw $HOME first (swallows padded separators), then filepath.Clean;
@@ -152,6 +163,9 @@ func RedactFSErr(err error) error {
 func endsPath(rest string) bool {
 	if rest == "" || rest == "." || strings.HasPrefix(rest, ". ") {
 		return true
+	}
+	if b := rest[0]; b < utf8.RuneSelf {
+		return b == filepath.Separator || isASCIISpace(b) || strings.ContainsRune("'\"`:;,)]}>", rune(b))
 	}
 	r, _ := utf8.DecodeRuneInString(rest)
 	return r == filepath.Separator || unicode.IsSpace(r) || strings.ContainsRune("'\"`:;,)]}>", r)

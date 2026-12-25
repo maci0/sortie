@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/maci0/sortie/internal/execctx"
 	"github.com/maci0/sortie/internal/textbound"
@@ -113,6 +113,44 @@ func startupHeader(goos string) string {
 // startupPath matches the PATH in a startup file. It can change between two enables, and older versions wrote none.
 var startupPath = regexp.MustCompile(`(?m)^Environment="PATH=.*\n|<key>PATH</key><string>[^<]*</string>`)
 
+func writeXMLText(b *strings.Builder, s string) {
+	last := 0
+	for i := 0; i < len(s); {
+		r, width := utf8.DecodeRuneInString(s[i:])
+		var esc string
+		switch r {
+		case '"':
+			esc = "&#34;"
+		case '\'':
+			esc = "&#39;"
+		case '&':
+			esc = "&amp;"
+		case '<':
+			esc = "&lt;"
+		case '>':
+			esc = "&gt;"
+		case '\t':
+			esc = "&#x9;"
+		case '\n':
+			esc = "&#xA;"
+		case '\r':
+			esc = "&#xD;"
+		default:
+			if r == utf8.RuneError && width == 1 || r < 0x20 || r > 0xD7FF && r < 0xE000 || r > 0xFFFD && r < 0x10000 || r > 0x10FFFF {
+				esc = "\uFFFD"
+			} else {
+				i += width
+				continue
+			}
+		}
+		b.WriteString(s[last:i])
+		b.WriteString(esc)
+		i += width
+		last = i
+	}
+	b.WriteString(s[last:])
+}
+
 // startupConfig records search as the PATH: that of a service manager is short, and a restored monitor needs
 // gh or the provider executable to remove a session.
 func startupConfig(goos, exe, stateHome, search string) string {
@@ -122,12 +160,12 @@ func startupConfig(goos, exe, stateHome, search string) string {
 		b.WriteString(`<plist version="1.0"><dict>
 <key>Label</key><string>` + startupLabel + `</string>
 <key>ProgramArguments</key><array><string>`)
-		_ = xml.EscapeText(&b, []byte(exe))
+		writeXMLText(&b, exe)
 		b.WriteString(`</string><string>supervisor</string><string>start</string></array>
 <key>EnvironmentVariables</key><dict><key>XDG_STATE_HOME</key><string>`)
-		_ = xml.EscapeText(&b, []byte(stateHome))
+		writeXMLText(&b, stateHome)
 		b.WriteString(`</string><key>PATH</key><string>`)
-		_ = xml.EscapeText(&b, []byte(search))
+		writeXMLText(&b, search)
 		b.WriteString(`</string></dict>
 <key>RunAtLoad</key><true/>
 <key>AbandonProcessGroup</key><true/>

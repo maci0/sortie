@@ -101,8 +101,7 @@ func (a *App) compose(ctx context.Context, args []string) error {
 	if misplaced != "" {
 		return usageErrf("%s", misplaced)
 	}
-	fileSet := false
-	fs.Visit(func(f *flag.Flag) { fileSet = fileSet || f.Name == "file" || f.Name == "f" })
+	fileSet := flagWasSet(fs, "file", "f")
 	if err := a.composeSource(file, *template, fileSet); err != nil {
 		return err
 	}

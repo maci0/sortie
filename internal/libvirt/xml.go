@@ -2,186 +2,234 @@ package libvirt
 
 import (
 	"cmp"
-	"encoding/hex"
-	"encoding/xml"
 	"path"
 	"runtime"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
-type memoryXML struct {
-	Unit  string `xml:"unit,attr"`
-	Value uint64 `xml:",chardata"`
+const hexDigits = "0123456789abcdef"
+
+func formatUUID(dst *[36]byte, u UUID) {
+	j := 0
+	for i, b := range u {
+		if i == 4 || i == 6 || i == 8 || i == 10 {
+			dst[j] = '-'
+			j++
+		}
+		dst[j] = hexDigits[b>>4]
+		dst[j+1] = hexDigits[b&0x0f]
+		j += 2
+	}
 }
 
-type domainXML struct {
-	XMLName       xml.Name  `xml:"domain"`
-	Type          string    `xml:"type,attr"`
-	ID            int32     `xml:"id,attr,omitempty"`
-	Name          string    `xml:"name"`
-	UUID          string    `xml:"uuid"`
-	Title         string    `xml:"title,omitempty"`
-	Description   string    `xml:"description,omitempty"`
-	Metadata      *osXML    `xml:"metadata"`
-	Memory        memoryXML `xml:"memory"`
-	CurrentMemory memoryXML `xml:"currentMemory"`
-	VCPU          uint32    `xml:"vcpu"`
-	OS            struct {
-		Type struct {
-			Arch  string `xml:"arch,attr"`
-			Value string `xml:",chardata"`
-		} `xml:"type"`
-	} `xml:"os"`
-	CPU     *cpuXML `xml:"cpu"`
-	Devices struct {
-		Disk      *diskXML      `xml:"disk"`
-		Interface *interfaceXML `xml:"interface"`
-		Console   consoleXML    `xml:"console"`
-		Graphics  *graphicsXML  `xml:"graphics"`
-	} `xml:"devices"`
-}
-
-// osXML names the operating system as virt-manager looks it up.
-type osXML struct {
-	Info struct {
-		Space string `xml:"xmlns:libosinfo,attr"`
-		OS    struct {
-			ID string `xml:"id,attr"`
-		} `xml:"libosinfo:os"`
-	} `xml:"libosinfo:libosinfo"`
-}
-
-type cpuXML struct {
-	Mode  string `xml:"mode,attr"`
-	Model string `xml:"model"`
-}
-
-type diskXML struct {
-	Type   string `xml:"type,attr"`
-	Device string `xml:"device,attr"`
-	Driver struct {
-		Name string `xml:"name,attr"`
-		Type string `xml:"type,attr"`
-	} `xml:"driver"`
-	Source struct {
-		Dev string `xml:"dev,attr"`
-	} `xml:"source"`
-	Target struct {
-		Dev string `xml:"dev,attr"`
-		Bus string `xml:"bus,attr,omitempty"`
-	} `xml:"target"`
-}
-
-type interfaceXML struct {
-	Type string `xml:"type,attr"`
-	MAC  struct {
-		Address string `xml:"address,attr"`
-	} `xml:"mac"`
-	Source struct {
-		Network string `xml:"network,attr"`
-		Bridge  string `xml:"bridge,attr"`
-	} `xml:"source"`
-	Target struct {
-		Dev string `xml:"dev,attr"`
-	} `xml:"target"`
-}
-
-type consoleXML struct {
-	Type   string `xml:"type,attr"`
-	Target struct {
-		Type string `xml:"type,attr"`
-		Port int    `xml:"port,attr"`
-	} `xml:"target"`
-	Alias struct {
-		Name string `xml:"name,attr"`
-	} `xml:"alias"`
-}
-
-type graphicsXML struct {
-	Type     string `xml:"type,attr"`
-	Port     uint16 `xml:"port,attr"`
-	AutoPort string `xml:"autoport,attr"`
-	Listen   string `xml:"listen,attr"`
+func writeUUID(b *strings.Builder, u UUID) {
+	var buf [36]byte
+	formatUUID(&buf, u)
+	b.Write(buf[:])
 }
 
 func (u UUID) String() string {
-	h := hex.EncodeToString(u[:])
-	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
+	var buf [36]byte
+	formatUUID(&buf, u)
+	return string(buf[:])
+}
+
+func writeUint(b *strings.Builder, v uint64) {
+	var buf [20]byte
+	b.Write(strconv.AppendUint(buf[:0], v, 10))
+}
+
+func writeInt(b *strings.Builder, v int64) {
+	var buf [20]byte
+	b.Write(strconv.AppendInt(buf[:0], v, 10))
+}
+
+func isInXMLCharRange(r rune) bool {
+	return r == 0x09 || r == 0x0A || r == 0x0D ||
+		(r >= 0x20 && r <= 0xD7FF) ||
+		(r >= 0xE000 && r <= 0xFFFD) ||
+		(r >= 0x10000 && r <= 0x10FFFF)
+}
+
+// writeXMLText writes s escaped identically to encoding/xml.EscapeText.
+func writeXMLText(b *strings.Builder, s string) {
+	start := 0
+	for i := 0; i < len(s); {
+		c := s[i]
+		var esc string
+		switch c {
+		case '"':
+			esc = "&#34;"
+		case '\'':
+			esc = "&#39;"
+		case '&':
+			esc = "&amp;"
+		case '<':
+			esc = "&lt;"
+		case '>':
+			esc = "&gt;"
+		case '\t':
+			esc = "&#x9;"
+		case '\n':
+			esc = "&#xA;"
+		case '\r':
+			esc = "&#xD;"
+		default:
+			if c >= 0x20 && c < 0x80 {
+				i++
+				continue
+			}
+			r, size := utf8.DecodeRuneInString(s[i:])
+			if (r == utf8.RuneError && size == 1) || !isInXMLCharRange(r) {
+				if start < i {
+					b.WriteString(s[start:i])
+				}
+				b.WriteString("\uFFFD")
+				i += size
+				start = i
+				continue
+			}
+			i += size
+			continue
+		}
+		if start < i {
+			b.WriteString(s[start:i])
+		}
+		b.WriteString(esc)
+		i++
+		start = i
+	}
+	if start < len(s) {
+		b.WriteString(s[start:])
+	}
+}
+
+func writeVolumePath(b *strings.Builder, d Domain) {
+	writeXMLText(b, d.Name)
+	b.WriteByte(':')
+	writeXMLText(b, cmp.Or(d.DiskDevice, "root"))
 }
 
 func domainDesc(d Domain, id int32) (string, error) {
-	x := domainXML{Type: "kvm", Name: d.Name, UUID: d.UUID.String(), Title: d.Title, Description: d.Description,
-		Memory: memoryXML{"KiB", d.MemoryKiB}, CurrentMemory: memoryXML{"KiB", d.MemoryKiB}, VCPU: max(d.CPUs, 1)}
-	if d.State.active() {
-		x.ID = id
+	var b strings.Builder
+	b.Grow(1280)
+	b.WriteString(`<domain type="kvm"`)
+	if d.State.active() && id != 0 {
+		b.WriteString(` id="`)
+		writeInt(&b, int64(id))
+		b.WriteByte('"')
 	}
-	x.OS.Type.Arch, x.OS.Type.Value = d.Arch, osType
-	if d.Arch == "" {
-		x.OS.Type.Arch = hostArch()
+	b.WriteString(">\n  <name>")
+	writeXMLText(&b, d.Name)
+	b.WriteString("</name>\n  <uuid>")
+	writeUUID(&b, d.UUID)
+	b.WriteString("</uuid>")
+	if d.Title != "" {
+		b.WriteString("\n  <title>")
+		writeXMLText(&b, d.Title)
+		b.WriteString("</title>")
 	}
-	x.Devices.Console.Type, x.Devices.Console.Target.Type, x.Devices.Console.Alias.Name = "pty", "serial", "console0"
-	if d.VNC != 0 {
-		x.Devices.Graphics = &graphicsXML{"vnc", d.VNC, "no", "127.0.0.1"}
+	if d.Description != "" {
+		b.WriteString("\n  <description>")
+		writeXMLText(&b, d.Description)
+		b.WriteString("</description>")
 	}
 	if d.OS != "" {
-		x.Metadata = &osXML{}
-		x.Metadata.Info.Space, x.Metadata.Info.OS.ID = "http://libosinfo.org/xmlns/libvirt/domain/1.0", d.OS
+		b.WriteString("\n  <metadata>\n    <libosinfo:libosinfo xmlns:libosinfo=\"http://libosinfo.org/xmlns/libvirt/domain/1.0\">\n      <libosinfo:os id=\"")
+		writeXMLText(&b, d.OS)
+		b.WriteString("\"></libosinfo:os>\n    </libosinfo:libosinfo>\n  </metadata>")
 	}
+	b.WriteString("\n  <memory unit=\"KiB\">")
+	writeUint(&b, d.MemoryKiB)
+	b.WriteString("</memory>\n  <currentMemory unit=\"KiB\">")
+	writeUint(&b, d.MemoryKiB)
+	b.WriteString("</currentMemory>\n  <vcpu>")
+	writeUint(&b, uint64(max(d.CPUs, 1)))
+	b.WriteString("</vcpu>\n  <os>\n    <type arch=\"")
+	arch := d.Arch
+	if arch == "" {
+		arch = hostArch()
+	}
+	writeXMLText(&b, arch)
+	b.WriteString("\">")
+	b.WriteString(osType)
+	b.WriteString("</type>\n  </os>")
 	if d.CPUModel != "" {
-		x.CPU = &cpuXML{"custom", d.CPUModel}
+		b.WriteString("\n  <cpu mode=\"custom\">\n    <model>")
+		writeXMLText(&b, d.CPUModel)
+		b.WriteString("</model>\n  </cpu>")
 	}
+	b.WriteString("\n  <devices>")
 	if d.poolActive() {
-		k := &diskXML{Type: "block", Device: "disk"}
-		k.Driver.Name, k.Driver.Type = "qemu", "raw"
-		k.Source.Dev, k.Target.Dev, k.Target.Bus = d.volumePath(), d.volume(), diskBus(d.volume())
-		x.Devices.Disk = k
+		vol := d.volume()
+		bus := diskBus(vol)
+		b.WriteString("\n    <disk type=\"block\" device=\"disk\">\n      <driver name=\"qemu\" type=\"raw\"></driver>\n      <source dev=\"")
+		writeVolumePath(&b, d)
+		b.WriteString("\"></source>\n      <target dev=\"")
+		writeXMLText(&b, vol)
+		b.WriteByte('"')
+		if bus != "" {
+			b.WriteString(` bus="`)
+			b.WriteString(bus)
+			b.WriteByte('"')
+		}
+		b.WriteString("></target>\n    </disk>")
 	}
 	if d.networkActive() { // virt-manager fails on an interface without one
-		n := &interfaceXML{Type: "network"}
-		n.MAC.Address, n.Source.Network, n.Source.Bridge, n.Target.Dev = d.MAC, d.Name, d.NIC, d.NIC
-		x.Devices.Interface = n
+		b.WriteString("\n    <interface type=\"network\">\n      <mac address=\"")
+		writeXMLText(&b, d.MAC)
+		b.WriteString("\"></mac>\n      <source network=\"")
+		writeXMLText(&b, d.Name)
+		b.WriteString(`" bridge="`)
+		writeXMLText(&b, d.NIC)
+		b.WriteString("\"></source>\n      <target dev=\"")
+		writeXMLText(&b, d.NIC)
+		b.WriteString("\"></target>\n    </interface>")
 	}
-	b, err := xml.MarshalIndent(x, "", "  ")
-	return string(b), err
-}
-
-type networkXML struct {
-	XMLName xml.Name    `xml:"network"`
-	Name    string      `xml:"name"`
-	UUID    string      `xml:"uuid"`
-	Forward *forwardXML `xml:"forward"`
-	Bridge  *bridgeXML  `xml:"bridge"`
-	IPs     []ipXML     `xml:"ip"`
-}
-
-type forwardXML struct {
-	Mode string `xml:"mode,attr"`
-	Dev  string `xml:"dev,attr"`
-}
-
-type bridgeXML struct {
-	Name string `xml:"name,attr"`
-}
-
-type ipXML struct {
-	Family  string `xml:"family,attr"`
-	Address string `xml:"address,attr"`
-	Prefix  int    `xml:"prefix,attr"`
+	b.WriteString("\n    <console type=\"pty\">\n      <target type=\"serial\" port=\"0\"></target>\n      <alias name=\"console0\"></alias>\n    </console>")
+	if d.VNC != 0 {
+		b.WriteString("\n    <graphics type=\"vnc\" port=\"")
+		writeUint(&b, uint64(d.VNC))
+		b.WriteString("\" autoport=\"no\" listen=\"127.0.0.1\"></graphics>")
+	}
+	b.WriteString("\n  </devices>\n</domain>")
+	return b.String(), nil
 }
 
 func networkDesc(d Domain) (string, error) {
-	n := networkXML{Name: d.Name, UUID: d.UUID.String()}
+	var b strings.Builder
+	b.Grow(384)
+	b.WriteString("<network>\n  <name>")
+	writeXMLText(&b, d.Name)
+	b.WriteString("</name>\n  <uuid>")
+	writeUUID(&b, d.UUID)
+	b.WriteString("</uuid>")
 	if d.networkActive() {
-		n.Forward, n.Bridge = &forwardXML{"route", d.NIC}, &bridgeXML{d.NIC}
+		b.WriteString("\n  <forward mode=\"route\" dev=\"")
+		writeXMLText(&b, d.NIC)
+		b.WriteString("\"></forward>\n  <bridge name=\"")
+		writeXMLText(&b, d.NIC)
+		b.WriteString("\"></bridge>")
 	}
+	var ipBuf [46]byte
 	if d.IPv4.IsValid() {
-		n.IPs = append(n.IPs, ipXML{"ipv4", d.IPv4.Addr().String(), d.IPv4.Bits()})
+		b.WriteString("\n  <ip family=\"ipv4\" address=\"")
+		b.Write(d.IPv4.Addr().AppendTo(ipBuf[:0]))
+		b.WriteString(`" prefix="`)
+		writeInt(&b, int64(d.IPv4.Bits()))
+		b.WriteString("\"></ip>")
 	}
 	if d.IPv6.IsValid() {
-		n.IPs = append(n.IPs, ipXML{"ipv6", d.IPv6.Addr().String(), d.IPv6.Bits()})
+		b.WriteString("\n  <ip family=\"ipv6\" address=\"")
+		b.Write(d.IPv6.Addr().AppendTo(ipBuf[:0]))
+		b.WriteString(`" prefix="`)
+		writeInt(&b, int64(d.IPv6.Bits()))
+		b.WriteString("\"></ip>")
 	}
-	b, err := xml.MarshalIndent(n, "", "  ")
-	return string(b), err
+	b.WriteString("\n</network>")
+	return b.String(), nil
 }
 
 // volume names the root filesystem after its device.
@@ -206,63 +254,41 @@ func diskBus(name string) string {
 	}
 }
 
-type poolXML struct {
-	XMLName    xml.Name `xml:"pool"`
-	Type       string   `xml:"type,attr"`
-	Name       string   `xml:"name"`
-	UUID       string   `xml:"uuid"`
-	Capacity   byteVal  `xml:"capacity"`
-	Allocation byteVal  `xml:"allocation"`
-	Available  byteVal  `xml:"available"`
-	Target     struct {
-		Path string `xml:"path"`
-	} `xml:"target"`
-}
-
-type byteVal struct {
-	Unit  string `xml:"unit,attr"`
-	Value uint64 `xml:",chardata"`
-}
-
 // poolDesc is a dir pool standing for the machine's root filesystem, in bytes from the KiB sample.
 func poolDesc(d Domain) string {
-	var p poolXML
-	p.Type, p.Name, p.UUID = "dir", d.Name, d.UUID.String()
-	p.Capacity = byteVal{"bytes", d.DiskKiB * 1024}
-	p.Allocation = byteVal{"bytes", d.DiskUsedKiB * 1024}
-	p.Available = byteVal{"bytes", (d.DiskKiB - min(d.DiskUsedKiB, d.DiskKiB)) * 1024}
-	p.Target.Path = "/"
-	b, err := xml.Marshal(p)
-	if err != nil {
-		return ""
-	}
-	return string(b)
-}
-
-type volXML struct {
-	XMLName    xml.Name `xml:"volume"`
-	Type       string   `xml:"type,attr"`
-	Name       string   `xml:"name"`
-	Key        string   `xml:"key"`
-	Capacity   byteVal  `xml:"capacity"`
-	Allocation byteVal  `xml:"allocation"`
-	Target     struct {
-		Path   string `xml:"path"`
-		Format struct {
-			Type string `xml:"type,attr"`
-		} `xml:"format"`
-	} `xml:"target"`
+	var b strings.Builder
+	b.Grow(384)
+	b.WriteString(`<pool type="dir"><name>`)
+	writeXMLText(&b, d.Name)
+	b.WriteString(`</name><uuid>`)
+	writeUUID(&b, d.UUID)
+	b.WriteString(`</uuid><capacity unit="bytes">`)
+	writeUint(&b, d.DiskKiB*1024)
+	b.WriteString(`</capacity><allocation unit="bytes">`)
+	writeUint(&b, d.DiskUsedKiB*1024)
+	b.WriteString(`</allocation><available unit="bytes">`)
+	writeUint(&b, (d.DiskKiB-min(d.DiskUsedKiB, d.DiskKiB))*1024)
+	b.WriteString(`</available><target><path>/</path></target></pool>`)
+	return b.String()
 }
 
 func volDesc(d Domain) string {
-	v := volXML{Type: "block", Name: d.volume(), Key: d.volumePath(),
-		Capacity: byteVal{"bytes", d.DiskKiB * 1024}, Allocation: byteVal{"bytes", d.DiskUsedKiB * 1024}}
-	v.Target.Path, v.Target.Format.Type = d.volumePath(), cmp.Or(d.DiskFormat, "unknown")
-	b, err := xml.Marshal(v)
-	if err != nil {
-		return ""
-	}
-	return string(b)
+	var b strings.Builder
+	b.Grow(384)
+	b.WriteString(`<volume type="block"><name>`)
+	writeXMLText(&b, d.volume())
+	b.WriteString(`</name><key>`)
+	writeVolumePath(&b, d)
+	b.WriteString(`</key><capacity unit="bytes">`)
+	writeUint(&b, d.DiskKiB*1024)
+	b.WriteString(`</capacity><allocation unit="bytes">`)
+	writeUint(&b, d.DiskUsedKiB*1024)
+	b.WriteString(`</allocation><target><path>`)
+	writeVolumePath(&b, d)
+	b.WriteString(`</path><format type="`)
+	writeXMLText(&b, cmp.Or(d.DiskFormat, "unknown"))
+	b.WriteString(`"></format></target></volume>`)
+	return b.String()
 }
 
 const osType = "hvm"

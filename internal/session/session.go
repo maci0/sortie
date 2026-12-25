@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -88,6 +89,28 @@ const maxHostKeyLen = 16 << 10
 // maxSessionFileBytes caps session JSON read/write (bounds List allocations; Args is argv-sized).
 const maxSessionFileBytes = 1 << 20
 
+func parseHex4(b []byte) (uint16, bool) {
+	if len(b) < 4 {
+		return 0, false
+	}
+	var v uint16
+	for _, c := range b[:4] {
+		var d uint16
+		switch {
+		case c >= '0' && c <= '9':
+			d = uint16(c - '0')
+		case c >= 'a' && c <= 'f':
+			d = uint16(c - 'a' + 10)
+		case c >= 'A' && c <= 'F':
+			d = uint16(c - 'A' + 10)
+		default:
+			return 0, false
+		}
+		v = v<<4 | d
+	}
+	return v, true
+}
+
 // hasLoneSurrogateEscape reports unpaired \uD800..\uDFFF escapes in raw JSON
 // (encoding/json silently decodes them to U+FFFD; valid pairs pass).
 func hasLoneSurrogateEscape(b []byte) bool {
@@ -102,8 +125,8 @@ func hasLoneSurrogateEscape(b []byte) bool {
 		if b[i+1] != 'u' || i+5 >= len(b) {
 			continue
 		}
-		v, err := strconv.ParseUint(string(b[i+2:i+6]), 16, 32)
-		if err != nil || v < 0xd800 || v > 0xdfff {
+		v, ok := parseHex4(b[i+2 : i+6])
+		if !ok || v < 0xd800 || v > 0xdfff {
 			continue
 		}
 		if v >= 0xdc00 {
@@ -112,7 +135,7 @@ func hasLoneSurrogateEscape(b []byte) bool {
 		// High surrogate: valid only if immediately followed by \udc00-\udfff.
 		j := i + 6
 		if j+5 < len(b) && b[j] == '\\' && b[j+1] == 'u' {
-			if w, err := strconv.ParseUint(string(b[j+2:j+6]), 16, 32); err == nil && w >= 0xdc00 && w <= 0xdfff {
+			if w, ok := parseHex4(b[j+2 : j+6]); ok && w >= 0xdc00 && w <= 0xdfff {
 				i = j + 5
 				continue
 			}
@@ -359,20 +382,70 @@ func storeDirErr(dir string, err error) error {
 	return fmt.Errorf("session store %s: %w", textbound.DisplayPath(dir), textbound.RedactFSErr(err))
 }
 
+func parseDigits(s string) (int, bool) {
+	v := 0
+	for i := range len(s) {
+		c := s[i]
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		v = v*10 + int(c-'0')
+	}
+	return v, true
+}
+
+func isLeapYear(y int) bool {
+	return y%4 == 0 && (y%100 != 0 || y%400 == 0)
+}
+
+var monthDays = [12]int{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+
 // ValidID reports whether id matches NewID (YYYYMMDD-HHMMSS) or legacy
 // MMDD-HHMMSS (year 0 keeps Feb 29 valid), rejecting path traversal and
 // invalid calendar dates; shared by validate and checkID.
 func ValidID(id string) bool {
-	layout := "20060102-150405" // NewID
+	var year, restOff int
 	switch len(id) {
-	case 11: // legacy MMDD-HHMMSS (stored sessions, tests)
-		layout = "0102-150405"
+	case 11: // legacy MMDD-HHMMSS (stored sessions, tests); year 0 is leap
+		restOff = 0
 	case 15: // NewID YYYYMMDD-HHMMSS
+		y, ok := parseDigits(id[0:4])
+		if !ok {
+			return false
+		}
+		year = y
+		restOff = 4
 	default:
 		return false
 	}
-	_, err := time.Parse(layout, id)
-	return err == nil
+	if id[restOff+4] != '-' {
+		return false
+	}
+	month, ok := parseDigits(id[restOff : restOff+2])
+	if !ok || month < 1 || month > 12 {
+		return false
+	}
+	day, ok := parseDigits(id[restOff+2 : restOff+4])
+	if !ok || day < 1 {
+		return false
+	}
+	maxDay := monthDays[month-1]
+	if month == 2 && isLeapYear(year) {
+		maxDay = 29
+	}
+	if day > maxDay {
+		return false
+	}
+	hour, ok := parseDigits(id[restOff+5 : restOff+7])
+	if !ok || hour > 23 {
+		return false
+	}
+	minute, ok := parseDigits(id[restOff+7 : restOff+9])
+	if !ok || minute > 59 {
+		return false
+	}
+	second, ok := parseDigits(id[restOff+9 : restOff+11])
+	return ok && second <= 59
 }
 
 // Store holds one <id>.json per session.
@@ -765,6 +838,70 @@ func (st Store) Exists(id string) bool {
 	return err == nil
 }
 
+const (
+	defaultSessionBufCap = 4096
+	maxPooledSessionBuf  = 64 << 10
+)
+
+var sessionBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, defaultSessionBufCap)
+		return &b
+	},
+}
+
+func getSessionBuf() *[]byte {
+	bp := sessionBufPool.Get().(*[]byte)
+	*bp = (*bp)[:0]
+	return bp
+}
+
+func putSessionBuf(bp *[]byte) {
+	if cap(*bp) > maxPooledSessionBuf {
+		return
+	}
+	*bp = (*bp)[:0]
+	sessionBufPool.Put(bp)
+}
+
+func readSessionBounded(sf *os.File, hint int64, buf []byte) ([]byte, error) {
+	if hint > 0 && int64(cap(buf)) < hint+1 && hint+1 <= maxSessionFileBytes+1 {
+		buf = make([]byte, 0, hint+1)
+	}
+	buf = buf[:0]
+	for {
+		if len(buf) == maxSessionFileBytes+1 {
+			return buf, nil
+		}
+		if len(buf) == cap(buf) {
+			nextCap := min(max(cap(buf)*2, defaultSessionBufCap), maxSessionFileBytes+1)
+			next := make([]byte, len(buf), nextCap)
+			copy(next, buf)
+			buf = next
+		}
+		rem := min(cap(buf), maxSessionFileBytes+1)
+		n, err := sf.Read(buf[len(buf):rem])
+		if n > 0 {
+			buf = buf[:len(buf)+n]
+		}
+		if err == io.EOF {
+			return buf, nil
+		}
+		if err != nil {
+			return buf, err
+		}
+	}
+}
+
+func hasTrailingJSONData(b []byte) bool {
+	for _, c := range b {
+		if c != ' ' && c != '\t' && c != '\r' && c != '\n' {
+			return true
+		}
+	}
+	return false
+}
+
 // Load rejects unknown keys, ID/filename mismatches, unknown backends/transports,
 // or invalid fields as corrupt (schema is additive-only with omitempty; never
 // rename/remove keys; see docs/recovery.md). Legacy/minimal files may omit fields;
@@ -795,17 +932,17 @@ func (st Store) Load(id string) (*Session, error) {
 		sf.Close()
 		return nil, fmt.Errorf("session %s is corrupt: file exceeds %d bytes", id, maxSessionFileBytes)
 	}
-	// Reserve bytes.MinRead headroom so ReadFrom confirms EOF without reallocating.
-	buf := bytes.NewBuffer(make([]byte, 0, min(max(fi.Size(), 0)+bytes.MinRead, maxSessionFileBytes+bytes.MinRead)))
-	_, err = buf.ReadFrom(io.LimitReader(sf, maxSessionFileBytes+1))
+	bp := getSessionBuf()
+	defer putSessionBuf(bp)
+	b, rerr := readSessionBounded(sf, fi.Size(), *bp)
+	*bp = b
 	cerr := sf.Close()
-	if err == nil {
-		err = cerr
+	if rerr == nil {
+		rerr = cerr
 	}
-	if err != nil {
-		return nil, fmt.Errorf("session %s: %w", id, textbound.RedactFSErr(err))
+	if rerr != nil {
+		return nil, fmt.Errorf("session %s: %w", id, textbound.RedactFSErr(rerr))
 	}
-	b := buf.Bytes()
 	if int64(len(b)) > maxSessionFileBytes {
 		return nil, fmt.Errorf("session %s is corrupt: file exceeds %d bytes", id, maxSessionFileBytes)
 	}
@@ -828,12 +965,12 @@ func (st Store) Load(id string) (*Session, error) {
 		return nil, fmt.Errorf("session %s is corrupt: stored id does not match", id)
 	}
 	// Exactly one JSON value per file: trailing data after the object is corrupt, not ignored.
-	var extra any
-	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
-		if err == nil {
-			err = errors.New("trailing data after session object")
+	if off := dec.InputOffset(); off < int64(len(b)) && hasTrailingJSONData(b[off:]) {
+		var extra any
+		if err := dec.Decode(&extra); err != nil && !errors.Is(err, io.EOF) {
+			return nil, fmt.Errorf("session %s is corrupt: %w", id, err)
 		}
-		return nil, fmt.Errorf("session %s is corrupt: %w", id, err)
+		return nil, fmt.Errorf("session %s is corrupt: trailing data after session object", id)
 	}
 	if err := s.validate(); err != nil {
 		return nil, fmt.Errorf("session %s is corrupt: %w", id, err)
@@ -877,17 +1014,14 @@ func (st Store) List() ([]*Session, error) {
 		}
 		out = append(out, s)
 	}
-	// After compares instants regardless of zone, so legacy local-offset values order
+	// Compare instants regardless of zone, so legacy local-offset values order
 	// correctly. Equal Created (same-second launches, legacy files) tie-breaks on ID:
 	// ReadDir order is filesystem-dependent, and Resolve/ls must pick consistently.
 	slices.SortFunc(out, func(a, b *Session) int {
-		if a.Created.Equal(b.Created) {
-			return strings.Compare(a.ID, b.ID)
+		if c := b.Created.Compare(a.Created); c != 0 {
+			return c
 		}
-		if a.Created.After(b.Created) {
-			return -1
-		}
-		return 1
+		return strings.Compare(a.ID, b.ID)
 	})
 	return out, errors.Join(corrupt...)
 }
@@ -916,29 +1050,61 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 		}
 		return nil, fmt.Errorf("%d sessions and no repo to pick by; give an ID (sortie ls)", len(all))
 	}
-	// Stat repoDir and each session Dir once; the second pass only needs NFC
+	// Stat repoDir and each distinct session Dir once; the second pass only needs NFC
 	// equality for gone paths, and the restore fallback reuses anyDirExists.
 	cleanRepo := filepath.Clean(repoDir)
 	repoExists, anyDirExists := false, false
 	if fi, err := os.Stat(cleanRepo); err == nil {
 		repoExists = true
+		var seen map[string]struct{}
 		for _, s := range all {
 			if s.Dir == "" {
 				continue
 			}
-			if si, err := os.Stat(filepath.Clean(s.Dir)); err == nil {
+			dir := s.Dir
+			if seen != nil {
+				if _, skip := seen[dir]; skip {
+					continue
+				}
+			}
+			cleanDir := filepath.Clean(dir)
+			if seen != nil && cleanDir != dir {
+				if _, skip := seen[cleanDir]; skip {
+					continue
+				}
+			}
+			if si, err := os.Stat(cleanDir); err == nil {
 				anyDirExists = true
 				if os.SameFile(si, fi) {
 					return s, nil
 				}
 			}
+			if seen == nil {
+				seen = make(map[string]struct{}, 8)
+			}
+			seen[dir] = struct{}{}
+			seen[cleanDir] = struct{}{}
 		}
 	}
 	repoNFC := norm.NFC.String(cleanRepo)
+	var seenNFC map[string]struct{}
 	for _, s := range all {
-		if s.Dir != "" && norm.NFC.String(filepath.Clean(s.Dir)) == repoNFC {
+		if s.Dir == "" {
+			continue
+		}
+		if seenNFC != nil {
+			if _, skip := seenNFC[s.Dir]; skip {
+				continue
+			}
+		}
+		cleanDir := filepath.Clean(s.Dir)
+		if cleanDir == cleanRepo || norm.NFC.String(cleanDir) == repoNFC {
 			return s, nil
 		}
+		if seenNFC == nil {
+			seenNFC = make(map[string]struct{}, 8)
+		}
+		seenNFC[s.Dir] = struct{}{}
 	}
 	// Restore fallback: when all recorded Dirs are gone (moved/restored repo),
 	// match the newest session with repoDir's origin Repo (never across repos).

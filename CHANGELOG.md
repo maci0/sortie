@@ -2,6 +2,18 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Changed
+
+- `sortie-agent` drops `net/http` (removing `net/http`, `crypto/tls`, `crypto/x509`, and `golang.org/x/net` from `cmd/sortie-agent`) in favor of a raw loopback HTTP/1.1 `net.Dialer` probe (`loopbackHTTPGetOK` / `parseHTTPStatus2xx`, strict `127.0.0.1`/`[::1]`, 2 s deadline, zero redirects), shrinking `.scratch/sortie-agent` from `7,975,212` to `4,165,932` B (`-47.8%` vs `0.37.0`; `-46.0%` vs `7,721,260` B post-Wave 5). Unifies `metricRing` and `eventRing` behind generic `ring[T any]` (`-12` net LoC) and switches `/proc` reads to pooled `syscall.Open`/`Read` scratch buffers with inline ASCII byte parsers (`-99.5%` to `-99.8%` B/op on `/proc` readers, `-99.7%` B/op on `handleMachine`, `-44.4%` 10 s idle daemon syscalls from `142` to `79`) (`internal/agent`).
+- `Makefile` adds `EXTRA_OMIT_TAGS := ts_omit_dbus,ts_omit_ssh` while keeping the pinned `TAILCAT_TAGS` verbatim, shrinking `.scratch/sortie` from `32,383,276` to `31,490,348` B (`-892,928` B, `-2.76%`).
+- `internal/vnc/` inlines bit-exact BT.601 fixed-point 4:2:0 conversion in `paintJPEG`, splits/BCE-hints `predict`, and adds a native 32-bit LE BGRX scanline memcpy fast path in `appendPixels` (`209,981` → `6,143` ns/op, `34.2×` faster, `42.7 GB/s`, `0` B/op, `0` allocs/op).
+- `internal/vm/mux_unix.go` replaces `muxServer.reap()`'s ticker with a 0 Hz event-driven timer disarmed when idle (`0` wakeups across 10 m idle under `testing/synctest`).
+- `internal/textbound/` adds pure-ASCII fast paths across `HasControl` (`9.8×`), `stripControlsString` (`Snippet` `12.7×`, `SingleLine` `10.8×`), `TrimEnvToken` (`7.6×`), `truncateBytes` (`1.26×`), `HasVariationSelector` (`2.2×`), `DisplayPath` (`1.4×`–`2.1×`), and `RedactHome` (`1.16×`–`1.18×`).
+- `internal/libvirt/` replaces reflection XML marshaling with byte-exact `strings.Builder` writers and an inline XML 1.0 UTF-8 escaper (`-93%` to `-94%` B/op, dropping `encoding/xml` completely from the `sortie` binary), removes padding allocation in `xdr.go`, writes `allStats` directly into `e.b` (`AllStats1000`: `7,030` → `1` alloc, `-87.2%` B), and adds `encodeListAll`/`encodeListLimit`. `internal/session/` validates `ValidID` with inline ASCII calendar math (`5.8×`), pools bounded `Load` buffers (`-26.2%` B), checks trailing JSON bytes directly, and deduplicates `os.Stat`/NFC work in `Resolve` (`-24.3%` to `-24.6%` B, `-300` to `-3,000` allocs).
+- `internal/cli/`, `internal/backend/`, and `internal/github/` unify `protoUintField`/`protoBytesField` into `protoField`, extract `cloneClient`, reuse hardened `github.FileSHA256` (`OpenNoFollowRegular`) and `findAgentBinary`, add `flagWasSet`/`parseNoArgs`/`parseExact`, typed `parseRunOptions` closures, `runBoundedCtx` (migrating `listOnce`, `probeStore`, `pollKeepalive`, and `grok_agents`), `newTempArchive` (close-before-remove on Windows), `stageRollback`, `watchReadableSessions`, `readRegularJSON[T]`, `errors.AsType` cleanups (`-137` net LoC), and stdlib-exact `writeXMLText` (dropping `encoding/xml` from `internal/cli`).
+
 ## 0.37.3
 
 ### Changed

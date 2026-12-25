@@ -715,12 +715,9 @@ func (a *App) dispatch(ctx context.Context, args []string) (err error) {
 		dry := fs.Bool("dry-run", false, "preview")
 		yes := fs.Bool("yes", false, "apply")
 		fs.BoolVar(yes, "y", false, "short for --yes")
-		operands, help, err := a.parseMixed(fs, rest)
+		help, err := a.parseNoArgs(fs, rest, "prune takes no arguments")
 		if help || err != nil {
 			return err
-		}
-		if len(operands) > 0 {
-			return usageErrf("prune takes no arguments")
 		}
 		apply, err := previewChoice(fs, *yes, *dry)
 		if err != nil {
@@ -1084,6 +1081,38 @@ func (a *App) noFlags(cmd string, args []string) ([]string, bool, error) {
 	return a.parseMixed(flag.NewFlagSet(cmd, flag.ContinueOnError), args)
 }
 
+func flagWasSet(fs *flag.FlagSet, names ...string) bool {
+	found := false
+	fs.Visit(func(f *flag.Flag) {
+		if slices.Contains(names, f.Name) {
+			found = true
+		}
+	})
+	return found
+}
+
+func (a *App) parseNoArgs(fs *flag.FlagSet, args []string, msg string) (help bool, err error) {
+	extra, help, err := a.parseMixed(fs, args)
+	if help || err != nil {
+		return help, err
+	}
+	if len(extra) != 0 {
+		return false, usageErrf("%s", msg)
+	}
+	return false, nil
+}
+
+func (a *App) parseExact(fs *flag.FlagSet, args []string, n int, msg string) (operands []string, help bool, err error) {
+	operands, help, err = a.parseMixed(fs, args)
+	if help || err != nil {
+		return nil, help, err
+	}
+	if len(operands) != n {
+		return nil, false, usageErrf("%s", msg)
+	}
+	return operands, false, nil
+}
+
 // launchProfiles are the names run's PROFILE and doctor's --profile take: every profile but custom,
 // which a script path selects.
 func launchProfiles() []string {
@@ -1341,27 +1370,49 @@ func parseRunOptions(args []string) (runFlags, error) {
 			}
 			return nil
 		}
+		intRange := func(dst *int, lo, hi int) error {
+			v, e := value()
+			if e != nil {
+				return e
+			}
+			n, e := strconv.Atoi(v)
+			if e != nil || n < lo || n > hi {
+				return usageErrf("--%s expects %d-%d", name, lo, hi)
+			}
+			*dst = n
+			return nil
+		}
+		posDuration := func(dst *time.Duration) error {
+			v, e := value()
+			if e != nil {
+				return e
+			}
+			dur, e := parseDuration(v)
+			if e != nil || dur <= 0 {
+				return usageErrf("--%s needs a positive duration; %s", name, durationUnits)
+			}
+			*dst = dur
+			return nil
+		}
+		checkedStr := func(dst *string, ok func(string) bool, msg string) error {
+			v, e := value()
+			if e != nil {
+				return e
+			}
+			if !ok(v) {
+				return usageErrf("%s", msg)
+			}
+			*dst = v
+			return nil
+		}
 		var err error
 		switch name {
 		case "workdir":
-			f.workdir, err = value()
-			if err == nil && (!strings.HasPrefix(f.workdir, "/") || textbound.HasControl(f.workdir)) {
-				return f, usageErrf("--workdir requires an absolute path")
-			}
+			err = checkedStr(&f.workdir, func(v string) bool { return strings.HasPrefix(v, "/") && !textbound.HasControl(v) }, "--workdir requires an absolute path")
 		case "connect-attempts":
-			v, e := value()
-			if e != nil {
-				return f, e
-			}
-			f.connectAttempts, e = strconv.Atoi(v)
-			if e != nil || f.connectAttempts < 1 || f.connectAttempts > 20 {
-				return f, usageErrf("--connect-attempts expects 1-20")
-			}
+			err = intRange(&f.connectAttempts, 1, 20)
 		case "restart":
-			f.restart, err = value()
-			if err == nil && f.restart != "no" && f.restart != "on-failure" {
-				return f, usageErrf("--restart expects no or on-failure")
-			}
+			err = checkedStr(&f.restart, func(v string) bool { return v == "no" || v == "on-failure" }, "--restart expects no or on-failure")
 		case "supervise":
 			err = boolean(&f.supervise)
 		case "publish":
@@ -1378,10 +1429,7 @@ func parseRunOptions(args []string) (runFlags, error) {
 			}
 			f.publish = append(f.publish, v)
 		case "pull":
-			f.pull, err = value()
-			if err == nil && !slices.Contains([]string{"always", "missing", "never"}, f.pull) {
-				return f, usageErrf("--pull expects always, missing or never")
-			}
+			err = checkedStr(&f.pull, func(v string) bool { return slices.Contains([]string{"always", "missing", "never"}, v) }, "--pull expects always, missing or never")
 		case "upload", "download":
 			var v string
 			if v, err = value(); err == nil {
@@ -1397,50 +1445,21 @@ func parseRunOptions(args []string) (runFlags, error) {
 			err = boolean(&f.dry)
 		case "rm":
 			err = boolean(&f.autoRemove)
-		case "timeout", "ttl":
-			v, e := value()
-			if e != nil {
-				return f, e
-			}
-			dur, e := parseDuration(v)
-			if e != nil || dur <= 0 {
-				return f, usageErrf("--%s needs a positive duration; %s", name, durationUnits)
-			}
-			if name == "ttl" {
-				f.ttl = dur
-			} else {
-				f.timeout = dur
-			}
-		case "parallel", "replicas":
-			v, e := value()
-			if e != nil {
-				return f, e
-			}
-			limit := 256
-			if name == "parallel" {
-				limit = 32
-			}
-			n, e := strconv.Atoi(v)
-			if e != nil || n < 1 || n > limit {
-				return f, usageErrf("--%s expects 1-%d", name, limit)
-			}
-			if name == "replicas" {
-				f.replicas = n
-			} else {
-				f.parallel = n
-			}
+		case "timeout":
+			err = posDuration(&f.timeout)
+		case "ttl":
+			err = posDuration(&f.ttl)
+		case "parallel":
+			err = intRange(&f.parallel, 1, 32)
+		case "replicas":
+			err = intRange(&f.replicas, 1, 256)
 		case "name":
-			f.name, err = value()
-			if err == nil && !session.ValidName(f.name) {
-				return f, usageErrf("invalid --name (use 1-63 letters, digits, dots, underscores or dashes, starting with a letter, excluding bc-)")
-			}
+			err = checkedStr(&f.name, session.ValidName, "invalid --name (use 1-63 letters, digits, dots, underscores or dashes, starting with a letter, excluding bc-)")
 		case "label":
 			var v string
-			v, err = value()
-			if err == nil && !session.ValidLabel(v) {
-				return f, usageErrf("--label expects KEY=VALUE")
+			if err = checkedStr(&v, session.ValidLabel, "--label expects KEY=VALUE"); err == nil {
+				f.labels = append(f.labels, v)
 			}
-			f.labels = append(f.labels, v)
 		case "backend":
 			f.backend, err = value()
 		case "host":
@@ -1459,15 +1478,9 @@ func parseRunOptions(args []string) (runFlags, error) {
 				}
 			}
 		case "rendezvous":
-			var v string
-			if v, err = value(); err == nil {
-				switch v {
-				case backend.RendezvousTailcat, backend.RendezvousNtfy, backend.RendezvousGitRef, backend.RendezvousTailnet, backend.RendezvousBoot:
-					f.rendezvous = v
-				default:
-					err = usageErrf("--rendezvous expects tailcat, ntfy, gitref, tailnet or boot")
-				}
-			}
+			err = checkedStr(&f.rendezvous, func(v string) bool {
+				return slices.Contains([]string{backend.RendezvousTailcat, backend.RendezvousNtfy, backend.RendezvousGitRef, backend.RendezvousTailnet, backend.RendezvousBoot}, v)
+			}, "--rendezvous expects tailcat, ntfy, gitref, tailnet or boot")
 		case "detach":
 			err = boolean(&f.detach)
 		case "env-file":
@@ -1483,9 +1496,7 @@ func parseRunOptions(args []string) (runFlags, error) {
 				f.env = append(f.env, key)
 			}
 		case "image":
-			if f.image, err = value(); err == nil && !session.ValidImage(f.image) {
-				err = usageErrf("--image: not a container image reference")
-			}
+			err = checkedStr(&f.image, session.ValidImage, "--image: not a container image reference")
 		case "keep":
 			err = boolean(&f.keep)
 		case "no-hold":

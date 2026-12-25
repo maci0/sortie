@@ -23,23 +23,16 @@ func (a *App) composeWatch(ctx context.Context, args []string) error {
 	interval := durationFlag(fs, "interval", 2*time.Second, "time between sync passes")
 	once := fs.Bool("once", false, "run one sync pass and exit")
 	a.setUsage(fs, "sortie compose watch [OPTIONS] SERVICE LOCAL REMOTE", "Sync changed files to existing replicas over SSH.\n\nExample: sortie compose watch worker ./src '~/src'")
-	operands, help, err := a.parseMixed(fs, args)
+	operands, help, err := a.parseExact(fs, args, 3, "watch expects SERVICE LOCAL REMOTE")
 	if help || err != nil {
 		return err
-	}
-	if len(operands) != 3 {
-		return usageErrf("watch expects SERVICE LOCAL REMOTE")
 	}
 	name, local, dst := operands[0], operands[1], operands[2]
 	if err := checkInterval(*interval); err != nil {
 		return err
 	}
-	intervalSet := false
-	fileSet := false
-	fs.Visit(func(f *flag.Flag) {
-		fileSet = fileSet || f.Name == "file" || f.Name == "f"
-		intervalSet = intervalSet || f.Name == "interval"
-	})
+	fileSet := flagWasSet(fs, "file", "f")
+	intervalSet := flagWasSet(fs, "interval")
 	if *once && intervalSet {
 		return usageErrf("--interval cannot be combined with --once")
 	}

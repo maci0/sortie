@@ -210,12 +210,7 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 	if help || err != nil {
 		return err
 	}
-	intervalSet := false
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "interval" {
-			intervalSet = true
-		}
-	})
+	intervalSet := flagWasSet(fs, "interval")
 	if *noTurn && !intervalSet {
 		*every = 5 * time.Minute
 	}
@@ -376,33 +371,19 @@ func (e *endedTurns) take(targets []*session.Session, now time.Time) []*session.
 // Probe independent sessions concurrently while keeping warnings in argument order.
 func (a *App) pollKeepalive(ctx context.Context, targets []*session.Session, control func(context.Context, *session.Session, string) error) []error {
 	errs := make([]error, len(targets))
-	jobs := make(chan int)
-	var wg sync.WaitGroup
-	for range min(listProbes, len(targets)) {
-		wg.Go(func() {
-			for i := range jobs {
-				target := targets[i]
-				s, err := a.Store.Load(target.ID)
-				if err == nil && (!s.Created.Equal(target.Created) || s.Backend != target.Backend || target.Agent != "" && target.Agent != s.Agent) {
-					err = session.NotFoundError{Msg: "session replaced"}
-				}
-				if err == nil {
-					probe, cancel := context.WithTimeout(ctx, probeTimeout)
-					err = control(probe, s, "resume")
-					cancel()
-				}
-				errs[i] = err
-			}
-		})
-	}
-	for i := range targets {
-		if ctx.Err() != nil {
-			break
+	runBoundedCtx(ctx, len(targets), listProbes, func(i int) {
+		target := targets[i]
+		s, err := a.Store.Load(target.ID)
+		if err == nil && (!s.Created.Equal(target.Created) || s.Backend != target.Backend || target.Agent != "" && target.Agent != s.Agent) {
+			err = session.NotFoundError{Msg: "session replaced"}
 		}
-		jobs <- i
-	}
-	close(jobs)
-	wg.Wait()
+		if err == nil {
+			probe, cancel := context.WithTimeout(ctx, probeTimeout)
+			err = control(probe, s, "resume")
+			cancel()
+		}
+		errs[i] = err
+	})
 	return errs
 }
 

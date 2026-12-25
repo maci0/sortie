@@ -94,12 +94,9 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	profile := fs.String("profile", remote.ProfileGauntlet, "profile")
 	all := fs.Bool("all", false, "check everything")
 	fs.BoolVar(all, "a", false, "short for --all")
-	extra, help, err := a.parseMixed(fs, args)
+	help, err := a.parseNoArgs(fs, args, "doctor takes no arguments; name a profile with --profile (see sortie doctor --help)")
 	if help || err != nil {
 		return err
-	}
-	if len(extra) > 0 {
-		return usageErrf("doctor takes no arguments; name a profile with --profile (see sortie doctor --help)")
 	}
 	prof := textbound.TrimEnvToken(*profile)
 	if prof == "" {
@@ -305,15 +302,12 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		if cfgErr != nil && !gitConfigNoMatch(cfgErr) {
 			checks = append(checks, check{name: "git user.name", err: cfgErr}, check{name: "git user.email", err: cfgErr})
 		} else {
-			if name == "" {
-				checks = append(checks, check{name: "git user.name", err: errors.New("git user.name is not set")})
-			} else {
-				checks = append(checks, check{name: "git user.name"})
-			}
-			if email == "" {
-				checks = append(checks, check{name: "git user.email", err: errors.New("git user.email is not set")})
-			} else {
-				checks = append(checks, check{name: "git user.email"})
+			for _, id := range []struct{ key, val string }{{"user.name", name}, {"user.email", email}} {
+				var err error
+				if id.val == "" {
+					err = errors.New("git " + id.key + " is not set")
+				}
+				checks = append(checks, check{name: "git " + id.key, err: err})
 			}
 		}
 	}

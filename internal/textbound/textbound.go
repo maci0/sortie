@@ -28,14 +28,46 @@ func TruncateBytes(b []byte, maxBytes int) string {
 // terminal/log output. Callers that parse raw output (e.g. JSON) must not use it.
 func Snippet(s string) string { return strings.TrimSpace(stripControlsString(s)) }
 
+func isASCII(s string) bool {
+	for i := range len(s) {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func isCleanASCII(s string) bool {
+	for i := range len(s) {
+		c := s[i]
+		if (c < 0x20 && c != '\t' && c != '\n') || c >= 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func isASCIISpace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\v' || b == '\f' || b == '\r'
+}
+
 // HasControl reports whether s contains a C0/C1 control or invisible format rune
 // (isFormat excluding emoji variation selectors U+FE00..U+FE0F/U+E0100..U+E01EF).
 // Shared gate for session fields, gitrepo branches, and vm TERM; callers refusing
 // whitespace also check unicode.IsSpace.
 func HasControl(s string) bool {
-	for _, r := range s {
-		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || isFormat(r) && !isVariationSelector(r) {
+	for i := range len(s) {
+		c := s[i]
+		if c < 0x20 || c == 0x7f {
 			return true
+		}
+		if c >= utf8.RuneSelf {
+			for _, r := range s[i:] {
+				if r < 0x20 || (r >= 0x7f && r <= 0x9f) || isFormat(r) && !isVariationSelector(r) {
+					return true
+				}
+			}
+			return false
 		}
 	}
 	return false
@@ -60,6 +92,9 @@ func IsHex(s string) bool {
 // runes and invalid UTF-8 bytes with U+FFFD, because Snippet callers
 // split/parse the result by line.
 func stripControlsString(s string) string {
+	if isCleanASCII(s) {
+		return s
+	}
 	if strings.IndexFunc(s, isControl) < 0 && utf8.ValidString(s) {
 		return s
 	}
@@ -98,6 +133,18 @@ func SingleLine(s string) string {
 // non-path env/flag tokens (backend names, GH tokens, TERM). Path envs use
 // ASCII-only trim since leading NBSP is a valid path character.
 func TrimEnvToken(s string) string {
+	start := 0
+	for start < len(s) && s[start] < utf8.RuneSelf && isASCIISpace(s[start]) {
+		start++
+	}
+	end := len(s)
+	for end > start && s[end-1] < utf8.RuneSelf && isASCIISpace(s[end-1]) {
+		end--
+	}
+	s = s[start:end]
+	if len(s) == 0 || (s[0] < utf8.RuneSelf && s[len(s)-1] < utf8.RuneSelf) {
+		return s
+	}
 	return strings.TrimFunc(s, func(r rune) bool { return unicode.IsSpace(r) || isFormat(r) })
 }
 
@@ -135,6 +182,12 @@ func isGraphemeTailRune(r rune) bool {
 func truncateBytes(b []byte, maxBytes int) string {
 	if len(b) <= maxBytes {
 		return string(b)
+	}
+	if maxBytes == 0 {
+		return ""
+	}
+	if b[maxBytes-1] < utf8.RuneSelf && b[maxBytes] < utf8.RuneSelf {
+		return string(b[:maxBytes])
 	}
 	// Cut at a rune boundary first: DecodeLastRune reports a mid-sequence
 	// cut as RuneError,1 repeatedly until the incomplete tail is gone.
@@ -398,4 +451,9 @@ func isVariationSelector(r rune) bool {
 // distinct code point, so "bo" + U+FE0F is not the login "bo". HasControl
 // allows them for emoji, so a caller that refuses them (a login user or agent
 // name, a provider handle) asks here.
-func HasVariationSelector(s string) bool { return strings.ContainsFunc(s, isVariationSelector) }
+func HasVariationSelector(s string) bool {
+	if isASCII(s) {
+		return false
+	}
+	return strings.ContainsFunc(s, isVariationSelector)
+}

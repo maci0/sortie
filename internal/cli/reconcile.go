@@ -42,12 +42,9 @@ func (a *App) reconcile(ctx context.Context, args []string) error {
 	dry := fs.Bool("dry-run", false, "preview")
 	watch := fs.Bool("watch", false, "repeat")
 	interval := durationFlag(fs, "interval", time.Minute, "time between passes")
-	extra, help, err := a.parseMixed(fs, args)
+	help, err := a.parseNoArgs(fs, args, "reconcile takes no arguments; name the manifest with --file")
 	if help || err != nil {
 		return err
-	}
-	if len(extra) != 0 {
-		return usageErrf("reconcile takes no arguments; name the manifest with --file")
 	}
 	if err := checkParallel(*limit); err != nil {
 		return err
@@ -66,12 +63,8 @@ func (a *App) reconcile(ctx context.Context, args []string) error {
 		return err
 	}
 	preview := !apply
-	fileSet := false
-	intervalSet := false
-	fs.Visit(func(f *flag.Flag) {
-		fileSet = fileSet || f.Name == "file" || f.Name == "f"
-		intervalSet = intervalSet || f.Name == "interval"
-	})
+	fileSet := flagWasSet(fs, "file", "f")
+	intervalSet := flagWasSet(fs, "interval")
 	if intervalSet && !*watch {
 		return usageErrf("--interval requires --watch")
 	}

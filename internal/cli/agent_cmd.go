@@ -79,19 +79,10 @@ func (a *App) agentCmd(ctx context.Context, args []string) error {
 	if *limit <= 0 {
 		return usageErrf("--limit must be positive")
 	}
-	limitSet, forceSet := false, false
-	fs.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "limit":
-			limitSet = true
-		case "force":
-			forceSet = true
-		}
-	})
-	if limitSet && action != "events" && action != "metrics" {
+	if flagWasSet(fs, "limit") && action != "events" && action != "metrics" {
 		return usageErrf("--limit only applies to agent events and agent metrics")
 	}
-	if forceSet && action != "stop" {
+	if flagWasSet(fs, "force") && action != "stop" {
 		return usageErrf("--force only applies to agent stop")
 	}
 	if !agentEnabled() {

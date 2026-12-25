@@ -19,52 +19,54 @@ const (
 	capLogTailMax     = 256 << 10
 )
 
-type metricRing struct {
+type ring[T any] struct {
 	mu    sync.Mutex
-	buf   []MetricSample
+	buf   []T
 	cap   int
 	head  int
 	count int
 }
 
-func newMetricRing(capacity int) *metricRing {
+func newRing[T any](capacity, defaultCap int) ring[T] {
 	if capacity <= 0 {
-		capacity = defaultMetricCap
+		capacity = defaultCap
 	}
-	return &metricRing{buf: make([]MetricSample, capacity), cap: capacity}
+	return ring[T]{buf: make([]T, capacity), cap: capacity}
 }
 
-func (r *metricRing) Add(s MetricSample) {
-	r.mu.Lock()
-	r.buf[r.head] = s
+func (r *ring[T]) pushLocked(v T) {
+	r.buf[r.head] = v
 	r.head = (r.head + 1) % r.cap
 	if r.count < r.cap {
 		r.count++
 	}
-	r.mu.Unlock()
 }
 
-func (r *metricRing) Count() int {
+func (r *ring[T]) Count() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.count
 }
 
-func (r *metricRing) Query(since int64, limit int) []MetricSample {
+func (r *ring[T]) query(limit int, match func(T) (keep, stop bool)) []T {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	alloc := r.count
 	if limit > 0 {
 		alloc = min(alloc, limit)
 	}
-	out := make([]MetricSample, 0, alloc)
+	out := make([]T, 0, alloc)
 	start := (r.head - r.count + r.cap) % r.cap
 	for i := r.count - 1; i >= 0; i-- {
-		s := r.buf[(start+i)%r.cap]
-		if since > 0 && s.Timestamp < since {
+		v := r.buf[(start+i)%r.cap]
+		keep, stop := match(v)
+		if stop {
+			break
+		}
+		if !keep {
 			continue
 		}
-		out = append(out, s)
+		out = append(out, v)
 		if limit > 0 && len(out) == limit {
 			break
 		}
@@ -73,21 +75,34 @@ func (r *metricRing) Query(since int64, limit int) []MetricSample {
 	return out
 }
 
+type metricRing struct {
+	ring[MetricSample]
+}
+
+func newMetricRing(capacity int) *metricRing {
+	return &metricRing{ring: newRing[MetricSample](capacity, defaultMetricCap)}
+}
+
+func (r *metricRing) Add(s MetricSample) {
+	r.mu.Lock()
+	r.pushLocked(s)
+	r.mu.Unlock()
+}
+
+func (r *metricRing) Query(since int64, limit int) []MetricSample {
+	return r.query(limit, func(s MetricSample) (bool, bool) {
+		return since <= 0 || s.Timestamp >= since, false
+	})
+}
+
 type eventRing struct {
-	mu    sync.Mutex
-	buf   []Event
-	cap   int
-	head  int
-	count int
-	seq   uint64
-	path  string
+	ring[Event]
+	seq  uint64
+	path string
 }
 
 func newEventRing(capacity int, logPath string) *eventRing {
-	if capacity <= 0 {
-		capacity = defaultEventCap
-	}
-	return &eventRing{buf: make([]Event, capacity), cap: capacity, path: logPath}
+	return &eventRing{ring: newRing[Event](capacity, defaultEventCap), path: logPath}
 }
 
 func (r *eventRing) Append(sessionID, kind string, exitCode *int, detail string) Event {
@@ -105,11 +120,7 @@ func (r *eventRing) Append(sessionID, kind string, exitCode *int, detail string)
 		c := *exitCode
 		ev.ExitCode = &c
 	}
-	r.buf[r.head] = ev
-	r.head = (r.head + 1) % r.cap
-	if r.count < r.cap {
-		r.count++
-	}
+	r.pushLocked(ev)
 	if r.path != "" {
 		r.persistLocked(ev)
 	}
@@ -130,36 +141,13 @@ func (r *eventRing) persistLocked(ev Event) {
 	}
 }
 
-func (r *eventRing) Count() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.count
-}
-
 func (r *eventRing) Query(sessionID string, sinceSeq uint64, limit int) []Event {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	alloc := r.count
-	if limit > 0 {
-		alloc = min(alloc, limit)
-	}
-	out := make([]Event, 0, alloc)
-	start := (r.head - r.count + r.cap) % r.cap
-	for i := r.count - 1; i >= 0; i-- {
-		ev := r.buf[(start+i)%r.cap]
+	return r.query(limit, func(ev Event) (bool, bool) {
 		if ev.Seq <= sinceSeq {
-			break
+			return false, true
 		}
-		if sessionID != "" && ev.SessionID != sessionID {
-			continue
-		}
-		out = append(out, ev)
-		if limit > 0 && len(out) == limit {
-			break
-		}
-	}
-	slices.Reverse(out)
-	return out
+		return sessionID == "" || ev.SessionID == sessionID, false
+	})
 }
 
 func readLogTail(dir string, maxBytes int) (LogTailResult, error) {

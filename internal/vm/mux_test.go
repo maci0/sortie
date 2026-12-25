@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -255,4 +256,110 @@ func TestDialMuxPreservesNonHostKeyPermanentError(t *testing.T) {
 	if !used || !perm || !errors.Is(err, errHostKey) {
 		t.Fatalf("hostkey permanent = (used=%v, perm=%v, err=%v), want errHostKey", used, perm, err)
 	}
+}
+
+func newIdleTestVM() *VM {
+	v := &VM{}
+	v.once.Do(func() {})
+	return v
+}
+
+func TestMuxReapEventDriven(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		m := &muxServer{
+			ctx:      ctx,
+			cancel:   cancel,
+			idle:     10 * time.Second,
+			entries:  make(map[muxKey]*muxEntry),
+			flights:  make(map[muxKey]*muxFlight),
+			reapWake: make(chan struct{}, 1),
+		}
+		m.wg.Go(m.reap)
+		synctest.Wait()
+
+		// Initial empty scan runs once, then sleeps with zero polling.
+		if got := m.reapScans.Load(); got != 1 {
+			t.Fatalf("initial reapScans = %d, want 1", got)
+		}
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		if got := m.reapScans.Load(); got != 1 {
+			t.Fatalf("empty idle reapScans = %d, want 1 (zero polling)", got)
+		}
+
+		// Active entries do not arm the reaper timer or poll.
+		k1 := muxKey{transport: "ssh", addr: "h1:22", user: "u"}
+		e1 := &muxEntry{key: k1, id: "1", v: newIdleTestVM(), users: 1, clients: make(map[net.Conn]struct{})}
+		k2 := muxKey{transport: "ssh", addr: "h2:22", user: "u"}
+		e2 := &muxEntry{key: k2, id: "2", v: newIdleTestVM(), users: 1, clients: make(map[net.Conn]struct{})}
+		m.mu.Lock()
+		m.entries[k1] = e1
+		m.entries[k2] = e2
+		m.mu.Unlock()
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		if got := m.reapScans.Load(); got != 1 {
+			t.Fatalf("active-only reapScans = %d, want 1 (zero polling)", got)
+		}
+
+		// Release e1, wait 4s, release e2: e1 must reap at t=10s, e2 at t=14s.
+		m.release(e1, nil)
+		synctest.Wait()
+		if got := m.reapScans.Load(); got != 2 {
+			t.Fatalf("after release e1 reapScans = %d, want 2", got)
+		}
+
+		time.Sleep(4 * time.Second)
+		synctest.Wait()
+		m.release(e2, nil)
+		synctest.Wait()
+		if got := m.reapScans.Load(); got != 3 {
+			t.Fatalf("after release e2 reapScans = %d, want 3", got)
+		}
+
+		// Just before e1 expires, both remain.
+		time.Sleep(6*time.Second - time.Nanosecond)
+		synctest.Wait()
+		m.mu.Lock()
+		remaining := len(m.entries)
+		m.mu.Unlock()
+		if remaining != 2 {
+			t.Fatalf("before e1 deadline remaining = %d, want 2", remaining)
+		}
+
+		// At exact e1 deadline, only e1 is reaped.
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		m.mu.Lock()
+		_, has1 := m.entries[k1]
+		_, has2 := m.entries[k2]
+		m.mu.Unlock()
+		if has1 || !has2 {
+			t.Fatalf("at e1 deadline has1=%v has2=%v, want false true", has1, has2)
+		}
+
+		// At exact e2 deadline (4s later), e2 is reaped promptly.
+		time.Sleep(4 * time.Second)
+		synctest.Wait()
+		m.mu.Lock()
+		remaining = len(m.entries)
+		m.mu.Unlock()
+		if remaining != 0 {
+			t.Fatalf("at e2 deadline remaining = %d, want 0", remaining)
+		}
+
+		// Once empty again, zero further wakeups occur.
+		scansAfterReap := m.reapScans.Load()
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		if got := m.reapScans.Load(); got != scansAfterReap {
+			t.Fatalf("post-reap idle reapScans = %d, want %d (zero polling)", got, scansAfterReap)
+		}
+
+		cancel()
+		m.wg.Wait()
+	})
 }

@@ -99,3 +99,24 @@ func TestStartupPathIgnored(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteXMLTextMatchesStdlib(t *testing.T) {
+	cases := []string{
+		"",
+		"/usr/local/bin/sortie",
+		`a<b>c&d"e'f` + "\t\n\r",
+		"ctrl:\x00\x01\x0b\x0c\x1f\x7f",
+		"bad:\xff\xfe\x80",
+		"valid:\uFFFD\u00e9\U0001f680",
+	}
+	for _, s := range cases {
+		var got, want strings.Builder
+		writeXMLText(&got, s)
+		if err := xml.EscapeText(&want, []byte(s)); err != nil {
+			t.Fatalf("xml.EscapeText(%q): %v", s, err)
+		}
+		if got.String() != want.String() {
+			t.Errorf("writeXMLText(%q) = %q, want %q", s, got.String(), want.String())
+		}
+	}
+}

@@ -2,17 +2,13 @@ package cli
 
 import (
 	"archive/tar"
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -392,15 +388,13 @@ func syncCollectedWith(ctx context.Context, v *vm.VM, dst string, dirs []string,
 		return 0, nil
 	}
 
-	tmp, err := os.CreateTemp("", "sortie-sync-*")
+	arc, closeArc, err := newTempArchive("sortie-sync-*")
 	if err != nil {
 		return 0, err
 	}
-	defer os.Remove(tmp.Name())
-	defer tmp.Close()
-	bw := bufio.NewWriterSize(tmp, 128<<10)
-	sum := sha256.New()
-	tw := tar.NewWriter(io.MultiWriter(bw, sum))
+	defer closeArc()
+	tmp, bw := arc.file, arc.bw
+	tw := tar.NewWriter(arc.w)
 	for i, item := range changed {
 		if err := ctx.Err(); err != nil {
 			return 0, err
@@ -434,7 +428,7 @@ func syncCollectedWith(ctx context.Context, v *vm.VM, dst string, dirs []string,
 	if err := bw.Flush(); err != nil {
 		return 0, err
 	}
-	archiveSum := hex.EncodeToString(sum.Sum(nil))
+	archiveSum := arc.sum()
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
 		return 0, err
 	}
@@ -443,17 +437,10 @@ func syncCollectedWith(ctx context.Context, v *vm.VM, dst string, dirs []string,
 	archive := stage + ".tar"
 	stageArg := remote.Path(syncOperand(stage))
 	archiveArg := remote.Path(syncOperand(archive))
-	cleaned := false
-	defer func() {
-		if cleaned {
-			return
-		}
-		cleanup, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
-		defer cancel()
-		// UploadCtx writes to a file of its own beside the archive. After a dropped network its shell can
-		// hold that file for hours. sh, since zsh refuses a pattern without a match.
-		_ = v.CleanupCtx(cleanup, syncParents(stage)+`sh -c 'mv -T -- "$0" "$0-gone" 2>/dev/null && cp /dev/null "$0.tar" 2>/dev/null; for i in 1 2 3 4 5 6 7 8 9 10; do rm -rf -- "$0" "$0-gone" "$0.tar" "$0.tar".sortie-upload-* && break; sleep 1; done' `+stageArg)
-	}()
+	// UploadCtx writes to a file of its own beside the archive. After a dropped network its shell can
+	// hold that file for hours. sh, since zsh refuses a pattern without a match.
+	markClean, rollback := stageRollback(v, syncParents(stage)+`sh -c 'mv -T -- "$0" "$0-gone" 2>/dev/null && cp /dev/null "$0.tar" 2>/dev/null; for i in 1 2 3 4 5 6 7 8 9 10; do rm -rf -- "$0" "$0-gone" "$0.tar" "$0.tar".sortie-upload-* && break; sleep 1; done' `+stageArg)
+	defer rollback()
 
 	if err := v.UploadCtx(ctx, syncOperand(archive), 0600, tmp); err != nil {
 		return 0, err
@@ -475,7 +462,7 @@ func syncCollectedWith(ctx context.Context, v *vm.VM, dst string, dirs []string,
 	if err := runTransfer(ctx, v, cmd, strings.NewReader(in.String()), nil); err != nil {
 		return 0, err
 	}
-	cleaned = true
+	markClean()
 	return len(changed), nil
 }
 

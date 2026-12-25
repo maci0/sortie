@@ -201,12 +201,7 @@ func (a *App) history(ctx context.Context, args []string, follow bool) error {
 	if *since < 0 {
 		return usageErrf("--since expects a nonnegative duration")
 	}
-	sinceSet := false
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "since" {
-			sinceSet = true
-		}
-	})
+	sinceSet := flagWasSet(fs, "since")
 	if len(ids) > 1 {
 		return usageErrf("%s takes at most one ID or name", name)
 	}

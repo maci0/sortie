@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -125,5 +126,97 @@ func TestNVIDIACacheAndBootInvariants(t *testing.T) {
 	}
 	if clockTicks() == 0 {
 		t.Fatal("clockTicks returned 0")
+	}
+}
+
+func TestLoopbackHTTPGetOK(t *testing.T) {
+	statusCases := []struct {
+		line string
+		want bool
+	}{
+		{"HTTP/1.1 200 OK\r", true},
+		{"HTTP/1.0 204 No Content", true},
+		{"HTTP/1.1 299", true},
+		{"HTTP/1.1 199 Continue\r", false},
+		{"HTTP/1.1 302 Found\r", false},
+		{"HTTP/1.1 404 Not Found\r", false},
+		{"HTTP/1.1 503 Service Unavailable\r", false},
+		{"HTTP/2.0 200 OK\r", false},
+		{"HTTP/1.1 2000 OK\r", false},
+		{"HTTP/1.1 20X OK\r", false},
+		{"", false},
+	}
+	for _, tc := range statusCases {
+		if got := parseHTTPStatus2xx([]byte(tc.line)); got != tc.want {
+			t.Errorf("parseHTTPStatus2xx(%q) = %v, want %v", tc.line, got, tc.want)
+		}
+	}
+
+	if loopbackHTTPGetOK(t.Context(), "example.com", "80", "/") {
+		t.Fatal("expected non-loopback host to be refused")
+	}
+
+	serveResp := func(t *testing.T, addr string, chunks ...string) (string, string) {
+		t.Helper()
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			return "", ""
+		}
+		t.Cleanup(func() { _ = ln.Close() })
+		go func() {
+			for {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go func(c net.Conn) {
+					defer c.Close()
+					var buf [512]byte
+					_, _ = c.Read(buf[:])
+					for _, ch := range chunks {
+						_, _ = c.Write([]byte(ch))
+						if len(chunks) > 1 {
+							time.Sleep(5 * time.Millisecond)
+						}
+					}
+				}(conn)
+			}
+		}()
+		host, port, err := net.SplitHostPort(ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if host == "::1" {
+			host = "[::1]"
+		}
+		return host, port
+	}
+
+	// Split status line across TCP writes.
+	h, p := serveResp(t, "127.0.0.1:0", "HTTP/1.1 ", "200 OK\r\n", "Content-Length: 2\r\n\r\nok")
+	if h == "" {
+		t.Fatal("failed to bind 127.0.0.1:0")
+	}
+	if !loopbackHTTPGetOK(t.Context(), h, p, "/healthz") {
+		t.Fatal("expected 200 OK (split packet) to return true")
+	}
+
+	// Redirect must not be followed.
+	h, p = serveResp(t, "127.0.0.1:0", "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1/\r\n\r\n")
+	if loopbackHTTPGetOK(t.Context(), h, p, "/healthz") {
+		t.Fatal("expected 302 redirect to return false")
+	}
+
+	// 503 fails.
+	h, p = serveResp(t, "127.0.0.1:0", "HTTP/1.0 503 Service Unavailable\r\n\r\n")
+	if loopbackHTTPGetOK(t.Context(), h, p, "/healthz") {
+		t.Fatal("expected 503 to return false")
+	}
+
+	// IPv6 loopback if available.
+	if h6, p6 := serveResp(t, "[::1]:0", "HTTP/1.1 200 OK\r\n\r\n"); h6 != "" {
+		if !loopbackHTTPGetOK(t.Context(), h6, p6, "/v1/agent/health?type=client") {
+			t.Fatal("expected IPv6 loopback 200 OK to return true")
+		}
 	}
 }

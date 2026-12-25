@@ -497,13 +497,57 @@ func (s *screen) paintTight(r *bufio.Reader, area image.Rectangle) error {
 
 // predict undoes the gradient filter, which sends the difference to what the neighbors suggest.
 func predict(row, above []byte) {
-	for i := range row {
-		var left, corner int
-		if i >= 3 {
-			left, corner = int(row[i-3]), int(above[i-3])
-		}
-		row[i] += byte(min(max(left+int(above[i])-corner, 0), 255))
+	n := len(row)
+	if n == 0 {
+		return
 	}
+	_ = above[n-1]
+	head := min(n, 3)
+	for i := range head {
+		row[i] += above[i]
+	}
+	for i := 3; i < n; i++ {
+		p := int(row[i-3]) + int(above[i]) - int(above[i-3])
+		if p < 0 {
+			p = 0
+		} else if p > 255 {
+			p = 255
+		}
+		row[i] += byte(p)
+	}
+}
+
+// ycbcrChroma returns the BT.601 fixed-point chroma offsets matching
+// image/color.YCbCrToRGB.
+func ycbcrChroma(cb, cr uint8) (rOff, gOff, bOff int32) {
+	cb1 := int32(cb) - 128
+	cr1 := int32(cr) - 128
+	return 91881 * cr1, -22554*cb1 - 46802*cr1, 116130 * cb1
+}
+
+// ycbcrToBGRA converts Y plus precomputed chroma offsets into little-endian
+// BGRX byte order (b, g, r, 0), bit-identical to image/color.YCbCrToRGB.
+func ycbcrToBGRA(y uint8, rOff, gOff, bOff int32) uint32 {
+	yy1 := int32(y) * 0x10101
+	r := yy1 + rOff
+	if uint32(r)&0xff000000 == 0 {
+		r >>= 16
+	} else {
+		r = ^(r >> 31)
+	}
+	g := yy1 + gOff
+	if uint32(g)&0xff000000 == 0 {
+		g >>= 16
+	} else {
+		g = ^(g >> 31)
+	}
+	b := yy1 + bOff
+	if uint32(b)&0xff000000 == 0 {
+		b >>= 16
+	} else {
+		b = ^(b >> 31)
+	}
+	return uint32(uint8(b)) | uint32(uint8(g))<<8 | uint32(uint8(r))<<16
 }
 
 func (s *screen) paintJPEG(b []byte, area image.Rectangle) error {
@@ -524,18 +568,52 @@ func (s *screen) paintJPEG(b []byte, area image.Rectangle) error {
 	case *image.YCbCr:
 		s.mu.Lock()
 		if img.SubsampleRatio == image.YCbCrSubsampleRatio420 && img.Rect.Min.X == 0 && img.Rect.Min.Y == 0 {
-			for y := range h {
-				dst := s.row(area, y)
-				yRow := img.Y[y*img.YStride : y*img.YStride+w]
+			if w > 0 && h > 0 {
 				cw := (w + 1) >> 1
-				co := (y >> 1) * img.CStride
-				cbRow := img.Cb[co : co+cw]
-				crRow := img.Cr[co : co+cw]
-				for x, yv := range yRow {
-					cx := x >> 1
-					r, g, b := color.YCbCrToRGB(yv, cbRow[cx], crRow[cx])
-					p := 4 * x
-					dst[p], dst[p+1], dst[p+2], dst[p+3] = b, g, r, 0
+				pairs := w >> 1
+				for y := 0; y < h; y += 2 {
+					co := (y >> 1) * img.CStride
+					cbRow := img.Cb[co : co+cw]
+					crRow := img.Cr[co : co+cw]
+					yRow0 := img.Y[y*img.YStride : y*img.YStride+w]
+					dst0 := s.row(area, y)
+					_ = dst0[4*w-1]
+					_ = crRow[cw-1]
+					if y+1 < h {
+						yRow1 := img.Y[(y+1)*img.YStride : (y+1)*img.YStride+w]
+						dst1 := s.row(area, y+1)
+						_ = dst1[4*w-1]
+						for cx := range pairs {
+							rOff, gOff, bOff := ycbcrChroma(cbRow[cx], crRow[cx])
+							x := cx << 1
+							p := x << 2
+							binary.LittleEndian.PutUint32(dst0[p:], ycbcrToBGRA(yRow0[x], rOff, gOff, bOff))
+							binary.LittleEndian.PutUint32(dst0[p+4:], ycbcrToBGRA(yRow0[x+1], rOff, gOff, bOff))
+							binary.LittleEndian.PutUint32(dst1[p:], ycbcrToBGRA(yRow1[x], rOff, gOff, bOff))
+							binary.LittleEndian.PutUint32(dst1[p+4:], ycbcrToBGRA(yRow1[x+1], rOff, gOff, bOff))
+						}
+						if w&1 != 0 {
+							rOff, gOff, bOff := ycbcrChroma(cbRow[pairs], crRow[pairs])
+							x := w - 1
+							p := x << 2
+							binary.LittleEndian.PutUint32(dst0[p:], ycbcrToBGRA(yRow0[x], rOff, gOff, bOff))
+							binary.LittleEndian.PutUint32(dst1[p:], ycbcrToBGRA(yRow1[x], rOff, gOff, bOff))
+						}
+					} else {
+						for cx := range pairs {
+							rOff, gOff, bOff := ycbcrChroma(cbRow[cx], crRow[cx])
+							x := cx << 1
+							p := x << 2
+							binary.LittleEndian.PutUint32(dst0[p:], ycbcrToBGRA(yRow0[x], rOff, gOff, bOff))
+							binary.LittleEndian.PutUint32(dst0[p+4:], ycbcrToBGRA(yRow0[x+1], rOff, gOff, bOff))
+						}
+						if w&1 != 0 {
+							rOff, gOff, bOff := ycbcrChroma(cbRow[pairs], crRow[pairs])
+							x := w - 1
+							p := x << 2
+							binary.LittleEndian.PutUint32(dst0[p:], ycbcrToBGRA(yRow0[x], rOff, gOff, bOff))
+						}
+					}
 				}
 			}
 		} else {

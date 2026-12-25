@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -318,6 +319,17 @@ func readRegularFileCapped(path string, limit int64, private bool) ([]byte, erro
 		return nil, errFileTooLarge
 	}
 	return data, nil
+}
+
+// readRegularJSON opens path without following a final symlink and decodes up
+// to limit bytes of JSON into dst.
+func readRegularJSON[T any](path string, limit int64, dst *T) error {
+	f, err := textbound.OpenNoFollowRegular(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return json.NewDecoder(io.LimitReader(f, limit)).Decode(dst)
 }
 
 // readLocalFile reads a regular file without following a final symlink (the env file carries

@@ -2,11 +2,8 @@ package cli
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/maci0/sortie/internal/agent"
+	"github.com/maci0/sortie/internal/github"
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/textbound"
 	"github.com/maci0/sortie/internal/vm"
@@ -63,19 +61,6 @@ func agentDaemonEnabled() bool {
 	return strings.EqualFold(raw, "1") || strings.EqualFold(raw, "true")
 }
 
-func fileSHA256(path string) (string, error) {
-	f, err := textbound.OpenNoFollowRegular(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
 func normalizeRemoteArch(s string) string {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "x86_64", "amd64":
@@ -87,36 +72,39 @@ func normalizeRemoteArch(s string) string {
 	}
 }
 
-func (a *App) findLocalAgentBinary() string {
-	targets := [][2]string{{runtime.GOOS, runtime.GOARCH}}
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		targets = append(targets, [2]string{"linux", "amd64"})
-	}
-	cache, cacheErr := cacheDir()
-	exe, exeErr := os.Executable()
+func (a *App) findAgentBinary(goos, goarch string) (string, string) {
+	asset := "sortie-agent_" + goos + "_" + goarch
 	var candidates []string
-	for _, t := range targets {
-		asset := "sortie-agent_" + t[0] + "_" + t[1]
-		if cacheErr == nil && a.Version != "" {
-			candidates = append(candidates, filepath.Join(cache, "agent", a.Version, asset))
+	if cache, err := cacheDir(); err == nil && a.Version != "" {
+		candidates = append(candidates, filepath.Join(cache, "agent", a.Version, asset))
+	}
+	if exe, err := os.Executable(); err == nil {
+		dir := filepath.Dir(exe)
+		candidates = append(candidates, filepath.Join(dir, asset))
+		if goos == runtime.GOOS && goarch == runtime.GOARCH {
+			candidates = append(candidates, filepath.Join(dir, "sortie-agent"))
 		}
-		if exeErr == nil {
-			dir := filepath.Dir(exe)
-			candidates = append(candidates, filepath.Join(dir, asset))
-			if t[0] == runtime.GOOS && t[1] == runtime.GOARCH {
-				candidates = append(candidates, filepath.Join(dir, "sortie-agent"))
-			}
-		}
-		if t[0] == runtime.GOOS && t[1] == runtime.GOARCH {
-			if p, err := exec.LookPath("sortie-agent"); err == nil {
-				candidates = append(candidates, p)
-			}
+	}
+	if goos == runtime.GOOS && goarch == runtime.GOARCH {
+		if p, err := exec.LookPath("sortie-agent"); err == nil {
+			candidates = append(candidates, p)
 		}
 	}
 	for _, c := range candidates {
-		if _, err := fileSHA256(c); err == nil {
-			return c
+		if sum, err := github.FileSHA256(c); err == nil {
+			return c, sum
 		}
+	}
+	return "", ""
+}
+
+func (a *App) findLocalAgentBinary() string {
+	if path, _ := a.findAgentBinary(runtime.GOOS, runtime.GOARCH); path != "" {
+		return path
+	}
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		path, _ := a.findAgentBinary("linux", "amd64")
+		return path
 	}
 	return ""
 }
@@ -127,7 +115,7 @@ func (a *App) locateAgentBinary(ctx context.Context, v *vm.VM) (localPath, sum s
 		return "", "", auto, err
 	}
 	if !auto {
-		sum, err = fileSHA256(explicit)
+		sum, err = github.FileSHA256(explicit)
 		if err != nil {
 			return "", "", false, fmt.Errorf("SORTIE_AGENT %s: %w", textbound.DisplayPath(explicit), textbound.RedactFSErr(err))
 		}
@@ -143,27 +131,8 @@ func (a *App) locateAgentBinary(ctx context.Context, v *vm.VM) (localPath, sum s
 	}
 	goos := strings.ToLower(strings.TrimSpace(lines[0]))
 	goarch := normalizeRemoteArch(lines[1])
-	asset := "sortie-agent_" + goos + "_" + goarch
-	var candidates []string
-	if cache, cerr := cacheDir(); cerr == nil && a.Version != "" {
-		candidates = append(candidates, filepath.Join(cache, "agent", a.Version, asset))
-	}
-	if exe, eerr := os.Executable(); eerr == nil {
-		dir := filepath.Dir(exe)
-		candidates = append(candidates, filepath.Join(dir, asset))
-		if goos == runtime.GOOS && goarch == runtime.GOARCH {
-			candidates = append(candidates, filepath.Join(dir, "sortie-agent"))
-		}
-	}
-	if goos == runtime.GOOS && goarch == runtime.GOARCH {
-		if p, perr := exec.LookPath("sortie-agent"); perr == nil {
-			candidates = append(candidates, p)
-		}
-	}
-	for _, c := range candidates {
-		if sum, serr := fileSHA256(c); serr == nil {
-			return c, sum, true, nil
-		}
+	if path, sum := a.findAgentBinary(goos, goarch); path != "" {
+		return path, sum, true, nil
 	}
 	return "", "", true, fmt.Errorf("sortie-agent binary not found for %s/%s", goos, goarch)
 }

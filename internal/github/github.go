@@ -313,15 +313,19 @@ func downloadStatusError(resp *http.Response, url string) error {
 	return &statusError{Method: http.MethodGet, Path: url, Code: resp.StatusCode, Status: resp.Status, Body: body, Err: rerr}
 }
 
-// apiClient copies c.http keeping redirects on initial host/scheme (protecting
-// token and blocking 301/302 method-downgrade on POST/DELETE); refused hops set
-// *blocked and stop retries.
-func (c *Client) apiClient(blocked *atomic.Bool) *http.Client {
+func (c *Client) cloneClient() http.Client {
 	base := c.http
 	if base == nil {
 		base = defaultHTTPClient
 	}
-	hc := *base
+	return *base
+}
+
+// apiClient copies c.http keeping redirects on initial host/scheme (protecting
+// token and blocking 301/302 method-downgrade on POST/DELETE); refused hops set
+// *blocked and stop retries.
+func (c *Client) apiClient(blocked *atomic.Bool) *http.Client {
+	hc := c.cloneClient()
 	guard := httpguard.SameHost("API", blocked)
 	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if err := guard(req, via); err != nil {
@@ -347,18 +351,13 @@ func (c *Client) apiClient(blocked *atomic.Bool) *http.Client {
 // assetClient copies c.http and applies urlAllowed to every redirect. A
 // refused hop sets *blocked and ends retries.
 func (c *Client) assetClient(blocked *atomic.Bool) *http.Client {
-	base := c.http
-	if base == nil {
-		base = defaultHTTPClient
-	}
-	hc := *base
+	hc := c.cloneClient()
 	hc.Timeout = 0 // counts the body: getAsset's assetStall replaces it
 	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= httpguard.MaxRedirects {
 			return errors.New("too many redirects")
 		}
-		raw := req.URL.String()
-		if !c.urlAllowed(raw) {
+		if !c.urlAllowed(req.URL.String()) {
 			blocked.Store(true)
 			return fmt.Errorf("refusing download redirect to untrusted URL %q", req.URL)
 		}
@@ -467,9 +466,9 @@ func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error
 	return sum, nil
 }
 
-// FileSHA256 hashes a file by streaming it.
+// FileSHA256 hashes a regular file by streaming it without following a final symlink.
 func FileSHA256(path string) (string, error) {
-	f, err := os.Open(path)
+	f, err := textbound.OpenNoFollowRegular(path)
 	if err != nil {
 		return "", err
 	}
@@ -964,8 +963,7 @@ func (c *Client) DeleteDeployKey(ctx context.Context, repo string, id int64) err
 		return err
 	}
 	err = c.api(ctx, http.MethodDelete, fmt.Sprintf("/repos/%s/keys/%d", esc, id), nil, nil)
-	var se *statusError
-	if errors.As(err, &se) && se.Code == http.StatusNotFound {
+	if se, ok := errors.AsType[*statusError](err); ok && se.Code == http.StatusNotFound {
 		return nil
 	}
 	return err

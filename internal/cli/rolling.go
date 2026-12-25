@@ -22,12 +22,9 @@ func (a *App) composeRolling(ctx context.Context, args []string) error {
 	fs.StringVar(file, "f", "sortie.yaml", "short for --file")
 	dry := fs.Bool("dry-run", false, previewArg.Description)
 	a.setUsage(fs, "sortie compose rolling-update [OPTIONS] SERVICE", "Replace one replica at a time after its replacement passes the service healthcheck. Previews unless --yes is given.\n\nExample: sortie compose rolling-update --yes worker")
-	services, help, err := a.parseMixed(fs, args)
+	services, help, err := a.parseExact(fs, args, 1, "rolling-update expects one service")
 	if help || err != nil {
 		return err
-	}
-	if len(services) != 1 {
-		return usageErrf("rolling-update expects one service")
 	}
 	if !session.ValidName(services[0]) {
 		return usageErrf("invalid SERVICE (%s)", nameRules)
@@ -36,8 +33,7 @@ func (a *App) composeRolling(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	fileSet := false
-	fs.Visit(func(f *flag.Flag) { fileSet = fileSet || f.Name == "file" || f.Name == "f" })
+	fileSet := flagWasSet(fs, "file", "f")
 	if err := a.composeSource(file, *template, fileSet); err != nil {
 		return err
 	}

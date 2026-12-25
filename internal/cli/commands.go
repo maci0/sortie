@@ -216,11 +216,26 @@ func (a *App) resolveAll(ctx context.Context, ids []string) (targets []*session.
 }
 
 func runBounded(n, limit int, fn func(i int)) {
-	slots := make(chan struct{}, limit)
+	runBoundedCtx(context.Background(), n, limit, fn)
+}
+
+func runBoundedCtx(ctx context.Context, n, limit int, fn func(i int)) {
+	if n <= 0 {
+		return
+	}
+	slots := make(chan struct{}, max(1, min(limit, n)))
 	var wg sync.WaitGroup
 	for i := range n {
+		if ctx.Err() != nil {
+			break
+		}
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			wg.Wait()
+			return
+		}
 		wg.Go(func() {
-			slots <- struct{}{}
 			defer func() { <-slots }()
 			fn(i)
 		})

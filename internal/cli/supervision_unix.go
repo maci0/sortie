@@ -157,11 +157,7 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 	retriesPath := path + ".retries-" + strconv.FormatInt(p.Created.UnixNano(), 10)
 	retries := 0
 	if p.Retries > 0 {
-		f, err := textbound.OpenNoFollowRegular(retriesPath)
-		if err == nil {
-			err = json.NewDecoder(io.LimitReader(f, 32)).Decode(&retries)
-			f.Close()
-		}
+		err := readRegularJSON(retriesPath, 32, &retries)
 		if err != nil && !errors.Is(err, os.ErrNotExist) || retries < 0 || retries > p.Retries {
 			return 1
 		}
@@ -201,8 +197,7 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 	}
 	for ctx.Err() == nil && matches() {
 		s, err := a.Store.Load(id)
-		var missing session.NotFoundError
-		if errors.As(err, &missing) || err == nil && !s.Created.Equal(p.Created) {
+		if _, missing := errors.AsType[session.NotFoundError](err); missing || err == nil && !s.Created.Equal(p.Created) {
 			break
 		}
 		if err != nil || p.Retries > 0 && (s.Gauntlet() || !s.Runs() || !s.Keep) {

@@ -144,22 +144,23 @@ func appendProtoUint(b []byte, field, value uint64) []byte {
 	return binary.AppendUvarint(b, value)
 }
 
-func protoUintField(b []byte, field uint64) (uint64, bool) {
+func protoField(b []byte, field, wantWire uint64) (raw []byte, val uint64, ok bool) {
 	for len(b) != 0 {
 		tag, n := binary.Uvarint(b)
 		if n <= 0 || tag>>3 == 0 {
-			return 0, false
+			return nil, 0, false
 		}
 		b = b[n:]
+		wire := tag & 7
 		var size uint64
-		switch tag & 7 {
+		switch wire {
 		case 0:
 			v, vn := binary.Uvarint(b)
 			if vn <= 0 {
-				return 0, false
+				return nil, 0, false
 			}
-			if tag>>3 == field {
-				return v, true
+			if tag>>3 == field && wantWire == 0 {
+				return nil, v, true
 			}
 			size = uint64(vn)
 		case 1:
@@ -167,57 +168,31 @@ func protoUintField(b []byte, field uint64) (uint64, bool) {
 		case 2:
 			size, n = binary.Uvarint(b)
 			if n <= 0 || size > uint64(len(b)-n) {
-				return 0, false
+				return nil, 0, false
 			}
 			b = b[n:]
+			if tag>>3 == field && wantWire == 2 {
+				return b[:size], 0, true
+			}
 		case 5:
 			size = 4
 		default:
-			return 0, false
+			return nil, 0, false
 		}
 		if size > uint64(len(b)) {
-			return 0, false
+			return nil, 0, false
 		}
 		b = b[size:]
 	}
-	return 0, false
+	return nil, 0, false
+}
+
+func protoUintField(b []byte, field uint64) (uint64, bool) {
+	_, v, ok := protoField(b, field, 0)
+	return v, ok
 }
 
 func protoBytesField(b []byte, field uint64) []byte {
-	for len(b) != 0 {
-		tag, n := binary.Uvarint(b)
-		if n <= 0 || tag>>3 == 0 {
-			return nil
-		}
-		b = b[n:]
-		var size uint64
-		switch tag & 7 {
-		case 0:
-			_, n = binary.Uvarint(b)
-			if n <= 0 {
-				return nil
-			}
-			size = uint64(n)
-		case 1:
-			size = 8
-		case 2:
-			size, n = binary.Uvarint(b)
-			if n <= 0 || size > uint64(len(b)-n) {
-				return nil
-			}
-			b = b[n:]
-			if tag>>3 == field {
-				return b[:size]
-			}
-		case 5:
-			size = 4
-		default:
-			return nil
-		}
-		if size > uint64(len(b)) {
-			return nil
-		}
-		b = b[size:]
-	}
-	return nil
+	raw, _, _ := protoField(b, field, 2)
+	return raw
 }

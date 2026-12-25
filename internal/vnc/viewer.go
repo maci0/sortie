@@ -306,11 +306,14 @@ func appendPixels(b []byte, format [16]byte, pixels []byte) []byte {
 	}
 	big := format[2] != 0
 	bits := format[0]
-	b = slices.Grow(b, len(pixels)/4*int(bits/8))
 	rMax := uint32(binary.BigEndian.Uint16(format[4:]))
 	gMax := uint32(binary.BigEndian.Uint16(format[6:]))
 	bMax := uint32(binary.BigEndian.Uint16(format[8:]))
 	rShift, gShift, bShift := format[10], format[11], format[12]
+	if bits == 32 && !big && rMax == 255 && gMax == 255 && bMax == 255 && rShift == 16 && gShift == 8 && bShift == 0 {
+		return append(b, pixels[:len(pixels)&^3]...)
+	}
+	b = slices.Grow(b, len(pixels)/4*int(bits/8))
 	switch {
 	case bits == 8:
 		for ; len(pixels) >= 4; pixels = pixels[4:] {
