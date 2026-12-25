@@ -10,13 +10,13 @@ sortie inspect desk
 sortie ssh desk
 ```
 
-Use a clean, pushed GitHub branch and an unencrypted SSH file key. Sortie uses your local Grok login to start a Cloud Agent for the repo and branch. The VM starts tailcat with the launcher's public key and reports its WireGuard address to the launcher, or through a random ntfy topic (`--rendezvous=ntfy`), a hidden ref in your private GitHub repository (`--rendezvous=gitref`) or your tailnet (`--rendezvous=tailnet`, needs a `TS_AUTHKEY` runtime secret in the Grok dashboard). `--rendezvous=boot` starts SSH from the Grok environment before the agent acts; see [rendezvous](../rendezvous/README.md). Git ref preflight checks the repository’s visibility for every profile. Sortie reads the address and connects over SSH. Keep secrets out of `--message`, which Grok receives as prompt text.
+Use a clean, pushed GitHub branch and an unencrypted SSH file key. Sortie uses your local Grok login to start a Cloud Agent for the repo and branch. The VM starts tailcat with the launcher's public key and reports its WireGuard address to the launcher. By default the repository's Grok environment starts it [at boot](../rendezvous/boot.md), and the agent does if that fails. `--rendezvous=tailcat` leaves it to the agent. The address can also go through a random ntfy topic (`--rendezvous=ntfy`), a hidden ref in your private GitHub repository (`--rendezvous=gitref`) or your tailnet (`--rendezvous=tailnet`, needs a `TS_AUTHKEY` runtime secret in the Grok dashboard). See [rendezvous](../rendezvous/README.md). Git ref preflight checks the repository’s visibility for every profile. Sortie reads the address and connects over SSH. Keep secrets out of `--message`, which Grok receives as prompt text.
 
 ## If SSH setup stops
 
 If Grok reports an error before publishing the address, Sortie shows the provider status and elapsed wait. An empty conversation and a failed conversation lookup produce different diagnostics. Neither establishes a provider timeout.
 
-If the agent declines SSH or the session wait before the address arrives, Sortie prints its reply, releases it and sends the same prompt to a new agent, up to three agents within the startup limit. It starts none later than 10 minutes after the first. It does not ask the agent that declined again. With `--message` the first refusal ends the launch, since the agent may already have carried out the message. Sortie recognizes the word `DECLINED` and [refusals in other words](../labs/grok-hold-prompt.md#how-agents-refuse), such as "I will not run that bootstrap", unless the reply reports a failure. To use a server you control, follow the [direct SSH guide](ssh.md) and check it first, for example with `sortie doctor --backend=ssh --host=user@worker --profile=shell`.
+If the agent declines SSH or the session wait before the address arrives, Sortie prints its reply, releases it and sends the same prompt to a new agent, up to three agents within the startup limit. With SSH started at boot, the address usually arrives first, and a later refusal [only shows as a warning](../rendezvous/boot.md#if-the-agent-declines). It starts none later than 10 minutes after the first. It does not ask the agent that declined again. With `--message` the first refusal ends the launch, since the agent may already have carried out the message. Sortie recognizes the word `DECLINED` and [refusals in other words](../labs/grok-hold-prompt.md#how-agents-refuse), such as "I will not run that bootstrap", unless the reply reports a failure. To use a server you control, follow the [direct SSH guide](ssh.md) and check it first, for example with `sortie doctor --backend=ssh --host=user@worker --profile=shell`.
 
 ## Keep a detached VM reachable
 
@@ -25,6 +25,8 @@ Use the built-in foreground command on a host that stays online. It accepts mult
 ```sh
 sortie keepalive --interval 10m desk
 ```
+
+It follows Grok's update stream and reopens an ended turn within about 10 seconds, at most once a minute per agent. It also checks every session at each interval, so it goes on without the stream.
 
 Use `sortie inspect desk` to check without resuming, `sortie status desk` to allow a resume, or `sortie resume desk` for an explicit request. `--keep` affects release when a workload exits; it cannot keep a sleeping host connected. The repository also includes a polling script (replace ID with the printed session ID):
 
@@ -44,7 +46,7 @@ Explicit `sortie rm` releases the VM and permanently deletes its conversation; c
 
 Before installing locked dependencies, cloud setup honors the Bun version in `.bun-version` and the Node version in `.nvmrc` or `.node-version`: an exact `X.Y.Z`, a range such as `1.2` or `^1.2.3` or, for Node, an LTS line such as `lts/*`. It keeps an installed version that meets the pin, else installs the newest release that does. [All accepted pins](../profiles/gauntlet.md).
 
-Sortie writes the repo's personal environment (`SetPersonalEnvironmentJson`): an `install` command that caches the pinned tailcat and Tailscale tarballs and runs `toolchains.sh`, so Builds snapshot them. [`--rendezvous=boot`](../rendezvous/boot.md) adds a terminal and, if there is none, a `start` command. Each launch sends its SSH bootstrap in the initial prompt. Grok can boot a snapshot built before the latest environment change. Grok runtime secrets reach the VM as environment variables, redacted from the transcript; sortie does not set them. The dashboard's other calls, including secrets CRUD, are mapped in the [dashboard API lab](../labs/grok-dashboard-api.md).
+Sortie writes the repo's personal environment (`SetPersonalEnvironmentJson`): an `install` command that caches the pinned tailcat and Tailscale tarballs and runs `toolchains.sh`, so Builds snapshot them. The default [boot rendezvous](../rendezvous/boot.md) adds a terminal and, if there is none, a `start` command. Each launch sends its SSH bootstrap in the initial prompt. Grok can boot a snapshot built before the latest environment change. Grok runtime secrets reach the VM as environment variables, redacted from the transcript; sortie does not set them. The dashboard's other calls, including secrets CRUD, are mapped in the [dashboard API lab](../labs/grok-dashboard-api.md). Sortie also follows live agent status and reads two files on the VM and writes one without SSH ([sidebar and machine API lab](../labs/grok-sidebar-api.md)). Those routes are undocumented too, and each has a fallback.
 
 ## Token usage
 

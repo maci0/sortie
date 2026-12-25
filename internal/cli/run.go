@@ -437,7 +437,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		}
 		s = &session.Session{
 			NomadIP: l.nomadIP, Name: l.flags.name, Labels: l.flags.labels, ID: id, Backend: l.flags.backend, Provider: l.flags.provider, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
-			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Profile: l.flags.profile, ScriptName: l.flags.profileName, Image: l.flags.image, Created: now, Rendezvous: recordedRendezvous(l.flags.rendezvous, l.backend.Cloud()),
+			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Profile: l.flags.profile, ScriptName: l.flags.profileName, Image: l.flags.image, Created: now, Rendezvous: recordedRendezvous(l.flags.rendezvous, l.flags.backend, l.backend.Cloud()),
 			SortieVersion: a.Version, GauntletVersion: l.gauntletTag, MicroagentVersion: l.mTag,
 			CachePaths: l.flags.caches,
 		}
@@ -922,12 +922,14 @@ func (a *App) rendezvous(s *session.Session, gh *github.Client) backend.Rendezvo
 	return backend.NtfyRendezvous{Client: timing}
 }
 
-// recordedRendezvous is the session field for a --rendezvous value. "" stands for ntfy there, and for no
+// recordedRendezvous is the session field for a --rendezvous value on a backend. "" stands for ntfy there, and for no
 // channel on a backend that reports its address directly.
-func recordedRendezvous(name string, cloud bool) string {
+func recordedRendezvous(name, on string, cloud bool) string {
 	switch {
 	case !cloud || name == backend.RendezvousNtfy:
 		return ""
+	case name == "" && on == "grok":
+		return backend.RendezvousBoot
 	case name == "":
 		return backend.RendezvousTailcat
 	}

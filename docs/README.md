@@ -62,6 +62,7 @@ See [supervision](sessions/supervision.md#detached-deadlines-and-ports) for a ti
 - [Grok relay and userspace networking](labs/grok-relay-and-userspace.md)
 - [Antigravity Kubernetes trial](labs/antigravity-kubernetes.md)
 - [Grok dashboard API](labs/grok-dashboard-api.md): dashboard routes and which the grok CLI login reaches
+- [Grok sidebar and machine API](labs/grok-sidebar-api.md): live agent status and VM files without SSH
 - [What a Grok launch leaves to the agent](labs/grok-launch-determinism.md)
 - [Launch prompts for Grok agents](labs/grok-hold-prompt.md)
 - [Token and cache use of Grok agents](labs/grok-token-usage.md)

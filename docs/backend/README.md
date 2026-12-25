@@ -29,6 +29,6 @@ After saving the results, run `sortie rm trial`. Use the [profile guide](../prof
 - `sortie ps -q -f backend=ssh` lists matching IDs without a fleet-wide probe.
 - `sortie inspect ID` checks state without requesting a new Grok turn. `sortie status ID` can resume a turn.
 - `sortie exec ID -- uname -a` checks SSH independently of the profile.
-- `sortie recover ID` saves a reachable log. See [recovery](../recovery.md) before forced removal.
+- `sortie recover ID` saves a reachable log or connects to the VM of an interrupted cloud launch. See [recovery](../recovery.md) before forced removal.
 
 Keep secrets out of command arguments, labels, provider options and cloud messages. Use a private worker env file for supported profiles. For a cloud shell, copy files out before explicitly authorizing destruction with `sortie rm --force ID`.

@@ -45,7 +45,7 @@ The events record no failure reasons, so how many failed launches the ban caused
 | [iroh public relays](https://docs.iroh.computer/iroh-services/relays/public) | For development and hobby use only |
 | Public MQTT brokers, webhook.site, patchbay.pub, Piping Server, magic-wormhole's mailbox, Nostr relays | Terms, captchas, quotas, no answer, or run by volunteers for another purpose |
 
-**Built** as [`--rendezvous=tailcat`](../rendezvous/tailcat.md), the default. `boot` uses it too and no longer needs ntfy. Between two processes on one host over the public relays, the listener was up in 1.3 s and a report took about 0.5 s.
+**Built** as [`--rendezvous=tailcat`](../rendezvous/tailcat.md), the default until `boot` replaced it on Grok. `boot` uses it too and no longer needs ntfy. Between two processes on one host over the public relays, the listener was up in 1.3 s and a report took about 0.5 s.
 
 Five Grok VMs tested it while ntfy.sh still blocked the host. Two launches on the default were ready in 39 and 37 s. The first `boot` launch installed its terminal and was ready through the agent in 44 s. After the build, two `boot` launches started at once, beside the second default one, were ready in 19 and 21 s, with SSH up 7 and 8 s after power-on. No Antigravity VM was tried.
 

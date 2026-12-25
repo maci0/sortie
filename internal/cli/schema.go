@@ -141,7 +141,7 @@ var schemaCommands = []schemaCommand{
 			{Name: "--tty", Short: "-t", Type: "boolean", Description: "accepted for docker run compatibility; a foreground run attaches a terminal"},
 			{Name: "--keep", Type: "boolean", Description: "keep a cloud VM alive after the profile exits; --timeout, --publish, --download and --restart=on-failure do the same, unless --ttl or --rm removes the session"},
 			{Name: "--message", Type: "string", Description: "extra instructions for a cloud agent (no secrets)"},
-			{Name: "--rendezvous", Type: "string", Enum: []string{"tailcat", "ntfy", "gitref", "tailnet", "boot"}, Default: "tailcat", Description: "how a cloud VM reports its address (tailcat goes straight to this host; ntfy depends on ntfy.sh, which limits and bans busy IP addresses; gitref needs a private repo; tailnet needs Grok, TS_AUTHKEY on the VM and this host on the tailnet; boot needs Grok and starts SSH from its environment)"},
+			{Name: "--rendezvous", Type: "string", Enum: []string{"tailcat", "ntfy", "gitref", "tailnet", "boot"}, Default: "boot", Description: "how a cloud VM reports its address (boot needs Grok and starts SSH from its environment; tailcat, the default on agy, goes straight to this host; ntfy depends on ntfy.sh, which limits and bans busy IP addresses; gitref needs a private repo; tailnet needs Grok, TS_AUTHKEY on the VM and this host on the tailnet)"},
 			{Name: "PROFILE", Type: "string", Required: true, Description: "after the flags: a launch profile (" + strings.Join(launchProfiles(), ", ") + "), or a path containing / to your own #! script"},
 			{Name: "ARGS", Type: "string[]", Description: "after PROFILE, verbatim: arguments for the profile"},
 		},
@@ -206,7 +206,7 @@ var schemaCommands = []schemaCommand{
 	},
 	{
 		Name:        "ls",
-		Args:        []schemaArg{{Name: "--all", Short: "-a", Type: "boolean", Default: true, Description: "include all sessions; false for running only"}, {Name: "--watch", Type: "boolean", Description: "refresh every 5 seconds"}, {Name: "--sort", Type: "string", Default: "created", Enum: listSortKeys, Description: "sort order"}, {Name: "--quiet", Short: "-q", Type: "boolean", Description: "IDs only, text mode"}, {Name: "--format", Type: "string", Description: formatHelp}, {Name: "--filter", Short: "-f", Type: "string[]", Description: "KEY=VALUE to match, repeatable (all must match); KEY is " + orList(listFilterKeys)}},
+		Args:        []schemaArg{{Name: "--all", Short: "-a", Type: "boolean", Default: true, Description: "include all sessions; false for running only"}, {Name: "--watch", Type: "boolean", Description: "refresh every 5 seconds and when a Grok agent changes"}, {Name: "--sort", Type: "string", Default: "created", Enum: listSortKeys, Description: "sort order"}, {Name: "--quiet", Short: "-q", Type: "boolean", Description: "IDs only, text mode"}, {Name: "--format", Type: "string", Description: formatHelp}, {Name: "--filter", Short: "-f", Type: "string[]", Description: "KEY=VALUE to match, repeatable (all must match); KEY is " + orList(listFilterKeys)}},
 		Description: "List sessions with machine state and installed versions.",
 		Extensions:  map[string]any{"x-aliases": []string{"list", "ps"}, "x-watch-format": "ndjson"},
 		Effects:     "idempotent", OutputKind: "data", Cardinality: "bounded",

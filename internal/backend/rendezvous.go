@@ -22,11 +22,11 @@ import (
 // Rendezvous names, as recorded in session.Rendezvous ("" is RendezvousNtfy, the default before
 // RendezvousTailcat).
 const (
-	RendezvousTailcat = "tailcat" // the default
+	RendezvousTailcat = "tailcat" // the default on Antigravity
 	RendezvousNtfy    = "ntfy"
 	RendezvousGitRef  = "gitref"
 	RendezvousTailnet = "tailnet"
-	RendezvousBoot    = "boot"
+	RendezvousBoot    = "boot" // the default on Grok
 )
 
 // Rendezvous carries a cloud VM's tailcat address to the launcher under the session's topic:

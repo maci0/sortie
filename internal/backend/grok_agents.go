@@ -12,10 +12,12 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// maxGrokAgents is the page GrokSortieAgents asks for. ListBackgroundComposers ignored every offset
-// field tried (pageOffset, offset, nextPageOffset), and n=500 returned a whole 203-agent account
-// with no hasMore; a list that still reports hasMore fails rather than reads as complete.
-const maxGrokAgents = 1000
+const (
+	// grokAgentPage is how many agents one ListBackgroundComposers call asks for. 626 take about 670 KB.
+	grokAgentPage = 1000
+	// maxGrokPages bounds a list whose server never ends it.
+	maxGrokPages = 50
+)
 
 // grokPromptReads caps concurrent prompt reads in GrokSortieAgents: each
 // candidate agent costs one conversation RPC, and reading them sequentially
@@ -40,30 +42,57 @@ type GrokAgent struct {
 	Paused   bool // Status is Stopped, yet the agent still needs an archive
 }
 
-type grokAgentList struct {
-	Composers []struct {
-		ID         string `json:"bcId"`
-		Name       string `json:"name"`
-		Status     string `json:"status"`
-		IsArchived bool   `json:"isArchived"`
-	} `json:"composers"`
-	HasMore bool `json:"hasMore"`
+type listedGrokAgent struct {
+	ID         string `json:"bcId"`
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	IsArchived bool   `json:"isArchived"`
 }
 
-func listGrokAgents(ctx context.Context) (grokAgentList, error) {
-	var list grokAgentList
-	err := rpc(ctx, "ListBackgroundComposers", map[string]int{"n": maxGrokAgents}, &list)
-	return list, err
+// errMoreGrokAgents marks a list that Grok says goes on, without a way to read the rest.
+var errMoreGrokAgents = errors.New("the rest cannot be read")
+
+// listGrokAgents reads every page of the account's agents, newest first. With errMoreGrokAgents it returns
+// the agents read so far.
+func listGrokAgents(ctx context.Context) ([]listedGrokAgent, error) {
+	var agents []listedGrokAgent
+	seen := map[string]bool{} // an agent that moves to the top meanwhile shifts the pages
+	request := map[string]any{"n": grokAgentPage, "usePageTokens": true}
+	for range maxGrokPages {
+		var page struct {
+			Composers     []listedGrokAgent `json:"composers"`
+			HasMore       bool              `json:"hasMore"`
+			NextPageToken string            `json:"nextPageToken"`
+		}
+		if err := rpc(ctx, "ListBackgroundComposers", request, &page); err != nil {
+			return nil, err
+		}
+		for _, c := range page.Composers {
+			if !seen[c.ID] {
+				seen[c.ID] = true
+				agents = append(agents, c)
+			}
+		}
+		if !page.HasMore {
+			return agents, nil
+		}
+		if page.NextPageToken == "" || page.NextPageToken == request["pageToken"] {
+			break
+		}
+		request["pageToken"] = page.NextPageToken
+	}
+	return agents, fmt.Errorf("grok lists more than %d agents; %w", len(agents), errMoreGrokAgents)
 }
 
-// GrokAgentStates reads the account snapshot. Older agents may be absent from the page.
+// GrokAgentStates reads the status of the account's agents. If Grok does not list them all, the oldest are
+// absent.
 func GrokAgentStates(ctx context.Context) (map[string]Status, error) {
 	list, err := listGrokAgents(ctx)
-	if err != nil {
+	if err != nil && !errors.Is(err, errMoreGrokAgents) {
 		return nil, err
 	}
-	states := make(map[string]Status, len(list.Composers))
-	for _, c := range list.Composers {
+	states := make(map[string]Status, len(list))
+	for _, c := range list {
 		states[c.ID], _, _ = grokStatusOf(c.ID, c.Status, c.IsArchived)
 	}
 	return states, nil
@@ -77,11 +106,8 @@ func GrokSortieAgents(ctx context.Context) ([]GrokAgent, error) {
 	if err != nil {
 		return nil, err
 	}
-	if list.HasMore {
-		return nil, fmt.Errorf("grok lists more than %d agents; the rest cannot be read", maxGrokAgents)
-	}
 	var candidates []GrokAgent
-	for _, c := range list.Composers {
+	for _, c := range list {
 		st, paused, _ := grokStatusOf(c.ID, c.Status, c.IsArchived) // an unrecognized status is Unknown, listed
 		if c.IsArchived || st == Stopped && !paused || !sortieAgentName.MatchString(c.Name) {
 			continue

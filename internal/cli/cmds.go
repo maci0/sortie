@@ -983,6 +983,26 @@ func syncFile(path string) error {
 // grokAgentStates reads every listed Grok agent's state in one call; tests swap it.
 var grokAgentStates = backend.GrokAgentStates
 
+// grokFeed is a running backend.GrokFeed. States reports false while it cannot vouch for them.
+type grokFeed interface {
+	States() (map[string]backend.Status, bool)
+}
+
+// followGrok follows the account's Grok agents in the background until ctx ends; tests swap it.
+var followGrok = func(ctx context.Context, seed func(context.Context) (map[string]backend.Status, error), changed func(agent string, st backend.Status)) grokFeed {
+	feed := &backend.GrokFeed{Seed: seed, Changed: changed}
+	go feed.Follow(ctx)
+	return feed
+}
+
+// nudge sends on a channel of size one, unless a value is already waiting there.
+func nudge(wake chan<- struct{}) {
+	select {
+	case wake <- struct{}{}:
+	default:
+	}
+}
+
 // notTemplate reports whether format is one of docker's named --format values, not a Go template.
 func notTemplate(format string) bool {
 	return format == "json" || format == "table" || strings.HasPrefix(format, "table ")
@@ -1051,16 +1071,32 @@ func (a *App) list(ctx context.Context, name string, args ...string) error {
 	if !slices.Contains(listSortKeys, *sort) {
 		return usageErrf("--sort expects %s", orList(listSortKeys))
 	}
+	if !*watch {
+		return a.listOnce(ctx, filters, *quiet, *sort, tmpl, nil)
+	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	changed := make(chan struct{}, 1)
+	feed := sync.OnceValue(func() grokFeed {
+		return followGrok(ctx, grokAgentStates, func(string, backend.Status) { nudge(changed) })
+	})
 	for {
-		if err := a.listOnce(ctx, filters, *quiet, *sort, tmpl); err != nil || !*watch {
+		if err := a.listOnce(ctx, filters, *quiet, *sort, tmpl, feed); err != nil {
 			return err
 		}
-		if err := a.sleep(ctx, 5*time.Second); err != nil {
+		woken, err := a.sleepOr(ctx, 5*time.Second, changed)
+		if woken {
+			err = a.sleep(ctx, time.Second) // changes come in groups
+		}
+		if err != nil {
 			return err
 		}
 	}
 }
-func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort string, tmpl *template.Template) error {
+
+// listOnce prints the sessions once. feed, for --watch, starts to follow the Grok agents on its first call
+// and returns the feed. It is not called without a Grok session.
+func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort string, tmpl *template.Template, feed func() grokFeed) error {
 	all, err := a.Store.List()
 	if err != nil {
 		// List skips corrupt files (named here); the rest still list.
@@ -1146,7 +1182,12 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 	var grokStates map[string]backend.Status
 	var grokErr error
 	grokDone := make(chan struct{})
-	if grokCount > 1 {
+	followed := false
+	if feed != nil && grokCount > 0 {
+		grokStates, followed = feed().States()
+	}
+	shared := followed || grokCount > 1
+	if shared && !followed {
 		go func() {
 			defer close(grokDone)
 			pctx, cancel := context.WithTimeout(ctx, probeTimeout)
@@ -1200,12 +1241,12 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 				// versions recorded at launch rather than dialing each running machine
 				// (~4 s a connection over the relay) only to re-read them.
 				read := true
-				if all[i].Backend == "grok" && grokCount > 1 {
+				if all[i].Backend == "grok" && shared {
 					<-grokDone
 					st, ok := grokStates[all[i].Agent]
 					// Over listProbes the listing is the only read. Otherwise an
-					// agent it lacks (archived agents are not listed) or reports
-					// Unknown is read alone, which names the cause.
+					// agent it lacks or reports Unknown is read alone, which names
+					// the cause.
 					if ok && st != backend.Unknown || grokCount > listProbes {
 						read = false
 						if ok {
@@ -1704,7 +1745,7 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 		}
 		if s.Runs() && s.Addr == "" && s.Agent != "" {
 			if !force {
-				return errors.New("agent has no recorded address, so its files cannot be inspected (use --force to release it anyway)")
+				return errors.New("agent has no recorded address, so its files cannot be inspected (sortie recover may find it; use --force to release it anyway)")
 			}
 			// A cloud session whose agent launched but whose address never
 			// arrived may hold a checkout and log rm can never inspect: the same

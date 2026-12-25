@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/maci0/sortie/internal/backend"
+	"github.com/maci0/sortie/internal/github"
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
 	"github.com/maci0/sortie/internal/vm"
@@ -48,7 +49,7 @@ func init() {
 		}
 		addCommand(func(a *App, ctx context.Context, args []string) error { return a.history(ctx, args, cmd == "events") }, usage, summary, cmd+" --since 1h", "read_only", args, fields...)
 	}
-	addCommand((*App).recoverRun, "recover --scan | recover ID", "Find untracked Grok agents or save a reachable workload log without removing the session.", "recover --scan", "idempotent", []schemaArg{{Name: "--scan", Type: "boolean", Description: "list untracked Grok agent IDs"}, {Name: "ID", Type: "string", Description: "session ID or name; required without --scan"}}, stringsField("agents"), optStr("saved"))
+	addCommand((*App).recoverRun, "recover --scan | recover ID", "Find untracked Grok agents, connect to the VM of an interrupted cloud launch, or save a reachable workload log without removing the session.", "recover --scan", "idempotent", []schemaArg{{Name: "--scan", Type: "boolean", Description: "list untracked Grok agent IDs"}, {Name: "ID", Type: "string", Description: "session ID or name; required without --scan"}}, stringsField("agents"), optStr("saved"), optStr("connected"))
 }
 
 func (a *App) record(s *session.Session, action string, code *int) {
@@ -277,6 +278,32 @@ func (a *App) recoverRun(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
+		cloud := false // an external provider could create a second machine
+		if s.Agent != "" {
+			b, err := recoverBackend(s)
+			if err != nil {
+				return err
+			}
+			cloud = b.Cloud()
+		}
+		interrupted := cloud && s.Addr == ""
+		if cloud && !s.Runs() { // the launch or an earlier recover found the address and stopped then
+			r, err := readOperation(filepath.Join(a.journalDir(), s.ID+".json"), s.ID)
+			if err != nil {
+				return err
+			}
+			interrupted = interrupted || r.Phase == opSetup
+		}
+		if interrupted {
+			if err := a.recoverLaunch(ctx, s.ID); err != nil {
+				return err
+			}
+			if a.json {
+				return a.emit(map[string]any{"agents": agents, "saved": nil, "connected": s.ID})
+			}
+			fmt.Fprintln(a.Out, s.ID)
+			return nil
+		}
 		if !s.Runs() {
 			return usageErrf("no log for shell sessions")
 		}
@@ -302,7 +329,75 @@ func (a *App) recoverRun(ctx context.Context, args []string) error {
 		}
 	}
 	if a.json {
-		return a.emit(map[string]any{"agents": agents, "saved": optional(saved)})
+		return a.emit(map[string]any{"agents": agents, "saved": optional(saved), "connected": nil})
 	}
 	return nil
+}
+
+// recoverBackend is a var so tests can replace the provider.
+var recoverBackend = backendFor
+
+// findVM waits for the address of a VM whose agent runs, and records it.
+func (a *App) findVM(ctx context.Context, s *session.Session) error {
+	b, err := recoverBackend(s)
+	if err != nil {
+		return err
+	}
+	var gh *github.Client
+	if s.Rendezvous == backend.RendezvousGitRef {
+		token, err := github.TokenCtx(ctx)
+		if err != nil {
+			return err
+		}
+		gh = github.New(token).WithNow(a.Now).WithSleep(a.Sleep)
+	}
+	a.step("looking for the VM of session %s", s.ID)
+	if err := b.Provision(ctx, s, backend.Env{Rendezvous: a.rendezvous(s, gh), Log: a.errWriter(), Persist: a.Store.Save, Now: a.Now}); err != nil {
+		return err
+	}
+	return a.Store.Save(s)
+}
+
+// recoverLaunch connects to the VM of a cloud launch that ended before the VM's address arrived. The
+// launch's options ended with it, so a workload that had yet to start does not.
+func (a *App) recoverLaunch(ctx context.Context, id string) error {
+	op, r, err := a.lockOperation(id)
+	if errors.Is(err, errOperationBusy) {
+		return fmt.Errorf("session %s is still launching or being removed", id)
+	}
+	if err != nil {
+		return err
+	}
+	defer op.unlock()
+	s, err := a.Store.Load(id)
+	if err != nil {
+		return err
+	}
+	if r.Phase != "" && (r.Phase != opRequested && r.Phase != opSetup || !journalMatches(r, s)) {
+		return fmt.Errorf("session %s changed; inspect its state before retrying", id)
+	}
+	if s.Addr == "" {
+		if err := a.findVM(ctx, s); err != nil {
+			return launchError(err, s, &launch{})
+		}
+		if err := op.mark(s, opSetup); err != nil {
+			return err
+		}
+	}
+	a.step("connecting to the machine")
+	v, err := vm.Dial(ctx, connOf(s))
+	if err != nil {
+		return err
+	}
+	defer v.Close()
+	if err := v.RunCtx(ctx, cloudMarkerCmd(backend.ConnectedFile), nil, nil, nil); err != nil {
+		return err
+	}
+	if s.Runs() {
+		// The journal keeps the launch as unfinished.
+		a.step("connected, but the launch ended before it started profile %s: copy out what you need (sortie ssh %[2]s), then sortie rm --force %[2]s and launch again", s.ProfileName(), s.ID)
+		return nil
+	}
+	a.step("connected (sortie ssh %s)", s.ID)
+	return op.clear()
 }

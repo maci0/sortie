@@ -5,8 +5,8 @@ Sortie stores session metadata locally. Managed Nomad also persists scheduler st
 ## First steps
 
 1. Run `sortie ps` and `sortie inspect ID` before relaunching. Use `sortie history --since 24h` for recorded events.
-2. Save reachable workload logs with `sortie recover ID`. Read it with `sortie logs --saved ID` using the name or ID, or only the numeric ID after removal.
-3. A cloud launch that stopped before the VM's address arrived cannot be resumed. If its session is still listed, run `sortie rm --force ID`, then launch again. If `rm` refuses, see [interrupted provisioning](sessions/journal.md#interrupted-provisioning). `sortie recover --scan` skips agents that have a session. It lists, without changing them, Grok agents that Sortie had named and whose session record is gone.
+2. Save a reachable workload log with `sortie recover ID`. Read it with `sortie logs --saved ID` using the name or ID, or only the numeric ID after removal.
+3. If a cloud launch stopped before the VM's address arrived, `sortie recover ID` waits for the address and connects. On Grok it reads the address [from the VM](rendezvous/README.md#what-the-channel-controls). On Antigravity, untested, it needs `--rendezvous=ntfy` or `gitref`. A shell session is then ready. Another profile does not start, since the launch's options were not saved: copy out what you need, run `sortie rm --force ID` and launch again. The agent releases a VM that no machine reached for 20 minutes. If `rm` refuses, see [interrupted provisioning](sessions/journal.md#interrupted-provisioning). `sortie recover --scan` skips agents that have a session. It lists, without changing them, Grok agents that Sortie had named and whose session record is gone.
 4. Use `sortie pull ID` for Gauntlet or `sortie artifacts pull ID ./recovered` for a script that wrote `artifacts/`. Use a new destination. Check collected files before `sortie rm --dry-run ID`.
 5. If a [managed Nomad server](profiles/nomad.md) stopped, restore the same state directory and private address, then run `sortie nomad start`. Check existing jobs before submitting again. A [Paseo](profiles/paseo.md) restart resolves the latest release and reuses its session home. Preserve required history before removing the session.
 
@@ -110,7 +110,7 @@ Disasters:
   renamed/removed), so a *newer* binary loads files an older release
   wrote. Not the reverse: `Load` disallows unknown fields, so an older
   binary rejects as corrupt a file a newer release wrote with a new
-  key, or with a new value such as the default cloud rendezvous
+  key, or with a new value such as the cloud rendezvous
   `tailcat`. Downgrading after a bad release therefore fails closed on any
   session that release touched, until those files are deleted by hand
   (above) or the fixed release replaces them. Finish or `rm` every

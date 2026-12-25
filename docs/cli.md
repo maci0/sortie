@@ -254,9 +254,9 @@ JSON fields · `items`
 
 ## sortie keepalive
 
-Poll cloud agents and resume ended turns until interrupted.
+Resume ended turns of cloud agents until interrupted: Grok agents within seconds, others at each poll.
 
-- `--interval` (duration) time between polls · default `10m`
+- `--interval` (duration) time between polls of every session · default `10m`
 - `ID` (string[], required) session IDs or names
 
 ## sortie libvirt
@@ -285,7 +285,7 @@ Show or follow the run log.
 List sessions with machine state and installed versions.
 
 - `-a, --all` (boolean) include all sessions; false for running only · default `true`
-- `--watch` (boolean) refresh every 5 seconds
+- `--watch` (boolean) refresh every 5 seconds and when a Grok agent changes
 - `--sort` (string) sort order · default `created` · `created`, `name`, `backend`, `profile`
 - `-q, --quiet` (boolean) IDs only, text mode
 - `--format` (string) print each session through a Go template, text mode
@@ -360,12 +360,12 @@ JSON fields · `results`, `dry_run`
 
 ## sortie recover
 
-Find untracked Grok agents or save a reachable workload log without removing the session.
+Find untracked Grok agents, connect to the VM of an interrupted cloud launch, or save a reachable workload log without removing the session.
 
 - `--scan` (boolean) list untracked Grok agent IDs
 - `ID` (string) session ID or name; required without --scan
 
-JSON fields · `agents`, `saved`
+JSON fields · `agents`, `saved`, `connected`
 
 ## sortie rename
 
@@ -436,7 +436,7 @@ Start a machine, run a launch profile on it, and attach; with --detach, print th
 - `-t, --tty` (boolean) accepted for docker run compatibility; a foreground run attaches a terminal
 - `--keep` (boolean) keep a cloud VM alive after the profile exits; --timeout, --publish, --download and --restart=on-failure do the same, unless --ttl or --rm removes the session
 - `--message` (string) extra instructions for a cloud agent (no secrets)
-- `--rendezvous` (string) how a cloud VM reports its address (tailcat goes straight to this host; ntfy depends on ntfy.sh, which limits and bans busy IP addresses; gitref needs a private repo; tailnet needs Grok, TS_AUTHKEY on the VM and this host on the tailnet; boot needs Grok and starts SSH from its environment) · default `tailcat` · `tailcat`, `ntfy`, `gitref`, `tailnet`, `boot`
+- `--rendezvous` (string) how a cloud VM reports its address (boot needs Grok and starts SSH from its environment; tailcat, the default on agy, goes straight to this host; ntfy depends on ntfy.sh, which limits and bans busy IP addresses; gitref needs a private repo; tailnet needs Grok, TS_AUTHKEY on the VM and this host on the tailnet) · default `boot` · `tailcat`, `ntfy`, `gitref`, `tailnet`, `boot`
 - `PROFILE` (string, required) after the flags: a launch profile (bench, blender, buildkit, code-server, devcontainer, docker, gauntlet, geekbench, ghrunner, jupyter, k0s, nomad, ollama, paseo, playwright, postgres, ray, redis, shell, vllm), or a path containing / to your own #! script
 - `ARGS` (string[]) after PROFILE, verbatim: arguments for the profile
 

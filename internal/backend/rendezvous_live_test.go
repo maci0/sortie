@@ -43,13 +43,12 @@ func TestTailcatRendezvousLive(t *testing.T) {
 			rv := &BootRendezvous{TailcatRendezvous: &TailcatRendezvous{Timing: ntfy.Default()}}
 			topic, script := bootTopicFor(bootTestSeed, bootTestID+dir), ""
 			if boot {
-				id := bootTestID + dir // a gate of its own for every run
-				if err := os.WriteFile(filepath.Join(dir, "id"), []byte(id), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(dir, "id"), []byte(bootTestID+dir), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				var err error
-				if rv.gate, err = bootGateAddr(topic); err != nil {
-					t.Fatal(err)
+				rv.agent, rv.topic = bootTestID+dir, topic
+				rv.write = func(_ context.Context, _, path, content string) error {
+					return os.WriteFile(strings.Replace(path, "/tmp/", dir+"/", 1), []byte(content), 0o600)
 				}
 				cmd, err := rv.bootCommand(bootTestSeed, bootTestDate, pubkey)
 				if err != nil {

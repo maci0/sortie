@@ -138,21 +138,22 @@ func TestRecordedRendezvous(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		flag     string
-		cloud    bool
+		backend  string
 		recorded string
 		want     backend.Rendezvous
 	}{
-		{"", true, "tailcat", &backend.TailcatRendezvous{}},
-		{"tailcat", true, "tailcat", &backend.TailcatRendezvous{}},
-		{"boot", true, "boot", &backend.BootRendezvous{}},
-		{"ntfy", true, "", backend.NtfyRendezvous{}},
-		{"gitref", true, "gitref", backend.GitRefRendezvous{}},
-		{"tailnet", true, "tailnet", backend.TailnetRendezvous{}},
-		{"", false, "", backend.NtfyRendezvous{}},
+		{"", "grok", "boot", &backend.BootRendezvous{}},
+		{"", "agy", "tailcat", &backend.TailcatRendezvous{}},
+		{"tailcat", "grok", "tailcat", &backend.TailcatRendezvous{}},
+		{"boot", "grok", "boot", &backend.BootRendezvous{}},
+		{"ntfy", "grok", "", backend.NtfyRendezvous{}},
+		{"gitref", "grok", "gitref", backend.GitRefRendezvous{}},
+		{"tailnet", "grok", "tailnet", backend.TailnetRendezvous{}},
+		{"", "ssh", "", backend.NtfyRendezvous{}},
 	} {
-		got := recordedRendezvous(tc.flag, tc.cloud)
+		got := recordedRendezvous(tc.flag, tc.backend, tc.backend != "ssh")
 		if got != tc.recorded {
-			t.Errorf("--rendezvous=%s, cloud %v: recorded %q, want %q", tc.flag, tc.cloud, got, tc.recorded)
+			t.Errorf("--rendezvous=%s on %s: recorded %q, want %q", tc.flag, tc.backend, got, tc.recorded)
 		}
 		if rv := (&App{}).rendezvous(&session.Session{Rendezvous: got}, nil); reflect.TypeOf(rv) != reflect.TypeOf(tc.want) {
 			t.Errorf("%q waits on %T, want %T", got, rv, tc.want)

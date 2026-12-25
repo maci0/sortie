@@ -8,6 +8,7 @@ import (
 	"fmt"
 	neturl "net/url"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -301,11 +302,15 @@ func bootStatus(ctx context.Context, b Backend, s *session.Session) (Status, str
 	// A synchronous status RPC and its retries otherwise block the next address poll for minutes.
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	st, _, status, err := grokStatus(ctx, s)
-	if st == Failed || st == Stopped {
-		return st, fmt.Sprintf(", Grok status %q", textbound.TruncateBytes([]byte(status), 96)), err
+	st, _, c, err := grokStatus(ctx, s)
+	if st != Failed && st != Stopped {
+		return st, "", err
 	}
-	return st, "", err
+	detail := fmt.Sprintf(", Grok status %q", textbound.TruncateBytes([]byte(c.Status), 96))
+	if c.failure != "" {
+		detail += fmt.Sprintf(": %q", textbound.TruncateBytes([]byte(textbound.SingleLine(c.failure)), maxAgentMessageBytes))
+	}
+	return st, detail, err
 }
 
 // A Grok launch may supply one retry prompt if the agent finishes before posting.
@@ -320,14 +325,29 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 	if s.Agent != "" && s.Addr != "" {
 		return nil
 	}
-	if rv, ok := env.Rendezvous.(opener); ok {
-		if s.Agent != "" {
+	_, isGrok := b.(grok)
+	readLog := false // the address came from the VM's log
+	waitAddress := env.Rendezvous.WaitAddress
+	rv, direct := env.Rendezvous.(opener)
+	lost := direct && s.Agent != "" // the VM reports to the listener of a launch that has ended
+	if lost {
+		if !isGrok {
 			return fmt.Errorf("agent %s reports its address to a launch that has ended; remove the session and launch again", s.Agent)
 		}
+		waitAddress = func(ctx context.Context, _ string, timeout time.Duration, alive func() error) (string, error) {
+			return new(ntfy.Client).WaitWith(ctx, func(context.Context) (string, error) { return "", nil }, timeout, alive)
+		}
+	} else if direct {
 		if err := rv.open(ctx); err != nil {
 			return &ProvisionNotStarted{Err: err}
 		}
-		defer rv.close()
+		defer func() {
+			if readLog {
+				go closeAfterReport(rv)
+			} else {
+				rv.close()
+			}
+		}()
 	}
 	// Agent recorded, no address yet: the agent posts only to the topic in
 	// its launch prompt, so reuse the persisted topic and resume the wait; a
@@ -391,13 +411,20 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			message, messageErr = reader.LastMessage(waitCtx, s)
 		}
 	}
+	var grokBoot *grokLaunch
+	var checking sync.Mutex // the poll and the update stream both check the agent
 	alive := func() (err error) {
+		checking.Lock()
+		defer checking.Unlock()
 		defer func() {
 			if waitCtx.Err() == context.DeadlineExceeded && ctx.Err() == nil {
 				err = fmt.Errorf("no tailcat address from the VM within %s: %w", AddressTimeout, waitCtx.Err())
 			}
 		}()
 
+		if grokBoot != nil && grokBoot.running() {
+			return nil
+		}
 		before := time.Now()
 		st, detail, serr := bootStatus(waitCtx, b, s)
 		statusWait += time.Since(before)
@@ -454,9 +481,29 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 		}
 		return nil
 	}
-	addr, err := env.Rendezvous.WaitAddress(ctx, topic, AddressTimeout, alive)
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	defer stopWatch()
+	if isGrok {
+		grokBoot = &grokLaunch{agent: s.Agent, topic: topic, only: lost, check: alive, done: stopWatch, log: env.Log}
+		grokBoot.start(watchCtx)
+	}
+	addr, err := waitAddress(watchCtx, topic, AddressTimeout, alive)
+	stopWatch()
 	pending := addr != "" && errors.Is(err, errRefCleanup)
-	if pending {
+	if grokBoot != nil {
+		if addr != "" || grokBoot.found() {
+			cancel() // ends a check under way
+		}
+		grokBoot.wg.Wait()
+		if addr == "" {
+			addr, err = grokBoot.result(ctx, err)
+			readLog = addr != ""
+		}
+	}
+	if readLog {
+		// The VM still pushes its ref, which cleanup deletes.
+		pending = s.Rendezvous == RendezvousGitRef
+	} else if pending {
 		if env.Log != nil {
 			fmt.Fprintf(env.Log, "warning: could not delete refs/sortie/%s in %s, cleanup will retry\n", topic, s.Repo)
 		}

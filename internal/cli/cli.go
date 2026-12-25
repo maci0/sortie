@@ -94,7 +94,7 @@ MACHINES
   sortie resume [ID...]                ask cloud agents to resume their turns
   sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
   sortie prune [--dry-run | --yes]     preview or forget archived or cancelled Grok sessions, delete their deploy keys
-  sortie recover --scan | ID           find untracked Grok agents or save a run log
+  sortie recover --scan | ID           find untracked Grok agents, finish an interrupted launch or save a run log
   sortie session export|import|recover export, import or recover sessions
 
 FLEETS
@@ -249,12 +249,12 @@ These limits end at readiness and do not limit the workload or attached session.
   --message=TEXT       extra instructions for a cloud agent, carried out after it installs the
                        repository's dependencies and before the profile starts (no secrets: the
                        provider receives it in the agent's prompt)
-  --rendezvous=NAME    how a cloud VM reports its address: tailcat (default, straight to
-                       this machine), ntfy (a topic on ntfy.sh, which limits and bans busy
-                       IP addresses), gitref (a hidden ref in the private repo), tailnet
-                       (Grok only, requires TS_AUTHKEY on the VM and MagicDNS on the
-                       launcher) or boot (Grok only, as tailcat, and the repository's Grok
-                       environment starts SSH before the agent acts); see docs/rendezvous
+  --rendezvous=NAME    how a cloud VM reports its address: boot (default on Grok, as tailcat,
+                       and the repository's Grok environment starts SSH before the agent acts),
+                       tailcat (default on agy, straight to this machine), ntfy (a topic on
+                       ntfy.sh, which limits and bans busy IP addresses), gitref (a hidden ref
+                       in the private repo) or tailnet (Grok only, requires TS_AUTHKEY on the
+                       VM and MagicDNS on the launcher); see docs/rendezvous
   -h, --help           show this help
 
 Examples:
@@ -271,7 +271,8 @@ Use sortie -o json ps for scripts.
 
   -a, --all            include all sessions (default, --all=false for running only)
   --sort=KEY           created (newest first), name, backend or profile
-  --watch              refresh every 5 seconds (JSON Lines with -o json)
+  --watch              refresh every 5 seconds and when a Grok agent changes
+                       (JSON Lines with -o json)
   -q, --quiet          print IDs only, skip live probes unless filtering by status
   --format=TEMPLATE    print each session through a Go template, text mode, with the JSON fields
                        (ID, Name, Profile, Backend, Machine, Repo, Branch, Created, ...)
@@ -475,6 +476,22 @@ func (a *App) sleep(ctx context.Context, d time.Duration) error {
 		return a.Sleep(ctx, d)
 	}
 	return retry.Sleep(ctx, d)
+}
+
+// sleepOr is sleep that wake ends early. woken tells which happened.
+func (a *App) sleepOr(ctx context.Context, d time.Duration, wake <-chan struct{}) (woken bool, err error) {
+	pause, cancel := context.WithCancel(ctx)
+	defer cancel()
+	slept := make(chan error, 1)
+	go func() { slept <- a.sleep(pause, d) }()
+	select {
+	case <-wake:
+		cancel()
+		<-slept
+		return true, ctx.Err()
+	case err := <-slept:
+		return false, err
+	}
 }
 
 // Main runs one command line and returns the process exit status.

@@ -80,7 +80,7 @@ sortie logs --follow=false --tail 20 renderer
 
 Names start with an ASCII letter, contain letters, digits, dots, underscores and dashes, and are at most 63 characters. The `bc-` prefix belongs to Grok agents. Names and labels are visible in the local session record and in sortie-manager. Keep secrets in the SSH-uploaded env file. The first word after `exec` or `ssh` must name a session. Use `exec -- COMMAND` or `ssh -- COMMAND` for the default session.
 
-Filters combine with AND. `ps -q` skips machine probes unless a status is required. `ps --all=false` selects running machines. `inspect` probes a machine and its workload. `status` may also request a new Grok agent turn. Use `resume ID` for an explicit request or `keepalive --interval 10m ID...` to check periodically. Keepalive ends when its foreground process exits.
+Filters combine with AND. `ps -q` skips machine probes unless a status is required. `ps --all=false` selects running machines. `inspect` probes a machine and its workload. `status` may also request a new Grok agent turn. Use `resume ID` for an explicit request or `keepalive --interval 10m ID...` to check periodically and reopen a Grok turn soon after it ends. `ps --watch` refreshes every 5 seconds and about a second after a Grok agent changes. Keepalive ends when its foreground process exits.
 
 [Shell completion](../setup/completion.md) reads local names and IDs without contacting providers. Generate it with `completion bash`, `completion zsh`, `completion fish` or `completion powershell`. In Bash 4+, run `source <(sortie completion bash)`.
 

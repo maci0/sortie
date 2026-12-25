@@ -7,12 +7,21 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 ### Added
 
 - `sortie usage [--watch] [ID | --all]` reads Grok token and cache counters from the Cloud Agents API with a user key in `CURSOR_API_KEY`. `--watch` prints the difference between readings. Readings are kept as lifecycle events, and `rm` saves a last reading before deleting the conversation.
+- `sortie recover ID` connects to the VM of a cloud launch that was interrupted before the VM's address arrived. A shell session is then ready. Another profile does not start. JSON output has a new field, `connected`.
 
 ### Changed
 
 - A Grok VM holds its turn with one command that polls for release every 30 seconds, instead of a ~58-minute sleep the agent re-ran each time Grok backgrounded it. Release is noticed within 30 seconds. Grok still wakes the agent about every 55 minutes, for about two model steps instead of three.
 - The launch prompt says that you want to work on the VM over SSH from your own machine, that the wait keeps the VM up, and where a Grok agent can check who asked. In test launches 138 of 139 agents accepted it, against 37 of 45 with the prompt of 0.36.0 ([launch prompts](docs/labs/grok-hold-prompt.md)). Antigravity gets only the first part.
 - A Grok launch whose agent refuses SSH setup before the VM is reachable releases it and asks a new agent with the same prompt, up to three in total. Before, the first refusal ended the launch. With `--message` it still does. Refusals without the word `DECLINED`, such as "I will not run that bootstrap", are recognized too.
+- A Grok launch also reads the VM's address from the VM through Grok's API, so a lost report no longer delays or fails it. If no address arrives, the error says whether the VM and its SSH server started, and quotes Grok's reason for a failed agent.
+- `--rendezvous=boot` is the default on Grok. The repository's Grok environment starts SSH when the VM boots, so a launch does not wait for the agent: 40 VMs were ready in 14 to 21 seconds, against 36 to 109 for five through the agent. The first launch per repository and SSH key adds a terminal, and a `start` command if there is none, to your personal Grok environment. If you had terminals but no `start` command, your terminals now run too. That launch, and any whose boot step fails, starts SSH through the agent as before. SSH can now open before the agent answers. An agent that declines after that is not replaced: `status`, `wait`, `keepalive` and attached sessions warn that Grok can recycle the VM. `--rendezvous=tailcat` keeps the old behavior, and `sortie system prune-boot --yes` removes the terminals. Antigravity keeps `tailcat`.
+- `--rendezvous=boot` announces a launch with a file written through Grok's API instead of a tailcat gate on every VM of the repository, which made it about 4 seconds faster. The first launch after the update adds a new terminal and uses its agent. Terminals of 0.36.0 stay for 90 days or until `prune-boot`.
+- `sortie keepalive` reopens a Grok turn within about 10 seconds after it ends, at most once a minute per agent, and still checks every session at each `--interval`. `sortie ls --watch` also refreshes when a Grok agent changes.
+
+### Fixed
+
+- `sortie doctor --backend=grok` and `sortie recover --scan` work on accounts with more than 1,000 Grok agents.
 
 ## 0.36.0
 

@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,16 +14,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/tailscale/tailcat"
 
 	"github.com/maci0/sortie/internal/ntfy"
 	"github.com/maci0/sortie/internal/session"
@@ -46,12 +43,11 @@ func bootSeed(envJSON, name string) string {
 func bootTestRendezvous() *BootRendezvous {
 	return &BootRendezvous{
 		TailcatRendezvous: &TailcatRendezvous{Timing: &ntfy.Client{PollEvery: time.Millisecond}, listen: listenLocal(nil)},
-		announce:          func(context.Context, string, string) {},
+		write:             func(context.Context, string, string, string) error { return nil },
 	}
 }
 
-// The boot terminal opens SSH only on a VM the launcher dialled. Its gate has the address bootGateAddr
-// gives the launcher.
+// The boot terminal opens SSH only on a VM with the launcher's note.
 func TestBootScriptNeedsAnnouncement(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("runs the VM's boot script, which runs on Linux")
@@ -69,88 +65,53 @@ func TestBootScriptNeedsAnnouncement(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name, id, message string
-		offline           bool // the first download and the first gate fail, and nothing is cached
-		gate, opens       bool
+		name, id, note string
+		failures       int // bootstraps that fail before one works, as without a network
+		runs           int
 	}{
-		{"announced", bootTestID, testListener, false, true, true},
-		{"network after the terminal", bootTestID, testListener, true, true, true},
-		{"not announced", bootTestID, "", false, true, false},
-		{"other message", bootTestID, testListener + "$(touch pwned)", false, true, false},
-		{"short message", bootTestID, "tcshort", false, true, false},
-		{"not an agent", "vm-1", testListener, false, false, false},
-		{"no agent ID", "", testListener, false, false, false},
+		{"announced", bootTestID, testListener + "\n", 0, 1},
+		{"network after the terminal", bootTestID, testListener + "\n", 2, 3},
+		{"no network", bootTestID, testListener + "\n", 9, 5},
+		{"not announced", bootTestID, "", 0, 0},
+		{"half a note", bootTestID, testListener, 0, 0},
+		{"other text", bootTestID, testListener + "$(touch pwned)\n", 0, 0},
+		{"short text", bootTestID, "tcshort\n", 0, 0},
+		{"not an agent", "vm-1", testListener + "\n", 0, 0},
+		{"no agent ID", "", testListener + "\n", 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			home := t.TempDir()
-			bin := filepath.Join(home, "bin")
-			cache := filepath.Join(home, ".cache/sortie")
-			for _, d := range []string{bin, cache} {
-				if err := os.MkdirAll(d, 0o755); err != nil {
+			bin, tmp := filepath.Join(home, "bin"), filepath.Join(home, "tmp")
+			for _, d := range []string{bin, tmp} {
+				if err := os.Mkdir(d, 0o755); err != nil {
 					t.Fatal(err)
 				}
 			}
-			idFile := filepath.Join(home, "id")
-			// Offline, the first call of each program fails.
-			const online = "[ ! -e \"$HOME/offline\" ] || [ -e \"$HOME/tried-${0##*/}\" ] || { : >\"$HOME/tried-${0##*/}\"; exit 1; }\n"
-			fakeTailcat := "#!/bin/sh\n" + online + "cp \"${2#--key=}\" \"$HOME/gate.json\"\necho \"$1 $3 $4\" >\"$HOME/served\"\nshift 4\n[ ! -s \"$HOME/message\" ] || \"$@\" <\"$HOME/message\" >\"$HOME/answer\"\nexec /bin/sleep 20\n"
+			idFile, topic := filepath.Join(home, "id"), bootTopicFor(bootTestSeed, tc.id)
 			for name, body := range map[string]string{
-				filepath.Join(bin, "bash"):                    "#!/bin/sh\ncat > \"$HOME/block\"\ni=0; while [ ! -s \"$HOME/answer\" ] && [ $i -lt 1000 ]; do sleep; i=$((i + 1)); done\n", // the real one outlasts the answer
-				filepath.Join(bin, "sleep"):                   "#!/bin/sh\nexec /bin/sleep 0.01\n",
-				filepath.Join(bin, "sha256sum"):               "#!/bin/sh\n[ \"$1\" = -c ] || exec /usr/bin/sha256sum\ngrep -q '^" + tailcatSHA256 + "  tc.tgz$'\n",
-				filepath.Join(bin, "curl"):                    "#!/bin/sh\n" + online + "echo archive > tc.tgz\n",
-				filepath.Join(home, "offline"):                "",
-				filepath.Join(bin, "tar"):                     "#!/bin/sh\ncp \"$HOME/tailcat\" . && chmod +x tailcat\n",
-				filepath.Join(home, "tailcat"):                fakeTailcat,
-				filepath.Join(cache, path.Base(tailcatURL())): "archive",
-				filepath.Join(home, "message"):                tc.message,
-				idFile:                                        tc.id,
+				filepath.Join(bin, "bash"): "#!/bin/sh\ncat > \"$HOME/block\"\necho run >> \"$HOME/runs\"\n[ $(wc -l < \"$HOME/runs\") -gt " + strconv.Itoa(tc.failures) + " ]\n",
+				// The note arrives while the terminal waits.
+				filepath.Join(bin, "sleep"): "#!/bin/sh\n[ ! -s \"$HOME/note\" ] || mv \"$HOME/note\" \"$HOME" + bootNotePath(topic) + "\"\n",
+				filepath.Join(home, "note"): tc.note,
+				idFile:                      tc.id,
 			} {
-				if name == idFile && tc.id == "" || filepath.Dir(name) == cache && tc.offline || filepath.Base(name) == "offline" && !tc.offline {
-					continue
-				}
 				if err := os.WriteFile(name, []byte(body), 0o755); err != nil {
 					t.Fatal(err)
 				}
 			}
-			run := exec.CommandContext(t.Context(), "/bin/bash", "-c", strings.Replace(string(script), "/run/agent-store-fuse/self-store-id", idFile, 1))
+			local := strings.NewReplacer("/run/agent-store-fuse/self-store-id", idFile, bootNotePath("$t"), "$HOME"+bootNotePath("$t"))
+			run := exec.CommandContext(t.Context(), "/bin/bash", "-c", local.Replace(string(script)))
 			run.Env = []string{"HOME=" + home, "TMPDIR=" + home, "PATH=" + bin + ":/usr/bin:/bin", "SORTIE_BOOT_SEED=" + bootTestSeed}
 			out, _ := run.CombinedOutput()
 			read := func(name string) string {
 				b, _ := os.ReadFile(filepath.Join(home, name))
 				return strings.TrimSpace(string(b))
 			}
-			if gate := read("served") != ""; gate != tc.gate {
-				t.Fatalf("opened the gate = %v, want %v\n%s", gate, tc.gate, out)
+			if runs := strings.Count(read("runs"), "run"); runs != tc.runs {
+				t.Fatalf("ran the SSH bootstrap %d times, want %d\n%s", runs, tc.runs, out)
 			}
-			block := read("block")
-			if opened := block != ""; opened != tc.opens || opened != (read("answer") == "ok") {
-				t.Fatalf("ran the SSH bootstrap = %v and answered %q, want %v\n%s", opened, read("answer"), tc.opens, out)
-			}
-			if left, _ := filepath.Glob(filepath.Join(home, "tmp.*")); len(left) != 0 {
-				t.Errorf("left %v", left)
-			}
-			if !tc.gate {
-				return
-			}
-			topic := bootTopicFor(bootTestSeed, tc.id)
-			var gate tailcat.PrivateKey
-			if err := json.Unmarshal([]byte(read("gate.json")), &gate); err != nil {
-				t.Fatal(err)
-			}
-			want, err := bootGateAddr(topic)
-			if err != nil {
-				t.Fatal(err)
-			}
-			launcher, err := tailcat.ParseAddr(tailcat.Addr(want))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if gate.Private.Public() != launcher.ServerPublic.NodePublic || gate.Public.PresharedKey != launcher.PresharedKey || gate.Public.RegionID != launcher.RegionID || launcher.RegionID == 0 {
-				t.Errorf("the launcher dials %+v, the VM serves %+v", launcher, gate.Public)
-			}
-			if !tc.opens {
+			if tc.runs == 0 {
 				return
 			}
 			rv := bootTestRendezvous()
@@ -162,10 +123,34 @@ func TestBootScriptNeedsAnnouncement(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if block != prompt {
+			if block := read("block"); block != prompt {
 				t.Errorf("boot block differs from the prompt's:\n%s", block)
 			}
 		})
+	}
+}
+
+// The launcher writes the note until the VM takes it, with a listener the VM accepts.
+func TestBootAnnouncement(t *testing.T) {
+	t.Parallel()
+	topic := bootTopicFor(bootTestSeed, bootTestID)
+	written := make(chan string, 1)
+	attempts := 0
+	rv := bootTestRendezvous()
+	rv.agent, rv.topic = bootTestID, topic
+	rv.write = func(_ context.Context, agent, path, content string) error {
+		if attempts++; attempts < 3 {
+			return errNoMachine
+		}
+		written <- agent + " " + path + " " + content
+		return nil
+	}
+	if err := rv.open(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer rv.close()
+	if got := <-written; got != bootTestID+" /tmp/"+topic+".listener "+testListener+"\n" {
+		t.Errorf("wrote %q", got)
 	}
 }
 
@@ -388,7 +373,7 @@ func TestGrokProvisionBoot(t *testing.T) {
 	var mu sync.Mutex
 	var steps []string
 	step := func(s string) { mu.Lock(); defer mu.Unlock(); steps = append(steps, s) }
-	agentID, gate, listener, persisted := "", "", "", ""
+	agentID, note, persisted := "", "", ""
 	announced := make(chan struct{})
 	rpcHTTPClient = &http.Client{Transport: bootTransport(func(r *http.Request) (*http.Response, error) {
 		if strings.HasSuffix(r.URL.Path, "/"+grokStartMethod) {
@@ -405,11 +390,11 @@ func TestGrokProvisionBoot(t *testing.T) {
 	})}
 	rv := bootTestRendezvous()
 	rv.listen = listenLocal(func() { step("listen") })
-	rv.announce = func(ctx context.Context, g, l string) {
-		gate, listener = g, l
+	rv.write = func(_ context.Context, agent, path, content string) error {
+		note = agent + " " + path + " " + content
 		step("announce")
 		close(announced)
-		<-ctx.Done()
+		return nil
 	}
 	s := &session.Session{ID: "20261208-120000", Backend: "grok", Repo: "o/r", Branch: "main", Dir: t.TempDir()}
 	e := Env{
@@ -442,8 +427,8 @@ func TestGrokProvisionBoot(t *testing.T) {
 	if agentID == "" || persisted != topic {
 		t.Errorf("session topic %s, want %s from the started agent %q", persisted, topic, agentID)
 	}
-	if want, err := bootGateAddr(topic); err != nil || gate != want || listener != testListener {
-		t.Errorf("announced %s to %s, want %s to %s, %v", listener, gate, testListener, want, err)
+	if want := agentID + " " + bootNotePath(topic) + " " + testListener + "\n"; note != want {
+		t.Errorf("announced %q, want %q", note, want)
 	}
 	if got := strings.Join(steps, " "); steps[0] != "listen" || steps[len(steps)-1] != "start" || len(steps) != 4 {
 		t.Errorf("steps = %q, want the listener first and the start last", got)

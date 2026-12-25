@@ -427,6 +427,8 @@ func (a *App) journal(ctx context.Context, args []string) error {
 			next = "inspect mismatched local state before taking action"
 		case unknownProvision(s, r.Phase):
 			next = "inspect backend for an untracked resource, then run sortie journal --no-resource " + id
+		case r.Phase == opRequested && s.Agent != "" && s.Addr == "":
+			next = "connect to the VM with sortie recover " + id + " or remove it with sortie rm --force " + id
 		case r.Phase == opDrained && r.Force:
 			next = "complete pending release with sortie rm --force " + id
 		case r.Phase == opReleased:

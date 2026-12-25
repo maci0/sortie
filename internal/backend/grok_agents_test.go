@@ -75,8 +75,8 @@ func TestGrokSortieAgentsKeepsOnlySortieLaunches(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("GrokSortieAgents = %+v\nwant %+v", got, want)
 	}
-	if listBody != fmt.Sprintf(`{"n":%d}`, maxGrokAgents) {
-		t.Fatalf("list request body %s; want n=%d", listBody, maxGrokAgents)
+	if listBody != fmt.Sprintf(`{"n":%d,"usePageTokens":true}`, grokAgentPage) {
+		t.Fatalf("list request body %s; want n=%d", listBody, grokAgentPage)
 	}
 	// One list, then a prompt read for each live sortie-titled agent only (5), never bc-mine's.
 	if len(*calls) != 6 {

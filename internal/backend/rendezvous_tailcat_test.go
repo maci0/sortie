@@ -284,14 +284,3 @@ func TestPingRelayWaitsForSlowRelay(t *testing.T) {
 		})
 	}
 }
-
-func TestBootGateAddr(t *testing.T) {
-	t.Parallel()
-	one, err := bootGateAddr(bootTopicFor("00112233445566778899aabbccddeeff", "bc-1"))
-	if err != nil || !tailcatAddrRe.MatchString(one) {
-		t.Fatalf("gate %q, %v", one, err)
-	}
-	if two, _ := bootGateAddr(bootTopicFor("00112233445566778899aabbccddeeff", "bc-2")); two == one {
-		t.Error("two agents share a gate")
-	}
-}

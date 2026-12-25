@@ -138,7 +138,7 @@ func init() {
 		}, op+" [ID...]", action.description, op+" worker", write, ids, str("id"), str("action"))
 		schemaCommands[len(schemaCommands)-1].Extensions["x-multiple-output"] = []schemaField{{Name: "results", Type: "array", Items: &schemaItems{Type: "object", Fields: []schemaField{str("id"), str("action")}}}}
 	}
-	addCommand((*App).keepalive, "keepalive [--interval DUR] ID...", "Poll cloud agents and resume ended turns until interrupted.", "keepalive worker", "idempotent", []schemaArg{{Name: "--interval", Type: "duration", Default: "10m", Description: "time between polls"}, {Name: "ID", Type: "string[]", Required: true, Description: "session IDs or names"}})
+	addCommand((*App).keepalive, "keepalive [--interval DUR] ID...", "Resume ended turns of cloud agents until interrupted: Grok agents within seconds, others at each poll.", "keepalive worker", "idempotent", []schemaArg{{Name: "--interval", Type: "duration", Default: "10m", Description: "time between polls of every session"}, {Name: "ID", Type: "string[]", Required: true, Description: "session IDs or names"}})
 	addCommand((*App).info, "info", "Show the local version, backends, profiles and session count.", "-o json info", read, nil, str("version"), integer("sessions"), stringsField("backends"), stringsField("profiles"))
 	work := func(op string) handler {
 		return func(a *App, ctx context.Context, args []string) error { return a.workFiles(ctx, op, args) }

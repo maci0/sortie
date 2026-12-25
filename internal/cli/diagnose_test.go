@@ -136,16 +136,17 @@ func TestDiagnoseNamesRendezvous(t *testing.T) {
 	t.Setenv("TMP", temp)
 	t.Setenv("TEMP", temp)
 	for _, tt := range []struct{ backend, flag, want string }{
-		{"grok", "", "tailcat"},
+		{"grok", "", "boot"},
+		{"grok", "tailcat", "tailcat"},
+		{"agy", "", "tailcat"},
 		{"grok", "ntfy", "ntfy"},
-		{"grok", "boot", "boot"},
 		{"agy", "ntfy", "ntfy"},
 		{"ssh", "", ""},
 		{"provider", "", ""},
 	} {
 		var out bytes.Buffer
 		a := &App{Out: &out, Err: io.Discard, Store: session.Store{Dir: t.TempDir()}}
-		s := &session.Session{ID: "0101-010100", Backend: tt.backend, Profile: "shell", Rendezvous: recordedRendezvous(tt.flag, tt.backend == "grok" || tt.backend == "agy")}
+		s := &session.Session{ID: "0101-010100", Backend: tt.backend, Profile: "shell", Rendezvous: recordedRendezvous(tt.flag, tt.backend, tt.backend == "grok" || tt.backend == "agy")}
 		switch tt.backend {
 		case "ssh":
 			s.Transport, s.Addr = "ssh", "private.example:22"

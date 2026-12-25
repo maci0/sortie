@@ -453,7 +453,7 @@ func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(s
 		}
 	}
 	warning("Direct SSH known_hosts", homeFile(".ssh/known_hosts"))
-	warning("tailcat rendezvous", errors.New("the default channel needs the Tailscale relays; reachability from this machine and the VM is unverified"))
+	warning("tailcat rendezvous", errors.New("boot and tailcat, the default channels, need the Tailscale relays; reachability from this machine and the VM is unverified"))
 	warning("ntfy rendezvous", errors.New("--rendezvous=ntfy depends on ntfy.sh, which limits and bans busy IP addresses; reachability and VM publishing are unverified"))
 	if f.profile != "" {
 		if f.backend != "grok" {
@@ -464,7 +464,7 @@ func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(s
 	warning("gitref local GitHub repo", repoErr)
 	warning("gitref local GitHub token", tokenErr)
 	warning("gitref rendezvous", errors.New("requires a private GitHub repo and VM push access; both are unverified"))
-	warning("boot rendezvous", errors.New("requires Grok and changes the repository's Grok environment; the snapshot build and VM boot step are unverified"))
+	warning("boot rendezvous", errors.New("the default on Grok changes the repository's Grok environment; the snapshot build and VM boot step are unverified"))
 	warning("Tailnet rendezvous local Tailscale and MagicDNS", doctorTailnet(ctx))
 	warning("Tailnet rendezvous VM setup", errors.New("requires a Grok TS_AUTHKEY provider secret and access to the VM; both are unverified"))
 	for _, profile := range []string{remote.ProfileK0s, remote.ProfileGHRunner} {

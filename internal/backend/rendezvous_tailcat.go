@@ -2,9 +2,6 @@ package backend
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,7 +18,7 @@ import (
 )
 
 const (
-	// reportPort is the port of the launcher's listener and of a boot VM's gate.
+	// reportPort is the port of the launcher's listener.
 	reportPort = 1
 	// maxReportBytes bounds one connection's input: whoever holds the listener's address can connect.
 	maxReportBytes = 4096
@@ -29,6 +26,8 @@ const (
 	reportTimeout = 30 * time.Second
 	// listenTimeout bounds one attempt to pick a relay and start the listener.
 	listenTimeout = 30 * time.Second
+	// reportLinger bounds the wait for a report that is no longer needed.
+	reportLinger = 20 * time.Second
 	// reportDrain bounds the wait at close for the VM to learn that its report arrived.
 	reportDrain = 3 * time.Second
 )
@@ -40,6 +39,18 @@ var tailcatAddrRe = regexp.MustCompile(`^tc[A-Za-z0-9_-]{40,}$`)
 type opener interface {
 	open(ctx context.Context) error
 	close()
+	// reported receives once a report has arrived.
+	reported() <-chan struct{}
+}
+
+// closeAfterReport closes rv once the VM reported, or after reportLinger. A launch that read the address
+// elsewhere does not need the report, but an unanswered one costs the agent a minute of retries.
+func closeAfterReport(rv opener) {
+	select {
+	case <-rv.reported():
+	case <-time.After(reportLinger):
+	}
+	rv.close()
 }
 
 // TailcatRendezvous has the VM report to a tailcat listener in the launcher, whose address is in the
@@ -195,6 +206,8 @@ func (r *TailcatRendezvous) receive(c net.Conn) {
 	}
 }
 
+func (r *TailcatRendezvous) reported() <-chan struct{} { return r.arrived }
+
 func (r *TailcatRendezvous) close() {
 	if r.ln == nil {
 		return
@@ -230,51 +243,4 @@ func (r *TailcatRendezvous) WaitAddress(ctx context.Context, _ string, timeout t
 		}
 		return r.addr, nil
 	}, timeout, alive)
-}
-
-// bootGateKeyFormat is the tailcat key file of a boot VM's gate, for its private and pre-shared key in hex.
-// The boot script fills it with the same digests as bootGateAddr. Both sides need the relay before they can
-// talk, so it is fixed: 301 is New York City, the nearest to Grok's VMs.
-const bootGateKeyFormat = `{"Private":"privkey:%s","Public":{"PresharedKey":"psk:%s","RegionID":301}}`
-
-// bootGateAddr is the address of the gate a boot VM opens for topic. Only the seed and the agent ID
-// determine it, so the launcher can dial it before the VM reported anything.
-func bootGateAddr(topic string) (string, error) {
-	digest := func(use string) string {
-		sum := sha256.Sum256([]byte(use + topic))
-		return hex.EncodeToString(sum[:])
-	}
-	var gate tailcat.PrivateKey
-	if err := json.Unmarshal(fmt.Appendf(nil, bootGateKeyFormat, digest("gate-key:"), digest("gate-psk:")), &gate); err != nil {
-		return "", fmt.Errorf("boot gate key: %w", err)
-	}
-	gate.Public.ServerPublic = tailcat.NodePublic{NodePublic: gate.Private.Public()}
-	gate.Public.ServerDiscoPublic = tailcat.DiscoPublicForNode(gate.Private)
-	return string(gate.Public.Addr()), nil
-}
-
-// announceTailcat tells the VM behind gate to start SSH and report to listener. It retries until the VM
-// has booted and answered, or ctx ends.
-func announceTailcat(ctx context.Context, gate, listener string) {
-	c := tailcat.NewClient(tailcat.Addr(gate))
-	c.Logf = quietLog
-	defer c.Close()
-	for ctx.Err() == nil {
-		dial, cancel := context.WithTimeout(ctx, reportTimeout)
-		if conn, err := c.DialTCPPort(dial, reportPort); err == nil {
-			_ = conn.SetDeadline(time.Now().Add(reportTimeout))
-			_, _ = io.WriteString(conn, listener+"\n")
-			answer, _ := io.ReadAll(io.LimitReader(conn, 16))
-			_ = conn.Close()
-			if string(answer) == "ok\n" {
-				_ = c.DrainTCP(dial)
-				cancel()
-				return
-			}
-		}
-		cancel()
-		if retry.Sleep(ctx, time.Second) != nil {
-			return
-		}
-	}
 }

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
@@ -173,31 +174,102 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 			seen[s.ID] = true
 		}
 	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	ended := followEndedTurns(ctx, targets)
+	due := slices.Clone(targets)
+	next := time.Time{}
 	for {
-		errs := a.pollKeepalive(ctx, targets, a.control)
+		errs := a.pollKeepalive(ctx, due, a.control)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		active := targets[:0]
-		for i, target := range targets {
+		for i, target := range due {
 			err := errs[i]
 			if _, removed := errors.AsType[session.NotFoundError](err); removed {
 				fmt.Fprintf(a.errWriter(), "warning: %s: session removed, stopping its keepalive\n", target.ID)
-				continue
-			}
-			active = append(active, target)
-			if err != nil {
+				targets = slices.DeleteFunc(targets, func(s *session.Session) bool { return s.ID == target.ID })
+			} else if err != nil {
 				fmt.Fprintf(a.errWriter(), "warning: %s: keepalive failed: %s\n", target.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))
 			}
 		}
-		targets = active
 		if len(targets) == 0 {
 			return nil
 		}
-		if err := a.sleep(ctx, *every); err != nil {
-			return err
+		if next.IsZero() {
+			next = a.now().Add(*every)
+		}
+		for due = nil; len(due) == 0; {
+			woken, err := a.sleepOr(ctx, next.Sub(a.now()), ended.wake)
+			if err == nil && woken {
+				err = a.sleep(ctx, endedGrace)
+			}
+			if err != nil {
+				return err
+			}
+			if woken {
+				due = ended.take(targets, a.now())
+			} else {
+				due, next = slices.Clone(targets), time.Time{}
+			}
 		}
 	}
+}
+
+const (
+	// endedGrace is how long keepalive waits after a turn ended: rm ends it too, just before it deletes the
+	// agent.
+	endedGrace = 5 * time.Second
+	// endedAgain keeps keepalive from reopening the turn of one agent over and over. Each turn costs tokens.
+	endedAgain = time.Minute
+)
+
+// endedTurns collects the followed agents whose turn ended.
+type endedTurns struct {
+	wake chan struct{} // receives when an agent was added
+
+	mu     sync.Mutex
+	agents map[string]bool
+	taken  map[string]time.Time
+}
+
+// followEndedTurns learns from Grok's update stream when a turn of targets ends, so keepalive need not wait
+// for its next poll. The polls go on, since the stream may be down.
+func followEndedTurns(ctx context.Context, targets []*session.Session) *endedTurns {
+	e := &endedTurns{wake: make(chan struct{}, 1), agents: map[string]bool{}, taken: map[string]time.Time{}}
+	followed := map[string]bool{}
+	for _, s := range targets {
+		if s.Backend == "grok" && s.Agent != "" {
+			followed[s.Agent] = true
+		}
+	}
+	if len(followed) > 0 {
+		followGrok(ctx, nil, func(agent string, st backend.Status) {
+			if st == backend.Finished && followed[agent] {
+				e.mu.Lock()
+				e.agents[agent] = true
+				e.mu.Unlock()
+				nudge(e.wake)
+			}
+		})
+	}
+	return e
+}
+
+// take returns the targets whose turn ended since the last call, except those taken within endedAgain: the
+// next poll has them.
+func (e *endedTurns) take(targets []*session.Session, now time.Time) []*session.Session {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var due []*session.Session
+	for _, s := range targets {
+		if e.agents[s.Agent] && now.Sub(e.taken[s.Agent]) >= endedAgain {
+			e.taken[s.Agent] = now
+			due = append(due, s)
+		}
+	}
+	clear(e.agents)
+	return due
 }
 
 // Probe independent sessions concurrently while keeping warnings in argument order.

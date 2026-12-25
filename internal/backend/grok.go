@@ -2,6 +2,7 @@ package backend
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -71,11 +72,8 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 		}
 		retryOnce = err == nil && sole
 		if isBoot && seed != "" && s.Topic == "" {
-			topic := bootTopicFor(seed, agentID)
-			if boot.gate, err = bootGateAddr(topic); err != nil {
-				env.warn("could not announce the launch, so SSH may wait for the agent", err)
-			}
-			s.Topic = topic
+			s.Topic = bootTopicFor(seed, agentID)
+			boot.agent, boot.topic = agentID, s.Topic
 		}
 	}
 	err := provisionCloudBoot(ctx, g, s, env, grokWaitS, func(ctx context.Context, s *session.Session, prompt string) (string, error) {
@@ -351,13 +349,13 @@ func (grok) StatusErr(ctx context.Context, s *session.Session) (Status, error) {
 
 // grokStatus is StatusErr plus whether the agent is paused: Release archives a paused agent, which
 // Status reports as Stopped like the states that need no archive.
-func grokStatus(ctx context.Context, s *session.Session) (Status, bool, string, error) {
+func grokStatus(ctx context.Context, s *session.Session) (Status, bool, grokComposer, error) {
 	c, err := readGrokComposer(ctx, s)
 	if err != nil {
-		return Unknown, false, "", err
+		return Unknown, false, c, err
 	}
 	st, paused, err := grokStatusOf(s.Agent, c.Status, c.IsArchived)
-	return st, paused, c.Status, err
+	return st, paused, c, err
 }
 
 // grokStatusOf maps a provider status to a Status, plus whether the agent is paused.
@@ -432,16 +430,27 @@ func (grok) LastMessage(ctx context.Context, s *session.Session) (string, error)
 type grokComposer struct {
 	Status     string `json:"status"`
 	IsArchived bool   `json:"isArchived"`
+	failure    string // Grok's own words on why the agent failed, unsanitized
+}
+
+type grokFailure struct {
+	Details struct {
+		Detail string `json:"detail"`
+	} `json:"details"`
 }
 
 func readGrokComposer(ctx context.Context, s *session.Session) (grokComposer, error) {
 	var info struct {
 		Composer struct {
-			Composer grokComposer `json:"composer"`
+			Composer       grokComposer `json:"composer"`
+			StartError     grokFailure  `json:"startError"`
+			PermanentError grokFailure  `json:"permanentError"`
 		} `json:"composer"`
 	}
 	err := rpc(ctx, "GetBackgroundComposerInfo", map[string]string{"bcId": s.Agent}, &info)
-	return info.Composer.Composer, err
+	c := info.Composer.Composer
+	c.failure = cmp.Or(info.Composer.StartError.Details.Detail, info.Composer.PermanentError.Details.Detail)
+	return c, err
 }
 
 // Prunable is stricter than StatusErr: a paused composer can still have files.

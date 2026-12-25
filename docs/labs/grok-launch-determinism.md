@@ -34,7 +34,7 @@ With the boot terminal, the agent's own bootstrap found the running server, star
 
 ## Built
 
-[`--rendezvous=boot`](../rendezvous/boot.md), opt-in. The prototype opened SSH on every Grok agent of the repository. The feature opens it only for launches Sortie announces. It still opens before the agent can decline, and the agent still holds the VM.
+[`--rendezvous=boot`](../rendezvous/boot.md), opt-in at first and the default on Grok since 2026-12-25. The prototype opened SSH on every Grok agent of the repository. The feature opens it only for launches Sortie announces. It still opens before the agent can decline, and the agent still holds the VM.
 
 Four more VMs tested it. The first installed the terminal and was ready through its agent in 48 s. Two after the build finished were ready in 20 s, with SSH up 5 to 6 s after power-on. The fourth, launched with `ntfy`, booted the same snapshot. Its terminal started no server and the agent started SSH 43 s after power-on. That launch removed the terminal.
 
@@ -44,4 +44,4 @@ Seven VMs tested one terminal per key. Two replicas and a launch with another ke
 
 Last, launches with another rendezvous stopped removing the terminals. With eight terminals installed (a 26 KB environment), a `boot` launch beside an `ntfy` launch and another after it were ready in 20 s each. `system prune-boot --yes` removed all eight.
 
-These runs used ntfy to announce a launch and return the address. `boot` now does both over [tailcat](address-discovery-and-profile-e2e.md#replacing-ntfy-as-the-default), with the same ready times.
+These runs used ntfy to announce a launch and return the address. `boot` now announces it with a file written through [Grok's API](grok-sidebar-api.md#what-sortie-uses), gets the address over [tailcat](address-discovery-and-profile-e2e.md#replacing-ntfy-as-the-default) and is [ready sooner](grok-sidebar-api.md#trials).
