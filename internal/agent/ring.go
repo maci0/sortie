@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 )
@@ -52,18 +53,23 @@ func (r *metricRing) Count() int {
 func (r *metricRing) Query(since int64, limit int) []MetricSample {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := make([]MetricSample, 0, r.count)
+	alloc := r.count
+	if limit > 0 {
+		alloc = min(alloc, limit)
+	}
+	out := make([]MetricSample, 0, alloc)
 	start := (r.head - r.count + r.cap) % r.cap
-	for i := range r.count {
+	for i := r.count - 1; i >= 0; i-- {
 		s := r.buf[(start+i)%r.cap]
 		if since > 0 && s.Timestamp < since {
 			continue
 		}
 		out = append(out, s)
+		if limit > 0 && len(out) == limit {
+			break
+		}
 	}
-	if limit > 0 && len(out) > limit {
-		out = out[len(out)-limit:]
-	}
+	slices.Reverse(out)
 	return out
 }
 
@@ -133,21 +139,26 @@ func (r *eventRing) Count() int {
 func (r *eventRing) Query(sessionID string, sinceSeq uint64, limit int) []Event {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := make([]Event, 0, r.count)
+	alloc := r.count
+	if limit > 0 {
+		alloc = min(alloc, limit)
+	}
+	out := make([]Event, 0, alloc)
 	start := (r.head - r.count + r.cap) % r.cap
-	for i := range r.count {
+	for i := r.count - 1; i >= 0; i-- {
 		ev := r.buf[(start+i)%r.cap]
+		if ev.Seq <= sinceSeq {
+			break
+		}
 		if sessionID != "" && ev.SessionID != sessionID {
 			continue
 		}
-		if ev.Seq <= sinceSeq {
-			continue
-		}
 		out = append(out, ev)
+		if limit > 0 && len(out) == limit {
+			break
+		}
 	}
-	if limit > 0 && len(out) > limit {
-		out = out[len(out)-limit:]
-	}
+	slices.Reverse(out)
 	return out
 }
 
@@ -155,9 +166,7 @@ func readLogTail(dir string, maxBytes int) (LogTailResult, error) {
 	if maxBytes <= 0 {
 		maxBytes = defaultLogTailMax
 	}
-	if maxBytes > capLogTailMax {
-		maxBytes = capLogTailMax
-	}
+	maxBytes = min(maxBytes, capLogTailMax)
 	p := filepath.Join(expandTilde(dir), "run.log")
 	fi, err := os.Lstat(p)
 	if err != nil {

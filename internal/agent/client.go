@@ -10,19 +10,24 @@ import (
 	"sync/atomic"
 )
 
+const maxQueuedCancels = 64
+
 // Client sends multiplexed NDJSON RPC requests over an SSH-stdio channel.
 // Cancelling a Call sends a cancel notification without closing the channel.
 type Client struct {
 	stdin   io.WriteCloser
 	closeFn func()
 
-	writeMu sync.Mutex
-	mu      sync.Mutex
-	nextID  uint64
-	pending map[uint64]chan Response
-	readErr error
-	done    chan struct{}
-	closed  atomic.Bool
+	writeMu       sync.Mutex
+	cancelMu      sync.Mutex
+	cancels       []uint64
+	cancelRunning bool
+	mu            sync.Mutex
+	nextID        uint64
+	pending       map[uint64]chan Response
+	readErr       error
+	done          chan struct{}
+	closed        atomic.Bool
 }
 
 // NewClient wraps stdin/stdout pipes and begins reading responses immediately.
@@ -150,9 +155,59 @@ func (c *Client) Call(ctx context.Context, method string, params, out any) error
 		c.mu.Lock()
 		delete(c.pending, id)
 		c.mu.Unlock()
+		c.sendCancel(id)
+		return ctx.Err()
+	}
+}
+
+func (c *Client) isDone() bool {
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *Client) sendCancel(id uint64) {
+	if c.closed.Load() || c.isDone() {
+		return
+	}
+	c.cancelMu.Lock()
+	if len(c.cancels) >= maxQueuedCancels {
+		c.cancelMu.Unlock()
+		return
+	}
+	c.cancels = append(c.cancels, id)
+	running := c.cancelRunning
+	if !running {
+		c.cancelRunning = true
+	}
+	c.cancelMu.Unlock()
+	if running {
+		return
+	}
+	go c.drainCancels()
+}
+
+func (c *Client) drainCancels() {
+	for {
+		c.cancelMu.Lock()
+		if len(c.cancels) == 0 || c.closed.Load() || c.isDone() {
+			c.cancels = nil
+			c.cancelRunning = false
+			c.cancelMu.Unlock()
+			return
+		}
+		id := c.cancels[0]
+		c.cancels[0] = 0
+		c.cancels = c.cancels[1:]
+		if len(c.cancels) == 0 {
+			c.cancels = nil
+		}
+		c.cancelMu.Unlock()
 		cp, _ := json.Marshal(CancelParams{ID: id})
 		_ = c.writeRequest(Request{Method: "cancel", Params: cp})
-		return ctx.Err()
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"hash"
 	"io"
 	"os"
 	"os/exec"
@@ -21,6 +22,7 @@ func (s *Server) dispatch(ctx context.Context, method string, raw json.RawMessag
 	case "ping":
 		return PingResult{Version: s.version, OS: runtime.GOOS, Arch: runtime.GOARCH, PID: os.Getpid()}, nil
 	case "stats":
+		s.lastQuery.Store(time.Now().UnixNano())
 		return s.handleStats(ctx)
 	case "inventory":
 		return handleInventory(ctx)
@@ -91,20 +93,7 @@ func handleRunState(ctx context.Context, p RunStateParams) (RunStateResult, erro
 	if st, ok := check(); ok {
 		return RunStateResult{State: st}, nil
 	}
-	controlled := false
-	lockFile := filepath.Join(dir, ".control.lock")
-	if _, err := exec.LookPath("flock"); err == nil {
-		if _, err := os.Stat(lockFile); err == nil {
-			if err := exec.CommandContext(ctx, "flock", "-sn", lockFile, "true").Run(); err != nil {
-				if ee, ok := errors.AsType[*exec.ExitError](err); ok && ee.ExitCode() == 1 {
-					controlled = true
-				}
-			}
-		}
-	} else if fi, err := os.Stat(filepath.Join(dir, ".control")); err == nil && time.Since(fi.ModTime()) < 5*time.Minute {
-		controlled = true
-	}
-	if controlled {
+	if controlLockHeld(dir) {
 		return RunStateResult{State: "running"}, nil
 	}
 	if st, ok := check(); ok {
@@ -143,9 +132,9 @@ func handleSyncInspect(ctx context.Context, p SyncInspectParams) (SyncInspectRes
 		ExistingDirs: []int{},
 		Files:        make(map[int]SyncRemoteFile),
 	}
-	for i, rel := range p.Dirs {
+	inspectTarget := func(rel string) (string, os.FileInfo, bool, error) {
 		if err := ctx.Err(); err != nil {
-			return res, err
+			return "", nil, false, err
 		}
 		target := root
 		if rel != "." {
@@ -153,41 +142,47 @@ func handleSyncInspect(ctx context.Context, p SyncInspectParams) (SyncInspectRes
 		}
 		fi, err := os.Lstat(target)
 		if errors.Is(err, os.ErrNotExist) {
-			continue
+			return "", nil, false, nil
 		}
+		if err != nil {
+			return "", nil, false, err
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return "", nil, false, &RPCError{Code: "symlink", Message: target + " is a symbolic link"}
+		}
+		return target, fi, true, nil
+	}
+	for i, rel := range p.Dirs {
+		target, fi, ok, err := inspectTarget(rel)
 		if err != nil {
 			return res, err
 		}
-		if fi.Mode()&os.ModeSymlink != 0 {
-			return res, &RPCError{Code: "symlink", Message: target + " is a symbolic link"}
+		if !ok {
+			continue
 		}
 		if !fi.IsDir() {
 			return res, &RPCError{Code: "not_dir", Message: target + " is not a directory"}
 		}
 		res.ExistingDirs = append(res.ExistingDirs, i)
 	}
+	var h hash.Hash
+	var buf []byte
 	for i, rel := range p.Files {
-		if err := ctx.Err(); err != nil {
-			return res, err
-		}
-		target := root
-		if rel != "." {
-			target = filepath.Join(root, filepath.FromSlash(rel))
-		}
-		fi, err := os.Lstat(target)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
+		target, fi, ok, err := inspectTarget(rel)
 		if err != nil {
 			return res, err
 		}
-		if fi.Mode()&os.ModeSymlink != 0 {
-			return res, &RPCError{Code: "symlink", Message: target + " is a symbolic link"}
+		if !ok {
+			continue
 		}
 		if !fi.Mode().IsRegular() {
 			return res, &RPCError{Code: "not_file", Message: target + " is not a regular file"}
 		}
-		sum, err := hashFileSHA256(ctx, target)
+		if h == nil {
+			h = sha256.New()
+			buf = make([]byte, 32*1024)
+		}
+		sum, err := hashFileSHA256(ctx, target, h, buf)
 		if err != nil {
 			return res, err
 		}
@@ -199,14 +194,13 @@ func handleSyncInspect(ctx context.Context, p SyncInspectParams) (SyncInspectRes
 	return res, nil
 }
 
-func hashFileSHA256(ctx context.Context, path string) (string, error) {
+func hashFileSHA256(ctx context.Context, path string, h hash.Hash, buf []byte) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
-	h := sha256.New()
-	buf := make([]byte, 32*1024)
+	h.Reset()
 	for {
 		if err := ctx.Err(); err != nil {
 			return "", err

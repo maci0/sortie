@@ -291,34 +291,12 @@ func trustAgyWorkspace(ctx context.Context, dir string) error {
 	// Unique temp: a fixed suffix collides on double-launch. Under the trust
 	// lock no live peer owns a temp, so sweep ones a killed launch stranded.
 	textbound.PruneStaleTemps(filepath.Dir(path), ".settings-*.tmp", textbound.StaleTempMaxAge)
-	f, err := os.CreateTemp(filepath.Dir(path), ".settings-*.tmp")
-	if err != nil {
-		return fmt.Errorf("agy settings %s: temp: %w", disp, textbound.RedactFSErr(err))
-	}
-	tmp := f.Name()
-	defer os.Remove(tmp) // no-op after the rename succeeds
-	if _, err := f.Write(out); err != nil {
-		cerr := f.Close()
-		return fmt.Errorf("agy settings %s: write: %w", disp, errors.Join(textbound.RedactFSErr(err), textbound.RedactFSErr(cerr)))
-	}
-	if err := f.Chmod(0o600); err != nil {
-		cerr := f.Close()
-		return fmt.Errorf("agy settings %s: chmod: %w", disp, errors.Join(textbound.RedactFSErr(err), textbound.RedactFSErr(cerr)))
-	}
-	// Sync before the rename (and the dir after) so power loss cannot leave
-	// a truncated settings file.
-	if err := f.Sync(); err != nil {
-		cerr := f.Close()
-		return fmt.Errorf("agy settings %s: sync: %w", disp, errors.Join(textbound.RedactFSErr(err), textbound.RedactFSErr(cerr)))
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("agy settings %s: close: %w", disp, textbound.RedactFSErr(err))
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return fmt.Errorf("agy settings %s: rename: %w", disp, textbound.RedactFSErr(err))
-	}
-	if err := textbound.SyncDir(filepath.Dir(path)); err != nil {
-		return fmt.Errorf("agy settings %s: sync dir: %w", disp, textbound.RedactFSErr(err))
+	if err := textbound.WriteFileAtomic(path, out, textbound.AtomicWriteOptions{
+		Pattern: ".settings-*.tmp",
+		Perm:    0o600,
+		SyncDir: true,
+	}); err != nil {
+		return fmt.Errorf("agy settings %s: %w", disp, textbound.RedactFSErr(err))
 	}
 	return nil
 }

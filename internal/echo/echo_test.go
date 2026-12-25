@@ -559,3 +559,41 @@ func FuzzScreen(f *testing.F) {
 		})
 	})
 }
+
+func TestReceiveEchoZeroAlloc(t *testing.T) {
+	term := New(strings.NewReader(""), io.Discard, rtt)
+	shownBuf := []key{{c: 'a', before: ' ', at: time.Now()}}
+	hiddenBuf := []key{shownBuf[0]}
+	bsKey := key{c: backspace, before: 'a', at: time.Now()}
+	part := []byte("\b\x1b[")
+	input := []byte{'a'}
+	allocs := testing.AllocsPerRun(100, func() {
+		term.shown = shownBuf
+		term.part = term.part[:0]
+		if got := term.receive(input); got != nil {
+			t.Fatalf("unexpected output: %q", got)
+		}
+		if whole, begun := bsKey.matchEcho(part); whole || !begun {
+			t.Fatalf("matchEcho = (%v, %v), want (false, true)", whole, begun)
+		}
+		term.hidden = hiddenBuf
+		if !term.matchesHiddenPrefix(input) {
+			t.Fatal("matchesHiddenPrefix returned false")
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("receive echo allocs = %v, want 0", allocs)
+	}
+}
+
+func BenchmarkReceiveEcho(b *testing.B) {
+	term := New(strings.NewReader(""), io.Discard, rtt)
+	shownBuf := []key{{c: backspace, before: 'x', at: time.Now()}}
+	seq := []byte(erase)
+	b.ReportAllocs()
+	for b.Loop() {
+		term.shown = shownBuf
+		term.part = term.part[:0]
+		term.receive(seq)
+	}
+}

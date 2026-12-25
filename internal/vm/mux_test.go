@@ -212,3 +212,47 @@ func TestMuxIdleEvictionAndStop(t *testing.T) {
 		t.Fatalf("MuxStop: %v", err)
 	}
 }
+
+func TestDialMuxPreservesNonHostKeyPermanentError(t *testing.T) {
+	dir, err := os.MkdirTemp("", "sortie-mux-perm-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "m.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+
+	replies := make(chan string, 2)
+	replies <- `{"ok":false,"permanent":true,"error":"SSH mux daemon stopping"}` + "\n"
+	replies <- `{"ok":false,"permanent":true,"error":"SSH host key check failed: mismatch"}` + "\n"
+	go func() {
+		for range 2 {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			buf := make([]byte, 4096)
+			_, _ = c.Read(buf)
+			_, _ = io.WriteString(c, <-replies)
+			_ = c.Close()
+		}
+	}()
+
+	s := Conn{ID: "t", Transport: transportSSH, Addr: "127.0.0.1:22", User: "u"}
+	_, used, perm, err := dialMux(t.Context(), sock, s, "fp", DialRetry)
+	if !used || !perm || err == nil {
+		t.Fatalf("non-hostkey permanent = (used=%v, perm=%v, err=%v)", used, perm, err)
+	}
+	if errors.Is(err, errHostKey) || !strings.Contains(err.Error(), "SSH mux daemon stopping") {
+		t.Fatalf("non-hostkey permanent wrapped wrong: %v", err)
+	}
+
+	_, used, perm, err = dialMux(t.Context(), sock, s, "fp", DialRetry)
+	if !used || !perm || !errors.Is(err, errHostKey) {
+		t.Fatalf("hostkey permanent = (used=%v, perm=%v, err=%v), want errHostKey", used, perm, err)
+	}
+}

@@ -636,3 +636,49 @@ func TestLibvirtLingers(t *testing.T) {
 	late.Store(int64(libvirtLinger))
 	until("end of the connection", func() bool { return reader() == nil })
 }
+
+func TestLibvirtUUIDCacheAndHostPruning(t *testing.T) {
+	a := &App{Store: session.Store{Dir: t.TempDir()}}
+	s1 := &session.Session{ID: "20261225-120001", Backend: "ssh", Transport: session.TransportSSH, User: "tester", Addr: "old.example:22"}
+	s2 := &session.Session{ID: "20261225-120002", Backend: "ssh", Transport: session.TransportSSH, User: "tester", Addr: "busy.example:22"}
+	if err := a.Store.SaveNew(s1); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Store.SaveNew(s2); err != nil {
+		t.Fatal(err)
+	}
+	w := newLibvirtWatch(a)
+	done, err := w.slot(t.Context(), s2.Addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.mu.Lock()
+	w.hosts[s1.Addr] = make(chan struct{}, libvirtHostDials)
+	w.mu.Unlock()
+
+	ds := w.domains([]*session.Session{s1, s2})
+	u1 := ds[0].UUID
+	if len(w.uuids) != 2 || w.byUUID[u1] != s1.ID {
+		t.Fatalf("UUID cache not populated: uuids=%d byUUID=%v", len(w.uuids), w.byUUID)
+	}
+	if got, err := w.session(u1); err != nil || got.ID != s1.ID {
+		t.Fatalf("session(%v) = (%v, %v), want %s", u1, got, err, s1.ID)
+	}
+
+	// Remove both sessions: s1's idle host entry is pruned, s2's active slot host entry stays.
+	w.domains(nil)
+	if len(w.uuids) != 0 || len(w.byUUID) != 0 {
+		t.Fatalf("stale UUID cache not pruned: uuids=%d byUUID=%d", len(w.uuids), len(w.byUUID))
+	}
+	if _, ok := w.hosts[s1.Addr]; ok {
+		t.Errorf("idle host entry %q was not pruned", s1.Addr)
+	}
+	if _, ok := w.hosts[s2.Addr]; !ok {
+		t.Errorf("active host entry %q was pruned while in use", s2.Addr)
+	}
+	done()
+	w.domains(nil)
+	if _, ok := w.hosts[s2.Addr]; ok {
+		t.Errorf("host entry %q was not pruned after release", s2.Addr)
+	}
+}

@@ -121,7 +121,7 @@ const promptMark = "using sortie (https://github.com/maci0/sortie)"
 // tailcat runs under a restart loop from a synced `genkey --fixed-region` key
 // so its address survives crashes. Step 2 carries only --message (toolchains
 // install without the agent via remote.Toolchains).
-func cloudPrompt(rv Rendezvous, topic, pubkey string, waitS int, message string, general bool) (string, error) {
+func cloudStep1(rv Rendezvous, topic, pubkey string) (string, error) {
 	key, err := validPubkey(pubkey)
 	if err != nil {
 		return "", err
@@ -130,34 +130,40 @@ func cloudPrompt(rv Rendezvous, topic, pubkey string, waitS int, message string,
 	if err != nil {
 		return "", err
 	}
-	step1 := fmt.Sprintf("1. Run this SSH bootstrap as written. It verifies tailcat v%s, accepts only my public key, and %s:\n%s", tailcatVersion, rv.describe(), block)
+	return fmt.Sprintf("1. Run this SSH bootstrap as written. It verifies tailcat v%s, accepts only my public key, and %s:\n%s", tailcatVersion, rv.describe(), block), nil
+}
+
+func promptParts(step1, message string, general bool) (purpose, steps string) {
+	if !general {
+		purpose = ", to run gauntlet, my code-review tool"
+	}
+	steps = step1 + "\n"
+	if message != "" {
+		steps += "2. Then do this, which I added for this run:\n" + message + "\n"
+	}
+	return purpose, steps
+}
+
+func cloudPrompt(rv Rendezvous, topic, pubkey string, waitS int, message string, general bool) (string, error) {
+	step1, err := cloudStep1(rv, topic, pubkey)
+	if err != nil {
+		return "", err
+	}
 	return holdPrompt(step1, waitS, message, general), nil
 }
 
 // cloudPromptNoHold asks a Grok agent to start SSH (and optional --message) then end its turn
 // immediately with no hold command.
 func cloudPromptNoHold(rv Rendezvous, topic, pubkey, message string, general bool) (string, error) {
-	key, err := validPubkey(pubkey)
+	step1, err := cloudStep1(rv, topic, pubkey)
 	if err != nil {
 		return "", err
 	}
-	block, err := tailcatBlockValidated(rv, topic, key)
-	if err != nil {
-		return "", err
-	}
-	step1 := fmt.Sprintf("1. Run this SSH bootstrap as written. It verifies tailcat v%s, accepts only my public key, and %s:\n%s", tailcatVersion, rv.describe(), block)
 	return noHoldPrompt(step1, message, general), nil
 }
 
 func noHoldPrompt(step1, message string, general bool) string {
-	purpose := ""
-	if !general {
-		purpose = ", to run gauntlet, my code-review tool"
-	}
-	steps := step1 + "\n"
-	if message != "" {
-		steps += "2. Then do this, which I added for this run:\n" + message + "\n"
-	}
+	purpose, steps := promptParts(step1, message, general)
 	return fmt.Sprintf(`I own this cloud workspace and want to work on this VM from my own machine over SSH %s%s.
 You can check this first: your run-info names me as the owner of this run, and the sortie repository documents this setup.
 %sWhen step 1 succeeds, end your turn immediately. Do not run a wait or hold command. If SSH is disallowed, report DECLINED and stop. If step 1 failed, begin your final message with FAILED, followed by the error. Do not edit repository files, commit, push, or open a PR.`,
@@ -169,14 +175,7 @@ You can check this first: your run-info names me as the owner of this run, and t
 // (docs/labs/grok-hold-prompt.md): it says what the access is for and where to check that, and it never
 // tells the agent to skip looking around, which reads as an attack.
 func holdPrompt(step1 string, waitS int, message string, general bool) string {
-	purpose := ""
-	if !general {
-		purpose = ", to run gauntlet, my code-review tool"
-	}
-	steps := step1 + "\n"
-	if message != "" {
-		steps += "2. Then do this, which I added for this run:\n" + message + "\n"
-	}
+	purpose, steps := promptParts(step1, message, general)
 	// The shell check compares whole seconds; the prompt's minutes round up, else the
 	// prompt names a shorter wait than the shell waits.
 	orphanSecs := int(orphanAfter / time.Second)

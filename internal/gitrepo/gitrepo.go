@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,7 +31,7 @@ const maxGitOutputBytes = 32 << 20
 // SafeConfigArgs returns a copy (so callers cannot mutate the shared pin) of
 // safeGitConfig for a caller that runs git where no repo is open yet: the clone
 // of Sortie Manager.
-func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
+func SafeConfigArgs() []string { return slices.Clone(safeGitConfig) }
 
 // safeGitConfig neutralizes repo-local command/hook/protocol keys via -c
 // (beats local config and GIT_CONFIG_*): fsmonitor, pager, credential helpers,
@@ -40,7 +41,7 @@ func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 // core.attributesFile (keeping user's own attributes). core.unsetenvvars is
 // cleared so Git for Windows cannot strip GIT_CONFIG_* pins from Git LFS.
 // Concrete per-driver keys are added by driverOverrides.
-var safeGitConfig = append(append([]string{}, repoPins...), userPins...)
+var safeGitConfig = slices.Concat(repoPins, userPins)
 
 // userPins also turn off the user's own setting. gitCmd leaves them out once
 // driverOverrides has read the config: it adds the pin if the repo sets the key.
@@ -84,13 +85,13 @@ const fetchLocal = "GIT_ALLOW_PROTOCOL=file"
 // containing "=" use GIT_CONFIG_KEY_*/VALUE_*/COUNT (refused on git <2.31);
 // listing failure aborts fail-closed.
 func driverOverrides(ctx context.Context, args []string) (overrides []string, envPins []string, err error) {
-	cfgArgs := append(append([]string{}, safeGitConfig...), configListArgs(args)...)
+	cfgArgs := slices.Concat(safeGitConfig, configListArgs(args))
 	// Only local and worktree scope (and their includes) are neutralized,
 	// so a global/system filter such as filter.lfs.* keeps working. -z
 	// frames entries as scope\0key\nvalue\0: the plain format lets a value
 	// containing "\nlocal\tfilter.x.clean=..." forge a local driver line,
 	// and truncates a key at its first "=" (a subsection may contain "=").
-	scopedArgs := append(append([]string{}, cfgArgs...), "--show-scope", "-z")
+	scopedArgs := append(cfgArgs, "--show-scope", "-z")
 	out, err := runGit(ctx, scopedArgs)
 	if err != nil {
 		return nil, nil, fmt.Errorf("list repo config drivers: %w", err)
@@ -166,9 +167,11 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		// Git LFS before 3.8.1 reads the plain key=value listing by line and
 		// splits each line at its first "=", so a value or a subsection can
 		// hold a key of its own.
-		for line := range strings.SplitSeq(strings.Replace(keyField, "\n", "=", 1), "\n") {
-			k, _, _ := strings.Cut(line, "=")
-			pinLFS(k)
+		if strings.Contains(value, "\n") || strings.Contains(key, "=") {
+			for line := range strings.SplitSeq(strings.Replace(keyField, "\n", "=", 1), "\n") {
+				k, _, _ := strings.Cut(line, "=")
+				pinLFS(k)
+			}
 		}
 		// Keep subsection case intact (git folds section/var ASCII-only, not
 		// subsection names); dotted driver names span first to last dot.
@@ -352,7 +355,7 @@ func gitCmd(ctx context.Context, limit time.Duration, stdin io.Reader, args ...s
 	if sub != "fetch" { // the others need only what every partial clone has
 		envPins = append(envPins, noFetch...)
 	}
-	c := execctx.Command(ctx, "git", append(append(append([]string{}, pins...), overrides...), args...)...)
+	c := execctx.Command(ctx, "git", slices.Concat(pins, overrides, args)...)
 	c.Stdin, c.Stdout, c.Stderr = stdin, outW, errW
 	// git runs in a process group of its own, which stops when it reads an answer from the terminal.
 	c.Env = append(append(sanitizedGitEnv(), envPins...), "GIT_TERMINAL_PROMPT=0")

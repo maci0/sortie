@@ -79,3 +79,36 @@ func TestUsablePubKeyFromFile(t *testing.T) {
 		t.Errorf("UsablePubKey = %q, want two-field ssh-ed25519 key", pub)
 	}
 }
+
+func TestKnownHostsCertAuthorityAlgos(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	sshDir := filepath.Join(home, ".ssh")
+	if err := os.MkdirAll(sshDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caKey, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := "@cert-authority 127.0.0.1:22 " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(caKey))) + "\n"
+	content := line + line
+	khPath := filepath.Join(sshDir, "known_hosts")
+	if err := os.WriteFile(khPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, algos, khBytes, err := knownHostsWithBytes("127.0.0.1:22")
+	if err != nil {
+		t.Fatalf("knownHostsWithBytes: %v", err)
+	}
+	if string(khBytes) != content {
+		t.Fatalf("khBytes mismatch: got %d bytes, want %d", len(khBytes), len(content))
+	}
+	if len(algos) != 2*len(certAlgos) {
+		t.Fatalf("algos len = %d, want %d (%v)", len(algos), 2*len(certAlgos), algos)
+	}
+}

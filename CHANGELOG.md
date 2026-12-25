@@ -2,6 +2,29 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Changed
+
+- `sortie libvirt` pauses event delivery with zero idle timers when no reminders are pending (previously polling every 250 ms), disarms reminder timers immediately when descriptions are read or clients disconnect, deduplicates queued events in O(1) with a head-index queue, backs off directory polling from 100 ms to 5 s while idle, caches boot-invariant hardware facts and session UUIDs, prunes unused host lock entries, and eliminates per-call XML/map allocations (`internal/libvirt`, `internal/cli/libvirt.go`).
+- `sortie libvirt` display relay pauses its 10 Hz fence keep-warm ticker when idle, stops pending update timers on attach or close, shrinks drained zlib buffers above 1 MiB, batches screen locking per rectangle/tile, parses JPEG dimensions in one pass, buffers ZRLE reads, and hoists pixel-format decoding outside the pixel loop (`internal/vnc`).
+- SSH dialing loads signers, host-key callbacks, and `known_hosts` once per mux attempt and caches `certAuthority` lines (`internal/vm`); keepalives skip probes while data is arriving and reuse a single timer; `Stream.Call` checks the framing prefix before converting lines to strings; terminal echo matching and stall tracking avoid per-byte and per-chunk allocations/timer resets (`internal/echo`, `internal/stall`).
+- `sortie-agent` removes per-call regex compilation, reuses a loopback HTTP client, caches `uname -m` and `CLK_TCK`, caches `nvidia-smi` availability and results, checks `.control.lock` via in-process `flock` instead of spawning `flock`, reuses one SHA-256 hasher across `sync_inspect`, stretches idle daemon sampling to 30 s, sleeps directly until `ReleaseAt` on timed-out workloads, bounds ring-query pre-allocation, and queues cancellations asynchronously (`internal/agent`).
+- CLI transfers buffer tar temp-file writes (`128 KiB`), skip per-file `fsync` on throwaway cache staging dirs, remove duplicate `sync` tree walks, clean upload staging dirs in the publish command, check remote cache directories before opening local snapshots, skip `fsync` on unchanged pre-existing git objects during `pull`, cache unchanged `compose watch` trees for 30 s, back off Nomad stop polling to 1 s and lock loops with bounded backoff, and inline `sleepOr` timers (`internal/cli`, `internal/backend/trustlock.go`).
+- Shared internal helpers remove duplication across the CLI probe pools and `run_state` cursors (`internal/cli/probe_pool.go`, `reconcile.go`, `stats.go`, `cmds.go`, `supervision_unix.go`), atomic temp-file writes (`internal/textbound.WriteFileAtomic` adopted by `internal/backend/agy.go`, `internal/session/session.go`, `internal/vm/relays.go`), SSH stdio setup/teardown and mux eviction (`internal/vm`), Grok HTTP retries and cloud prompt framing (`internal/backend`), and `slices.Clone`/`slices.Concat`/`bytes.Clone`/`max` cleanups (`internal/gitrepo`, `internal/remote`, `internal/textbound`).
+- `session.Store.Resolve` stats `repoDir` and each session directory once instead of up to three times; `Load` and `List` pre-allocate buffers and slices; `ValidHostKey` uses `strings.Cut` without slice allocation; `textbound` caches normalized `$HOME` (`internal/session`, `internal/textbound`).
+- `Makefile` clears `GOMODCACHE`, `GOROOT`, `GOTOOLCHAIN`, `GOWORK`, and `GOENV` in parse-time `HOST_OS`, `HOST_ARCH`, and `LOCAL_GO` probes to match the `GOMODCACHE` probe.
+
+### Fixed
+
+- `internal/libvirt` clamped storage pool available bytes when `DiskUsedKiB` exceeds `DiskKiB`, preventing `uint64` underflow (~18 EB) in `procStoragePoolGetInfo` and pool XML.
+- `internal/vm/mux_unix.go` stopped wrapping non-host-key `resp.Permanent` errors as `errHostKey`.
+- `internal/vm/vm.go` switched `UploadCtx` failure/cancel cleanup from `v.RunCtx` to `v.CleanupCtx` so closed connections redial to remove temporary uploads.
+- `internal/agent/supervise.go` waits for superseded supervision goroutines to exit and moves plan-file disk I/O onto `planMu`, preventing replacement races and mutex stalls during `fsync`.
+- `internal/agent/handlers_linux.go` reads `/proc/net/tcp6` alongside `/proc/net/tcp`, fixing the IPv6 loopback (`[::1]` and `::ffff:127.0.0.1`) blind spot for health and VNC listener detection.
+- `internal/cli/environment.go` closed superseded `*vm.VM` connections explicitly inside `(*serviceCheck).wait` instead of deferring inside the retry loop.
+- `internal/cli/history.go` routed `lastUsage`/`lastExit` through `findEvent` using `textbound.OpenNoFollowRegular` with a capped stack buffer (matching `history()`).
+
 ## 0.37.0
 
 ### Added

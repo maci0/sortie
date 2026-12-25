@@ -415,3 +415,34 @@ func BenchmarkPaint(b *testing.B) {
 		})
 	}
 }
+
+func TestZstreamShrink(t *testing.T) {
+	var z zstream
+	z.packed.Grow(maxRetainedPacked + 4096)
+	if z.packed.Cap() <= maxRetainedPacked {
+		t.Fatalf("cap = %d, want > %d", z.packed.Cap(), maxRetainedPacked)
+	}
+	z.shrink()
+	if z.packed.Cap() != 0 {
+		t.Fatalf("cap after empty shrink = %d, want 0", z.packed.Cap())
+	}
+	z.packed.Grow(maxRetainedPacked + 4096)
+	z.packed.WriteString("tail")
+	z.shrink()
+	if z.packed.Cap() > maxRetainedPacked || z.packed.String() != "tail" {
+		t.Fatalf("tail shrink = (cap=%d, data=%q)", z.packed.Cap(), z.packed.String())
+	}
+}
+
+func BenchmarkAppendPixels(b *testing.B) {
+	pixels := make([]byte, 1024*64*4)
+	for i := range pixels {
+		pixels[i] = byte(i * 37)
+	}
+	rgb565 := [16]byte{16, 16, 0, 1, 0, 31, 0, 63, 0, 31, 11, 5, 0}
+	out := make([]byte, 0, len(pixels)/2)
+	b.SetBytes(int64(len(pixels)))
+	for b.Loop() {
+		out = appendPixels(out[:0], rgb565, pixels)
+	}
+}

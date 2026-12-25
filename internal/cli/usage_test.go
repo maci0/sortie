@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -182,5 +185,54 @@ func TestLaunchErrorRedactsUsageKey(t *testing.T) {
 	got := launchError(errors.New("usage failed with "+key), &session.Session{}, &launch{}).Error()
 	if strings.Contains(got, key) || !strings.Contains(got, "[redacted]") {
 		t.Fatalf("launchError = %q, want key redacted", got)
+	}
+}
+
+func TestFindEventRejectsSymlinkAndOversized(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX symlinks")
+	}
+	dir := t.TempDir()
+	events := filepath.Join(dir, "events")
+	if err := os.MkdirAll(events, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const id = "20261225-120000"
+	good := `{"time":"2026-12-25T12:00:00Z","id":"` + id + `","action":"exited","exit_code":3}` + "\n"
+	target := filepath.Join(dir, "outside.json")
+	linkBody := `{"time":"2026-12-25T12:00:02Z","id":"` + id + `","action":"exited","exit_code":99}` + "\n"
+	if err := os.WriteFile(target, []byte(linkBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(events, "20261225T120000.000000000-a.json"), []byte(good), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	big := `{"time":"2026-12-25T12:00:01Z","id":"` + id + `","action":"exited","exit_code":42,"pad":"` + strings.Repeat("x", maxEventBytes) + `"}`
+	if err := os.WriteFile(filepath.Join(events, "20261225T120001.000000000-b.json"), []byte(big), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(events, "20261225T120002.000000000-c.json")); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{Store: session.Store{Dir: dir}}
+	if code, ok := a.lastExit(id); !ok || code != 3 {
+		t.Fatalf("lastExit = (%d, %v), want (3, true)", code, ok)
+	}
+}
+
+func TestSleepOrRealClock(t *testing.T) {
+	a := &App{}
+	wake := make(chan struct{})
+	close(wake)
+	if woken, err := a.sleepOr(t.Context(), time.Hour, wake); !woken || err != nil {
+		t.Fatalf("closed wake: (%v, %v), want (true, nil)", woken, err)
+	}
+	if woken, err := a.sleepOr(t.Context(), 5*time.Millisecond, nil); woken || err != nil {
+		t.Fatalf("timer elapsed: (%v, %v), want (false, nil)", woken, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if woken, err := a.sleepOr(ctx, time.Hour, nil); woken || !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled ctx: (%v, %v), want (false, context.Canceled)", woken, err)
 	}
 }

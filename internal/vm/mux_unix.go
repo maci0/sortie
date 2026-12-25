@@ -121,12 +121,17 @@ func ServeMux(ctx context.Context, l net.Listener, idle time.Duration) error {
 	}
 }
 
-func (m *muxServer) closeAll() {
-	m.mu.Lock()
-	m.stopped = true
-	drop := make([]*muxEntry, 0, len(m.entries))
+func (m *muxServer) dropWhere(stop bool, pred func(muxKey, *muxEntry) bool) {
+	var drop []*muxEntry
 	var clientConns []net.Conn
+	m.mu.Lock()
+	if stop {
+		m.stopped = true
+	}
 	for k, e := range m.entries {
+		if !pred(k, e) {
+			continue
+		}
 		e.dead = true
 		drop = append(drop, e)
 		for c := range e.clients {
@@ -143,6 +148,10 @@ func (m *muxServer) closeAll() {
 	}
 }
 
+func (m *muxServer) closeAll() {
+	m.dropWhere(true, func(muxKey, *muxEntry) bool { return true })
+}
+
 func (m *muxServer) reap(every time.Duration) {
 	tk := time.NewTicker(every)
 	defer tk.Stop()
@@ -151,44 +160,17 @@ func (m *muxServer) reap(every time.Duration) {
 		case <-m.ctx.Done():
 			return
 		case now := <-tk.C:
-			var drop []*muxEntry
-			m.mu.Lock()
-			for k, e := range m.entries {
-				if e.users == 0 && !e.idleSince.IsZero() && now.Sub(e.idleSince) >= m.idle {
-					e.dead = true
-					drop = append(drop, e)
-					delete(m.entries, k)
-				}
-			}
-			m.mu.Unlock()
-			for _, e := range drop {
-				e.v.Close()
-			}
+			m.dropWhere(false, func(_ muxKey, e *muxEntry) bool {
+				return e.users == 0 && !e.idleSince.IsZero() && now.Sub(e.idleSince) >= m.idle
+			})
 		}
 	}
 }
 
 func (m *muxServer) evict(conn Conn) {
-	var drop []*muxEntry
-	var clientConns []net.Conn
-	m.mu.Lock()
-	for k, e := range m.entries {
-		if k.transport == conn.Transport && k.addr == conn.Addr && k.user == conn.User && k.hostKey == conn.HostKey {
-			e.dead = true
-			drop = append(drop, e)
-			for c := range e.clients {
-				clientConns = append(clientConns, c)
-			}
-			delete(m.entries, k)
-		}
-	}
-	m.mu.Unlock()
-	for _, c := range clientConns {
-		_ = c.Close()
-	}
-	for _, e := range drop {
-		e.v.Close()
-	}
+	m.dropWhere(false, func(k muxKey, _ *muxEntry) bool {
+		return k.transport == conn.Transport && k.addr == conn.Addr && k.user == conn.User && k.hostKey == conn.HostKey
+	})
 }
 
 func (m *muxServer) status() []MuxConnInfo {
@@ -550,8 +532,11 @@ func dialMux(ctx context.Context, sock string, s Conn, authFP string, policy ret
 	}
 	if !resp.OK {
 		_ = c.Close()
-		if resp.Permanent || strings.Contains(resp.Error, errHostKey.Error()) {
+		if strings.Contains(resp.Error, errHostKey.Error()) {
 			return nil, true, true, fmt.Errorf("%w: %s", errHostKey, resp.Error)
+		}
+		if resp.Permanent {
+			return nil, true, true, errors.New(resp.Error)
 		}
 		return nil, true, false, fmt.Errorf("machine unreachable (stopped, or not up yet): %s", resp.Error)
 	}

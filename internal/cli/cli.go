@@ -482,6 +482,21 @@ func (a *App) sleep(ctx context.Context, d time.Duration) error {
 
 // sleepOr is sleep that wake ends early. woken tells which happened.
 func (a *App) sleepOr(ctx context.Context, d time.Duration, wake <-chan struct{}) (woken bool, err error) {
+	if a.Sleep == nil {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		t := time.NewTimer(d)
+		defer t.Stop()
+		select {
+		case <-wake:
+			return true, ctx.Err()
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-t.C:
+			return false, nil
+		}
+	}
 	pause, cancel := context.WithCancel(ctx)
 	defer cancel()
 	slept := make(chan error, 1)

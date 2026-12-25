@@ -121,18 +121,27 @@ type Server struct {
 	// Now reads the clock for counters; nil uses time.Now.
 	Now func() time.Time
 
-	mu      sync.Mutex
-	domains []*domain
-	lastID  int32
-	clients map[*client]struct{}
-	events  []event       // not sent yet
-	queued  chan struct{} // tells deliver about the first of them
+	mu        sync.Mutex
+	domains   []*domain
+	lastID    int32
+	clients   map[*client]struct{}
+	events    []event            // queued events; active slice is events[eventHead:]
+	eventHead int                // index of the first unsent event in events
+	eventSeq  uint64             // monotonic sequence assigned on enqueue
+	lastEvent map[eventKey]event // latest unsent event per (proc, UUID)
+	queued    chan struct{}      // wakes deliver on new events or cleared reminders
+}
+
+type eventKey struct {
+	proc int32
+	id   UUID
 }
 
 type event struct {
 	proc   int32
 	d      *domain
 	values []int32
+	seq    uint64
 }
 
 // eventPause separates the events of two domains. For each one virt-manager calls back several times in its
@@ -175,30 +184,30 @@ func (s *Server) Update(domains []Domain) {
 		}
 		if o == nil {
 			for _, proc := range [...]int32{procEventLifecycle, procEventPoolLifecycle, procEventNetworkLifecycle} {
-				changed = append(changed, event{proc, n, []int32{eventDefined, 0}})
+				changed = append(changed, event{proc: proc, d: n, values: []int32{eventDefined, 0}})
 			}
 			continue
 		}
 		delete(old, d.UUID)
 		if o.State != d.State { // clients read the XML again after any event
-			changed = append(changed, event{procEventLifecycle, n, []int32{eventFor(o.State, d.State), 0}})
+			changed = append(changed, event{proc: procEventLifecycle, d: n, values: []int32{eventFor(o.State, d.State), 0}})
 		} else if o.Title != d.Title || o.Description != d.Description || o.Hardware != d.Hardware {
-			changed = append(changed, event{procEventLifecycle, n, []int32{eventDefined, detailUpdated}})
+			changed = append(changed, event{proc: procEventLifecycle, d: n, values: []int32{eventDefined, detailUpdated}})
 		}
 		if was, is := o.poolActive(), d.poolActive(); was != is {
-			changed = append(changed, event{procEventPoolLifecycle, n, []int32{eventActive(is), 0}})
+			changed = append(changed, event{proc: procEventPoolLifecycle, d: n, values: []int32{eventActive(is), 0}})
 		}
 		moved := max(o.toldUsed, d.DiskUsedKiB) - min(o.toldUsed, d.DiskUsedKiB)
 		if d.poolActive() && (o.DiskKiB != d.DiskKiB || o.DiskDevice != d.DiskDevice || o.DiskFormat != d.DiskFormat || moved >= toldStep) {
-			changed = append(changed, event{procEventPoolRefresh, n, nil})
+			changed = append(changed, event{proc: procEventPoolRefresh, d: n})
 		} else {
 			n.toldUsed = o.toldUsed
 		}
 		switch was, is := o.networkActive(), d.networkActive(); {
 		case was != is:
-			changed = append(changed, event{procEventNetworkLifecycle, n, []int32{eventActive(is), 0}})
+			changed = append(changed, event{proc: procEventNetworkLifecycle, d: n, values: []int32{eventActive(is), 0}})
 		case is && (o.NIC != d.NIC || o.MAC != d.MAC || o.IPv4 != d.IPv4 || o.IPv6 != d.IPv6):
-			changed = append(changed, event{procEventNetworkLifecycle, n, []int32{eventDefined, 0}})
+			changed = append(changed, event{proc: procEventNetworkLifecycle, d: n, values: []int32{eventDefined, 0}})
 		}
 	}
 	for _, d := range s.domains {
@@ -206,22 +215,23 @@ func (s *Server) Update(domains []Domain) {
 			continue
 		}
 		for _, proc := range [...]int32{procEventLifecycle, procEventPoolLifecycle, procEventNetworkLifecycle} {
-			gone = append(gone, event{proc, d, []int32{eventUndefined, 0}})
+			gone = append(gone, event{proc: proc, d: d, values: []int32{eventUndefined, 0}})
 		}
 	}
 	s.domains = next
 	if len(s.clients) == 0 {
 		return
 	}
-	for _, e := range append(gone, changed...) {
-		if !s.repeats(e) {
-			s.events = append(s.events, e)
-		}
+	if s.eventHead == len(s.events) && len(s.lastEvent) > 0 {
+		clear(s.lastEvent)
 	}
-	select {
-	case s.queued <- struct{}{}:
-	default:
+	for _, e := range gone {
+		s.enqueue(e)
 	}
+	for _, e := range changed {
+		s.enqueue(e)
+	}
+	s.wake()
 }
 
 // SetSample updates the counters of one domain, about which clients get no event.
@@ -243,43 +253,123 @@ func (d *domain) sampled(last, prev, next Sample) {
 	}
 }
 
-// repeats tells whether the last queued event about the same object is the same, so that a client which has
-// not read the object yet needs no other.
-func (s *Server) repeats(e event) bool {
-	for _, q := range slices.Backward(s.events) {
-		if q.proc == e.proc && q.d.UUID == e.d.UUID {
-			return q.d.Name == e.d.Name && slices.Equal(q.values, e.values)
+// enqueue appends e unless the latest queued event for the same object and procedure matches.
+// The caller holds s.mu.
+func (s *Server) enqueue(e event) {
+	key := eventKey{e.proc, e.d.UUID}
+	if q, ok := s.lastEvent[key]; ok && q.d.Name == e.d.Name && slices.Equal(q.values, e.values) {
+		return
+	}
+	s.eventSeq++
+	e.seq = s.eventSeq
+	s.events = append(s.events, e)
+	if s.lastEvent == nil {
+		s.lastEvent = map[eventKey]event{}
+	}
+	s.lastEvent[key] = e
+}
+
+// wake notifies deliver without blocking. The caller holds s.mu.
+func (s *Server) wake() {
+	select {
+	case s.queued <- struct{}{}:
+	default:
+	}
+}
+
+// nextReminder returns the delay until the earliest unread reminder across all clients.
+// The caller holds s.mu.
+func (s *Server) nextReminder(now time.Time) (time.Duration, bool) {
+	var earliest time.Time
+	for c := range s.clients {
+		for _, r := range c.unread {
+			if earliest.IsZero() || r.at.Before(earliest) {
+				earliest = r.at
+			}
 		}
 	}
-	return false
+	if earliest.IsZero() {
+		return 0, false
+	}
+	return max(earliest.Sub(now), 0), true
 }
 
 // deliver sends the queued events and the due reminders until ctx ends.
 func (s *Server) deliver(ctx context.Context) {
+	var timer *time.Timer
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	arm := func(d time.Duration) <-chan time.Time {
+		if timer == nil {
+			timer = time.NewTimer(d)
+		} else {
+			timer.Reset(d)
+		}
+		return timer.C
+	}
 	for {
 		s.mu.Lock()
 		n := 0
-		for n < len(s.events) && s.events[n].d.UUID == s.events[0].d.UUID {
-			s.emit(s.events[n])
+		rem := s.events[s.eventHead:]
+		for n < len(rem) && rem[n].d.UUID == rem[0].d.UUID {
+			ev := rem[n]
+			key := eventKey{ev.proc, ev.d.UUID}
+			if q, ok := s.lastEvent[key]; ok && q.seq == ev.seq {
+				delete(s.lastEvent, key)
+			}
+			s.emit(ev)
 			n++
 		}
-		s.events = slices.Delete(s.events, 0, n)
-		if n == 0 && s.remind(time.Now()) {
-			n = 1
+		if n > 0 {
+			clear(rem[:n])
+			s.eventHead += n
+			if s.eventHead == len(s.events) {
+				s.events = s.events[:0]
+				s.eventHead = 0
+			} else if s.eventHead >= len(s.events)/2 {
+				left := copy(s.events, s.events[s.eventHead:])
+				clear(s.events[left:])
+				s.events = s.events[:left]
+				s.eventHead = 0
+			}
+		}
+		var wait time.Duration
+		var hasReminder bool
+		if n == 0 {
+			now := time.Now()
+			if s.remind(now) {
+				n = 1
+			} else {
+				wait, hasReminder = s.nextReminder(now)
+			}
 		}
 		s.mu.Unlock()
 		if n == 0 {
+			if !hasReminder {
+				select {
+				case <-s.queued:
+				case <-ctx.Done():
+					return
+				}
+				continue
+			}
 			select {
 			case <-s.queued:
-			case <-time.After(reminderFirst):
+				timer.Stop()
+			case <-arm(wait):
 			case <-ctx.Done():
+				timer.Stop()
 				return
 			}
 			continue
 		}
 		select {
-		case <-time.After(eventPause):
+		case <-arm(eventPause):
 		case <-ctx.Done():
+			timer.Stop()
 			return
 		}
 	}
@@ -390,6 +480,9 @@ func (c *client) described(proc int32, id UUID) {
 	c.knows[o] = true
 	if r := c.unread[o]; r != nil && !r.listed {
 		delete(c.unread, o)
+		if len(c.unread) == 0 {
+			c.s.wake()
+		}
 	}
 }
 
@@ -471,6 +564,9 @@ func (s *Server) add(c *client) bool {
 func (s *Server) remove(c *client) {
 	s.mu.Lock()
 	delete(s.clients, c)
+	if len(c.unread) > 0 {
+		s.wake()
+	}
 	close(c.out) // senders hold mu and look c up in clients
 	s.mu.Unlock()
 	s.changed()

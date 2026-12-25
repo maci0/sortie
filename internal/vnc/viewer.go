@@ -305,22 +305,46 @@ func appendPixels(b []byte, format [16]byte, pixels []byte) []byte {
 		return append(b, pixels...)
 	}
 	big := format[2] != 0
-	color := func(c byte, i int) uint32 {
-		most := uint32(binary.BigEndian.Uint16(format[4+2*i:]))
-		return (uint32(c)*most + 127) / 255 << format[10+i]
-	}
-	for ; len(pixels) > 0; pixels = pixels[4:] {
-		p := color(pixels[2], 0) | color(pixels[1], 1) | color(pixels[0], 2)
-		switch {
-		case format[0] == 8:
+	bits := format[0]
+	b = slices.Grow(b, len(pixels)/4*int(bits/8))
+	rMax := uint32(binary.BigEndian.Uint16(format[4:]))
+	gMax := uint32(binary.BigEndian.Uint16(format[6:]))
+	bMax := uint32(binary.BigEndian.Uint16(format[8:]))
+	rShift, gShift, bShift := format[10], format[11], format[12]
+	switch {
+	case bits == 8:
+		for ; len(pixels) >= 4; pixels = pixels[4:] {
+			p := (uint32(pixels[2])*rMax+127)/255<<rShift |
+				(uint32(pixels[1])*gMax+127)/255<<gShift |
+				(uint32(pixels[0])*bMax+127)/255<<bShift
 			b = append(b, byte(p))
-		case format[0] == 16 && big:
+		}
+	case bits == 16 && big:
+		for ; len(pixels) >= 4; pixels = pixels[4:] {
+			p := (uint32(pixels[2])*rMax+127)/255<<rShift |
+				(uint32(pixels[1])*gMax+127)/255<<gShift |
+				(uint32(pixels[0])*bMax+127)/255<<bShift
 			b = binary.BigEndian.AppendUint16(b, uint16(p))
-		case format[0] == 16:
+		}
+	case bits == 16:
+		for ; len(pixels) >= 4; pixels = pixels[4:] {
+			p := (uint32(pixels[2])*rMax+127)/255<<rShift |
+				(uint32(pixels[1])*gMax+127)/255<<gShift |
+				(uint32(pixels[0])*bMax+127)/255<<bShift
 			b = binary.LittleEndian.AppendUint16(b, uint16(p))
-		case big:
+		}
+	case big:
+		for ; len(pixels) >= 4; pixels = pixels[4:] {
+			p := (uint32(pixels[2])*rMax+127)/255<<rShift |
+				(uint32(pixels[1])*gMax+127)/255<<gShift |
+				(uint32(pixels[0])*bMax+127)/255<<bShift
 			b = binary.BigEndian.AppendUint32(b, p)
-		default:
+		}
+	default:
+		for ; len(pixels) >= 4; pixels = pixels[4:] {
+			p := (uint32(pixels[2])*rMax+127)/255<<rShift |
+				(uint32(pixels[1])*gMax+127)/255<<gShift |
+				(uint32(pixels[0])*bMax+127)/255<<bShift
 			b = binary.LittleEndian.AppendUint32(b, p)
 		}
 	}

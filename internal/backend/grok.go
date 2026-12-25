@@ -361,31 +361,49 @@ func rpc(ctx context.Context, method string, body, out any) error {
 	return rpcPayload(ctx, method, "application/json", bodyBytes, decode)
 }
 
-func rpcPayload(ctx context.Context, method, contentType string, payload []byte, decode func(io.Reader) error) error {
-	token, err := rpcToken()
-	if err != nil {
-		if method == grokStartMethod {
-			return &ProvisionNotStarted{Err: err}
-		}
-		return err
-	}
+type httpRetrySpec struct {
+	httpMethod  string
+	url         string
+	token       string
+	contentType string
+	accept      string
+	connectVer  bool
+	payload     []byte
+	attempts    int
+	statusErr   func(*http.Response) error
+	decode      func(io.Reader) error
+	retryErr    func(error) error
+}
+
+func doHTTPRetry(ctx context.Context, s httpRetrySpec) error {
 	var blocked atomic.Bool
 	hc := rpcClient(&blocked)
-	// Snapshot the test seams once per call: a test's defer-restore while
-	// retries run could otherwise send an attempt at a stale endpoint.
-	endpoint, base := rpcEndpoint, rpcBackoffBase
+	// Snapshot the test seam once per call: a test's defer-restore while
+	// retries run could otherwise change the delay mid-call.
 	policy := retry.Network
-	policy.Base = base
-	policy.Attempts = rpcAttempts(method)
+	policy.Base = rpcBackoffBase
+	policy.Attempts = cmp.Or(s.attempts, retry.Network.Attempts)
 	policy.Sleep = rpcSleepFn()
+	httpMethod := cmp.Or(s.httpMethod, http.MethodPost)
 	try := func() error {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+method, bytes.NewReader(payload))
+		var body io.Reader
+		if s.payload != nil {
+			body = bytes.NewReader(s.payload)
+		}
+		req, err := http.NewRequestWithContext(ctx, httpMethod, s.url, body)
 		if err != nil {
 			return retry.Permanent(err)
 		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("Content-Type", contentType)
-		req.Header.Set("Connect-Protocol-Version", "1")
+		req.Header.Set("Authorization", "Bearer "+s.token)
+		if s.contentType != "" {
+			req.Header.Set("Content-Type", s.contentType)
+		}
+		if s.accept != "" {
+			req.Header.Set("Accept", s.accept)
+		}
+		if s.connectVer {
+			req.Header.Set("Connect-Protocol-Version", "1")
+		}
 		resp, err := hc.Do(req)
 		if err != nil {
 			if blocked.Load() {
@@ -395,31 +413,56 @@ func rpcPayload(ctx context.Context, method, contentType string, payload []byte,
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
-			err := newRPCStatusError(method, resp)
+			err := s.statusErr(resp)
 			if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 				return retry.After(err, retry.ParseRetryAfter(resp.Header, rpcNowTime()))
 			}
 			return retry.Permanent(err)
 		}
-		if decode == nil {
+		if s.decode == nil {
 			textbound.DrainBody(resp.Body) // unread body would close, not pool, this connection
 			return nil
 		}
-		derr := decode(io.LimitReader(resp.Body, 4<<20))
+		derr := s.decode(io.LimitReader(resp.Body, 4<<20))
 		textbound.DrainBody(resp.Body) // the capped decode stops early; drain the tail for reuse
 		return derr
 	}
-	if method != grokStartMethod {
+	if s.retryErr == nil {
 		return retry.Do(ctx, policy, try)
 	}
-	policy.Attempts = retry.Network.Attempts
 	return retry.Do(ctx, policy, func() error {
-		err := try()
-		if rateLimitedStart(err) {
-			return err
-		}
-		return retry.Permanent(err)
+		return s.retryErr(try())
 	})
+}
+
+func rpcPayload(ctx context.Context, method, contentType string, payload []byte, decode func(io.Reader) error) error {
+	token, err := rpcToken()
+	if err != nil {
+		if method == grokStartMethod {
+			return &ProvisionNotStarted{Err: err}
+		}
+		return err
+	}
+	spec := httpRetrySpec{
+		url:         rpcEndpoint + method,
+		token:       token,
+		contentType: contentType,
+		connectVer:  true,
+		payload:     payload,
+		attempts:    rpcAttempts(method),
+		statusErr:   func(resp *http.Response) error { return newRPCStatusError(method, resp) },
+		decode:      decode,
+	}
+	if method == grokStartMethod {
+		spec.attempts = retry.Network.Attempts
+		spec.retryErr = func(err error) error {
+			if rateLimitedStart(err) {
+				return err
+			}
+			return retry.Permanent(err)
+		}
+	}
+	return doHTTPRetry(ctx, spec)
 }
 
 func (grok) Status(ctx context.Context, s *session.Session) Status {

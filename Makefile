@@ -51,8 +51,8 @@ export GONOSUMDB :=
 export GOEXPERIMENT :=
 export GOINSECURE :=
 # Host GOOS/GOARCH from `go env` (blank = host); cross/release override per target. 2>/dev/null silences go-less `help`.
-HOST_OS := $(shell GOAMD64= GOARM64= GODEBUG= GOEXPERIMENT= GOFIPS140= GOOS= GOARCH= go env GOHOSTOS 2>/dev/null)
-HOST_ARCH := $(shell GOAMD64= GOARM64= GODEBUG= GOEXPERIMENT= GOFIPS140= GOOS= GOARCH= go env GOHOSTARCH 2>/dev/null)
+HOST_OS := $(shell GOAMD64= GOARM64= GODEBUG= GOEXPERIMENT= GOFIPS140= GOMODCACHE= GOROOT= GOTOOLCHAIN=go$(GO_VERSION) GOWORK=off GOENV=off GOOS= GOARCH= go env GOHOSTOS 2>/dev/null)
+HOST_ARCH := $(shell GOAMD64= GOARM64= GODEBUG= GOEXPERIMENT= GOFIPS140= GOMODCACHE= GOROOT= GOTOOLCHAIN=go$(GO_VERSION) GOWORK=off GOENV=off GOOS= GOARCH= go env GOHOSTARCH 2>/dev/null)
 export GOOS := $(HOST_OS)
 export GOARCH := $(HOST_ARCH)
 export CGO_ENABLED := 0
@@ -77,7 +77,7 @@ endif
 # command -v guard is belt-and-braces for shells whose command -v differs.
 ifneq ($(filter-out help,$(MAKECMDGOALS)),)
 ifeq ($(shell command -v go >/dev/null 2>&1; echo $$?),0)
-LOCAL_GO := $(shell GOAMD64= GOARM64= GODEBUG= GOEXPERIMENT= GOFIPS140= GOTOOLCHAIN=local go version 2>/dev/null | sed -n 's/.*go\([0-9.]*\).*/\1/p')
+LOCAL_GO := $(shell GOAMD64= GOARM64= GODEBUG= GOEXPERIMENT= GOFIPS140= GOMODCACHE= GOROOT= GOWORK=off GOENV=off GOTOOLCHAIN=local go version 2>/dev/null | sed -n 's/.*go\([0-9.]*\).*/\1/p')
 ifneq ($(LOCAL_GO),)
 # Version compare in awk: BSD sort (stock macOS, a claimed platform) has no -V.
 LOCAL_OLDER := $(shell awk -v a='$(LOCAL_GO)' -v b='$(GO_VERSION)' 'BEGIN{n=split(a,x,"."); m=split(b,y,"."); if(m>n)n=m; for(i=1;i<=n;i++){u=(i in x)?x[i]+0:0; v=(i in y)?y[i]+0:0; if(u<v){print 1; exit} if(u>v){print 0; exit}} print 0}')

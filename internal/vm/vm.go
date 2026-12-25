@@ -220,30 +220,37 @@ func readCappedKey(path string) ([]byte, error) {
 // ssh-agent connection (see auth): file-key-only for tailcat, file key plus
 // ssh-agent keys for the operator's own ssh server.
 func authFor(ctx context.Context, transport string) (ssh.AuthMethod, func(), error) {
+	_, am, done, err := signersFor(ctx, transport)
+	return am, done, err
+}
+
+func signersFor(ctx context.Context, transport string) ([]ssh.Signer, ssh.AuthMethod, func(), error) {
 	switch transport {
 	case transportTailcat, "":
 		s, err := fileKeySigner()
 		if err != nil {
 			disp := textbound.DisplayPath(KeyPath())
-			return nil, nil, fmt.Errorf("no usable SSH key at %s for the cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set SORTIE_SSH_KEY to an unencrypted key): %w", disp, redactedFS(err, disp))
+			return nil, nil, nil, fmt.Errorf("no usable SSH key at %s for the cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set SORTIE_SSH_KEY to an unencrypted key): %w", disp, redactedFS(err, disp))
 		}
-		return ssh.PublicKeys(s), func() {}, nil
+		return []ssh.Signer{s}, ssh.PublicKeys(s), func() {}, nil
 	case transportSSH:
-		return auth(ctx)
+		signers, done, err := sshSigners(ctx)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		am := ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+			return signers, nil
+		})
+		return signers, am, done, nil
 	default:
-		return nil, nil, fmt.Errorf("unknown transport")
+		return nil, nil, nil, fmt.Errorf("unknown transport")
 	}
 }
 
 // auth offers every key of sshSigners.
 func auth(ctx context.Context) (ssh.AuthMethod, func(), error) {
-	signers, done, err := sshSigners(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	return ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
-		return signers, nil
-	}), done, nil
+	_, am, done, err := signersFor(ctx, transportSSH)
+	return am, done, err
 }
 
 // sshSigners returns the unencrypted file-key signer plus all ssh-agent signers.
@@ -360,14 +367,32 @@ func pinnedHostKey(line string) (ssh.HostKeyCallback, []string, error) {
 // authority's own key type.
 var certAlgos = []string{ssh.CertAlgoED25519v01, ssh.CertAlgoECDSA256v01, ssh.CertAlgoECDSA384v01, ssh.CertAlgoECDSA521v01, ssh.CertAlgoRSASHA512v01, ssh.CertAlgoRSASHA256v01}
 
-// certAuthority reports whether k's known_hosts line is a @cert-authority one, which knownhosts
-// does not expose.
-func certAuthority(k knownhosts.KnownKey) bool {
-	b, err := os.ReadFile(k.Filename)
+// hostKeyProbe is a constant throwaway key used to ask knownhosts.Callback for the recorded key types of an address.
+var hostKeyProbe, _ = ssh.NewPublicKey(ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public())
+
+// readKnownHostsFile reads up to muxKnownHostsCap bytes from path without following symlinks.
+func readKnownHostsFile(path string) ([]byte, error) {
+	f, err := textbound.OpenNoFollowRegular(path)
 	if err != nil {
-		return false
+		return nil, err
 	}
-	lines := bytes.Split(b, []byte("\n"))
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, muxKnownHostsCap))
+}
+
+// certAuthority reports whether k's known_hosts line is a @cert-authority one, which knownhosts
+// does not expose, caching capped file lines per filename within one knownHosts call.
+func certAuthority(k knownhosts.KnownKey, cache map[string][][]byte) bool {
+	lines, ok := cache[k.Filename]
+	if !ok {
+		b, err := readKnownHostsFile(k.Filename)
+		if err != nil {
+			cache[k.Filename] = nil
+			return false
+		}
+		lines = bytes.Split(b, []byte("\n"))
+		cache[k.Filename] = lines
+	}
 	return k.Line > 0 && k.Line <= len(lines) && bytes.HasPrefix(bytes.TrimSpace(lines[k.Line-1]), []byte("@cert-authority"))
 }
 
@@ -375,23 +400,36 @@ func certAuthority(k knownhosts.KnownKey) bool {
 // It also returns the key algorithms recorded for addr: x/crypto reports another offered key type
 // as a mismatch, so the handshake asks only for the recorded types, as OpenSSH does.
 func knownHosts(addr string) (ssh.HostKeyCallback, []string, error) {
+	cb, algos, _, err := knownHostsWithBytes(addr)
+	return cb, algos, err
+}
+
+func knownHostsWithBytes(addr string) (ssh.HostKeyCallback, []string, []byte, error) {
 	home, herr := textbound.HomeDir()
 	if herr != nil {
 		// Never fall back to a cwd-relative ./.ssh/known_hosts in whatever
 		// repo the operator launched from.
-		return nil, nil, fmt.Errorf("home directory: %w (set HOME so ~/.ssh/known_hosts can be found)", herr)
+		return nil, nil, nil, fmt.Errorf("home directory: %w (set HOME so ~/.ssh/known_hosts can be found)", herr)
 	}
 	path := filepath.Join(home, ".ssh", "known_hosts")
 	dispPath := textbound.DisplayPath(path)
 	cb, err := knownhosts.New(path)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%s: %w (connect once with ssh to record the host key)", dispPath, redactedFS(err, dispPath))
+		return nil, nil, nil, fmt.Errorf("%s: %w (connect once with ssh to record the host key)", dispPath, redactedFS(err, dispPath))
 	}
 	var algos []string
-	probe, _ := ssh.NewPublicKey(ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public())
-	if ke, ok := errors.AsType[*knownhosts.KeyError](cb(addr, &net.TCPAddr{}, probe)); ok {
+	var khBytes []byte
+	var lineCache map[string][][]byte
+	if ke, ok := errors.AsType[*knownhosts.KeyError](cb(addr, &net.TCPAddr{}, hostKeyProbe)); ok {
 		for _, k := range ke.Want {
-			if certAuthority(k) {
+			if lineCache == nil {
+				lineCache = make(map[string][][]byte, 1)
+				if b, rerr := readKnownHostsFile(path); rerr == nil {
+					khBytes = b
+					lineCache[path] = bytes.Split(b, []byte("\n"))
+				}
+			}
+			if certAuthority(k, lineCache) {
 				algos = append(algos, certAlgos...)
 				continue
 			}
@@ -414,7 +452,31 @@ func knownHosts(addr string) (ssh.HostKeyCallback, []string, error) {
 			return fmt.Errorf("%w: %s in %s: %v", errHostKey, host, dispPath, err)
 		}
 		return nil
-	}, algos, nil
+	}, algos, khBytes, nil
+}
+
+func sshHostKey(s Conn) (ssh.HostKeyCallback, []string, []byte, error) {
+	if s.Transport != transportSSH {
+		return nil, nil, nil, nil
+	}
+	var (
+		hk      ssh.HostKeyCallback
+		algos   []string
+		khBytes []byte
+		herr    error
+	)
+	if s.HostKey != "" {
+		hk, algos, herr = pinnedHostKey(s.HostKey)
+	} else {
+		hk, algos, khBytes, herr = knownHostsWithBytes(s.Addr)
+	}
+	if herr != nil {
+		if errors.Is(herr, errHostKey) {
+			return nil, nil, nil, herr
+		}
+		return nil, nil, nil, fmt.Errorf("machine unreachable (stopped, or not up yet): %w", herr)
+	}
+	return hk, algos, khBytes, nil
 }
 
 // VM holds a live SSH connection to the session's machine. Concurrent and repeated Close calls are safe.
@@ -555,36 +617,33 @@ func dial(ctx context.Context, s Conn, policy retry.Policy) (*VM, error) {
 
 func dialCore(ctx context.Context, s Conn, policy retry.Policy) (*VM, bool, error) {
 	if sock := muxSocket(); sock != "" {
-		am, done, err := authFor(ctx, s.Transport)
+		signers, am, done, err := signersFor(ctx, s.Transport)
 		if err != nil {
 			return nil, true, err
 		}
-		_ = am
-		done()
-		if s.Transport == transportSSH {
-			var herr error
-			if s.HostKey != "" {
-				_, _, herr = pinnedHostKey(s.HostKey)
-			} else {
-				_, _, herr = knownHosts(s.Addr)
-			}
-			if herr != nil {
-				if errors.Is(herr, errHostKey) {
-					return nil, true, herr
+		defer done() // agent signers need their connection until a fallback handshake finishes
+		defer context.AfterFunc(ctx, done)()
+		hk, algos, khBytes, herr := sshHostKey(s)
+		if herr != nil {
+			return nil, true, herr
+		}
+		var fperr error
+		if s.Transport == transportSSH && s.HostKey == "" && khBytes == nil {
+			khBytes, fperr = readKnownHosts()
+		}
+		if fperr == nil {
+			if fp, err := authFingerprintFrom(s, signers, khBytes); err == nil {
+				v, used, perm, merr := dialMux(ctx, sock, s, fp, policy)
+				if used {
+					if merr != nil {
+						return nil, perm, merr
+					}
+					v.conn = s
+					return v, false, nil
 				}
-				return nil, true, fmt.Errorf("machine unreachable (stopped, or not up yet): %w", herr)
 			}
 		}
-		if fp, fperr := authFingerprint(ctx, s); fperr == nil {
-			v, used, perm, merr := dialMux(ctx, sock, s, fp, policy)
-			if used {
-				if merr != nil {
-					return nil, perm, merr
-				}
-				v.conn = s
-				return v, false, nil
-			}
-		}
+		return dialNoMuxWith(ctx, s, policy, am, hk, algos)
 	}
 	return dialNoMux(ctx, s, policy)
 }
@@ -598,25 +657,17 @@ func dialNoMux(ctx context.Context, s Conn, policy retry.Policy) (*VM, bool, err
 	defer context.AfterFunc(ctx, done)()
 	// Once, outside the retry loop: knownhosts.New re-reads and re-parses
 	// the whole ~/.ssh/known_hosts.
-	var hk ssh.HostKeyCallback
-	var algos []string
-	if s.Transport == transportSSH {
-		var herr error
-		if s.HostKey != "" {
-			hk, algos, herr = pinnedHostKey(s.HostKey)
-		} else {
-			hk, algos, herr = knownHosts(s.Addr)
-		}
-		if herr != nil {
-			if errors.Is(herr, errHostKey) {
-				return nil, true, herr
-			}
-			return nil, true, fmt.Errorf("machine unreachable (stopped, or not up yet): %w", herr)
-		}
+	hk, algos, _, herr := sshHostKey(s)
+	if herr != nil {
+		return nil, true, herr
 	}
+	return dialNoMuxWith(ctx, s, policy, am, hk, algos)
+}
+
+func dialNoMuxWith(ctx context.Context, s Conn, policy retry.Policy, am ssh.AuthMethod, hk ssh.HostKeyCallback, algos []string) (*VM, bool, error) {
 	var v *VM
 	var perm bool
-	err = retry.Do(ctx, policy, func() error {
+	err := retry.Do(ctx, policy, func() error {
 		var err error
 		switch s.Transport {
 		case transportSSH:
@@ -781,6 +832,17 @@ func (v *VM) keepalive(every time.Duration, maxMisses int) {
 	}
 	misses := 0
 	var seen int64
+	var kt *time.Timer
+	if sleepFn == nil {
+		kt = time.NewTimer(every)
+		if !kt.Stop() {
+			select {
+			case <-kt.C:
+			default:
+			}
+		}
+		defer kt.Stop()
+	}
 	for {
 		if sleepFn != nil {
 			// Virtual cadence via DialSleep, so the miss-count teardown
@@ -803,20 +865,26 @@ func (v *VM) keepalive(every time.Duration, maxMisses int) {
 			case <-tick:
 			}
 		}
+		// Bytes received since the last check already prove the peer alive;
+		// skip sending a keepalive probe and allocating a reply timer.
+		if v.received != nil {
+			if n := v.received.Load(); n != seen {
+				seen, misses = n, 0
+				continue
+			}
+		}
 		reply := make(chan error, 1)
 		go func() {
 			_, _, err := v.ssh.SendRequest("keepalive@openssh.com", true, nil)
 			reply <- err
 		}()
-		// Per-iteration reply timer (stopped on exit; in virtual mode races DialSleep).
-		var kt *time.Timer
 		var timeout <-chan time.Time
 		// tickCancel ends this iteration's virtual timeout helper when the
 		// reply wins; without it each successful keepalive leaves one parked
 		// until sleepCtx ends.
 		var tickCancel context.CancelFunc
 		if sleepFn == nil {
-			kt = time.NewTimer(every)
+			kt.Reset(every)
 			timeout = kt.C
 			tickCancel = func() {}
 		} else {
@@ -1193,7 +1261,7 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 		// Fresh context: ctx may have expired (often why the upload failed);
 		// runCtxTimeout bounds a hung rm.
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), runCtxTimeout)
-		cerr := v.RunCtx(cleanupCtx, "rm -f "+tmp, nil, io.Discard, io.Discard)
+		cerr := v.CleanupCtx(cleanupCtx, "rm -f "+tmp)
 		cleanupCancel()
 		snip := textbound.RedactHome(textbound.Snippet(errb.String()))
 		if cerr != nil {
@@ -1544,25 +1612,42 @@ func (v *VM) OpenStream(ctx context.Context, setup, body string) (*Stream, error
 	script.WriteString(" %d\\n' \"$?\"\ndone")
 	cmd := "sh -c " + remote.Quote(script.String())
 
-	s, err := v.openSession(ctx)
+	s, stdin, stdout, done, err := v.openStdio(ctx, cmd)
 	if err != nil {
 		return nil, err
+	}
+	return &Stream{
+		v:      v,
+		s:      s,
+		stdin:  stdin,
+		stdout: bufio.NewReader(stdout),
+		marker: marker,
+		done:   done,
+	}, nil
+}
+
+func (v *VM) openStdio(ctx context.Context, cmd string) (*ssh.Session, io.WriteCloser, io.Reader, chan struct{}, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, nil, nil, err
+	}
+	s, err := v.openSession(ctx)
+	if err != nil {
+		return nil, nil, nil, nil, err
 	}
 	stdin, err := s.StdinPipe()
 	if err != nil {
 		_ = s.Close()
 		v.sessions.Add(-1)
-		return nil, err
+		return nil, nil, nil, nil, err
 	}
 	stdout, err := s.StdoutPipe()
 	if err != nil {
 		_ = stdin.Close()
 		_ = s.Close()
 		v.sessions.Add(-1)
-		return nil, err
+		return nil, nil, nil, nil, err
 	}
 	s.Stderr = io.Discard
-
 	stop := context.AfterFunc(ctx, func() { v.Close() })
 	err = s.Start(cmd)
 	stop()
@@ -1571,25 +1656,26 @@ func (v *VM) OpenStream(ctx context.Context, setup, body string) (*Stream, error
 		_ = s.Close()
 		v.sessions.Add(-1)
 		if refused(err) {
-			return nil, errors.Join(errRefused, ctx.Err())
+			return nil, nil, nil, nil, errors.Join(errRefused, ctx.Err())
 		}
-		return nil, errors.Join(err, ctx.Err())
+		return nil, nil, nil, nil, errors.Join(err, ctx.Err())
 	}
-
-	st := &Stream{
-		v:      v,
-		s:      s,
-		stdin:  stdin,
-		stdout: bufio.NewReader(stdout),
-		marker: marker,
-		done:   make(chan struct{}),
-	}
+	done := make(chan struct{})
 	go func() {
-		defer close(st.done)
+		defer close(done)
 		defer v.sessions.Add(-1)
 		_ = s.Wait()
 	}()
-	return st, nil
+	return s, stdin, stdout, done, nil
+}
+
+func closeStdio(stdin io.WriteCloser, s *ssh.Session, done, vmDone <-chan struct{}) {
+	_ = stdin.Close()
+	if waitStreamDone(done, vmDone, 100*time.Millisecond) {
+		return
+	}
+	_ = s.Close()
+	waitStreamDone(done, vmDone, 500*time.Millisecond)
 }
 
 // Call sends one request line (no CR/LF) and returns the command output with
@@ -1621,7 +1707,7 @@ func (st *Stream) Call(ctx context.Context, req string) (string, error) {
 		return "", err
 	}
 
-	prefix := st.marker + " "
+	prefix := []byte(st.marker + " ")
 	rem := maxStreamReplyBytes
 	var out strings.Builder
 	for {
@@ -1633,9 +1719,9 @@ func (st *Stream) Call(ctx context.Context, req string) (string, error) {
 			}
 			return "", err
 		}
-		trimmed := strings.TrimSuffix(strings.TrimSuffix(string(line), "\n"), "\r")
-		if codeStr, ok := strings.CutPrefix(trimmed, prefix); ok {
-			code, err := strconv.Atoi(codeStr)
+		if bytes.HasPrefix(line, prefix) {
+			trimmed := bytes.TrimSuffix(bytes.TrimSuffix(line[len(prefix):], []byte("\n")), []byte("\r"))
+			code, err := strconv.Atoi(string(trimmed))
 			if err != nil {
 				st.Close()
 				return "", fmt.Errorf("stream exit status: %w", err)
@@ -1657,12 +1743,7 @@ func (st *Stream) Close() {
 	if !st.closed.CompareAndSwap(false, true) {
 		return
 	}
-	_ = st.stdin.Close()
-	if waitStreamDone(st.done, st.v.done, 100*time.Millisecond) {
-		return
-	}
-	_ = st.s.Close()
-	waitStreamDone(st.done, st.v.done, 500*time.Millisecond)
+	closeStdio(st.stdin, st.s, st.done, st.v.done)
 }
 
 func waitStreamDone(done, vmDone <-chan struct{}, d time.Duration) bool {
@@ -1703,55 +1784,13 @@ func readBoundedLine(r *bufio.Reader, rem *int) ([]byte, error) {
 // OpenStdio starts cmd on a session channel with stdin/stdout pipes and stderr
 // discarded. closeFn ends the channel without closing the underlying VM.
 func (v *VM) OpenStdio(ctx context.Context, cmd string) (io.WriteCloser, io.Reader, func(), error) {
-	if err := ctx.Err(); err != nil {
-		return nil, nil, nil, err
-	}
-	s, err := v.openSession(ctx)
+	s, stdin, stdout, done, err := v.openStdio(ctx, cmd)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	stdin, err := s.StdinPipe()
-	if err != nil {
-		_ = s.Close()
-		v.sessions.Add(-1)
-		return nil, nil, nil, err
-	}
-	stdout, err := s.StdoutPipe()
-	if err != nil {
-		_ = stdin.Close()
-		_ = s.Close()
-		v.sessions.Add(-1)
-		return nil, nil, nil, err
-	}
-	s.Stderr = io.Discard
-	stop := context.AfterFunc(ctx, func() { v.Close() })
-	err = s.Start(cmd)
-	stop()
-	if err != nil {
-		_ = stdin.Close()
-		_ = s.Close()
-		v.sessions.Add(-1)
-		if refused(err) {
-			return nil, nil, nil, errors.Join(errRefused, ctx.Err())
-		}
-		return nil, nil, nil, errors.Join(err, ctx.Err())
-	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		defer v.sessions.Add(-1)
-		_ = s.Wait()
-	}()
 	var once sync.Once
 	closeFn := func() {
-		once.Do(func() {
-			_ = stdin.Close()
-			if waitStreamDone(done, v.done, 100*time.Millisecond) {
-				return
-			}
-			_ = s.Close()
-			waitStreamDone(done, v.done, 500*time.Millisecond)
-		})
+		once.Do(func() { closeStdio(stdin, s, done, v.done) })
 	}
 	return stdin, stdout, closeFn, nil
 }

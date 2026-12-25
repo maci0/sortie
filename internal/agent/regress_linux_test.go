@@ -1,0 +1,129 @@
+//go:build linux
+
+package agent
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+)
+
+func TestLoopbackScanIPv4AndIPv6(t *testing.T) {
+	dir := t.TempDir()
+	tcp4 := filepath.Join(dir, "tcp")
+	tcp6 := filepath.Join(dir, "tcp6")
+
+	// Port 10248 = 0x2808, port 4646 = 0x1226, port 5901 = 0x170D, port 5902 = 0x170E
+	v4Content := `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0100007F:2808 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1001 1 0 100 0 0 10 0
+   1: 00000000:1226 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1002 1 0 100 0 0 10 0
+`
+	v6Content := `  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 00000000000000000000000001000000:1226 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 2001 1 0 100 0 0 10 0
+   1: 00000000000000000000000001000000:2808 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 2002 1 0 100 0 0 10 0
+   2: 00000000000000000000000001000000:170D 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 2003 1 0 100 0 0 10 0
+   3: 0000000000000000FFFF00000100007F:170E 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 2004 1 0 100 0 0 10 0
+`
+	if err := os.WriteFile(tcp4, []byte(v4Content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tcp6, []byte(v6Content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{tcp4, tcp6}
+
+	if got := loopbackListenHosts(paths, "10248"); !slices.Equal(got, []string{"127.0.0.1", "[::1]"}) {
+		t.Fatalf("port 10248 hosts = %v, want [127.0.0.1 [::1]]", got)
+	}
+	// 4646 on 0.0.0.0 is ignored, [::1] is detected.
+	if got := loopbackListenHosts(paths, "4646"); !slices.Equal(got, []string{"[::1]"}) {
+		t.Fatalf("port 4646 hosts = %v, want [[::1]]", got)
+	}
+	if got := loopbackListenHosts(paths, "5902"); !slices.Equal(got, []string{"127.0.0.1"}) {
+		t.Fatalf("port 5902 IPv4-mapped hosts = %v, want [127.0.0.1]", got)
+	}
+	if !inodesHaveLoopbackListener(paths, map[string]bool{"2001": true}) {
+		t.Fatal("expected IPv6 loopback inode 2001 to match")
+	}
+	if !inodesHaveLoopbackListener(paths, map[string]bool{"2004": true}) {
+		t.Fatal("expected IPv4-mapped loopback inode 2004 to match")
+	}
+	if inodesHaveLoopbackListener(paths, map[string]bool{"1002": true}) {
+		t.Fatal("expected 0.0.0.0 inode 1002 not to match loopback")
+	}
+	if got := findVNCPortIn(paths); got != 5901 {
+		t.Fatalf("findVNCPortIn = %d, want 5901", got)
+	}
+}
+
+func TestHealthCommMatcher(t *testing.T) {
+	cases := []struct {
+		profile string
+		comm    string
+		want    bool
+	}{
+		{"gauntlet", "gauntlet", true},
+		{"gauntlet", "gauntlet2", false},
+		{"bench", "profile", true},
+		{"bench", "python", true},
+		{"bench", "python3.12", true},
+		{"bench", "python3x", false},
+		{"geekbench", "profile", true},
+		{"blender", "blender", true},
+		{"ghrunner", "Runner.Listener", true},
+		{"ghrunner", "RunnerXListener", false},
+		{"k0s", "kubelet", true},
+		{"nomad", "nomad", true},
+		{"paseo", "paseo-bun", true},
+		{"custom", "myproc", true},
+		{"custom", "", false},
+		{"custom", "\n", false},
+	}
+	for _, tc := range cases {
+		if got := healthCommMatcher(tc.profile)(tc.comm); got != tc.want {
+			t.Errorf("healthCommMatcher(%q)(%q) = %v, want %v", tc.profile, tc.comm, got, tc.want)
+		}
+	}
+}
+
+func TestNVIDIACacheAndBootInvariants(t *testing.T) {
+	s := NewServer("test")
+	t.Setenv("PATH", t.TempDir())
+	if gpus := s.readNVIDIA(t.Context()); gpus != nil {
+		t.Fatalf("expected nil GPUs when nvidia-smi absent, got %+v", gpus)
+	}
+	s.nvidia.mu.Lock()
+	nextLook := s.nvidia.nextLook
+	s.nvidia.mu.Unlock()
+	if !nextLook.After(time.Now().Add(time.Minute)) {
+		t.Fatalf("expected negative cache deadline in future, got %v", nextLook)
+	}
+
+	// Fake nvidia-smi that writes a counter so we verify TTL caching.
+	binDir := t.TempDir()
+	counter := filepath.Join(binDir, "calls")
+	script := "#!/bin/sh\necho x >> " + counter + "\necho '0, Test GPU, 42, 100, 1000'\n"
+	if err := os.WriteFile(filepath.Join(binDir, "nvidia-smi"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir)
+	s2 := NewServer("test")
+	g1 := s2.readNVIDIA(t.Context())
+	g2 := s2.readNVIDIA(t.Context())
+	if len(g1) != 1 || len(g2) != 1 || g1[0].Name != "Test GPU" || g1[0].UtilPercent != 42 {
+		t.Fatalf("unexpected GPUs: g1=%+v g2=%+v", g1, g2)
+	}
+	b, err := os.ReadFile(counter)
+	if err != nil || len(b) != 2 { // "x\n" once
+		t.Fatalf("expected nvidia-smi to be called once due to TTL cache, got %q err=%v", string(b), err)
+	}
+
+	if archName() == "" {
+		t.Fatal("archName returned empty")
+	}
+	if clockTicks() == 0 {
+		t.Fatal("clockTicks returned 0")
+	}
+}

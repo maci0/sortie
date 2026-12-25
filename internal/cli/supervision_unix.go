@@ -17,10 +17,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/maci0/sortie/internal/agent"
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
-	"github.com/maci0/sortie/internal/vm"
 )
 
 const monitorSupported = true
@@ -193,74 +191,13 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 			_ = a.sleep(wait, d)
 		}
 	}
-	var probeConn vm.Conn
-	var probeLease *vmLease
-	var v *vm.VM
-	var st *vm.Stream
-	var ag *agent.Client
-	closeProbe := func(broken bool) {
-		if ag != nil {
-			ag.Close()
-			ag = nil
-		}
-		if st != nil {
-			st.Close()
-			st = nil
-		}
-		if probeLease != nil {
-			shared.release(probeLease, broken)
-			probeLease = nil
-			v = nil
-		} else if v != nil {
-			v.Close()
-			v = nil
-		}
-	}
-	defer func() { closeProbe(false) }()
+	cursor := runStateCursor{openAgent: a.openAgent, shared: shared}
+	defer func() { cursor.close(false) }()
 	readState := func(ctx context.Context, s *session.Session) (string, error) {
 		if !s.Runs() {
 			return "disabled", nil
 		}
-		conn := connOf(s)
-		if v != nil && probeConn != conn {
-			closeProbe(false)
-		}
-		pctx, stop := context.WithTimeout(ctx, probeTimeout)
-		defer stop()
-		var err error
-		if v == nil {
-			if shared != nil {
-				probeLease, err = shared.acquire(pctx, conn)
-				if err == nil {
-					v = probeLease.v
-				}
-			} else {
-				v, err = vm.Probe(pctx, conn)
-			}
-			if err == nil && agentEnabled() {
-				ag, err = a.openAgent(pctx, v)
-			}
-			if err == nil && ag == nil {
-				st, err = v.OpenStream(pctx, runStateSetup(s), runStateBody)
-			}
-			if err != nil {
-				closeProbe(true)
-				return "", err
-			}
-			probeConn = conn
-		}
-		var state string
-		if ag != nil {
-			var rs agent.RunStateResult
-			err = ag.Call(pctx, "run_state", agent.RunStateParams{Dir: sessionDirPath(s), Target: "=sortie-" + s.ID + ":"}, &rs)
-			state = rs.State
-		} else {
-			state, err = st.Call(pctx, "")
-		}
-		if err != nil {
-			closeProbe(true)
-		}
-		return state, err
+		return cursor.read(ctx, s)
 	}
 	for ctx.Err() == nil && matches() {
 		s, err := a.Store.Load(id)
@@ -272,7 +209,7 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 			return 1
 		}
 		if wait.Err() != nil {
-			closeProbe(false)
+			cursor.close(false)
 			if ctx.Err() != nil {
 				return 1
 			}

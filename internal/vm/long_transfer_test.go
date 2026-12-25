@@ -149,3 +149,41 @@ func TestRunCtxEndsOnWriteError(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+func TestKeepaliveSkipsProbeWhenReceiving(t *testing.T) {
+	var probes atomic.Int32
+	client := rawSSHClient(t, func(reqs <-chan *ssh.Request) {
+		for r := range reqs {
+			if r.Type == "keepalive@openssh.com" {
+				probes.Add(1)
+			}
+			if r.WantReply {
+				_ = r.Reply(true, nil)
+			}
+		}
+	})
+	received := new(atomic.Int64)
+	var ticks atomic.Int32
+	v := &VM{ssh: client, done: make(chan struct{}), kaDone: make(chan struct{}), received: received}
+	done := make(chan struct{})
+	SetDialSleep(func(ctx context.Context, _ time.Duration) error {
+		if n := ticks.Add(1); n <= 5 {
+			received.Add(1)
+			return nil
+		}
+		close(done)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	defer SetDialSleep(nil)
+	go v.keepalive(time.Millisecond, 3)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("keepalive ticks did not advance")
+	}
+	v.Close()
+	if got := probes.Load(); got != 0 {
+		t.Fatalf("sent %d keepalive probes while data was arriving, want 0", got)
+	}
+}

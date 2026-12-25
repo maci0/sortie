@@ -88,3 +88,37 @@ func TestCallerCancelStaysCanceled(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestStopDoesNotResurrectTimer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w, ctx := New(t.Context(), limit)
+		w.Stop()
+		var buf [4]byte
+		_, _ = w.Reader(strings.NewReader("abcd")).Read(buf[:])
+		_, _ = w.Writer(io.Discard).Write(buf[:])
+		time.Sleep(10 * limit)
+		synctest.Wait()
+		if cause := context.Cause(ctx); !errors.Is(cause, context.Canceled) {
+			t.Fatalf("cause = %v, want context.Canceled", cause)
+		}
+		w.mu.Lock()
+		stopped := w.stopped
+		w.mu.Unlock()
+		if !stopped {
+			t.Fatal("timer state resurrected after Stop")
+		}
+	})
+}
+
+func BenchmarkProgressChunk(b *testing.B) {
+	w, _ := New(b.Context(), time.Hour)
+	defer w.Stop()
+	wr := w.Writer(io.Discard)
+	chunk := make([]byte, 32<<10)
+	b.SetBytes(int64(len(chunk)))
+	for b.Loop() {
+		if _, err := wr.Write(chunk); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

@@ -18,9 +18,7 @@ import (
 // splitting UTF-8 or grapheme clusters, and trims space. Invalid bytes become
 // U+FFFD before cutting so output is always valid UTF-8 and terminal/log safe.
 func TruncateBytes(b []byte, maxBytes int) string {
-	if maxBytes < 0 {
-		maxBytes = 0
-	}
+	maxBytes = max(maxBytes, 0)
 	b = stripControls(b)
 	return strings.TrimSpace(truncateBytes(b, maxBytes))
 }
@@ -327,11 +325,8 @@ func (w *Writer) Err() error {
 // NewBoundedWriter wraps w so at most max bytes are accepted in total;
 // max <= 0 means accept nothing. Bytes past the cap are rejected with
 // ErrOverflow (the accepted prefix is still written).
-func NewBoundedWriter(w io.Writer, max int64) *Writer {
-	if max < 0 {
-		max = 0
-	}
-	return &Writer{w: w, rem: max}
+func NewBoundedWriter(w io.Writer, maxBytes int64) *Writer {
+	return &Writer{w: w, rem: max(maxBytes, 0)}
 }
 
 func (w *Writer) Write(p []byte) (int, error) {
@@ -345,10 +340,7 @@ func (w *Writer) Write(p []byte) (int, error) {
 		allowed = allowed[:w.rem]
 	}
 	n, err := w.w.Write(allowed)
-	w.rem -= int64(n)
-	if w.rem < 0 {
-		w.rem = 0
-	}
+	w.rem = max(w.rem-int64(n), 0)
 	switch {
 	case err != nil:
 		w.err = err

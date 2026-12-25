@@ -2,6 +2,7 @@ package cli
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -247,7 +248,7 @@ func packTree(ctx context.Context, w io.Writer, src string, recursive, dated boo
 	return errors.Join(err, tw.Close())
 }
 
-func unpack(ctx context.Context, r io.Reader, dir, base string, recursive bool) error {
+func unpack(ctx context.Context, r io.Reader, dir, base string, recursive, syncFiles bool) error {
 	tr := tar.NewReader(r)
 	for {
 		if err := ctx.Err(); err != nil {
@@ -280,7 +281,10 @@ func unpack(ctx context.Context, r io.Reader, dir, base string, recursive bool) 
 				return err
 			}
 			_, err = io.Copy(f, ctxReader{ctx, tr})
-			if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+			if syncFiles {
+				err = errors.Join(err, f.Sync())
+			}
+			if err = errors.Join(err, f.Close()); err != nil {
 				return err
 			}
 		default:
@@ -332,12 +336,17 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
+	bw := bufio.NewWriterSize(f, 128<<10)
 	sum := sha256.New()
-	w := io.MultiWriter(f, sum)
+	w := io.MultiWriter(bw, sum)
 	if !down {
 		stage := parent + "/.sortie-" + rand.Text()
 		q, gone := remote.Path(stage), remote.Path(stage+"-gone")
+		cleaned := false
 		defer func() {
+			if cleaned {
+				return
+			}
 			cleanup, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
 			defer cancel()
 			// sshd leaves a cancelled command running. Without its stage it cannot publish a tree that rm
@@ -351,14 +360,18 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 		if err = packTree(ctx, w, t.local, recursive, true); err != nil {
 			return err
 		}
+		if err = bw.Flush(); err != nil {
+			return err
+		}
 		if err = v.UploadVerifiedCtx(ctx, f.Name(), stage+"/archive", 0600, fmt.Sprintf("%x", sum.Sum(nil))); err != nil {
 			return err
 		}
 		dst := remote.Path(p)
-		cmd := "tar -xf " + q + "/archive -C " + q + " && test ! -e " + dst + " && test ! -L " + dst + " && mv -nT " + q + "/data " + dst + " && test ! -e " + q + "/data"
+		cmd := "tar -xf " + q + "/archive -C " + q + " && test ! -e " + dst + " && test ! -L " + dst + " && mv -nT " + q + "/data " + dst + " && test ! -e " + q + "/data && { rm -rf " + q + " || true; }"
 		if err = runTransfer(ctx, v, cmd, nil, nil); err != nil {
 			return fmt.Errorf("publish upload (destination must be new, requires mv -nT): %w", err)
 		}
+		cleaned = true
 		return nil
 	}
 	local := filepath.Clean(t.local)
@@ -385,13 +398,16 @@ COPYFILE_DISABLE=1 tar $h -cf - -C ` + remote.Path(parent) + " -- " + remote.Quo
 	if err = runTransfer(ctx, v, cmd, nil, digest); err != nil {
 		return err
 	}
+	if err = bw.Flush(); err != nil {
+		return err
+	}
 	if !digest.ready || first(strings.Fields(string(digest.header))) != fmt.Sprintf("%x", sum.Sum(nil)) {
 		return errors.New("download checksum mismatch")
 	}
 	if _, err = f.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	if err = unpack(ctx, f, tmp, path.Base(p), recursive); err != nil {
+	if err = unpack(ctx, f, tmp, path.Base(p), recursive, true); err != nil {
 		return err
 	}
 	if err = newCopyDestination(local); err != nil {

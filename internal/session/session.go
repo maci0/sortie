@@ -473,8 +473,8 @@ func ValidHostKey(line string) bool {
 	if line == "" || len(line) > maxHostKeyLen || textbound.HasControl(line) {
 		return false
 	}
-	parts := strings.Split(line, " ")
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+	left, right, ok := strings.Cut(line, " ")
+	if !ok || left == "" || right == "" || strings.Contains(right, " ") {
 		return false
 	}
 	pub, comment, opts, rest, err := ssh.ParseAuthorizedKey([]byte(line))
@@ -600,9 +600,9 @@ func (st Store) lock() (unlock func(), err error) {
 	}
 }
 
-// write installs s with publish(tmpName), from a unique temp in the store dir. The caller holds the
-// lock and has prepared s.
-func (st Store) write(s *Session, publish func(tmp string) error) error {
+// write installs s from a unique temp in the store dir (os.Link when exclusive,
+// else os.Rename). The caller holds the lock and has prepared s.
+func (st Store) write(s *Session, exclusive bool) error {
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return fmt.Errorf("session %s: marshal: %w", s.ID, err)
@@ -615,35 +615,16 @@ func (st Store) write(s *Session, publish func(tmp string) error) error {
 	// Sweep this ID's temps stranded by a killed save (its deferred Remove
 	// never ran); List reads only .json, so they would otherwise stay forever.
 	textbound.PruneStaleTemps(st.Dir, s.ID+".*.tmp", textbound.StaleTempMaxAge)
-	tmp, err := os.CreateTemp(st.Dir, s.ID+".*.tmp")
-	if err != nil {
-		return fmt.Errorf("session %s temp in %s: %w", s.ID, textbound.DisplayPath(st.Dir), textbound.RedactFSErr(err))
-	}
-	defer os.Remove(tmp.Name()) // no-op after a successful publish
-	if _, err := tmp.Write(b); err != nil {
-		cerr := tmp.Close()
-		return fmt.Errorf("session %s write: %w", s.ID, errors.Join(err, cerr))
-	}
-	if err := tmp.Chmod(0o600); err != nil {
-		cerr := tmp.Close()
-		return fmt.Errorf("session %s chmod: %w", s.ID, errors.Join(err, cerr))
-	}
-	// Flush before publishing: an acked session that power loss rolls back
-	// to empty would be "corrupt", stranding its machine and deploy key. The
-	// temp name is unique, so a failed sync leaves the previous file
-	// untouched.
-	if err := tmp.Sync(); err != nil {
-		cerr := tmp.Close()
-		return fmt.Errorf("session %s sync: %w", s.ID, errors.Join(err, cerr))
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("session %s close: %w", s.ID, err)
-	}
-	if err := publish(tmp.Name()); err != nil {
-		return fmt.Errorf("session %s publish: %w", s.ID, textbound.RedactFSErr(err))
-	}
-	if err := syncDir(st.Dir); err != nil {
-		return fmt.Errorf("session %s: %w", s.ID, err)
+	if err := textbound.WriteFileAtomic(st.path(s.ID), b, textbound.AtomicWriteOptions{
+		Pattern:   s.ID + ".*.tmp",
+		Perm:      0o600,
+		SyncDir:   true,
+		Exclusive: exclusive,
+	}); err != nil {
+		if exclusive && errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("session %s publish: %w", s.ID, ErrExists)
+		}
+		return fmt.Errorf("session %s write: %w", s.ID, textbound.RedactFSErr(err))
 	}
 	return nil
 }
@@ -681,7 +662,7 @@ func (st Store) Save(s *Session) error {
 }
 
 func (st Store) replace(s *Session) error {
-	return st.write(s, func(tmp string) error { return os.Rename(tmp, st.path(s.ID)) })
+	return st.write(s, false)
 }
 
 // SaveNew is Save that fails with ErrExists instead of overwriting. Two launches in the
@@ -693,13 +674,7 @@ func (st Store) SaveNew(s *Session) error {
 		if err := st.checkName(s.ID, s.Name); err != nil {
 			return err
 		}
-		return st.write(s, func(tmp string) error {
-			err := os.Link(tmp, st.path(s.ID))
-			if errors.Is(err, os.ErrExist) {
-				return ErrExists
-			}
-			return err
-		})
+		return st.write(s, true)
 	})
 }
 
@@ -809,7 +784,9 @@ func (st Store) Load(id string) (*Session, error) {
 		sf.Close()
 		return nil, fmt.Errorf("session %s is corrupt: file exceeds %d bytes", id, maxSessionFileBytes)
 	}
-	b, err := io.ReadAll(io.LimitReader(sf, maxSessionFileBytes+1))
+	// Reserve bytes.MinRead headroom so ReadFrom confirms EOF without reallocating.
+	buf := bytes.NewBuffer(make([]byte, 0, min(max(fi.Size(), 0)+bytes.MinRead, maxSessionFileBytes+bytes.MinRead)))
+	_, err = buf.ReadFrom(io.LimitReader(sf, maxSessionFileBytes+1))
 	cerr := sf.Close()
 	if err == nil {
 		err = cerr
@@ -817,6 +794,7 @@ func (st Store) Load(id string) (*Session, error) {
 	if err != nil {
 		return nil, fmt.Errorf("session %s: %w", id, textbound.RedactFSErr(err))
 	}
+	b := buf.Bytes()
 	if int64(len(b)) > maxSessionFileBytes {
 		return nil, fmt.Errorf("session %s is corrupt: file exceeds %d bytes", id, maxSessionFileBytes)
 	}
@@ -868,7 +846,7 @@ func (st Store) List() ([]*Session, error) {
 	if err != nil {
 		return nil, storeDirErr(st.Dir, err)
 	}
-	var out []*Session
+	out := make([]*Session, 0, len(ents))
 	var corrupt []error
 	for _, e := range ents {
 		id, ok := strings.CutSuffix(e.Name(), ".json")
@@ -927,30 +905,34 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 		}
 		return nil, fmt.Errorf("%d sessions and no repo to pick by; give an ID (sortie ls)", len(all))
 	}
-	// SameFile pass with repoDir stat'd once; samePath (which stats both
-	// sides) below then covers gone paths, and the restore fallback reuses
-	// this stat's answer.
-	repoExists := false
-	if fi, err := os.Stat(filepath.Clean(repoDir)); err == nil {
+	// Stat repoDir and each session Dir once; the second pass only needs NFC
+	// equality for gone paths, and the restore fallback reuses anyDirExists.
+	cleanRepo := filepath.Clean(repoDir)
+	repoExists, anyDirExists := false, false
+	if fi, err := os.Stat(cleanRepo); err == nil {
 		repoExists = true
 		for _, s := range all {
 			if s.Dir == "" {
 				continue
 			}
-			if si, err := os.Stat(filepath.Clean(s.Dir)); err == nil && os.SameFile(si, fi) {
-				return s, nil
+			if si, err := os.Stat(filepath.Clean(s.Dir)); err == nil {
+				anyDirExists = true
+				if os.SameFile(si, fi) {
+					return s, nil
+				}
 			}
 		}
 	}
+	repoNFC := norm.NFC.String(cleanRepo)
 	for _, s := range all {
-		if s.Dir != "" && samePath(s.Dir, repoDir) {
+		if s.Dir != "" && norm.NFC.String(filepath.Clean(s.Dir)) == repoNFC {
 			return s, nil
 		}
 	}
 	// Restore fallback: when all recorded Dirs are gone (moved/restored repo),
 	// match the newest session with repoDir's origin Repo (never across repos).
 	// Stat pass runs first to avoid git subprocesses when a live Dir exists.
-	if repoExists && allDirsGone(all) {
+	if repoExists && !anyDirExists {
 		if repo := gitrepo.RepoOfDir(repoDir); repo != "" {
 			var newest *Session
 			for _, s := range all {
@@ -977,19 +959,6 @@ func samePath(a, b string) bool {
 		}
 	}
 	return norm.NFC.String(ac) == norm.NFC.String(bc)
-}
-
-// allDirsGone reports whether no session records a Dir that still exists.
-func allDirsGone(all []*Session) bool {
-	for _, s := range all {
-		if s.Dir == "" {
-			continue
-		}
-		if _, err := os.Stat(filepath.Clean(s.Dir)); err == nil {
-			return false
-		}
-	}
-	return true
 }
 
 // maxVersionLen bounds a recorded version; release tags are far shorter.

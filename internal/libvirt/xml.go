@@ -192,12 +192,18 @@ func (d Domain) volumePath() string { return d.Name + ":" + cmp.Or(d.DiskDevice,
 
 // diskBus tells the bus from the kernel's name for a disk, or returns "" for one that does not.
 func diskBus(name string) string {
-	for prefix, bus := range map[string]string{"vd": "virtio", "sd": "scsi", "nvme": "nvme", "xvd": "xen"} {
-		if strings.HasPrefix(name, prefix) {
-			return bus
-		}
+	switch {
+	case strings.HasPrefix(name, "vd"):
+		return "virtio"
+	case strings.HasPrefix(name, "sd"):
+		return "scsi"
+	case strings.HasPrefix(name, "nvme"):
+		return "nvme"
+	case strings.HasPrefix(name, "xvd"):
+		return "xen"
+	default:
+		return ""
 	}
-	return ""
 }
 
 type poolXML struct {
@@ -224,7 +230,7 @@ func poolDesc(d Domain) string {
 	p.Type, p.Name, p.UUID = "dir", d.Name, d.UUID.String()
 	p.Capacity = byteVal{"bytes", d.DiskKiB * 1024}
 	p.Allocation = byteVal{"bytes", d.DiskUsedKiB * 1024}
-	p.Available = byteVal{"bytes", (d.DiskKiB - d.DiskUsedKiB) * 1024}
+	p.Available = byteVal{"bytes", (d.DiskKiB - min(d.DiskUsedKiB, d.DiskKiB)) * 1024}
 	p.Target.Path = "/"
 	b, err := xml.Marshal(p)
 	if err != nil {
@@ -270,8 +276,10 @@ func hostArch() string {
 	}
 }
 
-func capabilities() string {
+var capabilitiesXML = func() string {
 	arch := hostArch()
 	return "<capabilities><host><cpu><arch>" + arch + "</arch></cpu></host><guest><os_type>" + osType +
 		"</os_type><arch name='" + arch + "'><wordsize>64</wordsize><domain type='kvm'/></arch></guest></capabilities>"
-}
+}()
+
+func capabilities() string { return capabilitiesXML }

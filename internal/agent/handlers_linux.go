@@ -4,14 +4,16 @@ package agent
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -84,7 +86,7 @@ func (s *Server) handleStats(ctx context.Context) (StatsResult, error) {
 		DiskTotalKiB:   diskTotal,
 		RxBytes:        rx,
 		TxBytes:        tx,
-		GPUs:           readNVIDIA(ctx),
+		GPUs:           s.readNVIDIA(ctx),
 	}, nil
 }
 
@@ -168,8 +170,10 @@ func readNetDev() (rx, tx uint64) {
 	if err != nil {
 		return 0, 0
 	}
-	for i, line := range strings.Split(string(b), "\n") {
-		if i < 2 {
+	i := 0
+	for line := range strings.SplitSeq(string(b), "\n") {
+		i++
+		if i <= 2 {
 			continue
 		}
 		line = strings.TrimLeft(line, " ")
@@ -188,16 +192,66 @@ func readNetDev() (rx, tx uint64) {
 	return rx, tx
 }
 
-func readNVIDIA(ctx context.Context) []GPUStats {
-	bin, err := exec.LookPath("nvidia-smi")
-	if err != nil {
+const (
+	nvidiaLookRetry = 10 * time.Minute
+	nvidiaRunRetry  = 5 * time.Minute
+	nvidiaCacheTTL  = 5 * time.Second
+)
+
+func (s *Server) readNVIDIA(ctx context.Context) []GPUStats {
+	now := time.Now()
+	s.nvidia.mu.Lock()
+	if s.nvidia.bin == "" {
+		if now.Before(s.nvidia.nextLook) {
+			s.nvidia.mu.Unlock()
+			return nil
+		}
+		s.nvidia.mu.Unlock()
+		bin, err := exec.LookPath("nvidia-smi")
+		s.nvidia.mu.Lock()
+		if err != nil {
+			s.nvidia.nextLook = time.Now().Add(nvidiaLookRetry)
+			s.nvidia.mu.Unlock()
+			return nil
+		}
+		s.nvidia.bin = bin
+		s.nvidia.nextRun = time.Time{}
+	}
+	if now.Before(s.nvidia.nextRun) {
+		gpus := s.nvidia.last
+		s.nvidia.mu.Unlock()
+		return gpus
+	}
+	bin := s.nvidia.bin
+	s.nvidia.mu.Unlock()
+
+	gpus, err := queryNVIDIA(ctx, bin)
+	if ctx.Err() != nil {
 		return nil
 	}
+	s.nvidia.mu.Lock()
+	if err != nil {
+		s.nvidia.last = nil
+		s.nvidia.nextRun = time.Now().Add(nvidiaRunRetry)
+		if errors.Is(err, os.ErrNotExist) {
+			s.nvidia.bin = ""
+			s.nvidia.nextLook = time.Now().Add(nvidiaLookRetry)
+		}
+		s.nvidia.mu.Unlock()
+		return nil
+	}
+	s.nvidia.last = gpus
+	s.nvidia.nextRun = time.Now().Add(nvidiaCacheTTL)
+	s.nvidia.mu.Unlock()
+	return gpus
+}
+
+func queryNVIDIA(ctx context.Context, bin string) ([]GPUStats, error) {
 	gctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(gctx, bin, "--query-gpu=index,name,utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits").Output()
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var gpus []GPUStats
 	for line := range strings.SplitSeq(string(out), "\n") {
@@ -224,31 +278,67 @@ func readNVIDIA(ctx context.Context) []GPUStats {
 			MemoryTotalMiB: total,
 		})
 	}
-	return gpus
+	return gpus, nil
 }
 
-func archName(ctx context.Context) string {
-	if out, err := exec.CommandContext(ctx, "uname", "-m").Output(); err == nil {
-		if s := strings.TrimSpace(string(out)); s != "" {
-			return s
+var (
+	cachedArchOnce sync.Once
+	cachedArchVal  string
+
+	cachedHZOnce sync.Once
+	cachedHZVal  uint64
+)
+
+func archName() string {
+	cachedArchOnce.Do(func() {
+		var uts syscall.Utsname
+		if err := syscall.Uname(&uts); err == nil {
+			var buf [len(uts.Machine)]byte
+			n := 0
+			for _, c := range uts.Machine {
+				if c == 0 {
+					break
+				}
+				buf[n] = byte(c)
+				n++
+			}
+			if n > 0 {
+				cachedArchVal = string(buf[:n])
+				return
+			}
 		}
-	}
-	return runtime.GOARCH
+		cachedArchVal = runtime.GOARCH
+	})
+	return cachedArchVal
 }
 
-func handleInventory(ctx context.Context) (InventoryResult, error) {
+func clockTicks() uint64 {
+	cachedHZOnce.Do(func() {
+		cachedHZVal = 100
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if out, err := exec.CommandContext(ctx, "getconf", "CLK_TCK").Output(); err == nil {
+			if v, err := strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64); err == nil && v > 0 {
+				cachedHZVal = v
+			}
+		}
+	})
+	return cachedHZVal
+}
+
+func handleInventory(_ context.Context) (InventoryResult, error) {
 	memTotal, _, _ := readMeminfo()
 	_, diskTotal, _ := rootDiskKiB()
 	return InventoryResult{
 		OS:             "Linux",
-		Arch:           archName(ctx),
+		Arch:           archName(),
 		LogicalCPUs:    uint64(runtime.NumCPU()),
 		MemoryTotalKiB: memTotal,
 		DiskTotalKiB:   diskTotal,
 	}, nil
 }
 
-func handleMachine(ctx context.Context) (MachineResult, error) {
+func handleMachine(_ context.Context) (MachineResult, error) {
 	b, err := os.ReadFile("/proc/stat")
 	if err != nil {
 		return MachineResult{}, err
@@ -275,21 +365,15 @@ func handleMachine(ctx context.Context) (MachineResult, error) {
 	if !hasCPU {
 		return MachineResult{}, &RPCError{Code: "proc", Message: "missing cpu line in /proc/stat"}
 	}
-	hz := uint64(100)
-	if out, err := exec.CommandContext(ctx, "getconf", "CLK_TCK").Output(); err == nil {
-		if v, err := strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64); err == nil && v > 0 {
-			hz = v
-		}
-	}
 	memTotal, memAvail, err := readMeminfo()
 	if err != nil {
 		return MachineResult{}, err
 	}
 	rx, tx := readNetDev()
 	return MachineResult{
-		Arch:           archName(ctx),
+		Arch:           archName(),
 		CPUs:           cpus,
-		HZ:             hz,
+		HZ:             clockTicks(),
 		BusyTicks:      busy,
 		MemoryTotalKiB: memTotal,
 		MemoryAvailKiB: memAvail,
@@ -299,39 +383,69 @@ func handleMachine(ctx context.Context) (MachineResult, error) {
 	}, nil
 }
 
-func findVNCPort() uint16 {
-	var lowest uint16
-	for _, path := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+var procNetTCPPaths = []string{"/proc/net/tcp", "/proc/net/tcp6"}
+
+var loopbackHealthClient = &http.Client{
+	Timeout: 2 * time.Second,
+	Transport: &http.Transport{
+		Proxy:               nil,
+		MaxIdleConns:        4,
+		MaxIdleConnsPerHost: 2,
+		IdleConnTimeout:     30 * time.Second,
+	},
+}
+
+func scanTCPListeners(paths []string, visit func(isV6 bool, host, portHex string, fields []string) bool) {
+	for _, path := range paths {
 		b, err := os.ReadFile(path)
 		if err != nil {
 			continue
 		}
-		for line := range strings.SplitSeq(string(b), "\n") {
-			f := strings.Fields(line)
-			if len(f) < 4 || f[3] != "0A" {
-				continue
-			}
-			host, portHex, ok := strings.Cut(f[1], ":")
-			if !ok {
-				continue
-			}
-			if !isLoopbackOrAnyHex(host) {
-				continue
-			}
-			p, err := strconv.ParseUint(portHex, 16, 16)
-			if err != nil || p < 5900 || p > 5999 {
-				continue
-			}
-			if lowest == 0 || uint16(p) < lowest {
-				lowest = uint16(p)
-			}
+		if scanTCPListenersText(string(b), strings.HasSuffix(path, "6"), visit) {
+			return
 		}
 	}
-	return lowest
 }
 
-func isLoopbackOrAnyHex(h string) bool {
-	if h == "0100007F" || h == "7F000001" {
+func scanTCPListenersText(content string, isV6 bool, visit func(isV6 bool, host, portHex string, fields []string) bool) bool {
+	for line := range strings.SplitSeq(content, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 4 || f[3] != "0A" {
+			continue
+		}
+		host, portHex, ok := strings.Cut(f[1], ":")
+		if !ok {
+			continue
+		}
+		if visit(isV6, host, portHex, f) {
+			return true
+		}
+	}
+	return false
+}
+
+func loopbackFamily(isV6 bool, h string) string {
+	if !isV6 {
+		if h == "0100007F" || h == "7F000001" {
+			return "127.0.0.1"
+		}
+		return ""
+	}
+	switch h {
+	case "00000000000000000000000001000000", "00000000000000000000000000000001":
+		return "[::1]"
+	case "0000000000000000FFFF00000100007F", "00000000000000000000FFFF7F000001":
+		return "127.0.0.1"
+	}
+	return ""
+}
+
+func isLoopbackHex(isV6 bool, h string) bool {
+	return loopbackFamily(isV6, h) != ""
+}
+
+func isLoopbackOrAnyHex(isV6 bool, h string) bool {
+	if isLoopbackHex(isV6, h) {
 		return true
 	}
 	if len(h) == 0 {
@@ -343,6 +457,73 @@ func isLoopbackOrAnyHex(h string) bool {
 		}
 	}
 	return true
+}
+
+func findVNCPort() uint16 {
+	return findVNCPortIn(procNetTCPPaths)
+}
+
+func findVNCPortIn(paths []string) uint16 {
+	var lowest uint16
+	scanTCPListeners(paths, func(isV6 bool, host, portHex string, _ []string) bool {
+		if !isLoopbackOrAnyHex(isV6, host) {
+			return false
+		}
+		p, err := strconv.ParseUint(portHex, 16, 16)
+		if err != nil || p < 5900 || p > 5999 {
+			return false
+		}
+		if lowest == 0 || uint16(p) < lowest {
+			lowest = uint16(p)
+		}
+		return false
+	})
+	return lowest
+}
+
+func isBenchComm(comm string) bool {
+	if comm == "profile" {
+		return true
+	}
+	rest, ok := strings.CutPrefix(comm, "python")
+	if !ok {
+		return false
+	}
+	for i := range len(rest) {
+		c := rest[i]
+		if (c < '0' || c > '9') && c != '.' {
+			return false
+		}
+	}
+	return true
+}
+
+func healthCommMatcher(profile string) func(string) bool {
+	switch profile {
+	case "gauntlet":
+		return func(c string) bool { return c == "gauntlet" }
+	case "bench", "geekbench":
+		return isBenchComm
+	case "blender":
+		return func(c string) bool { return c == "blender" }
+	case "ghrunner":
+		return func(c string) bool { return c == "Runner.Listener" }
+	case "k0s":
+		return func(c string) bool { return c == "kubelet" }
+	case "nomad":
+		return func(c string) bool { return c == "nomad" }
+	case "paseo":
+		return func(c string) bool { return c == "paseo-bun" }
+	default:
+		return func(c string) bool {
+			for i := range len(c) {
+				if c[i] != '\n' {
+					return true
+				}
+			}
+			return false
+		}
+	}
 }
 
 func handleHealth(ctx context.Context, p HealthParams) (HealthResult, error) {
@@ -407,22 +588,8 @@ func handleHealth(ctx context.Context, p HealthParams) (HealthResult, error) {
 		rootPID = rp
 	}
 
-	var want *regexp.Regexp
 	switch p.Profile {
-	case "gauntlet":
-		want = regexp.MustCompile(`^gauntlet$`)
-	case "bench", "geekbench":
-		want = regexp.MustCompile(`^(profile|python[0-9.]*)$`)
-	case "blender":
-		want = regexp.MustCompile(`^blender$`)
-	case "ghrunner":
-		want = regexp.MustCompile(`^Runner\.Listener$`)
-	case "k0s":
-		want = regexp.MustCompile(`^kubelet$`)
-	case "nomad":
-		want = regexp.MustCompile(`^nomad$`)
-	case "paseo":
-		want = regexp.MustCompile(`^paseo-bun$`)
+	case "gauntlet", "bench", "geekbench", "blender", "ghrunner", "k0s", "nomad", "paseo":
 	default:
 		if p.Image != "" {
 			if res, ok := finished(); ok {
@@ -445,8 +612,8 @@ func handleHealth(ctx context.Context, p HealthParams) (HealthResult, error) {
 			return HealthResult{Status: "starting", Check: "process"}, nil
 		}
 		rootPID = rp
-		want = regexp.MustCompile(`.`)
 	}
+	want := healthCommMatcher(p.Profile)
 
 	pids, err := findMatchingPIDs(panePID, rootPID, p.Image != "", want)
 	if err != nil {
@@ -471,15 +638,19 @@ func handleHealth(ctx context.Context, p HealthParams) (HealthResult, error) {
 			if p.Profile == "nomad" {
 				port, path = "4646", "/v1/agent/health?type=client"
 			}
-			if portListeningLoopback(port) {
+			if hosts := loopbackListenHosts(procNetTCPPaths, port); len(hosts) > 0 {
 				state = "starting"
-				hc := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil}}
-				req, rerr := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+port+path, nil)
-				if rerr == nil {
-					if resp, derr := hc.Do(req); derr == nil {
+				for _, host := range hosts {
+					req, rerr := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+host+":"+port+path, nil)
+					if rerr != nil {
+						continue
+					}
+					if resp, derr := loopbackHealthClient.Do(req); derr == nil {
+						_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 						resp.Body.Close()
 						if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 							state = "ready"
+							break
 						}
 					}
 				}
@@ -492,7 +663,7 @@ func handleHealth(ctx context.Context, p HealthParams) (HealthResult, error) {
 	return HealthResult{Status: state, Check: check}, nil
 }
 
-func findMatchingPIDs(panePID, rootPID int, isImage bool, want *regexp.Regexp) ([]int, error) {
+func findMatchingPIDs(panePID, rootPID int, isImage bool, want func(string) bool) ([]int, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		return nil, err
@@ -522,7 +693,7 @@ func findMatchingPIDs(panePID, rootPID int, isImage bool, want *regexp.Regexp) (
 		stat := rest[0]
 		ppid, _ := strconv.Atoi(rest[1])
 		parent[pid] = ppid
-		if !strings.HasPrefix(stat, "Z") && want.MatchString(comm) {
+		if !strings.HasPrefix(stat, "Z") && want(comm) {
 			hits = append(hits, pid)
 		}
 	}
@@ -565,47 +736,50 @@ func pidsHaveLoopbackListener(pids []int) bool {
 			}
 		}
 	}
+	return inodesHaveLoopbackListener(procNetTCPPaths, inodes)
+}
+
+func inodesHaveLoopbackListener(paths []string, inodes map[string]bool) bool {
 	if len(inodes) == 0 {
 		return false
 	}
-	b, err := os.ReadFile("/proc/net/tcp")
-	if err != nil {
-		return false
-	}
-	for line := range strings.SplitSeq(string(b), "\n") {
-		f := strings.Fields(line)
-		if len(f) < 10 || f[3] != "0A" {
-			continue
-		}
-		host, _, ok := strings.Cut(f[1], ":")
-		if ok && (host == "0100007F" || host == "7F000001") && inodes[f[9]] {
+	found := false
+	scanTCPListeners(paths, func(isV6 bool, host, _ string, f []string) bool {
+		if len(f) >= 10 && isLoopbackHex(isV6, host) && inodes[f[9]] {
+			found = true
 			return true
 		}
-	}
-	return false
+		return false
+	})
+	return found
 }
 
-func portListeningLoopback(portStr string) bool {
+func loopbackListenHosts(paths []string, portStr string) []string {
 	port, err := strconv.ParseUint(portStr, 10, 16)
 	if err != nil {
-		return false
+		return nil
 	}
-	b, err := os.ReadFile("/proc/net/tcp")
-	if err != nil {
-		return false
-	}
-	for line := range strings.SplitSeq(string(b), "\n") {
-		f := strings.Fields(line)
-		if len(f) < 4 || f[3] != "0A" {
-			continue
-		}
-		host, portHex, ok := strings.Cut(f[1], ":")
-		if !ok || (host != "0100007F" && host != "7F000001") {
-			continue
+	var hasV4, hasV6 bool
+	scanTCPListeners(paths, func(isV6 bool, host, portHex string, _ []string) bool {
+		fam := loopbackFamily(isV6, host)
+		if fam == "" {
+			return false
 		}
 		if p, perr := strconv.ParseUint(portHex, 16, 16); perr == nil && uint16(p) == uint16(port) {
-			return true
+			if fam == "127.0.0.1" {
+				hasV4 = true
+			} else {
+				hasV6 = true
+			}
 		}
+		return hasV4 && hasV6
+	})
+	var hosts []string
+	if hasV4 {
+		hosts = append(hosts, "127.0.0.1")
 	}
-	return false
+	if hasV6 {
+		hosts = append(hosts, "[::1]")
+	}
+	return hosts
 }

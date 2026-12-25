@@ -72,6 +72,31 @@ func (a *App) composeWatch(ctx context.Context, args []string) error {
 			delete(conns, id)
 		}
 	}()
+	const composeWatchDriftEvery = 30 * time.Second
+	type syncedState struct {
+		conn  vm.Conn
+		at    time.Time
+		dirs  []string
+		files []syncLocalFile
+	}
+	synced := make(map[string]syncedState)
+	sameTree := func(prev syncedState, dirs []string, files []syncLocalFile) bool {
+		if len(prev.dirs) != len(dirs) || len(prev.files) != len(files) {
+			return false
+		}
+		for i := range dirs {
+			if prev.dirs[i] != dirs[i] {
+				return false
+			}
+		}
+		for i := range files {
+			if prev.files[i].rel != files[i].rel || prev.files[i].sum != files[i].sum || prev.files[i].exec != files[i].exec {
+				return false
+			}
+		}
+		return true
+	}
+	dstClean := path.Clean(dst)
 	for {
 		targets, err := a.composeWatchTargets(cfg, name)
 		if err != nil {
@@ -81,15 +106,30 @@ func (a *App) composeWatch(ctx context.Context, args []string) error {
 			return fmt.Errorf("no active sessions for Compose service %s", name)
 		}
 		pruneWatchConns(conns, targets)
+		dirs, files, err := collectSyncLocal(ctx, local, dstClean)
+		if err != nil {
+			return err
+		}
+		now := a.now()
 		results := make([]outcome, 0, len(targets))
 		for _, s := range targets {
+			conn := connOf(s)
+			if !*once {
+				if prev, ok := synced[s.ID]; ok && prev.conn == conn && now.Sub(prev.at) < composeWatchDriftEvery && sameTree(prev, dirs, files) {
+					continue
+				}
+			}
 			r := outcome{Target: s.Name, ID: s.ID}
-			n, err := syncWatchSession(ctx, conns, s, local, path.Clean(dst))
+			n, err := syncWatchSession(ctx, conns, s, dstClean, dirs, files)
 			if err != nil {
+				delete(synced, s.ID)
 				r.Code = 1
 				r.Output = textbound.SingleLine(textbound.RedactHome(err.Error()))
-			} else if *once || n > 0 {
-				r.Output = fmt.Sprintf("uploaded %d files", n)
+			} else {
+				synced[s.ID] = syncedState{conn: conn, at: now, dirs: dirs, files: files}
+				if *once || n > 0 {
+					r.Output = fmt.Sprintf("uploaded %d files", n)
+				}
 			}
 			if r.Output != "" {
 				results = append(results, r)
@@ -157,7 +197,7 @@ func pruneWatchConns(conns map[string]*watchConn, targets []*session.Session) {
 	}
 }
 
-func syncWatchSession(ctx context.Context, conns map[string]*watchConn, s *session.Session, local, dst string) (int, error) {
+func syncWatchSession(ctx context.Context, conns map[string]*watchConn, s *session.Session, dst string, dirs []string, files []syncLocalFile) (int, error) {
 	conn := connOf(s)
 	c := conns[s.ID]
 	reused := c != nil
@@ -169,7 +209,7 @@ func syncWatchSession(ctx context.Context, conns map[string]*watchConn, s *sessi
 		c = &watchConn{conn: conn, v: v}
 		conns[s.ID] = c
 	}
-	n, err := syncTree(ctx, c.v, local, dst)
+	n, err := syncCollectedWith(ctx, c.v, dst, dirs, files, nil)
 	if err == nil {
 		return n, nil
 	}
@@ -189,7 +229,7 @@ func syncWatchSession(ctx context.Context, conns map[string]*watchConn, s *sessi
 	}
 	c = &watchConn{conn: conn, v: v}
 	conns[s.ID] = c
-	n, err = syncTree(ctx, c.v, local, dst)
+	n, err = syncCollectedWith(ctx, c.v, dst, dirs, files, nil)
 	if err != nil && !errors.As(err, &usage) && !errors.As(err, &exit) {
 		c.v.Close()
 		delete(conns, s.ID)

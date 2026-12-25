@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -85,47 +86,76 @@ func (a *App) writeEvent(e event) {
 	}
 }
 
-// lastUsage returns the newest recorded usage reading for id.
-func (a *App) lastUsage(id string) (backend.Usage, bool) {
+const maxEventBytes = 4096
+
+// findEvent walks recorded events from newest to oldest, stopping when match reports done for id.
+func (a *App) findEvent(id string, match func(event) bool) {
 	dir := filepath.Join(a.Store.Dir, "events")
 	files, _ := os.ReadDir(dir) // named by time
+	var needle []byte
+	if session.ValidID(id) {
+		needle = []byte(id)
+	}
+	var buf [maxEventBytes + 1]byte
 	for _, entry := range slices.Backward(files) {
 		if !strings.HasSuffix(entry.Name(), ".json") {
 			continue
 		}
-		var e event
-		b, err := textbound.ReadCappedFile(filepath.Join(dir, entry.Name()), 4096)
-		if err != nil || json.Unmarshal(b, &e) != nil || e.ID != id || e.Usage == nil {
+		f, err := textbound.OpenNoFollowRegular(filepath.Join(dir, entry.Name()))
+		if err != nil {
 			continue
 		}
-		return *e.Usage, true
+		n, err := io.ReadFull(f, buf[:])
+		f.Close()
+		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+			continue
+		}
+		if n > maxEventBytes {
+			continue
+		}
+		b := buf[:n]
+		if len(needle) > 0 && !bytes.Contains(b, needle) {
+			continue
+		}
+		var e event
+		if json.Unmarshal(b, &e) != nil || e.ID != id {
+			continue
+		}
+		if match(e) {
+			return
+		}
 	}
-	return backend.Usage{}, false
+}
+
+// lastUsage returns the newest recorded usage reading for id.
+func (a *App) lastUsage(id string) (backend.Usage, bool) {
+	var out backend.Usage
+	found := false
+	a.findEvent(id, func(e event) bool {
+		if e.Usage == nil {
+			return false
+		}
+		out, found = *e.Usage, true
+		return true
+	})
+	return out, found
 }
 
 // lastExit returns the exit status recorded for the latest run of session id. A later start has none yet.
 func (a *App) lastExit(id string) (code int, ok bool) {
-	dir := filepath.Join(a.Store.Dir, "events")
-	files, _ := os.ReadDir(dir) // named by time
-	for _, entry := range slices.Backward(files) {
-		if !strings.HasSuffix(entry.Name(), ".json") {
-			continue
-		}
-		var e event
-		b, err := textbound.ReadCappedFile(filepath.Join(dir, entry.Name()), 4096)
-		if err != nil || json.Unmarshal(b, &e) != nil || e.ID != id {
-			continue
-		}
+	a.findEvent(id, func(e event) bool {
 		switch e.Action {
 		case "exited":
 			if e.Code != nil {
-				return *e.Code, true
+				code, ok = *e.Code, true
+				return true
 			}
 		case "started", "start", "restart":
-			return 0, false
+			return true
 		}
-	}
-	return 0, false
+		return false
+	})
+	return code, ok
 }
 
 func (a *App) history(ctx context.Context, args []string, follow bool) error {

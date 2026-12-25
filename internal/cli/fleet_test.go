@@ -131,7 +131,7 @@ func TestRefuseArchiveEscape(t *testing.T) {
 		if err := tw.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if err := unpack(t.Context(), &b, t.TempDir(), "data", true); err == nil {
+		if err := unpack(t.Context(), &b, t.TempDir(), "data", true, true); err == nil {
 			t.Fatalf("accepted %v", h)
 		}
 	}

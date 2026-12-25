@@ -15,16 +15,21 @@ import (
 )
 
 const (
-	maxPixels = 1 << 25 // of a display
-	maxCursor = 1 << 20 // pixels
-	maxPacked = 64 << 20
+	maxPixels         = 1 << 25 // of a display
+	maxCursor         = 1 << 20 // pixels
+	maxPacked         = 64 << 20
+	maxRetainedPacked = 1 << 20 // shrink idle zstream backing buffers above 1 MiB
+	rectBatchBytes    = 64 << 10
 )
 
 // screen is the display that the messages of a server paint, in plainFormat.
 type screen struct {
-	tight [4]zstream
-	zrle  zstream
-	line  []byte // of a rectangle
+	tight   [4]zstream
+	zrle    zstream
+	zr      *bufio.Reader
+	zrleBuf [4 * 64 * 64]byte
+	line    []byte // of a rectangle
+	batch   []byte // row batch for reduced lock churn
 
 	mu            sync.Mutex // guards what follows, which only the goroutine that calls rect changes, except viewer
 	width, height int
@@ -105,11 +110,25 @@ func (s *screen) rect(r *bufio.Reader) (last bool, area image.Rectangle, err err
 	}
 	switch encoding {
 	case encRaw:
-		for y := range h {
-			if _, err := io.ReadFull(r, s.line[:4*w]); err != nil {
-				return false, area, err
+		if w > 0 && h > 0 {
+			rowBytes := 4 * w
+			batchRows := min(h, max(1, rectBatchBytes/rowBytes))
+			need := batchRows * rowBytes
+			if len(s.batch) < need {
+				s.batch = make([]byte, need)
 			}
-			s.put(area, y, s.line)
+			for y := 0; y < h; y += batchRows {
+				n := min(batchRows, h-y)
+				buf := s.batch[:n*rowBytes]
+				if _, err := io.ReadFull(r, buf); err != nil {
+					return false, area, err
+				}
+				s.mu.Lock()
+				for dy := range n {
+					copy(s.row(area, y+dy), buf[dy*rowBytes:(dy+1)*rowBytes])
+				}
+				s.mu.Unlock()
+			}
 		}
 	case encCopyRect:
 		err = s.move(r, area)
@@ -128,13 +147,6 @@ func (s *screen) rect(r *bufio.Reader) (last bool, area image.Rectangle, err err
 	s.painted = s.painted || !area.Empty()
 	s.touch(area)
 	return false, area, nil
-}
-
-// put paints the row y of area.
-func (s *screen) put(area image.Rectangle, y int, pixels []byte) {
-	s.mu.Lock()
-	copy(s.row(area, y), pixels)
-	s.mu.Unlock()
 }
 
 // mark reads a rectangle without pixels.
@@ -226,6 +238,27 @@ type zstream struct {
 	plain  io.Reader // nil before the first use
 }
 
+// shrink releases oversized backing memory once a rectangle has drained z.packed.
+func (z *zstream) shrink() {
+	if z.packed.Cap() <= maxRetainedPacked {
+		return
+	}
+	if z.packed.Len() == 0 {
+		z.packed = bytes.Buffer{}
+		return
+	}
+	if z.packed.Len() <= 1<<10 {
+		z.packed = *bytes.NewBuffer(bytes.Clone(z.packed.Bytes()))
+	}
+}
+
+func (z *zstream) close() {
+	if closer, ok := z.plain.(io.Closer); ok {
+		_ = closer.Close()
+	}
+	*z = zstream{}
+}
+
 // more returns the stream with the next n bytes of r.
 func (z *zstream) more(r *bufio.Reader, n int64) (io.Reader, error) {
 	if z.packed.Len() > 1<<10 || n > maxPacked { // only the end of a block can be left
@@ -269,7 +302,7 @@ func (s *screen) paintTight(r *bufio.Reader, area image.Rectangle) error {
 	}
 	for i := range s.tight {
 		if control&(1<<i) != 0 {
-			s.tight[i] = zstream{}
+			s.tight[i].close()
 		}
 	}
 	w, h := area.Dx(), area.Dy()
@@ -279,12 +312,16 @@ func (s *screen) paintTight(r *bufio.Reader, area image.Rectangle) error {
 		if err != nil {
 			return err
 		}
+		b0, g0, r0 := c[2], c[1], c[0]
 		for x := range w {
-			copy(s.line[4*x:], []byte{c[2], c[1], c[0], 0})
+			p := 4 * x
+			s.line[p], s.line[p+1], s.line[p+2], s.line[p+3] = b0, g0, r0, 0
 		}
+		s.mu.Lock()
 		for y := range h {
-			s.put(area, y, s.line[:4*w])
+			copy(s.row(area, y), s.line[:4*w])
 		}
+		s.mu.Unlock()
 		return nil
 	case kind == 9:
 		n, err := compact(r)
@@ -330,38 +367,60 @@ func (s *screen) paintTight(r *bufio.Reader, area image.Rectangle) error {
 		if err != nil {
 			return err
 		}
-		if data, err = s.tight[control>>4&3].more(r, n); err != nil {
+		zs := &s.tight[control>>4&3]
+		defer zs.shrink()
+		if data, err = zs.more(r, n); err != nil {
 			return err
 		}
 	}
+	if w == 0 || h == 0 {
+		return nil
+	}
+	rowBytes := 4 * w
+	batchRows := min(h, max(1, rectBatchBytes/rowBytes))
+	need := batchRows * rowBytes
+	if len(s.batch) < need {
+		s.batch = make([]byte, need)
+	}
 	row, above := make([]byte, size), make([]byte, size)
-	for y := range h {
-		if _, err := io.ReadFull(data, row); err != nil {
-			return err
-		}
-		if filter == gradient {
-			predict(row, above)
-		}
-		if filter != colors {
-			for x := range w {
-				copy(s.line[4*x:4*x+4], []byte{row[3*x+2], row[3*x+1], row[3*x], 0})
+	for y := 0; y < h; y += batchRows {
+		n := min(batchRows, h-y)
+		for dy := range n {
+			if _, err := io.ReadFull(data, row); err != nil {
+				return err
 			}
-		} else {
-			for x := range w {
-				var c int
-				if len(palette) == 2*3 {
-					c = int(row[x/8] >> (7 - x%8) & 1)
-				} else {
-					c = int(row[x])
-				}
-				if 3*c >= len(palette) {
-					return errRect
-				}
-				copy(s.line[4*x:4*x+4], []byte{palette[3*c+2], palette[3*c+1], palette[3*c], 0})
+			if filter == gradient {
+				predict(row, above)
 			}
+			dst := s.batch[dy*rowBytes : (dy+1)*rowBytes]
+			if filter != colors {
+				for x := range w {
+					p, q := 4*x, 3*x
+					dst[p], dst[p+1], dst[p+2], dst[p+3] = row[q+2], row[q+1], row[q], 0
+				}
+			} else if len(palette) == 2*3 {
+				for x := range w {
+					c := int(row[x/8]>>(7-x%8)&1) * 3
+					p := 4 * x
+					dst[p], dst[p+1], dst[p+2], dst[p+3] = palette[c+2], palette[c+1], palette[c], 0
+				}
+			} else {
+				for x := range w {
+					c := int(row[x]) * 3
+					if c >= len(palette) {
+						return errRect
+					}
+					p := 4 * x
+					dst[p], dst[p+1], dst[p+2], dst[p+3] = palette[c+2], palette[c+1], palette[c], 0
+				}
+			}
+			row, above = above, row
 		}
-		s.put(area, y, s.line[:4*w])
-		row, above = above, row
+		s.mu.Lock()
+		for dy := range n {
+			copy(s.row(area, y+dy), s.batch[dy*rowBytes:(dy+1)*rowBytes])
+		}
+		s.mu.Unlock()
 	}
 	return nil
 }
@@ -378,52 +437,68 @@ func predict(row, above []byte) {
 }
 
 func (s *screen) paintJPEG(b []byte, area image.Rectangle) error {
-	if err := baseline(b); err != nil {
-		return err
-	}
-	c, err := jpeg.DecodeConfig(bytes.NewReader(b))
+	w, h, err := baseline(b)
 	if err != nil {
 		return err
 	}
-	if c.Width != area.Dx() || c.Height != area.Dy() {
+	if w != area.Dx() || h != area.Dy() {
 		return errRect
 	}
 	img, err := jpeg.Decode(bytes.NewReader(b))
 	if err != nil {
 		return err
 	}
-	for y := range area.Dy() {
-		switch img := img.(type) {
-		case *image.YCbCr:
-			for x := range area.Dx() {
+	switch img := img.(type) {
+	case *image.YCbCr:
+		s.mu.Lock()
+		for y := range h {
+			dst := s.row(area, y)
+			for x := range w {
 				i := img.COffset(x, y)
 				r, g, b := color.YCbCrToRGB(img.Y[img.YOffset(x, y)], img.Cb[i], img.Cr[i])
-				copy(s.line[4*x:4*x+4], []byte{b, g, r, 0})
+				p := 4 * x
+				dst[p], dst[p+1], dst[p+2], dst[p+3] = b, g, r, 0
 			}
-		case *image.Gray:
-			for x := range area.Dx() {
-				v := img.Pix[img.PixOffset(x, y)]
-				copy(s.line[4*x:4*x+4], []byte{v, v, v, 0})
-			}
-		default:
-			return fmt.Errorf("%w: %T", errRect, img)
 		}
-		s.put(area, y, s.line[:4*area.Dx()])
+		s.mu.Unlock()
+	case *image.Gray:
+		s.mu.Lock()
+		for y := range h {
+			dst := s.row(area, y)
+			for x := range w {
+				v := img.Pix[img.PixOffset(x, y)]
+				p := 4 * x
+				dst[p], dst[p+1], dst[p+2], dst[p+3] = v, v, v, 0
+			}
+		}
+		s.mu.Unlock()
+	default:
+		return fmt.Errorf("%w: %T", errRect, img)
 	}
 	return nil
 }
 
-// baseline refuses a progressive JPEG, whose size says nothing about the time it takes to decode.
-func baseline(b []byte) error {
-	for i := 2; i+4 <= len(b) && b[i] == 0xff; i += 2 + int(binary.BigEndian.Uint16(b[i+2:])) {
-		switch b[i+1] {
+// baseline refuses a progressive JPEG, whose size says nothing about the time it takes to decode,
+// and extracts the frame width and height from SOF0/SOF1.
+func baseline(b []byte) (w, h int, err error) {
+	for i := 2; i+4 <= len(b) && b[i] == 0xff; {
+		marker := b[i+1]
+		segLen := int(binary.BigEndian.Uint16(b[i+2:]))
+		switch marker {
 		case 0xc0, 0xc1:
-			return nil
+			if segLen < 8 || i+9 > len(b) {
+				return 0, 0, errRect
+			}
+			return int(binary.BigEndian.Uint16(b[i+7:])), int(binary.BigEndian.Uint16(b[i+5:])), nil
 		case 0xc2:
-			return errRect
+			return 0, 0, errRect
 		}
+		if segLen < 2 {
+			return 0, 0, errRect
+		}
+		i += 2 + segLen
 	}
-	return errRect
+	return 0, 0, errRect
 }
 
 func (s *screen) paintZRLE(r *bufio.Reader, area image.Rectangle) error {
@@ -431,35 +506,38 @@ func (s *screen) paintZRLE(r *bufio.Reader, area image.Rectangle) error {
 	if err != nil {
 		return err
 	}
+	defer s.zrle.shrink()
 	data, err := s.zrle.more(r, int64(binary.BigEndian.Uint32(n)))
 	if err != nil {
 		return err
 	}
+	if s.zr == nil {
+		s.zr = bufio.NewReaderSize(data, 4096)
+	} else {
+		s.zr.Reset(data)
+	}
 	const side = 64
-	pixels := make([]byte, 4*side*side)
 	for y := area.Min.Y; y < area.Max.Y; y += side {
 		for x := area.Min.X; x < area.Max.X; x += side {
 			t := image.Rect(x, y, x+side, y+side).Intersect(area)
-			b := pixels[:4*t.Dx()*t.Dy()]
-			if err := zrleTile(data, b, t.Dx()); err != nil {
+			tw, th := t.Dx(), t.Dy()
+			b := s.zrleBuf[:4*tw*th]
+			if err := zrleTile(s.zr, b, tw); err != nil {
 				return err
 			}
-			for y := range t.Dy() {
-				s.put(t, y, b[4*t.Dx()*y:4*t.Dx()*(y+1)])
+			s.mu.Lock()
+			for ty := range th {
+				copy(s.row(t, ty), b[4*tw*ty:4*tw*(ty+1)])
 			}
+			s.mu.Unlock()
 		}
 	}
 	return nil
 }
 
 // zrleTile fills pixels, of which w are in a row.
-func zrleTile(r io.Reader, pixels []byte, w int) error {
-	var one [1]byte
-	next := func() (byte, error) {
-		_, err := io.ReadFull(r, one[:])
-		return one[0], err
-	}
-	kind, err := next()
+func zrleTile(r *bufio.Reader, pixels []byte, w int) error {
+	kind, err := r.ReadByte()
 	if err != nil {
 		return err
 	}
@@ -468,7 +546,7 @@ func zrleTile(r io.Reader, pixels []byte, w int) error {
 	if kind == runs+1 || kind > 16 && kind < runs {
 		return errRect
 	}
-	palette := make([]byte, 4*max(colors, 1))
+	var palette [4 * 128]byte
 	for i := range colors {
 		if _, err := io.ReadFull(r, palette[4*i:4*i+3]); err != nil {
 			return err
@@ -477,8 +555,9 @@ func zrleTile(r io.Reader, pixels []byte, w int) error {
 	switch {
 	case kind == 0 || kind == runs:
 	case kind == 1:
+		b0, g0, r0 := palette[0], palette[1], palette[2]
 		for ; len(pixels) > 0; pixels = pixels[4:] {
-			copy(pixels, palette)
+			pixels[0], pixels[1], pixels[2], pixels[3] = b0, g0, r0, 0
 		}
 		return nil
 	case kind < runs:
@@ -489,41 +568,45 @@ func zrleTile(r io.Reader, pixels []byte, w int) error {
 			bits = 2
 		}
 		row := make([]byte, (w*bits+7)/8)
+		mask := (1 << bits) - 1
 		for ; len(pixels) > 0; pixels = pixels[4*w:] {
 			if _, err := io.ReadFull(r, row); err != nil {
 				return err
 			}
 			for x := range w {
-				c := int(row[x*bits/8]>>(8-bits-x*bits%8)) & (1<<bits - 1)
+				c := int(row[x*bits/8]>>(8-bits-x*bits%8)) & mask
 				if c >= colors {
 					return errRect
 				}
-				copy(pixels[4*x:4*x+4], palette[4*c:])
+				p, q := 4*x, 4*c
+				pixels[p], pixels[p+1], pixels[p+2], pixels[p+3] = palette[q], palette[q+1], palette[q+2], 0
 			}
 		}
 		return nil
 	}
-	color := make([]byte, 4)
+	var col [4]byte
 	for len(pixels) > 0 {
 		run := kind == runs
 		if colors == 0 {
-			if _, err := io.ReadFull(r, color[:3]); err != nil {
+			if _, err := io.ReadFull(r, col[:3]); err != nil {
 				return err
 			}
 		} else {
-			i, err := next()
+			i, err := r.ReadByte()
 			if err != nil {
 				return err
 			}
 			run = i&runs != 0
-			if int(i&^runs) >= colors {
+			idx := int(i &^ runs)
+			if idx >= colors {
 				return errRect
 			}
-			copy(color, palette[4*int(i&^runs):])
+			q := 4 * idx
+			col[0], col[1], col[2], col[3] = palette[q], palette[q+1], palette[q+2], 0
 		}
 		length := 1
 		for more := run; more; {
-			n, err := next()
+			n, err := r.ReadByte()
 			if err != nil {
 				return err
 			}
@@ -532,8 +615,9 @@ func zrleTile(r io.Reader, pixels []byte, w int) error {
 			}
 			more = n == 255
 		}
+		b0, g0, r0 := col[0], col[1], col[2]
 		for range length {
-			copy(pixels, color)
+			pixels[0], pixels[1], pixels[2], pixels[3] = b0, g0, r0, 0
 			pixels = pixels[4:]
 		}
 	}

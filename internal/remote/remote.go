@@ -2,6 +2,7 @@
 package remote
 
 import (
+	"bytes"
 	"embed"
 	"fmt"
 	"io/fs"
@@ -29,17 +30,17 @@ var profiles embed.FS
 
 // Setup is the setup.sh script run on the machine. Like Run and Launch it
 // returns a copy, so no caller can mutate the shared embedded bytes.
-func Setup() []byte { return append([]byte(nil), setup...) }
+func Setup() []byte { return bytes.Clone(setup) }
 
 // Run holds the gauntlet profile's remote run.sh script.
-func Run() []byte { return append([]byte(nil), run...) }
+func Run() []byte { return bytes.Clone(run) }
 
 // Launch returns launch.sh, which starts a script profile in tmux on the machine.
-func Launch() []byte { return append([]byte(nil), launch...) }
+func Launch() []byte { return bytes.Clone(launch) }
 
 // Toolchains is toolchains.sh: run.sh runs it on a cloud VM, and the grok backend installs it as the
 // repo environment's install command, so the repository's pinned toolchains need no agent.
-func Toolchains() []byte { return append([]byte(nil), toolchains...) }
+func Toolchains() []byte { return bytes.Clone(toolchains) }
 
 // Profile names. gauntlet runs setup.sh and run.sh, shell runs nothing, custom runs the user's own
 // file, and geekbench runs bench's script (ProfileScript) with --geekbench-only.

@@ -133,10 +133,12 @@ func (a *App) nomadControl(ctx context.Context, stop bool) (nomadResult, error) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, nomadStopTimeout)
 	defer cancel()
+	delay := 200 * time.Millisecond
 	for {
-		if err := a.sleep(ctx, 200*time.Millisecond); err != nil {
+		if err := a.sleep(ctx, delay); err != nil {
 			return nomadResult{}, fmt.Errorf("could not confirm managed Nomad stopped: %w", err)
 		}
+		delay = min(delay*2, time.Second)
 		unlock, err := lockInstallDir(ctx, dir)
 		if err != nil {
 			return nomadResult{}, err
@@ -187,6 +189,7 @@ func (a *App) endOrphanedNomad(ctx context.Context, dir string, pid int) (nomadR
 	}
 	ctx, cancel := context.WithTimeout(ctx, nomadStopTimeout)
 	defer cancel()
+	delay := 200 * time.Millisecond
 	for {
 		lease, err := openNomadLease(dir)
 		if err != nil {
@@ -196,9 +199,10 @@ func (a *App) endOrphanedNomad(ctx context.Context, dir string, pid int) (nomadR
 			return nomadResult{Status: "stopped"}, nil
 		}
 		lease.Close()
-		if err := a.sleep(ctx, 200*time.Millisecond); err != nil {
+		if err := a.sleep(ctx, delay); err != nil {
 			return nomadResult{}, fmt.Errorf("could not confirm managed Nomad process %d stopped: %w", pid, err)
 		}
+		delay = min(delay*2, time.Second)
 	}
 }
 

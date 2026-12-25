@@ -15,9 +15,9 @@ import (
 func TestTrustLockBreakClaimSerializesWaiters(t *testing.T) {
 	oldTimeout, oldNow, oldSleep := lockTimeout, lockNow, lockSleep
 	t.Cleanup(func() { lockTimeout, lockNow, lockSleep = oldTimeout, oldNow, oldSleep })
-	// Virtual polls burn the deadline fast (5ms of clock per real
+	// Virtual polls burn the deadline fast (up to 100ms of clock per real
 	// microsecond), so keep it far above the observation window.
-	lockTimeout = time.Hour
+	lockTimeout = 365 * 24 * time.Hour
 
 	target := filepath.Join(t.TempDir(), "settings.json")
 	if _, err := acquireTrustLock(t.Context(), target); err != nil {
@@ -43,22 +43,23 @@ func TestTrustLockBreakClaimSerializesWaiters(t *testing.T) {
 	now := time.Now()
 	lockNow = func() time.Time { return now }
 	lockSleep = func(d time.Duration) { now = now.Add(d) }
-	done := make(chan *trustLock, 1)
+	type result struct {
+		l   *trustLock
+		err error
+	}
+	done := make(chan result, 1)
 	go func() {
 		l, err := acquireTrustLock(t.Context(), target)
-		if err != nil {
-			done <- nil
-			return
-		}
-		done <- l
+		done <- result{l: l, err: err}
 	}()
 	time.Sleep(150 * time.Millisecond) // real time: the waiter polls past the stale window
 	select {
-	case l := <-done:
-		if l != nil {
-			l.release()
+	case res := <-done:
+		if res.l != nil {
+			res.l.release()
+			t.Fatal("waiter acquired the lock while another holds the break claim")
 		}
-		t.Fatal("waiter acquired the lock while another holds the break claim")
+		t.Fatalf("waiter returned error while another holds the break claim: %v", res.err)
 	default:
 	}
 	after, err := os.Stat(lockPath)
@@ -68,11 +69,11 @@ func TestTrustLockBreakClaimSerializesWaiters(t *testing.T) {
 
 	release()
 	select {
-	case l := <-done:
-		if l == nil {
-			t.Fatal("waiter failed to acquire the crashed holder's lock after the claim was released")
+	case res := <-done:
+		if res.l == nil {
+			t.Fatalf("waiter failed to acquire the crashed holder's lock after the claim was released: %v", res.err)
 		}
-		l.release()
+		res.l.release()
 	case <-time.After(5 * time.Second):
 		t.Fatal("waiter never acquired after the claim was released")
 	}

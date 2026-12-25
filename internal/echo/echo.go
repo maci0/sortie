@@ -11,7 +11,6 @@ import (
 	"io"
 	"regexp"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 )
@@ -34,12 +33,27 @@ type key struct {
 	prompt string // the line before the first key on it
 }
 
-// echoes are what the machine can answer to a key.
-func (k key) echoes() []string {
-	if k.c == backspace {
-		return []string{erase, "\b \b"}
+// matchEcho reports whether part matches or begins any sequence the machine can answer to k.
+func (k key) matchEcho(part []byte) (whole, begun bool) {
+	check := func(want []byte) {
+		if len(part) == len(want) && bytes.Equal(part, want) {
+			whole, begun = true, true
+		} else if len(part) < len(want) && bytes.HasPrefix(want, part) {
+			begun = true
+		}
 	}
-	return []string{string(k.c), "\b" + string([]byte{k.before, k.c})} // zsh writes the first character of a word again
+	if k.c == backspace {
+		eraseSeq := [4]byte{'\b', 0x1b, '[', 'K'}
+		bsSeq := [3]byte{'\b', ' ', '\b'}
+		check(eraseSeq[:])
+		check(bsSeq[:])
+		return whole, begun
+	}
+	single := [1]byte{k.c}
+	redraw := [3]byte{'\b', k.before, k.c} // zsh writes the first character of a word again
+	check(single[:])
+	check(redraw[:])
+	return whole, begun
 }
 
 // Terminal sits between the keyboard and the screen of a console on one side and the machine on the other.
@@ -177,11 +191,18 @@ func (t *Terminal) pass(p []byte) []byte {
 func (t *Terminal) useful() bool { return t.wrong < maxWrong && t.delay >= near }
 
 func (t *Terminal) atPrompt() bool {
-	text := string(t.line.text)
-	return t.line.end(1) && (!t.begun && firstPrompt.MatchString(text) || slices.ContainsFunc(t.prompts, func(p string) bool {
-		return text == p || len(p) > 2 && strings.HasPrefix(text, p) || // with a completed or recalled command
-			len(p) > 6 && len(text) > 6 && text[:4] == p[:4] && text[len(text)-2:] == p[len(p)-2:] // in another directory
-	}))
+	if !t.line.end(1) {
+		return false
+	}
+	if !t.begun && firstPrompt.Match(t.line.text) {
+		return true
+	}
+	text := t.line.text
+	return slices.ContainsFunc(t.prompts, func(p string) bool {
+		return len(text) == len(p) && string(text) == p || // same prompt
+			len(p) > 2 && len(text) >= len(p) && string(text[:len(p)]) == p || // with a completed or recalled command
+			len(p) > 6 && len(text) > 6 && string(text[:4]) == p[:4] && string(text[len(text)-2:]) == p[len(p)-2:] // in another directory
+	})
 }
 
 // firstPrompt is for the usual shells and for themes, which have symbols in the line. A login script that asks for a
@@ -202,16 +223,12 @@ func (t *Terminal) receive(p []byte) []byte {
 	for len(t.shown) > 0 && len(p) > 0 {
 		t.part = append(t.part, p[0])
 		p = p[1:]
-		var whole, begun bool
-		for _, e := range t.shown[0].echoes() {
-			whole = whole || e == string(t.part)
-			begun = begun || strings.HasPrefix(e, string(t.part))
-		}
+		whole, begun := t.shown[0].matchEcho(t.part)
 		switch {
 		case whole:
 			t.delay, t.wrong = time.Since(t.shown[0].at), 0
 			t.learn(t.shown[0].prompt)
-			t.shown, t.part = t.shown[1:], nil
+			t.shown, t.part = t.shown[1:], t.part[:0]
 		case !begun:
 			return append(t.undo(), t.pass(p)...)
 		}
@@ -223,7 +240,7 @@ func (t *Terminal) receive(p []byte) []byte {
 	if before := t.line.before(); before != 0 && len(p) > 2 && p[0] == '\b' && p[1] == before {
 		echoed = p[2:]
 	}
-	if typed := t.typed(); len(echoed) > len(typed) || !bytes.HasPrefix(typed, echoed) {
+	if !t.matchesHiddenPrefix(echoed) {
 		return t.pass(p)
 	}
 	// A key that was not shown is echoed, and nothing else came.
@@ -243,7 +260,8 @@ func (t *Terminal) receive(p []byte) []byte {
 		k.before = t.line.before()
 		t.shown = append(t.shown, k)
 		t.own++
-		t.line.output([]byte{k.c})
+		var one = [1]byte{k.c}
+		t.line.output(one[:])
 		out = append(out, k.c)
 	}
 	t.wait()
@@ -265,10 +283,14 @@ func (t *Terminal) learn(prompt string) {
 	}
 }
 
-func (t *Terminal) typed() []byte {
-	b := make([]byte, len(t.hidden))
-	for i, k := range t.hidden {
-		b[i] = k.c
+func (t *Terminal) matchesHiddenPrefix(echoed []byte) bool {
+	if len(echoed) > len(t.hidden) {
+		return false
 	}
-	return b
+	for i, c := range echoed {
+		if t.hidden[i].c != c {
+			return false
+		}
+	}
+	return true
 }

@@ -102,6 +102,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	dctx, cancel := context.WithCancel(ctx)
 	d.cancel = cancel
 	d.startedAt = time.Now().Unix()
+	d.srv.lastQuery.Store(time.Now().UnixNano())
 	defer cancel()
 
 	stopListen := context.AfterFunc(dctx, func() { _ = ln.Close() })
@@ -134,31 +135,57 @@ func (d *Daemon) Run(ctx context.Context) error {
 	return nil
 }
 
+const (
+	idleQueryAfter  = 5 * time.Minute
+	idleSampleEvery = 30 * time.Second
+)
+
 func (d *Daemon) sampleLoop(ctx context.Context) {
-	d.sampleOnce(ctx)
-	ticker := time.NewTicker(d.sampleEvery)
-	defer ticker.Stop()
+	if !d.sampleOnce(ctx) {
+		return
+	}
+	timer := time.NewTimer(d.nextSampleDelay())
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			d.sampleOnce(ctx)
+		case <-timer.C:
+			if !d.sampleOnce(ctx) {
+				return
+			}
+			timer.Reset(d.nextSampleDelay())
 		}
 	}
 }
 
-func (d *Daemon) sampleOnce(ctx context.Context) {
+func (d *Daemon) nextSampleDelay() time.Duration {
+	if d.sampleEvery <= 0 {
+		return 5 * time.Second
+	}
+	last := d.srv.lastQuery.Load()
+	if last > 0 && time.Since(time.Unix(0, last)) > idleQueryAfter && d.sup.ActiveCount() == 0 {
+		return max(d.sampleEvery, idleSampleEvery)
+	}
+	return d.sampleEvery
+}
+
+func (d *Daemon) sampleOnce(ctx context.Context) bool {
 	st, err := d.srv.handleStats(ctx)
 	if err != nil {
-		return
+		if re, ok := errors.AsType[*RPCError](err); ok && re.Code == "unsupported" {
+			return false
+		}
+		return true
 	}
 	d.metrics.Add(MetricSample{Timestamp: time.Now().Unix(), Stats: st})
+	return true
 }
 
 func (d *Daemon) dispatch(_ context.Context, method string, raw json.RawMessage) (any, bool, error) {
 	switch method {
 	case "daemon_info":
+		d.srv.lastQuery.Store(time.Now().UnixNano())
 		return DaemonInfoResult{
 			Version:       d.version,
 			PID:           os.Getpid(),
@@ -192,6 +219,7 @@ func (d *Daemon) dispatch(_ context.Context, method string, raw json.RawMessage)
 		}
 		return EventsResult{Events: d.events.Query(p.SessionID, p.SinceSeq, p.Limit)}, true, nil
 	case "metrics_history":
+		d.srv.lastQuery.Store(time.Now().UnixNano())
 		var p MetricsHistoryParams
 		if len(raw) > 0 {
 			if err := json.Unmarshal(raw, &p); err != nil {

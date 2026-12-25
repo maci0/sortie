@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/maci0/sortie/internal/textbound"
 )
 
@@ -101,21 +103,55 @@ type muxResponse struct {
 // authFingerprint binds a pooled mux connection to the caller's exact local
 // signing keys and host-key verification material.
 func authFingerprint(ctx context.Context, s Conn) (string, error) {
-	h := sha256.New()
 	switch s.Transport {
 	case transportTailcat, "":
 		signer, err := fileKeySigner()
 		if err != nil {
 			return "", err
 		}
-		_, _ = io.WriteString(h, "tailcat\x00")
-		_, _ = h.Write(signer.PublicKey().Marshal())
+		return authFingerprintFrom(s, []ssh.Signer{signer}, nil)
 	case transportSSH:
 		signers, done, err := sshSigners(ctx)
 		if err != nil {
 			return "", err
 		}
 		defer done()
+		var kh []byte
+		if s.HostKey == "" {
+			kh, err = readKnownHosts()
+			if err != nil {
+				return "", err
+			}
+		}
+		return authFingerprintFrom(s, signers, kh)
+	default:
+		return "", errors.New("unknown transport")
+	}
+}
+
+func readKnownHosts() ([]byte, error) {
+	home, err := textbound.HomeDir()
+	if err != nil {
+		return nil, err
+	}
+	f, err := textbound.OpenNoFollowRegular(filepath.Join(home, ".ssh", "known_hosts"))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, muxKnownHostsCap))
+}
+
+func authFingerprintFrom(s Conn, signers []ssh.Signer, knownHostsBytes []byte) (string, error) {
+	h := sha256.New()
+	switch s.Transport {
+	case transportTailcat, "":
+		if len(signers) == 0 {
+			return "", errors.New("no usable SSH key")
+		}
+		_, _ = io.WriteString(h, "tailcat\x00")
+		_, _ = h.Write(signers[0].PublicKey().Marshal())
+	case transportSSH:
 		keys := make([]string, 0, len(signers))
 		for _, sg := range signers {
 			keys = append(keys, base64.StdEncoding.EncodeToString(sg.PublicKey().Marshal()))
@@ -125,19 +161,7 @@ func authFingerprint(ctx context.Context, s Conn) (string, error) {
 		if s.HostKey != "" {
 			_, _ = io.WriteString(h, "pin:"+s.HostKey)
 		} else {
-			home, err := textbound.HomeDir()
-			if err != nil {
-				return "", err
-			}
-			f, err := textbound.OpenNoFollowRegular(filepath.Join(home, ".ssh", "known_hosts"))
-			if err != nil {
-				return "", err
-			}
-			_, err = io.Copy(h, io.LimitReader(f, muxKnownHostsCap))
-			f.Close()
-			if err != nil {
-				return "", err
-			}
+			_, _ = h.Write(knownHostsBytes)
 		}
 	default:
 		return "", errors.New("unknown transport")

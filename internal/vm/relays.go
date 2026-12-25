@@ -2,8 +2,6 @@ package vm
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -84,24 +82,11 @@ func (c *relayCache) save() error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(c.file), 0o700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(c.file), ".relays-*")
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(f.Name(), c.file)
-	}
-	if err != nil {
-		os.Remove(f.Name())
-	}
-	return err
+	return textbound.WriteFileAtomic(c.file, b, textbound.AtomicWriteOptions{
+		Pattern:      ".relays-*",
+		DirPerm:      0o700,
+		SkipSyncFile: true,
+	})
 }
 
 // failed makes the next connection ask for the list again if this one failed with an old one.

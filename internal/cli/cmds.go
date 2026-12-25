@@ -354,6 +354,21 @@ func (a *App) readStatus(ctx context.Context, s *session.Session, allowResume bo
 	var runErr error
 	var resources *inventory
 	wantInventory := !allowResume
+	probeRun := func(pctx context.Context, v *vm.VM, err error) {
+		if err != nil {
+			if s.Runs() {
+				runErr = err
+			} else {
+				run = "disabled"
+			}
+			if wantInventory {
+				resources = &inventory{}
+			}
+			return
+		}
+		run, runErr, resources = a.probeStatusOn(pctx, v, s, wantInventory)
+		v.Close()
+	}
 	if s.Backend == "ssh" {
 		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 		defer cancel()
@@ -363,19 +378,10 @@ func (a *App) readStatus(ctx context.Context, s *session.Session, allowResume bo
 		if err != nil {
 			machine = backend.Unknown
 			machineErr = fmt.Errorf("probe %s: %w", s.Addr, err)
-			if s.Runs() {
-				runErr = err
-			} else {
-				run = "disabled"
-			}
-			if wantInventory {
-				resources = &inventory{}
-			}
 		} else {
 			machine = backend.Running
-			run, runErr, resources = a.probeStatusOn(pctx, v, s, wantInventory)
-			v.Close()
 		}
+		probeRun(pctx, v, err)
 	} else {
 		wg.Go(func() {
 			pctx, cancel := context.WithTimeout(ctx, probeTimeout)
@@ -391,19 +397,7 @@ func (a *App) readStatus(ctx context.Context, s *session.Session, allowResume bo
 			}
 			pctx, cancel := context.WithTimeout(ctx, timeout)
 			v, err := vm.Probe(pctx, connOf(s))
-			if err != nil {
-				if s.Runs() {
-					runErr = err
-				} else {
-					run = "disabled"
-				}
-				if wantInventory {
-					resources = &inventory{}
-				}
-			} else {
-				run, runErr, resources = a.probeStatusOn(pctx, v, s, wantInventory)
-				v.Close()
-			}
+			probeRun(pctx, v, err)
 			cancel()
 		}
 	}
@@ -573,50 +567,10 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 	var lost time.Time
 	deadline, bounded := ctx.Deadline()
 	triedResume := false
-	var v *vm.VM
-	var st *vm.Stream
-	var ag *agent.Client
-	closeProbe := func() {
-		if ag != nil {
-			ag.Close()
-			ag = nil
-		}
-		if st != nil {
-			st.Close()
-			st = nil
-		}
-		if v != nil {
-			v.Close()
-			v = nil
-		}
-	}
-	defer closeProbe()
+	cursor := runStateCursor{openAgent: a.openAgent}
+	defer func() { cursor.close(false) }()
 	for {
-		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-		var state string
-		var err error
-		if v == nil {
-			v, err = vm.Probe(pctx, connOf(s))
-			if err == nil && agentEnabled() {
-				ag, err = a.openAgent(pctx, v)
-			}
-			if err == nil && ag == nil {
-				st, err = v.OpenStream(pctx, runStateSetup(s), runStateBody)
-			}
-		}
-		if err == nil {
-			if ag != nil {
-				var rs agent.RunStateResult
-				err = ag.Call(pctx, "run_state", agent.RunStateParams{Dir: sessionDirPath(s), Target: "=sortie-" + s.ID + ":"}, &rs)
-				state = rs.State
-			} else {
-				state, err = st.Call(pctx, "")
-			}
-		}
-		cancel()
-		if err != nil {
-			closeProbe()
-		}
+		state, err := cursor.read(ctx, s)
 		recorded := false
 		if err != nil || state == "gone" {
 			code, known, removed := a.removedExit(s)
@@ -864,6 +818,11 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 		return fmt.Errorf("git bundle on the machine: %w: %s", err, textbound.RedactHome(textbound.SingleLine(errb.String())))
 	}
 	ns := "refs/remotes/sortie-" + s.ID
+	commonDir, commonErr := commonGitDir(ctx, s.Dir)
+	var preObjects map[string]objectStamp
+	if commonErr == nil {
+		preObjects = snapshotGitObjects(commonDir)
+	}
 	// By default git also creates every tag in the bundle, and a tag "main" wins over the branch main.
 	if _, err := gitrepo.GitLimitCtx(ctx, pullTimeout, "-C", s.Dir, "fetch", "-q", "--no-tags", "--prune", path, "+refs/heads/*:"+ns+"/*", "+refs/sortie/*:"+ns+"/*"); err != nil {
 		return err
@@ -871,11 +830,13 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	// git fetch fsyncs nothing, and rm/drain may wipe the machine (the source)
 	// right after pull returns: make the fetched objects, refs and their dirs
 	// durable before acking, or a power loss loses the only copy.
-	commonDir, err := commonGitDir(ctx, s.Dir)
-	if err != nil {
-		return err
+	if commonErr != nil {
+		commonDir, commonErr = commonGitDir(ctx, s.Dir)
+		if commonErr != nil {
+			return commonErr
+		}
 	}
-	if err := syncFetchedRefs(commonDir, ns); err != nil {
+	if err := syncFetchedRefsSince(commonDir, ns, preObjects); err != nil {
 		return fmt.Errorf("pull is not durable on the local repo %s: %w (rerun pull before rm)", textbound.DisplayPath(s.Dir), err)
 	}
 	refs, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "for-each-ref", "--format=%(refname:short) %(subject)", ns)
@@ -928,31 +889,30 @@ func commonGitDir(ctx context.Context, dir string) (string, error) {
 	return common, err
 }
 
-// syncFetchedRefs fsyncs pulled pack/loose objects, refs/remotes/sortie-ID/*,
-// packed-refs, and their containing directories deepest-first before pull acks.
-// Missing paths (reused pack) are skipped.
-func syncFetchedRefs(gitDir, ns string) error {
-	var files []string
-	packDir := filepath.Join(gitDir, "objects", "pack")
-	objDir := filepath.Join(gitDir, "objects")
-	dirs := map[string]bool{
-		packDir: true, objDir: true,
-		filepath.Join(gitDir, "refs"): true, gitDir: true,
+type objectStamp struct {
+	size  int64
+	mtime time.Time
+}
+
+// snapshotGitObjects records size and modification time for existing pack and
+// loose object files so a following pull syncs only newly written or changed objects.
+func snapshotGitObjects(gitDir string) map[string]objectStamp {
+	out := map[string]objectStamp{}
+	record := func(p string, e os.DirEntry) {
+		if e.IsDir() || strings.HasPrefix(e.Name(), "tmp_") {
+			return
+		}
+		if fi, err := e.Info(); err == nil {
+			out[p] = objectStamp{size: fi.Size(), mtime: fi.ModTime()}
+		}
 	}
+	packDir := filepath.Join(gitDir, "objects", "pack")
 	if ents, err := os.ReadDir(packDir); err == nil {
 		for _, e := range ents {
-			// tmp_* is a pack still staging (renamed to pack-*.pack on
-			// completion): never ack it; the re-walk below covers the result.
-			if !e.IsDir() && !strings.HasPrefix(e.Name(), "tmp_") {
-				files = append(files, filepath.Join(packDir, e.Name()))
-			}
+			record(filepath.Join(packDir, e.Name()), e)
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return textbound.RedactFSErr(err)
 	}
-	// Loose objects: a bundle fetch normally writes a pack, but a small fetch can
-	// land loose (transfer.fsckObjects / fetch.negotiationAlgorithm variants, a
-	// future git), so walk objects/??/*. Re-syncing pre-existing ones is harmless.
+	objDir := filepath.Join(gitDir, "objects")
 	if ents, err := os.ReadDir(objDir); err == nil {
 		for _, e := range ents {
 			if !e.IsDir() || len(e.Name()) != 2 {
@@ -961,9 +921,86 @@ func syncFetchedRefs(gitDir, ns string) error {
 			sub := filepath.Join(objDir, e.Name())
 			if fents, ferr := os.ReadDir(sub); ferr == nil {
 				for _, fe := range fents {
-					if !fe.IsDir() && !strings.HasPrefix(fe.Name(), "tmp_") {
-						files = append(files, filepath.Join(sub, fe.Name()))
+					record(filepath.Join(sub, fe.Name()), fe)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func objectUnchanged(pre map[string]objectStamp, p string, e os.DirEntry) bool {
+	if pre == nil {
+		return false
+	}
+	prev, ok := pre[p]
+	if !ok {
+		return false
+	}
+	fi, err := e.Info()
+	if err != nil {
+		return false
+	}
+	return fi.Size() == prev.size && fi.ModTime().Equal(prev.mtime)
+}
+
+// syncFetchedRefs fsyncs pulled pack/loose objects, refs/remotes/sortie-ID/*,
+// packed-refs, and their containing directories deepest-first before pull acks.
+// Missing paths (reused pack) are skipped.
+func syncFetchedRefs(gitDir, ns string) error {
+	return syncFetchedRefsSince(gitDir, ns, nil)
+}
+
+func syncFetchedRefsSince(gitDir, ns string, pre map[string]objectStamp) error {
+	return syncFetchedRefsWith(gitDir, ns, pre, syncFile)
+}
+
+func syncFetchedRefsWith(gitDir, ns string, pre map[string]objectStamp, syncFn func(string) error) error {
+	var files []string
+	packDir := filepath.Join(gitDir, "objects", "pack")
+	objDir := filepath.Join(gitDir, "objects")
+	dirs := map[string]bool{
+		packDir: true, objDir: true,
+		filepath.Join(gitDir, "refs"): true, gitDir: true,
+	}
+	seen := map[string]bool{}
+	if ents, err := os.ReadDir(packDir); err == nil {
+		for _, e := range ents {
+			// tmp_* is a pack still staging (renamed to pack-*.pack on
+			// completion): never ack it; the re-walk below covers the result.
+			if e.IsDir() || strings.HasPrefix(e.Name(), "tmp_") {
+				continue
+			}
+			p := filepath.Join(packDir, e.Name())
+			seen[p] = true
+			if objectUnchanged(pre, p, e) {
+				continue
+			}
+			files = append(files, p)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return textbound.RedactFSErr(err)
+	}
+	// Loose objects: a bundle fetch normally writes a pack, but a small fetch can
+	// land loose (transfer.fsckObjects / fetch.negotiationAlgorithm variants, a
+	// future git), so walk objects/??/*. Unchanged pre-existing objects are skipped
+	// when a pre-fetch snapshot is provided.
+	if ents, err := os.ReadDir(objDir); err == nil {
+		for _, e := range ents {
+			if !e.IsDir() || len(e.Name()) != 2 {
+				continue
+			}
+			sub := filepath.Join(objDir, e.Name())
+			if fents, ferr := os.ReadDir(sub); ferr == nil {
+				for _, fe := range fents {
+					if fe.IsDir() || strings.HasPrefix(fe.Name(), "tmp_") {
+						continue
 					}
+					p := filepath.Join(sub, fe.Name())
+					if objectUnchanged(pre, p, fe) {
+						continue
+					}
+					files = append(files, p)
 				}
 			} else if !errors.Is(ferr, os.ErrNotExist) {
 				return textbound.RedactFSErr(ferr)
@@ -1004,9 +1041,8 @@ func syncFetchedRefs(gitDir, ns string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return textbound.RedactFSErr(err)
 	}
-	synced := make(map[string]bool, len(files))
 	for _, f := range files {
-		if err := syncFile(f); err != nil {
+		if err := syncFn(f); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				// A sibling pull's staging temp (tmp_rev_* renamed to
 				// pack-*.pack) vanished: not this fetch's to ack. The
@@ -1016,7 +1052,7 @@ func syncFetchedRefs(gitDir, ns string) error {
 			}
 			return fmt.Errorf("sync pulled file %s: %w", textbound.DisplayPath(f), err)
 		}
-		synced[f] = true
+		seen[f] = true
 		dirs[filepath.Dir(f)] = true
 	}
 	// Re-walk packDir once so any pack renamed in by a concurrent pull is synced before ack.
@@ -1026,10 +1062,10 @@ func syncFetchedRefs(gitDir, ns string) error {
 				continue
 			}
 			p := filepath.Join(packDir, e.Name())
-			if synced[p] {
+			if seen[p] {
 				continue
 			}
-			if err := syncFile(p); err != nil {
+			if err := syncFn(p); err != nil {
 				if errors.Is(err, os.ErrNotExist) {
 					continue
 				}
@@ -1194,146 +1230,23 @@ func (a *App) list(ctx context.Context, name string, args ...string) error {
 	}
 }
 
-type sshWatchConn struct {
-	conn vm.Conn
-	v    *vm.VM
-	st   *vm.Stream
-	ag   *agent.Client
-}
-
-func (c *sshWatchConn) close() {
-	if c.ag != nil {
-		c.ag.Close()
-	}
-	if c.st != nil {
-		c.st.Close()
-	}
-	c.v.Close()
-}
-
-type sshWatchPool struct {
-	mu        sync.Mutex
-	conns     map[string]*sshWatchConn
-	openAgent func(context.Context, *vm.VM) (*agent.Client, error)
-}
+type sshWatchPool struct{ *probePool }
 
 func newSSHWatchPool() *sshWatchPool {
-	return &sshWatchPool{conns: make(map[string]*sshWatchConn)}
-}
-
-func (p *sshWatchPool) prune(sessions []*session.Session) {
-	keep := make(map[string]vm.Conn, len(sessions))
-	for _, s := range sessions {
-		if s.Backend == "ssh" {
-			keep[s.ID] = connOf(s)
-		}
-	}
-	var drop []*sshWatchConn
-	p.mu.Lock()
-	for id, c := range p.conns {
-		if conn, ok := keep[id]; !ok || conn != c.conn {
-			drop = append(drop, c)
-			delete(p.conns, id)
-		}
-	}
-	p.mu.Unlock()
-	for _, c := range drop {
-		c.close()
-	}
-}
-
-func (p *sshWatchPool) take(id string, conn vm.Conn) *sshWatchConn {
-	p.mu.Lock()
-	c := p.conns[id]
-	if c != nil {
-		delete(p.conns, id)
-	}
-	p.mu.Unlock()
-	if c != nil && c.conn != conn {
-		c.close()
-		return nil
-	}
-	return c
-}
-
-func (p *sshWatchPool) put(id string, c *sshWatchConn) {
-	p.mu.Lock()
-	old := p.conns[id]
-	p.conns[id] = c
-	p.mu.Unlock()
-	if old != nil {
-		old.close()
-	}
-}
-
-func (p *sshWatchPool) closeAll() {
-	p.mu.Lock()
-	drop := make([]*sshWatchConn, 0, len(p.conns))
-	for id, c := range p.conns {
-		drop = append(drop, c)
-		delete(p.conns, id)
-	}
-	p.mu.Unlock()
-	for _, c := range drop {
-		c.close()
-	}
+	return &sshWatchPool{newProbePool(probeSpec{
+		keep: func(s *session.Session) bool { return s.Backend == "ssh" },
+		agentCall: func(ctx context.Context, ag *agent.Client, _ *session.Session) (string, error) {
+			var ping agent.PingResult
+			return "", ag.Call(ctx, "ping", nil, &ping)
+		},
+		streamSetup: func(*session.Session) string { return "" },
+		streamBody:  ":",
+	})}
 }
 
 func (p *sshWatchPool) probe(ctx context.Context, s *session.Session, refresh func(*vm.VM)) error {
-	conn := connOf(s)
-	if c := p.take(s.ID, conn); c != nil {
-		var err error
-		if c.ag != nil {
-			var ping agent.PingResult
-			err = c.ag.Call(ctx, "ping", nil, &ping)
-		} else {
-			_, err = c.st.Call(ctx, "")
-		}
-		if err == nil {
-			if refresh != nil {
-				refresh(c.v)
-			}
-			p.put(s.ID, c)
-			return nil
-		}
-		c.close()
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-	}
-	v, err := vm.Probe(ctx, conn)
-	if err != nil {
-		return err
-	}
-	if p.openAgent != nil && agentEnabled() {
-		ag, aerr := p.openAgent(ctx, v)
-		if aerr != nil {
-			v.Close()
-			return aerr
-		}
-		if ag != nil {
-			if refresh != nil {
-				refresh(v)
-			}
-			p.put(s.ID, &sshWatchConn{conn: conn, v: v, ag: ag})
-			return nil
-		}
-	}
-	st, err := v.OpenStream(ctx, "", ":")
-	if err != nil {
-		v.Close()
-		return err
-	}
-	if _, err := st.Call(ctx, ""); err != nil {
-		st.Close()
-		v.Close()
-		return err
-	}
-	if refresh != nil {
-		refresh(v)
-	}
-	p.put(s.ID, &sshWatchConn{conn: conn, v: v, st: st})
-	return nil
+	_, err := p.call(ctx, s, refresh)
+	return err
 }
 
 // listOnce prints the sessions once. feed, for --watch, starts to follow the Grok agents on its first call

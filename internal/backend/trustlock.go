@@ -73,7 +73,10 @@ func SetLockClock(now func() time.Time, sleep func(ctx context.Context, d time.D
 	lockMu.Unlock()
 }
 
-const lockPoll = 5 * time.Millisecond
+const (
+	lockPoll    = 5 * time.Millisecond
+	lockPollMax = 100 * time.Millisecond
+)
 
 // fileKey is the observed identity+version of a lock file: (dev,ino) is
 // recycled by unlink+create, so mtime+size distinguish a successor reusing
@@ -97,6 +100,7 @@ func acquireTrustLock(ctx context.Context, target string) (*trustLock, error) {
 	// Monotonic deadline (time.Now carries a monotonic reading): a
 	// wall-clock step (NTP/manual) must not shorten or extend the wait.
 	deadline := lockNowTime().Add(lockTimeout)
+	poll := lockPoll
 	var firstSeen time.Time
 	var firstSeenKey fileKey
 	for {
@@ -134,6 +138,7 @@ func acquireTrustLock(ctx context.Context, target string) (*trustLock, error) {
 			}
 		}
 		if broken {
+			poll = lockPoll
 			continue
 		}
 		if lockNowTime().After(deadline) {
@@ -142,7 +147,8 @@ func acquireTrustLock(ctx context.Context, target string) (*trustLock, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("trust lock %s: %w", disp, err)
 		}
-		lockSleepFor(lockPoll)
+		lockSleepFor(poll)
+		poll = min(poll*2, lockPollMax)
 	}
 }
 

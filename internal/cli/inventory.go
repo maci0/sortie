@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
 	"github.com/maci0/sortie/internal/vm"
 )
@@ -44,17 +43,6 @@ func inspectInventoryOn(ctx context.Context, v *vm.VM) inventory {
 		return inventory{}
 	}
 	return parseInventory(raw)
-}
-
-func inspectInventory(ctx context.Context, s *session.Session) inventory {
-	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
-	defer cancel()
-	v, err := vm.Probe(ctx, connOf(s))
-	if err != nil {
-		return inventory{}
-	}
-	defer v.Close()
-	return inspectInventoryOn(ctx, v)
 }
 
 func parseInventory(raw string) inventory {

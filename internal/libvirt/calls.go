@@ -316,10 +316,12 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 		e.count(0)
 	case procListAllNetworks, procListAllPools:
 		need, flags, active := d.i32() != 0, d.u32(), Domain.poolActive
-		c.listing(map[int32]int32{procListAllNetworks: procNetworkGetXMLDesc, procListAllPools: procStoragePoolGetXMLDesc}[proc])
+		listProc := int32(procStoragePoolGetXMLDesc)
 		if proc == procListAllNetworks {
+			listProc = procNetworkGetXMLDesc
 			active = Domain.networkActive
 		}
+		c.listing(listProc)
 		var found []*domain
 		for _, dom := range s.domains {
 			has := uint32(1) // the bit for inactive ones, then the one for active ones
@@ -398,6 +400,7 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 			return err
 		}
 		cap, used := p.DiskKiB*1024, p.DiskUsedKiB*1024
+		avail := (p.DiskKiB - min(p.DiskUsedKiB, p.DiskKiB)) * 1024
 		if p.poolActive() {
 			e.u32(2) // VIR_STORAGE_POOL_RUNNING
 		} else {
@@ -405,7 +408,7 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 		}
 		e.u64(cap)
 		e.u64(used)
-		e.u64(cap - used)
+		e.u64(avail)
 	case procStoragePoolGetXMLDesc:
 		p, err := s.poolArg(d)
 		if err != nil {
@@ -510,13 +513,7 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 	case procDomainEventRegister, procNetworkEventRegister, procPoolEventRegister, procNodeDevEventRegister:
 		// Any other event never fires. Registering stops the client from polling.
 		c.nextCB++
-		events := map[[2]int32]int32{
-			{procDomainEventRegister, eventIDLifecycle}:  procEventLifecycle,
-			{procNetworkEventRegister, eventIDLifecycle}: procEventNetworkLifecycle,
-			{procPoolEventRegister, eventIDLifecycle}:    procEventPoolLifecycle,
-			{procPoolEventRegister, eventIDPoolRefresh}:  procEventPoolRefresh,
-		}
-		if event, ok := events[[2]int32{proc, d.i32()}]; ok && d.err == nil {
+		if event, ok := registerEvents[[2]int32{proc, d.i32()}]; ok && d.err == nil {
 			c.callbacks[event] = append(c.callbacks[event], c.nextCB)
 		}
 		e.i32(c.nextCB)
@@ -547,6 +544,13 @@ func (d Domain) poolActive() bool { return d.DiskKiB > 0 }
 
 // networkActive tells whether the interface is known. Each domain is also the network it is in.
 func (d Domain) networkActive() bool { return d.MAC != "" }
+
+var registerEvents = map[[2]int32]int32{
+	{procDomainEventRegister, eventIDLifecycle}:  procEventLifecycle,
+	{procNetworkEventRegister, eventIDLifecycle}: procEventNetworkLifecycle,
+	{procPoolEventRegister, eventIDLifecycle}:    procEventPoolLifecycle,
+	{procPoolEventRegister, eventIDPoolRefresh}:  procEventPoolRefresh,
+}
 
 var noObject = map[int32]string{errNoNetwork: "network not found", errNoStoragePool: "storage pool not found", errNoStorageVol: "storage volume not found"}
 
@@ -635,8 +639,13 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 		if err != nil {
 			return err
 		}
-		command := map[int32]string{procDomainCreate: "start", procDomainUndefineFlags: "rm"}[proc]
-		if command == "" {
+		var command string
+		switch proc {
+		case procDomainCreate:
+			command = "start"
+		case procDomainUndefineFlags:
+			command = "rm"
+		default:
 			command = "stop"
 		}
 		return &rpcError{errUnsupported, fmt.Sprintf("this connection cannot change sessions, run: sortie %s %s", command, dom.Name)}

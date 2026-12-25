@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -231,7 +232,8 @@ func saveBuildCache(ctx context.Context, v *vm.VM, root *os.Root, p string) (boo
 		return false, err
 	}
 	defer root.Remove(staged)
-	if err := errors.Join(pack(ctx, f, local, true), f.Sync(), f.Close()); err != nil {
+	bw := bufio.NewWriterSize(f, 128<<10)
+	if err := errors.Join(pack(ctx, bw, local, true), bw.Flush(), f.Sync(), f.Close()); err != nil {
 		return false, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -266,6 +268,10 @@ func (a *App) restoreCaches(ctx context.Context, v *vm.VM, paths []string) error
 }
 
 func restoreBuildCache(ctx context.Context, v *vm.VM, root *os.Root, name, p string) error {
+	found, err := cacheDirectory(ctx, v, p)
+	if err != nil || found {
+		return err
+	}
 	before, err := root.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -291,16 +297,12 @@ func restoreBuildCache(ctx context.Context, v *vm.VM, root *os.Root, name, p str
 	if !os.SameFile(before, opened) {
 		return errors.New("cache snapshot changed during inspection")
 	}
-	found, err := cacheDirectory(ctx, v, p)
-	if err != nil || found {
-		return err
-	}
 	tmp, err := os.MkdirTemp("", "sortie-cache-*")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	if err := unpack(ctx, f, tmp, "data", true); err != nil {
+	if err := unpack(ctx, f, tmp, "data", true, false); err != nil {
 		return err
 	}
 	// Close before the upload so Windows can prune this snapshot during a slow transfer.

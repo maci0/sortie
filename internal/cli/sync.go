@@ -2,6 +2,7 @@ package cli
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -49,7 +50,9 @@ func (a *App) sync(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := validateSyncLocal(ctx, args[1], path.Clean(args[2])); err != nil {
+	dst := path.Clean(args[2])
+	dirs, files, err := collectSyncLocal(ctx, args[1], dst)
+	if err != nil {
 		return err
 	}
 	v, err := a.dialVM(ctx, s)
@@ -57,7 +60,7 @@ func (a *App) sync(ctx context.Context, args []string) error {
 		return err
 	}
 	defer v.Close()
-	uploaded, err := syncTreeWith(ctx, v, args[1], path.Clean(args[2]), a.openAgent)
+	uploaded, err := syncCollectedWith(ctx, v, dst, dirs, files, a.openAgent)
 	if err != nil {
 		return err
 	}
@@ -66,30 +69,6 @@ func (a *App) sync(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintf(a.Out, "%s: uploaded %d files\n", s.ID, uploaded)
 	return nil
-}
-
-func validateSyncLocal(ctx context.Context, local, dst string) error {
-	local = filepath.Clean(local)
-	return filepath.WalkDir(local, func(file string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return fmt.Errorf("sync %s: %w", textbound.DisplayPath(file), textbound.RedactFSErr(err))
-		}
-		if err = ctx.Err(); err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(local, file)
-		if err != nil {
-			return err
-		}
-		target := path.Join(dst, filepath.ToSlash(rel))
-		if !validSyncPath(target) {
-			return usageErrf("invalid path in sync source")
-		}
-		if !entry.IsDir() && !entry.Type().IsRegular() {
-			return fmt.Errorf("sync %s: %w", textbound.DisplayPath(file), usageErrf("sync accepts only regular files and directories"))
-		}
-		return nil
-	})
 }
 
 func validSyncPath(p string) bool {
@@ -343,6 +322,11 @@ func syncTreeWith(ctx context.Context, v *vm.VM, local, dst string, openAgent fu
 	if err != nil {
 		return 0, err
 	}
+	return syncCollectedWith(ctx, v, dst, dirs, files, openAgent)
+}
+
+func syncCollectedWith(ctx context.Context, v *vm.VM, dst string, dirs []string, files []syncLocalFile, openAgent func(context.Context, *vm.VM) (*agent.Client, error)) (int, error) {
+	var err error
 	var existingDirs map[int]bool
 	var remoteFiles map[int]syncRemoteFile
 	inspected := false
@@ -419,8 +403,9 @@ func syncTreeWith(ctx context.Context, v *vm.VM, local, dst string, openAgent fu
 	}
 	defer os.Remove(tmp.Name())
 	defer tmp.Close()
+	bw := bufio.NewWriterSize(tmp, 128<<10)
 	sum := sha256.New()
-	tw := tar.NewWriter(io.MultiWriter(tmp, sum))
+	tw := tar.NewWriter(io.MultiWriter(bw, sum))
 	for i, item := range changed {
 		if err := ctx.Err(); err != nil {
 			return 0, err
@@ -449,6 +434,9 @@ func syncTreeWith(ctx context.Context, v *vm.VM, local, dst string, openAgent fu
 		}
 	}
 	if err := tw.Close(); err != nil {
+		return 0, err
+	}
+	if err := bw.Flush(); err != nil {
 		return 0, err
 	}
 	archiveSum := hex.EncodeToString(sum.Sum(nil))

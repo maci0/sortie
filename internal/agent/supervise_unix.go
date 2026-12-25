@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,24 +15,43 @@ import (
 )
 
 func (s *supervisor) runEntry(ctx context.Context, e *supervisedEntry) {
-	ticker := time.NewTicker(s.tickEvery)
-	defer ticker.Stop()
+	timer := time.NewTimer(0)
+	if !timer.Stop() {
+		<-timer.C
+	}
+	defer timer.Stop()
 	for {
 		if ctx.Err() != nil {
 			return
 		}
-		if s.stepEntry(ctx, e) {
+		done, wait := s.stepEntry(ctx, e)
+		if done {
 			return
 		}
+		if wait <= 0 {
+			continue
+		}
+		timer.Reset(wait)
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-timer.C:
 		}
 	}
 }
 
-func (s *supervisor) stepEntry(ctx context.Context, e *supervisedEntry) bool {
+func (s *supervisor) releaseWait(releaseAt int64) time.Duration {
+	if releaseAt <= 0 {
+		return s.tickEvery
+	}
+	rem := time.Unix(releaseAt, 0).Sub(s.now())
+	if rem <= 0 {
+		return 0
+	}
+	return rem
+}
+
+func (s *supervisor) stepEntry(ctx context.Context, e *supervisedEntry) (bool, time.Duration) {
 	s.mu.Lock()
 	st := e.status
 	s.mu.Unlock()
@@ -50,9 +70,9 @@ func (s *supervisor) stepEntry(ctx context.Context, e *supervisedEntry) bool {
 		s.mu.Lock()
 		e.status = st
 		s.mu.Unlock()
-		s.removePlan(spec.ID)
+		s.removePlanIfCurrent(e)
 		s.events.Append(spec.ID, "ttl_expired", nil, "")
-		return true
+		return true, 0
 	}
 
 	if spec.TimeoutAt > 0 && now >= spec.TimeoutAt && !st.TimedOut && !st.Done {
@@ -64,23 +84,26 @@ func (s *supervisor) stepEntry(ctx context.Context, e *supervisedEntry) bool {
 		}
 		s.mu.Lock()
 		e.status = st
-		if st.Done {
-			s.removePlan(spec.ID)
-		} else {
-			_ = s.saveLocked(st)
-		}
 		s.mu.Unlock()
+		if st.Done {
+			s.removePlanIfCurrent(e)
+		} else {
+			_, _ = s.savePlanIfCurrent(e, st)
+		}
 		s.events.Append(spec.ID, "timed_out", nil, "")
-		return st.Done
+		if st.Done {
+			return true, 0
+		}
+		return false, s.releaseWait(spec.ReleaseAt)
 	}
 
 	if st.TimedOut {
-		return false
+		return false, s.releaseWait(spec.ReleaseAt)
 	}
 
 	rs, err := handleRunState(ctx, RunStateParams{Dir: spec.Dir, Target: spec.Target})
 	if err != nil {
-		return false
+		return false, s.tickEvery
 	}
 	st.State = rs.State
 	if after, ok := strings.CutPrefix(rs.State, "exited "); ok {
@@ -101,7 +124,7 @@ func (s *supervisor) stepEntry(ctx context.Context, e *supervisedEntry) bool {
 				select {
 				case <-ctx.Done():
 					timer.Stop()
-					return true
+					return true, 0
 				case <-timer.C:
 				}
 				if _, err := os.Stat(filepath.Join(dir, ".stopped")); err == nil {
@@ -113,13 +136,16 @@ func (s *supervisor) stepEntry(ctx context.Context, e *supervisedEntry) bool {
 					s.mu.Lock()
 					e.status = st
 					s.mu.Unlock()
-					return false
+					return false, s.tickEvery
 				} else {
 					st.Retries++
 					s.mu.Lock()
 					e.status = st
-					_ = s.saveLocked(st)
 					s.mu.Unlock()
+					_, _ = s.savePlanIfCurrent(e, st)
+					if ctx.Err() != nil || !s.isCurrent(e) {
+						return true, 0
+					}
 					_ = os.Remove(filepath.Join(dir, "running"))
 					_ = os.Remove(filepath.Join(dir, "exit-code"))
 					_ = os.Remove(filepath.Join(dir, "profile.pid"))
@@ -130,7 +156,7 @@ func (s *supervisor) stepEntry(ctx context.Context, e *supervisedEntry) bool {
 						e.reportedExit = false
 						s.events.Append(spec.ID, "restarting", nil, "")
 					}
-					return false
+					return false, s.tickEvery
 				}
 			} else if spec.ReleaseAt == 0 {
 				st.Done = true
@@ -139,11 +165,28 @@ func (s *supervisor) stepEntry(ctx context.Context, e *supervisedEntry) bool {
 	}
 	s.mu.Lock()
 	e.status = st
-	if st.Done {
-		s.removePlan(spec.ID)
-	}
 	s.mu.Unlock()
-	return st.Done
+	if st.Done {
+		s.removePlanIfCurrent(e)
+	}
+	return st.Done, s.tickEvery
+}
+
+func controlLockHeld(dir string) bool {
+	f, err := os.Open(filepath.Join(dir, ".control.lock"))
+	if err == nil {
+		defer f.Close()
+		ferr := syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+		return errors.Is(ferr, syscall.EWOULDBLOCK) || errors.Is(ferr, syscall.EAGAIN)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	if fi, serr := os.Stat(filepath.Join(dir, ".control")); serr == nil && time.Since(fi.ModTime()) < 5*time.Minute {
+		_, lerr := exec.LookPath("flock")
+		return lerr != nil
+	}
+	return false
 }
 
 func stopWorkloadUnix(ctx context.Context, dir, target string) {

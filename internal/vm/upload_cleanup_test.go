@@ -67,3 +67,40 @@ func TestCleanupRedialsLostConnection(t *testing.T) {
 		t.Errorf("failed cleanup = %v over %d connections", err, srv.Conns()-conns)
 	}
 }
+
+type cancelAfterFirstRead struct {
+	done   bool
+	cancel context.CancelFunc
+	wait   <-chan struct{}
+}
+
+func (r *cancelAfterFirstRead) Read(p []byte) (int, error) {
+	if !r.done {
+		r.done = true
+		return copy(p, "partial"), nil
+	}
+	r.cancel()
+	<-r.wait
+	return 0, context.Canceled
+}
+
+func TestUploadCancelCleansTemp(t *testing.T) {
+	srv, s := setup(t)
+	v, err := Dial(t.Context(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	conns := srv.Conns()
+	ctx, cancel := context.WithCancel(t.Context())
+	r := &cancelAfterFirstRead{cancel: cancel, wait: ctx.Done()}
+	if err := v.UploadCtx(ctx, "~/x/cancelled", 0o600, r); !errors.Is(err, context.Canceled) {
+		t.Fatalf("UploadCtx = %v, want context.Canceled", err)
+	}
+	if left, err := filepath.Glob(filepath.Join(srv.Home, "x/cancelled.sortie-upload-*")); err != nil || len(left) != 0 {
+		t.Fatalf("temp upload left behind after cancel: %v, %v", left, err)
+	}
+	if srv.Conns() <= conns {
+		t.Fatalf("expected CleanupCtx to redial closed connection (conns=%d, before=%d)", srv.Conns(), conns)
+	}
+}

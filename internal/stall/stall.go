@@ -5,15 +5,22 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
 // Watch cancels its context once limit passes without progress.
 type Watch struct {
-	ctx    context.Context
-	cancel context.CancelCauseFunc
-	timer  *time.Timer
-	limit  time.Duration
+	ctx          context.Context
+	cancel       context.CancelCauseFunc
+	limit        time.Duration
+	start        time.Time
+	lastProgress atomic.Int64 // elapsed nanoseconds since start
+
+	mu      sync.Mutex
+	timer   *time.Timer
+	stopped bool
 }
 
 // stalledError wraps DeadlineExceeded: Canceled would read as the user's Ctrl-C.
@@ -25,14 +32,44 @@ func (e stalledError) Unwrap() error { return context.DeadlineExceeded }
 // New starts a Watch and returns the context to run the transfer under. The caller must Stop it.
 func New(parent context.Context, limit time.Duration) (*Watch, context.Context) {
 	ctx, cancel := context.WithCancelCause(parent)
-	w := &Watch{ctx: ctx, cancel: cancel, limit: limit}
-	w.timer = time.AfterFunc(limit, func() { cancel(stalledError{limit}) })
+	w := &Watch{ctx: ctx, cancel: cancel, limit: limit, start: time.Now()}
+	w.mu.Lock()
+	w.timer = time.AfterFunc(limit, w.onTimer)
+	w.mu.Unlock()
 	return w, ctx
+}
+
+func (w *Watch) onTimer() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.stopped {
+		return
+	}
+	elapsed := time.Since(w.start) - time.Duration(w.lastProgress.Load())
+	if remaining := w.limit - elapsed; remaining > 0 {
+		w.timer.Reset(remaining)
+		return
+	}
+	w.stopped = true
+	w.cancel(stalledError{w.limit})
+}
+
+func (w *Watch) stopTimer() {
+	w.mu.Lock()
+	if !w.stopped {
+		w.stopped = true
+		w.timer.Stop()
+	}
+	w.mu.Unlock()
+}
+
+func (w *Watch) progress() {
+	w.lastProgress.Store(int64(time.Since(w.start)))
 }
 
 // Stop releases the Watch and cancels its context.
 func (w *Watch) Stop() {
-	w.timer.Stop()
+	w.stopTimer()
 	w.cancel(context.Canceled)
 }
 
@@ -57,9 +94,9 @@ type reader struct {
 func (r reader) Read(p []byte) (int, error) {
 	n, err := r.r.Read(p)
 	if err != nil {
-		r.w.timer.Stop()
+		r.w.stopTimer()
 	} else if n > 0 {
-		r.w.timer.Reset(r.w.limit)
+		r.w.progress()
 	}
 	return n, err
 }
@@ -74,7 +111,7 @@ type writer struct {
 
 func (w writer) Write(p []byte) (int, error) {
 	if len(p) > 0 {
-		w.w.timer.Reset(w.w.limit)
+		w.w.progress()
 	}
 	return w.dst.Write(p)
 }

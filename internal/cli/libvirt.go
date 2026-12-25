@@ -152,17 +152,20 @@ func (m machine) facts() machine {
 
 // libvirtWatch reads machines while a client is connected.
 type libvirtWatch struct {
-	a       *App
-	srv     *libvirt.Server
-	slots   chan struct{} // limits connection attempts
-	loading chan struct{} // limits the pictures fetched at once
-	changed chan struct{}
-	mu      sync.Mutex
-	hosts   map[string]chan struct{} // limits the attempts at each address
-	seen    map[string]machine
-	unsaved bool                     // seen has other facts than the file
-	links   map[string]*link         // open connections of the readers
-	opening map[string]chan struct{} // closed when a reader's attempt to connect ends
+	a        *App
+	srv      *libvirt.Server
+	slots    chan struct{} // limits connection attempts
+	loading  chan struct{} // limits the pictures fetched at once
+	changed  chan struct{}
+	mu       sync.Mutex
+	hosts    map[string]chan struct{} // limits the attempts at each address
+	hostRefs map[string]int           // active or waiting slot callers per address
+	uuids    map[string]libvirt.UUID  // cached derived UUID per session ID
+	byUUID   map[libvirt.UUID]string  // reverse lookup for targeted Store.Load
+	seen     map[string]machine
+	unsaved  bool                     // seen has other facts than the file
+	links    map[string]*link         // open connections of the readers
+	opening  map[string]chan struct{} // closed when a reader's attempt to connect ends
 
 	agentsMu sync.Mutex // also held while reading them
 	agents   map[string]backend.Status
@@ -171,7 +174,8 @@ type libvirtWatch struct {
 
 func newLibvirtWatch(a *App) *libvirtWatch {
 	w := &libvirtWatch{a: a, slots: make(chan struct{}, libvirtDials), loading: make(chan struct{}, libvirtPictures), changed: make(chan struct{}, 1),
-		hosts: map[string]chan struct{}{}, seen: map[string]machine{}, links: map[string]*link{}, opening: map[string]chan struct{}{}}
+		hosts: map[string]chan struct{}{}, hostRefs: map[string]int{}, uuids: map[string]libvirt.UUID{}, byUUID: map[libvirt.UUID]string{},
+		seen: map[string]machine{}, links: map[string]*link{}, opening: map[string]chan struct{}{}}
 	w.srv = &libvirt.Server{Connected: w.wake, Console: w.console, Graphics: w.graphics}
 	return w
 }
@@ -223,26 +227,43 @@ func (w *libvirtWatch) save() error {
 // slot waits until addr may be dialed. The caller calls done after the attempt.
 func (w *libvirtWatch) slot(ctx context.Context, addr string) (done func(), err error) {
 	w.mu.Lock()
+	if w.hosts == nil {
+		w.hosts = map[string]chan struct{}{}
+	}
+	if w.hostRefs == nil {
+		w.hostRefs = map[string]int{}
+	}
 	host := w.hosts[addr]
 	if host == nil {
 		host = make(chan struct{}, libvirtHostDials)
 		w.hosts[addr] = host
 	}
+	w.hostRefs[addr]++
 	w.mu.Unlock()
+	releaseHost := func() {
+		w.mu.Lock()
+		w.hostRefs[addr]--
+		if w.hostRefs[addr] == 0 {
+			delete(w.hostRefs, addr)
+		}
+		w.mu.Unlock()
+	}
 	select {
 	case host <- struct{}{}:
 	case <-ctx.Done():
+		releaseHost()
 		return nil, ctx.Err()
 	}
 	select {
 	case w.slots <- struct{}{}:
 	case <-ctx.Done():
 		<-host
+		releaseHost()
 		return nil, ctx.Err()
 	}
 	free := sync.OnceFunc(func() { <-w.slots })
 	slow := time.AfterFunc(libvirtSlow, free)
-	return func() { slow.Stop(); free(); <-host }, nil
+	return func() { slow.Stop(); free(); <-host; releaseHost() }, nil
 }
 
 // link is the SSH connection of a reader. Consoles and displays use it too, since a new one takes seconds.
@@ -363,7 +384,8 @@ func (w *libvirtWatch) run(ctx context.Context, sessions []*session.Session) {
 	var listed, stored time.Time // when the sessions were read, and the time of their directory then
 	used := w.a.now()            // the start, then when a client was last connected
 	for {
-		if w.srv.Clients() > 0 {
+		active := w.srv.Clients() > 0
+		if active {
 			used = w.a.now()
 		}
 		connected := w.a.now().Sub(used) < libvirtLinger
@@ -393,7 +415,7 @@ func (w *libvirtWatch) run(ctx context.Context, sessions []*session.Session) {
 		}
 		w.srv.Update(w.domains(sessions))
 		want := libvirtRefresh
-		if connected {
+		if active {
 			want = libvirtLook
 		}
 		if want != every {
@@ -425,6 +447,26 @@ func (w *libvirtWatch) run(ctx context.Context, sessions []*session.Session) {
 	}
 }
 
+func (w *libvirtWatch) cacheUUIDLocked(id string, u libvirt.UUID) {
+	if w.uuids == nil {
+		w.uuids = map[string]libvirt.UUID{}
+	}
+	if w.byUUID == nil {
+		w.byUUID = map[libvirt.UUID]string{}
+	}
+	w.uuids[id] = u
+	w.byUUID[u] = id
+}
+
+func (w *libvirtWatch) uuidLocked(id string) libvirt.UUID {
+	if u, ok := w.uuids[id]; ok {
+		return u
+	}
+	u := sessionUUID(id)
+	w.cacheUUIDLocked(id, u)
+	return u
+}
+
 func (w *libvirtWatch) set(ctx context.Context, id string, m machine) {
 	w.mu.Lock()
 	old := w.seen[id]
@@ -432,9 +474,10 @@ func (w *libvirtWatch) set(ctx context.Context, id string, m machine) {
 		w.unsaved = w.unsaved || m.facts() != old.facts()
 		w.seen[id] = m
 	}
+	u := w.uuidLocked(id)
 	w.mu.Unlock()
 	if m.state == old.state && m.diskUsed == old.diskUsed && m.facts() == old.facts() {
-		w.srv.SetSample(sessionUUID(id), m.sample) // most readings, which come every second from every machine
+		w.srv.SetSample(u, m.sample) // most readings, which come every second from every machine
 		return
 	}
 	w.wake()
@@ -656,9 +699,20 @@ func domainState(st backend.Status) libvirt.State {
 }
 
 func (w *libvirtWatch) session(id libvirt.UUID) (*session.Session, error) {
+	w.mu.Lock()
+	sid := w.byUUID[id]
+	w.mu.Unlock()
+	if sid != "" {
+		if s, err := w.a.Store.Load(sid); err == nil {
+			return s, nil
+		}
+	}
 	all, err := w.a.Store.List()
 	for _, s := range all {
-		if sessionUUID(s.ID) == id {
+		if u := sessionUUID(s.ID); u == id {
+			w.mu.Lock()
+			w.cacheUUIDLocked(s.ID, u)
+			w.mu.Unlock()
 			return s, nil
 		}
 	}
@@ -834,10 +888,14 @@ func (w *libvirtWatch) domains(sessions []*session.Session) []libvirt.Domain {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	live := make(map[string]bool, len(sessions))
+	liveAddrs := make(map[string]bool, len(sessions))
 	names := make(map[string]bool, len(sessions))
 	domains := make([]libvirt.Domain, 0, len(sessions))
 	for _, s := range sessions {
 		live[s.ID] = true
+		if s.Addr != "" {
+			liveAddrs[s.Addr] = true
+		}
 		m, ok := w.seen[s.ID]
 		if !ok {
 			m.state = libvirt.Paused
@@ -847,13 +905,24 @@ func (w *libvirtWatch) domains(sessions []*session.Session) []libvirt.Domain {
 			name = s.ID
 		}
 		names[name] = true
-		domains = append(domains, libvirt.Domain{Name: name, UUID: sessionUUID(s.ID), Title: name + " (" + s.ProfileName() + ")",
+		domains = append(domains, libvirt.Domain{Name: name, UUID: w.uuidLocked(s.ID), Title: name + " (" + s.ProfileName() + ")",
 			Description: describe(s, m), State: m.state, Hardware: m.hardware, DiskUsedKiB: m.diskUsed, Sample: m.sample})
 	}
 	for id := range w.seen {
 		if !live[id] {
 			delete(w.seen, id)
 			w.unsaved = true
+		}
+	}
+	for id, u := range w.uuids {
+		if !live[id] {
+			delete(w.uuids, id)
+			delete(w.byUUID, u)
+		}
+	}
+	for addr := range w.hosts {
+		if !liveAddrs[addr] && w.hostRefs[addr] == 0 {
+			delete(w.hosts, addr)
 		}
 	}
 	return domains
@@ -902,6 +971,12 @@ func sessionUUID(id string) (u libvirt.UUID) {
 // dot ends each reading.
 const libvirtSample = `arch=$(uname -m) || exit 1
 hz=$(getconf CLK_TCK 2>/dev/null || echo 100)
+static=$(
+awk '$2=="/"{d=$1;f=$3} END{print "root",d,f}' /proc/mounts
+(. /etc/os-release; echo "os ${ID:-linux} ${VERSION_ID:--} $ID_LIKE"; echo "system $PRETTY_NAME")
+echo "kernel $(uname -r)"
+awk -F': *' '/^model name/{print "cpu",$2;exit}' /proc/cpuinfo
+)
 set -- /proc/stat /proc/meminfo /proc/net/dev
 test -r /proc/diskstats && set -- "$@" /proc/diskstats
 round=0
@@ -915,18 +990,18 @@ d!=""&&index($3,d)==1{next}
 END{if(!ok||!t||!n)exit 1;printf "%.0f\n%.0f\n%.0f %.0f\n%.0f %.0f\nio %.0f %.0f\n",n,b,t,a,rx,tx,r*512,w*512}' "$@"; do
 if test $((round%5)) = 0; then
 echo all
-echo "vnc $(` + vncPortScript + `)"
+vnc=$(` + vncPortScript + `)
+echo "vnc $vnc"
+if test "$vnc" != 0; then
 cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n' | awk 'x&&/^:[0-9]+$/{print "xvnc",5900+substr($0,2)} {x=$0~/(^|\/)(Xvnc|Xtigervnc)$/}'
+fi
 df -Pk / | awk 'NR==2{print "disk",$3,$2}'
-awk '$2=="/"{d=$1;f=$3} END{print "root",d,f}' /proc/mounts
 nic=$(awk '$2=="00000000"&&$8=="00000000"{print $1;exit}' /proc/net/route)
 if test -n "$nic"; then
 echo "nic $nic $(cat "/sys/class/net/$nic/address")"
 ip -o addr show dev "$nic" scope global | awk '{print $3,$4}'
 fi
-(. /etc/os-release; echo "os ${ID:-linux} ${VERSION_ID:--} $ID_LIKE"; echo "system $PRETTY_NAME")
-echo "kernel $(uname -r)"
-awk -F': *' '/^model name/{print "cpu",$2;exit}' /proc/cpuinfo
+test -n "$static" && printf '%s\n' "$static"
 fi
 echo . || exit 0
 round=$((round+1))

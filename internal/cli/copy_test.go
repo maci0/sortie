@@ -203,7 +203,7 @@ func TestCopyStopsWithinALargeFile(t *testing.T) {
 			return err
 		},
 		"unpack": func(ctx context.Context, w *cancelWriter) error {
-			return unpack(ctx, io.TeeReader(bytes.NewReader(archive.Bytes()), w), t.TempDir(), "data", false)
+			return unpack(ctx, io.TeeReader(bytes.NewReader(archive.Bytes()), w), t.TempDir(), "data", false, true)
 		},
 	} {
 		ctx, cancel := context.WithCancel(t.Context())
@@ -218,5 +218,41 @@ func TestCopyStopsWithinALargeFile(t *testing.T) {
 	// The first check comes before the file.
 	if _, err := fileSums(&endingContext{t.Context(), 2}, src, nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("compare: %v", err)
+	}
+}
+
+func TestUnpackNoSyncAndUploadCleanupInPublish(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX remote tools")
+	}
+	requireSyncTools(t)
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src")
+	if err := os.MkdirAll(filepath.Join(src, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	copyTestWrite(t, filepath.Join(src, "sub", "hello.txt"), "hello", 0o600)
+	var archive bytes.Buffer
+	if err := pack(t.Context(), &archive, src, true); err != nil {
+		t.Fatal(err)
+	}
+	dst := t.TempDir()
+	if err := unpack(t.Context(), &archive, dst, "data", true, false); err != nil {
+		t.Fatalf("unpack without sync: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dst, "data", "sub", "hello.txt")); err != nil || string(got) != "hello" {
+		t.Fatalf("unpacked = %q, %v", got, err)
+	}
+
+	f := newFixture(t)
+	remoteDst := filepath.Join(t.TempDir(), "uploaded")
+	before := len(f.srv.Commands())
+	if err := f.app.dispatch(t.Context(), []string{"cp", "-r", src, f.s.ID + ":" + remoteDst}); err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range f.srv.Commands()[before:] {
+		if strings.Contains(cmd, "-gone") {
+			t.Errorf("unexpected post-success cleanup SSH command: %s", cmd)
+		}
 	}
 }

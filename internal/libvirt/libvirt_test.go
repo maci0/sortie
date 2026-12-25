@@ -801,3 +801,154 @@ func TestStoragePoolReportsDisk(t *testing.T) {
 		t.Errorf("lookup of an unknown pool: code %d", code)
 	}
 }
+
+func TestStoragePoolAvailableClampsUnderflow(t *testing.T) {
+	disk := worker(Running)
+	disk.DiskKiB, disk.DiskUsedKiB = 1000, 1500 // used exceeds capacity
+	s := &Server{}
+	s.Update([]Domain{disk})
+	c := serve(t, s)
+
+	r, _, msg := c.call(procStoragePoolGetInfo, poolArg(UUID{1}))
+	if r == nil {
+		t.Fatal(msg)
+	}
+	if state, capBytes, alloc, avail := r.u32(), r.u64(), r.u64(), r.u64(); state != 2 || capBytes != 1000*1024 || alloc != 1500*1024 || avail != 0 {
+		t.Fatalf("info state=%d cap=%d alloc=%d avail=%d, want avail=0", state, capBytes, alloc, avail)
+	}
+
+	r, _, msg = c.call(procStoragePoolGetXMLDesc, func(e *encoder) { poolArg(UUID{1})(e); e.u32(0) })
+	if r == nil {
+		t.Fatal(msg)
+	}
+	var x poolXML
+	if err := xml.Unmarshal([]byte(r.str()), &x); err != nil {
+		t.Fatal(err)
+	}
+	if x.Available.Value != 0 || x.Capacity.Value != 1000*1024 || x.Allocation.Value != 1500*1024 {
+		t.Fatalf("pool xml %+v, want Available=0", x)
+	}
+}
+
+func TestDeliverDoesNotSpinIdleAndWakesPromptly(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := worker(Running)
+		s := &Server{queued: make(chan struct{}, 1)}
+		s.Update([]Domain{d})
+		c := newClient(s, nil)
+		c.callbacks[procEventLifecycle] = []int32{1}
+		s.clients = map[*client]struct{}{c: {}}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			s.deliver(ctx)
+		}()
+		synctest.Wait()
+
+		// Prime c.knows so the subsequent update schedules a reminder.
+		s.mu.Lock()
+		c.described(procDomainGetXMLDesc, d.UUID)
+		s.mu.Unlock()
+		synctest.Wait()
+
+		// No events or reminders: cancel must stop deliver promptly even while s.mu
+		// is held across many reminderFirst intervals (proving no idle timer fired).
+		s.mu.Lock()
+		time.Sleep(10 * reminderFirst)
+		cancel()
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			s.mu.Unlock()
+			t.Fatal("deliver woke on an idle timer while no reminders were pending")
+		}
+		s.mu.Unlock()
+
+		// Restart deliver to verify prompt event wakeup and timer disarm on described.
+		ctx, cancel = context.WithCancel(t.Context())
+		done = make(chan struct{})
+		go func() {
+			defer close(done)
+			s.deliver(ctx)
+		}()
+		synctest.Wait()
+
+		d.CPUs++
+		s.Update([]Domain{d})
+		synctest.Wait()
+		if got := len(c.out); got != 1 {
+			t.Fatalf("got %d delivered events immediately, want 1", got)
+		}
+		<-c.out
+
+		// Clear the last unread reminder after eventPause; deliver must disarm its timer.
+		time.Sleep(eventPause)
+		synctest.Wait()
+		s.mu.Lock()
+		c.described(procDomainGetXMLDesc, d.UUID)
+		s.mu.Unlock()
+		synctest.Wait()
+
+		s.mu.Lock()
+		time.Sleep(10 * reminderFirst)
+		cancel()
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			s.mu.Unlock()
+			t.Fatal("deliver kept a reminder timer armed after unread cleared")
+		}
+		s.mu.Unlock()
+	})
+}
+
+func TestEventQueueCompactionAndDedup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const n = 10
+		ds := make([]Domain, n)
+		for i := range ds {
+			ds[i] = worker(Running)
+			ds[i].Name = fmt.Sprintf("w%d", i)
+			ds[i].UUID = UUID{byte(i + 1)}
+		}
+		s := &Server{queued: make(chan struct{}, 1)}
+		s.Update(ds)
+		c := newClient(s, nil)
+		c.callbacks[procEventLifecycle] = []int32{1}
+		s.clients = map[*client]struct{}{c: {}}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go s.deliver(ctx)
+
+		for i := range ds {
+			ds[i].CPUs++
+		}
+		// Duplicate updates before delivery must coalesce to one event per domain.
+		s.Update(ds)
+		s.Update(ds)
+		time.Sleep(time.Duration(n+2) * eventPause)
+		synctest.Wait()
+		if got := len(c.out); got != n {
+			t.Fatalf("got %d events for %d domains, want %d", got, n, n)
+		}
+		s.mu.Lock()
+		if len(s.events) != 0 || s.eventHead != 0 || len(s.lastEvent) != 0 {
+			t.Fatalf("queue not empty after drain: len=%d head=%d lastEvent=%d", len(s.events), s.eventHead, len(s.lastEvent))
+		}
+		s.mu.Unlock()
+
+		// After draining, the same transition must be queued again.
+		for i := range ds {
+			ds[i].CPUs++
+		}
+		s.Update(ds)
+		time.Sleep(time.Duration(n+2) * eventPause)
+		synctest.Wait()
+		if got := len(c.out); got != 2*n {
+			t.Fatalf("got %d total events after second batch, want %d", got, 2*n)
+		}
+	})
+}

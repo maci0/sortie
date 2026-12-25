@@ -13,10 +13,12 @@ import (
 )
 
 type supervisedEntry struct {
+	id           string
 	status       SupervisedStatus
 	lastReported int
 	reportedExit bool
 	cancel       context.CancelFunc
+	done         chan struct{}
 }
 
 type supervisor struct {
@@ -26,6 +28,7 @@ type supervisor struct {
 	retryBase time.Duration
 	now       func() time.Time
 
+	planMu  sync.Mutex // serializes plan file writes/removes; never hold s.mu when locking planMu
 	mu      sync.Mutex
 	ctx     context.Context
 	wg      sync.WaitGroup
@@ -72,7 +75,14 @@ func (s *supervisor) planPath(id string) string {
 	return filepath.Join(s.dir, id+".json")
 }
 
-func (s *supervisor) saveLocked(st SupervisedStatus) error {
+func (s *supervisor) isCurrent(e *supervisedEntry) bool {
+	s.mu.Lock()
+	cur := s.entries[e.id] == e
+	s.mu.Unlock()
+	return cur
+}
+
+func (s *supervisor) writePlan(st SupervisedStatus) error {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return err
 	}
@@ -103,7 +113,36 @@ func (s *supervisor) saveLocked(st SupervisedStatus) error {
 	return os.Rename(tmp.Name(), s.planPath(st.Spec.ID))
 }
 
-func (s *supervisor) removePlan(id string) {
+func (s *supervisor) savePlanIfCurrent(e *supervisedEntry, st SupervisedStatus) (bool, error) {
+	s.planMu.Lock()
+	defer s.planMu.Unlock()
+	if !s.isCurrent(e) {
+		return false, nil
+	}
+	if err := s.writePlan(st); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *supervisor) removePlanIfCurrent(e *supervisedEntry) {
+	s.planMu.Lock()
+	defer s.planMu.Unlock()
+	if !s.isCurrent(e) {
+		return
+	}
+	_ = os.Remove(s.planPath(e.id))
+}
+
+func (s *supervisor) removePlanIfAbsent(id string) {
+	s.planMu.Lock()
+	defer s.planMu.Unlock()
+	s.mu.Lock()
+	_, exists := s.entries[id]
+	s.mu.Unlock()
+	if exists {
+		return
+	}
 	_ = os.Remove(s.planPath(id))
 }
 
@@ -140,17 +179,64 @@ func (s *supervisor) Set(spec SuperviseSpec) (SupervisedStatus, error) {
 		return SupervisedStatus{}, err
 	}
 	st := SupervisedStatus{Spec: spec, State: "watching"}
+
 	s.mu.Lock()
-	if old, ok := s.entries[spec.ID]; ok {
+	for {
+		old, ok := s.entries[spec.ID]
+		if !ok {
+			break
+		}
 		old.cancel()
 		delete(s.entries, spec.ID)
-	}
-	if err := s.saveLocked(st); err != nil {
 		s.mu.Unlock()
+		<-old.done
+		s.mu.Lock()
+	}
+	parent := s.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	cctx, cancel := context.WithCancel(parent)
+	e := &supervisedEntry{
+		id:     spec.ID,
+		status: st,
+		cancel: cancel,
+		done:   make(chan struct{}),
+	}
+	s.entries[spec.ID] = e
+	s.mu.Unlock()
+
+	saved, err := s.savePlanIfCurrent(e, st)
+	if err != nil {
+		s.mu.Lock()
+		if s.entries[spec.ID] == e {
+			delete(s.entries, spec.ID)
+		}
+		s.mu.Unlock()
+		cancel()
+		close(e.done)
 		return SupervisedStatus{}, err
 	}
+	if !saved {
+		cancel()
+		close(e.done)
+		return st, nil
+	}
+
+	s.mu.Lock()
+	if s.entries[spec.ID] == e {
+		s.wg.Go(func() {
+			defer close(e.done)
+			defer cancel()
+			s.runEntry(cctx, e)
+		})
+	} else {
+		cancel()
+		close(e.done)
+		s.mu.Unlock()
+		return st, nil
+	}
 	s.mu.Unlock()
-	s.launch(st)
 	s.events.Append(spec.ID, "supervise_started", nil, "")
 	return st, nil
 }
@@ -166,7 +252,10 @@ func (s *supervisor) Cancel(id string) bool {
 		delete(s.entries, id)
 	}
 	s.mu.Unlock()
-	s.removePlan(id)
+	if ok {
+		<-e.done
+	}
+	s.removePlanIfAbsent(id)
 	if ok {
 		s.events.Append(id, "supervise_cancelled", nil, "")
 	}
@@ -206,14 +295,19 @@ func (s *supervisor) launch(initial SupervisedStatus) {
 		parent = context.Background()
 	}
 	cctx, cancel := context.WithCancel(parent)
-	e := &supervisedEntry{status: initial, cancel: cancel}
+	e := &supervisedEntry{
+		id:     initial.Spec.ID,
+		status: initial,
+		cancel: cancel,
+		done:   make(chan struct{}),
+	}
 	s.entries[initial.Spec.ID] = e
-	s.mu.Unlock()
-
 	s.wg.Go(func() {
+		defer close(e.done)
 		defer cancel()
 		s.runEntry(cctx, e)
 	})
+	s.mu.Unlock()
 }
 
 func touchSyncedFile(path string) error {

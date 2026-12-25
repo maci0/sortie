@@ -685,6 +685,132 @@ func TestKeepSending(t *testing.T) {
 	})
 }
 
+func TestKeepSendingPausesWhenIdle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		server, near := net.Pipe()
+		sent := drain(server)
+		go func() { _, _ = server.Write(hello(9, 9)) }()
+		s, err := Handshake(near)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.quality = farQuality
+		viewer, far := net.Pipe()
+		drain(viewer)
+		served := make(chan struct{})
+		go func() { defer close(served); _, _ = s.Serve(far) }()
+		_, _ = viewer.Write(be(version, uint8(1), uint8(1)))
+		fences := func(d time.Duration) (n int) {
+			t.Helper()
+			synctest.Wait()
+			for len(sent) > 0 {
+				<-sent
+			}
+			time.Sleep(d)
+			synctest.Wait()
+			for len(sent) > 0 {
+				if b := <-sent; bytes.Equal(b, be(uint8(248), [3]byte{}, uint32(fenceRequest), uint8(0))) {
+					n++
+				}
+			}
+			return n
+		}
+		_, _ = server.Write(be(uint8(248), [3]byte{}, uint32(fenceRequest), uint8(0)))
+		if n := fences(time.Second); n != 10 {
+			t.Fatalf("%d fences in active second, want 10", n)
+		}
+		time.Sleep(warmFor)
+		if n := fences(time.Minute); n != 0 {
+			t.Fatalf("%d fences while idle past warmFor, want 0", n)
+		}
+		// Server update within maxRest resumes keep-warm fences.
+		_, _ = server.Write(update(dot))
+		if n := fences(time.Second); n != 10 {
+			t.Fatalf("%d fences after update, want 10", n)
+		}
+		// Past maxRest without input, even an update sends no fences.
+		time.Sleep(maxRest)
+		_, _ = server.Write(update(dot))
+		if n := fences(time.Second); n != 0 {
+			t.Fatalf("%d fences after maxRest update, want 0", n)
+		}
+		viewer.Close()
+		<-served
+		s.Close()
+		<-s.Ended()
+	})
+}
+
+func TestAskTimerStoppedOnAttachAndClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		server, near := net.Pipe()
+		sent := drain(server)
+		go func() { _, _ = server.Write(hello(100, 50)) }()
+		s, err := Handshake(near)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Prefetch(); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		for len(sent) > 0 {
+			<-sent
+		}
+		// First update paints, second update schedules askTimer.
+		_, _ = server.Write(update(dot))
+		synctest.Wait()
+		for len(sent) > 0 {
+			<-sent
+		}
+		_, _ = server.Write(update(dot))
+		synctest.Wait()
+		s.mu.Lock()
+		armed := s.askTimer != nil
+		s.mu.Unlock()
+		if !armed {
+			t.Fatal("expected askTimer to be armed")
+		}
+		// Attaching a viewer must cancel askTimer immediately.
+		viewer, far := net.Pipe()
+		drain(viewer)
+		served := make(chan struct{})
+		go func() { defer close(served); _, _ = s.Serve(far) }()
+		_, _ = viewer.Write(be(version, uint8(1), uint8(1)))
+		synctest.Wait()
+		for len(sent) > 0 {
+			<-sent
+		}
+		s.mu.Lock()
+		stillArmed := s.askTimer != nil
+		s.mu.Unlock()
+		if stillArmed {
+			t.Fatal("askTimer still armed after viewer attached")
+		}
+		time.Sleep(10 * minPause)
+		synctest.Wait()
+		if len(sent) > 0 {
+			t.Fatalf("unexpected late request after viewer attach: %q", <-sent)
+		}
+		viewer.Close()
+		<-served
+		// Schedule another askTimer while unviewed, then verify Close stops it.
+		_, _ = server.Write(update(dot))
+		synctest.Wait()
+		for len(sent) > 0 {
+			<-sent
+		}
+		s.Close()
+		<-s.Ended()
+		s.mu.Lock()
+		afterClose := s.askTimer != nil
+		s.mu.Unlock()
+		if afterClose {
+			t.Fatal("askTimer still armed after Close")
+		}
+	})
+}
+
 // A viewer that asks at any time sees what the server draws.
 func TestViewerSeesAll(t *testing.T) {
 	near, far := pair(t)

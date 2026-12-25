@@ -5,11 +5,30 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 )
+
+type homeCache struct {
+	raw   string
+	nfc   string
+	clean string
+}
+
+var cachedHome atomic.Pointer[homeCache]
+
+func normalizedHome(home string) (nfc, clean string) {
+	if c := cachedHome.Load(); c != nil && c.raw == home {
+		return c.nfc, c.clean
+	}
+	nfc = norm.NFC.String(home)
+	clean = filepath.Clean(nfc)
+	cachedHome.Store(&homeCache{raw: home, nfc: nfc, clean: clean})
+	return nfc, clean
+}
 
 // DisplayPath formats p for shareable output: collapses $HOME to ~/... using
 // the platform separator, else keeps at most the last two path components.
@@ -20,7 +39,8 @@ func DisplayPath(p string) string {
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		// NFC both sides (macOS NFD $HOME vs NFC config); filepath.Rel handles
 		// Windows separators, trailing slashes, and $HOME2 siblings.
-		np, nh := norm.NFC.String(p), norm.NFC.String(home)
+		nh, _ := normalizedHome(home)
+		np := norm.NFC.String(p)
 		if rel, err := filepath.Rel(nh, np); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			if rel == "." {
 				return "~"
@@ -48,19 +68,18 @@ func RedactHome(s string) string {
 		return s
 	}
 	ns := norm.NFC.String(s)
-	h := norm.NFC.String(home)
-	clean := filepath.Clean(h)
+	h, clean := normalizedHome(home)
 	if filepath.Dir(clean) == clean {
 		return s
 	}
 	found := false
 	// Check raw $HOME first (swallows padded separators), then filepath.Clean;
 	// NFC matches NFD tool output on macOS, redactHomeOnce preserves $HOME2.
-	for _, nh := range []string{h, clean} {
-		if !strings.Contains(ns, nh) {
-			continue
-		}
-		ns, found = redactHomeOnce(ns, nh), true
+	if strings.Contains(ns, h) {
+		ns, found = redactHomeOnce(ns, h), true
+	}
+	if clean != h && strings.Contains(ns, clean) {
+		ns, found = redactHomeOnce(ns, clean), true
 	}
 	if !found {
 		return s

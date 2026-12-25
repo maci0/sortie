@@ -8,17 +8,16 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/maci0/sortie/internal/agent"
 	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
-	"github.com/maci0/sortie/internal/vm"
 )
 
 func init() {
@@ -168,154 +167,23 @@ func replacement(j job, s *session.Session) job {
 	return j
 }
 
-type stateConn struct {
-	conn vm.Conn
-	v    *vm.VM
-	st   *vm.Stream
-	ag   *agent.Client
-}
-
-func (c *stateConn) close() {
-	if c.ag != nil {
-		c.ag.Close()
-	}
-	if c.st != nil {
-		c.st.Close()
-	}
-	c.v.Close()
-}
-
-type runStatePool struct {
-	mu        sync.Mutex
-	conns     map[string]*stateConn
-	openAgent func(context.Context, *vm.VM) (*agent.Client, error)
-}
+type runStatePool struct{ *probePool }
 
 func newRunStatePool() *runStatePool {
-	return &runStatePool{conns: make(map[string]*stateConn)}
-}
-
-func (p *runStatePool) prune(sessions []*session.Session) {
-	keep := make(map[string]vm.Conn, len(sessions))
-	for _, s := range sessions {
-		keep[s.ID] = connOf(s)
-	}
-	var drop []*stateConn
-	p.mu.Lock()
-	for id, c := range p.conns {
-		if conn, ok := keep[id]; !ok || conn != c.conn {
-			drop = append(drop, c)
-			delete(p.conns, id)
-		}
-	}
-	p.mu.Unlock()
-	for _, c := range drop {
-		c.close()
-	}
-}
-
-func (p *runStatePool) take(id string, conn vm.Conn) *stateConn {
-	p.mu.Lock()
-	c := p.conns[id]
-	if c != nil {
-		delete(p.conns, id)
-	}
-	p.mu.Unlock()
-	if c != nil && c.conn != conn {
-		c.close()
-		return nil
-	}
-	return c
-}
-
-func (p *runStatePool) put(id string, c *stateConn) {
-	p.mu.Lock()
-	old := p.conns[id]
-	p.conns[id] = c
-	p.mu.Unlock()
-	if old != nil {
-		old.close()
-	}
-}
-
-func (p *runStatePool) closeAll() {
-	p.mu.Lock()
-	drop := make([]*stateConn, 0, len(p.conns))
-	for id, c := range p.conns {
-		drop = append(drop, c)
-		delete(p.conns, id)
-	}
-	p.mu.Unlock()
-	for _, c := range drop {
-		c.close()
-	}
+	return &runStatePool{newProbePool(probeSpec{
+		timeout:     probeTimeout,
+		agentCall:   callRunStateAgent,
+		streamSetup: runStateSetup,
+		streamBody:  runStateBody,
+		callOnOpen:  true,
+	})}
 }
 
 func (p *runStatePool) state(ctx context.Context, s *session.Session) (string, error) {
 	if !s.Runs() {
 		return "disabled", nil
 	}
-	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-	defer cancel()
-	conn := connOf(s)
-	if c := p.take(s.ID, conn); c != nil {
-		var state string
-		var err error
-		if c.ag != nil {
-			var rs agent.RunStateResult
-			err = c.ag.Call(pctx, "run_state", agent.RunStateParams{Dir: sessionDirPath(s), Target: "=sortie-" + s.ID + ":"}, &rs)
-			state = rs.State
-		} else {
-			state, err = c.st.Call(pctx, "")
-		}
-		if err == nil {
-			p.put(s.ID, c)
-			return state, nil
-		}
-		c.close()
-		if pctx.Err() != nil {
-			return "", pctx.Err()
-		}
-	}
-	v, err := vm.Probe(pctx, conn)
-	if err != nil {
-		return "", err
-	}
-	if p.openAgent != nil && agentEnabled() {
-		ag, aerr := p.openAgent(pctx, v)
-		if aerr != nil {
-			v.Close()
-			return "", aerr
-		}
-		if ag != nil {
-			var rs agent.RunStateResult
-			err := ag.Call(pctx, "run_state", agent.RunStateParams{Dir: sessionDirPath(s), Target: "=sortie-" + s.ID + ":"}, &rs)
-			if err == nil {
-				p.put(s.ID, &stateConn{conn: conn, v: v, ag: ag})
-				return rs.State, nil
-			}
-			ag.Close()
-			v.Close()
-			return "", err
-		}
-	}
-	st, err := v.OpenStream(pctx, runStateSetup(s), runStateBody)
-	if err != nil {
-		v.Close()
-		return "", err
-	}
-	state, err := st.Call(pctx, "")
-	if err == nil {
-		p.put(s.ID, &stateConn{conn: conn, v: v, st: st})
-		return state, nil
-	}
-	st.Close()
-	v.Close()
-	return "", err
-}
-
-func reconcileState(ctx context.Context, s *session.Session) (replace bool, reason string) {
-	return reconcileStateWith(ctx, s, nil)
+	return p.call(ctx, s, nil)
 }
 
 func reconcileStateWith(ctx context.Context, s *session.Session, pool *runStatePool) (replace bool, reason string) {
@@ -358,10 +226,6 @@ func reconcileStateWith(ctx context.Context, s *session.Session, pool *runStateP
 	return false, "held: worker state unconfirmed"
 }
 
-func (a *App) reconcileProject(ctx context.Context, cfg composeSpec, parallel int, preview bool) error {
-	return a.reconcileProjectWith(ctx, cfg, parallel, preview, nil)
-}
-
 func (a *App) reconcileProjectWith(ctx context.Context, cfg composeSpec, parallel int, preview bool, pool *runStatePool) error {
 	st, err := a.readFleetState(cfg)
 	if err != nil {
@@ -371,6 +235,7 @@ func (a *App) reconcileProjectWith(ctx context.Context, cfg composeSpec, paralle
 	if err != nil {
 		return err
 	}
+	preflighted := false
 	if !preview {
 		active := slices.DeleteFunc(slices.Clone(jobs), func(j job) bool { return !cfg.active(st, j) })
 		if err := a.preflightFleet(ctx, active, true); err != nil {
@@ -389,8 +254,10 @@ func (a *App) reconcileProjectWith(ctx context.Context, cfg composeSpec, paralle
 		if err != nil {
 			return err
 		}
+		next := slices.DeleteFunc(slices.Clone(jobs), func(j job) bool { return !cfg.active(st, j) })
+		preflighted = reflect.DeepEqual(active, next)
 	}
-	return a.reconcilePassWith(ctx, cfg, st, jobs, parallel, preview, pool)
+	return a.reconcilePassRun(ctx, cfg, st, jobs, parallel, preview, pool, preflighted)
 }
 
 func (cfg composeSpec) reconcileJobs(st fleetState) ([]job, error) {
@@ -466,9 +333,15 @@ func (a *App) reconcilePass(ctx context.Context, cfg composeSpec, st fleetState,
 }
 
 func (a *App) reconcilePassWith(ctx context.Context, cfg composeSpec, st fleetState, jobs []job, parallel int, preview bool, pool *runStatePool) error {
+	return a.reconcilePassRun(ctx, cfg, st, jobs, parallel, preview, pool, false)
+}
+
+func (a *App) reconcilePassRun(ctx context.Context, cfg composeSpec, st fleetState, jobs []job, parallel int, preview bool, pool *runStatePool, preflighted bool) error {
 	active := slices.DeleteFunc(slices.Clone(jobs), func(j job) bool { return !cfg.active(st, j) })
-	if err := a.preflightFleet(ctx, active, true); err != nil {
-		return err
+	if !preflighted {
+		if err := a.preflightFleet(ctx, active, true); err != nil {
+			return err
+		}
 	}
 	all, err := a.Store.List()
 	if err != nil {

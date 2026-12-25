@@ -71,6 +71,7 @@ const (
 // desktop of a Grok VM took 1.5 s instead of 0.6 s. While a distant display is in use, fences keep the server sending.
 const (
 	sendEvery = 100 * time.Millisecond
+	warmFor   = 5 * time.Second // after the last input or update
 	maxRest   = 5 * time.Minute // without input
 )
 
@@ -110,12 +111,15 @@ type Server struct {
 	screen  *screen
 	fetched chan struct{} // closes with the first picture
 	ended   chan struct{} // nil before start
+	warm    chan struct{} // wakes keepSending on input, updates, or fence capability
 	err     error         // once ended closes
 	unseen  atomic.Int64  // bytes and pixels since the last request without a viewer
 
 	mu         sync.Mutex // guards writes to conn and what follows
 	viewed     bool
 	asking     bool              // a request will follow after a pause
+	askTimer   *time.Timer       // pending unviewed refresh timer
+	closed     bool              // conn closed or server loop ended
 	pause      time.Duration     // before the last one
 	asked      time.Time         // that one
 	down       map[string][]byte // what releases the keys and buttons that the viewer holds down
@@ -126,6 +130,7 @@ type Server struct {
 	continuous bool      // and does
 	fences     bool      // it knows them
 	used       time.Time // last input
+	active     time.Time // last input, update, or fence capability
 }
 
 // Handshake sends all of the client's part at once, which takes one round trip instead of four. It fails
@@ -137,7 +142,7 @@ func Handshake(conn net.Conn) (*Server, error) {
 	if _, err := conn.Write(append([]byte(version+none+shared), encodingsMessage(encFence, encContinuous)...)); err != nil {
 		return nil, err
 	}
-	s := &Server{conn: conn, quality: farQuality, down: map[string][]byte{}, encodings: optional, fetched: make(chan struct{})}
+	s := &Server{conn: conn, quality: farQuality, down: map[string][]byte{}, encodings: optional, fetched: make(chan struct{}), warm: make(chan struct{}, 1)}
 	s.r = bufio.NewReaderSize(s, 1<<16)
 	hello := make([]byte, len(version))
 	if _, err := io.ReadFull(s.r, hello); err != nil {
@@ -203,7 +208,32 @@ func (s *Server) Prefetch() error {
 	return err
 }
 
-func (s *Server) Close() { s.conn.Close() }
+// stopAskTimer cancels any pending unviewed refresh request. The caller holds s.mu.
+func (s *Server) stopAskTimer() {
+	if s.askTimer != nil {
+		s.askTimer.Stop()
+		s.askTimer = nil
+		s.asking = false
+	}
+}
+
+func (s *Server) pokeWarm() {
+	if s.warm == nil {
+		return
+	}
+	select {
+	case s.warm <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Server) Close() {
+	s.mu.Lock()
+	s.closed = true
+	s.stopAskTimer()
+	s.mu.Unlock()
+	s.conn.Close()
+}
 
 // Fetched closes when the first picture has arrived. It stays open if the server ends before.
 func (s *Server) Fetched() <-chan struct{} { return s.fetched }
@@ -234,6 +264,10 @@ func (s *Server) start() error {
 				held = size
 			}
 		}
+		s.mu.Lock()
+		s.closed = true
+		s.stopAskTimer()
+		s.mu.Unlock()
 		s.conn.Close()
 		s.screen.end()
 		screens.Add(-held)
@@ -286,33 +320,65 @@ func (s *Server) serve(conn net.Conn) error {
 		go s.keepSending(stop)
 	}
 	s.mu.Lock()
-	s.viewed, s.used = true, time.Now()
+	now := time.Now()
+	s.viewed, s.used, s.active = true, now, now
+	s.stopAskTimer()
 	_, err = s.conn.Write(s.fullRequest(1))
 	if err == nil {
 		err = s.enableContinuous()
 	}
 	s.mu.Unlock()
+	s.pokeWarm()
 	for err == nil {
 		err = s.message(v, in)
 	}
 	return err
 }
 
-// keepSending makes the server send something all the time until stop closes.
+// keepSending sends fences while the distant display is active, pausing the ticker when idle.
 func (s *Server) keepSending(stop <-chan struct{}) {
-	tick := time.NewTicker(sendEvery)
-	defer tick.Stop()
+	req := append(binary.BigEndian.AppendUint32([]byte{248, 0, 0, 0}, fenceRequest), 0)
+	var tick *time.Ticker
+	var tickC <-chan time.Time
+	stopTick := func() {
+		if tick != nil {
+			tick.Stop()
+			tick, tickC = nil, nil
+		}
+	}
+	defer stopTick()
 	for {
+		s.mu.Lock()
+		want := s.fences && time.Since(s.used) < maxRest && time.Since(s.active) < warmFor
+		s.mu.Unlock()
+		if !want {
+			stopTick()
+			select {
+			case <-s.warm:
+			case <-stop:
+				return
+			}
+			continue
+		}
+		if tick == nil {
+			tick = time.NewTicker(sendEvery)
+			tickC = tick.C
+		}
 		select {
-		case <-tick.C:
+		case <-tickC:
+			s.mu.Lock()
+			send := s.fences && time.Since(s.used) < maxRest && time.Since(s.active) < warmFor
+			if send {
+				_, _ = s.conn.Write(req) // fails only if fromServer does
+			}
+			s.mu.Unlock()
+			if !send {
+				stopTick()
+			}
+		case <-s.warm:
 		case <-stop:
 			return
 		}
-		s.mu.Lock()
-		if s.fences && time.Since(s.used) < maxRest {
-			_, _ = s.conn.Write(append(binary.BigEndian.AppendUint32([]byte{248, 0, 0, 0}, fenceRequest), 0)) // fails only if fromServer does
-		}
-		s.mu.Unlock()
 	}
 }
 
@@ -450,7 +516,9 @@ func (s *Server) forward(r io.Reader, n int, rest func([]byte) int64) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.used = time.Now()
+	now := time.Now()
+	s.used, s.active = now, now
+	s.pokeWarm()
 	s.hold(b)
 	_, err := s.conn.Write(b)
 	return err
@@ -614,7 +682,11 @@ func (s *Server) fence() error {
 	binary.BigEndian.PutUint32(b[3:], flags&fenceSupported)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.fences = true
+	if !s.fences {
+		s.fences = true
+		s.active = time.Now()
+		s.pokeWarm()
+	}
 	_, err = s.conn.Write(slices.Concat([]byte{248}, b, data))
 	return err
 }
@@ -644,6 +716,10 @@ func (s *Server) update() error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.viewed && s.fences && time.Since(s.used) < maxRest {
+		s.active = time.Now()
+		s.pokeWarm()
+	}
 	switch {
 	case s.continuous:
 	case s.viewed || !painted: // TigerVNC first sends the pointer and layout alone, and takes the request as answered
@@ -655,13 +731,19 @@ func (s *Server) update() error {
 		most := max(maxShare*time.Since(start), time.Duration(screens.Load()>>20)*perMiB)
 		s.pause = max(minPause, min(2*s.pause, most))
 		s.asking = true
-		time.AfterFunc(s.pause, func() {
+		var t *time.Timer
+		t = time.AfterFunc(s.pause, func() {
 			s.mu.Lock()
 			defer s.mu.Unlock()
+			if s.askTimer != t || s.viewed || s.continuous || s.closed {
+				return
+			}
+			s.askTimer = nil
 			s.asking, s.asked = false, time.Now()
 			s.unseen.Store(0)
 			_, _ = s.conn.Write(s.fullRequest(1)) // fails only if fromServer does
 		})
+		s.askTimer = t
 	}
 	return err
 }

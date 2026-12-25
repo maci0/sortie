@@ -212,6 +212,8 @@ server {
 	go func() { done <- child.Wait() }()
 	deadline := time.NewTimer(30 * time.Second)
 	defer deadline.Stop()
+	poll := time.NewTicker(200 * time.Millisecond)
+	defer poll.Stop()
 	bootstrap := security.TokenFile != ""
 	for {
 		select {
@@ -223,7 +225,7 @@ server {
 		case <-deadline.C:
 			_ = child.Process.Signal(syscall.SIGTERM)
 			return fmt.Errorf("Nomad leader timeout; check %s/server.log", dir)
-		case <-time.After(200 * time.Millisecond):
+		case <-poll.C:
 			if nomadLeader(name, read) == ip+":4647" {
 				return os.Chtimes(lease, time.Now(), time.Now())
 			}
@@ -324,7 +326,7 @@ func superviseNomad(ctx context.Context, args []string) int {
 	ticker := time.NewTicker(min(15*time.Second, idle/2))
 	defer ticker.Stop()
 	var idleSince time.Time
-	stopPoll := time.NewTicker(250 * time.Millisecond)
+	stopPoll := time.NewTicker(time.Second)
 	defer stopPoll.Stop()
 	for {
 		select {

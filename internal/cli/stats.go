@@ -221,154 +221,34 @@ func statsAgentLine(r agent.StatsResult) string {
 	return fmt.Sprintf("%d %d %d %d %d %d %d", r.CPUPercent, r.MemoryUsedKiB, r.MemoryTotalKiB, r.DiskUsedKiB, r.DiskTotalKiB, r.RxBytes, r.TxBytes)
 }
 
-type statsConn struct {
-	conn vm.Conn
-	v    *vm.VM
-	st   *vm.Stream
-	ag   *agent.Client
-}
-
-func (c *statsConn) close() {
-	if c.ag != nil {
-		c.ag.Close()
-	}
-	if c.st != nil {
-		c.st.Close()
-	}
-	c.v.Close()
-}
-
-type statsPool struct {
-	openAgent func(context.Context, *vm.VM) (*agent.Client, error)
-	mu        sync.Mutex
-	conns     map[string]*statsConn
-}
+type statsPool struct{ *probePool }
 
 func newStatsPool() *statsPool {
-	return &statsPool{conns: make(map[string]*statsConn)}
-}
-
-func (p *statsPool) prune(sessions []*session.Session) {
-	keep := make(map[string]vm.Conn, len(sessions))
-	for _, s := range sessions {
-		keep[s.ID] = connOf(s)
-	}
-	var drop []*statsConn
-	p.mu.Lock()
-	for id, c := range p.conns {
-		if conn, ok := keep[id]; !ok || conn != c.conn {
-			drop = append(drop, c)
-			delete(p.conns, id)
-		}
-	}
-	p.mu.Unlock()
-	for _, c := range drop {
-		c.close()
-	}
-}
-
-func (p *statsPool) take(id string, conn vm.Conn) *statsConn {
-	p.mu.Lock()
-	c := p.conns[id]
-	if c != nil {
-		delete(p.conns, id)
-	}
-	p.mu.Unlock()
-	if c != nil && c.conn != conn {
-		c.close()
-		return nil
-	}
-	return c
-}
-
-func (p *statsPool) put(id string, c *statsConn) {
-	p.mu.Lock()
-	old := p.conns[id]
-	p.conns[id] = c
-	p.mu.Unlock()
-	if old != nil {
-		old.close()
-	}
-}
-
-func (p *statsPool) closeAll() {
-	p.mu.Lock()
-	drop := make([]*statsConn, 0, len(p.conns))
-	for id, c := range p.conns {
-		drop = append(drop, c)
-		delete(p.conns, id)
-	}
-	p.mu.Unlock()
-	for _, c := range drop {
-		c.close()
-	}
+	return &statsPool{newProbePool(probeSpec{
+		timeout: versionProbeTimeout,
+		agentCall: func(ctx context.Context, ag *agent.Client, _ *session.Session) (string, error) {
+			var res agent.StatsResult
+			if err := ag.Call(ctx, "stats", nil, &res); err != nil {
+				return "", err
+			}
+			return statsAgentLine(res), nil
+		},
+		agentKeepErr: func(err error) bool {
+			_, ok := errors.AsType[*agent.RPCError](err)
+			return ok
+		},
+		streamSetup: func(*session.Session) string { return statsStreamSetup },
+		streamBody:  statsStreamBody,
+		streamKeepErr: func(err error) bool {
+			_, ok := errors.AsType[*vm.StreamExitError](err)
+			return ok
+		},
+		callOnOpen: true,
+	})}
 }
 
 func (p *statsPool) sample(ctx context.Context, s *session.Session) (string, error) {
-	pctx, stop := context.WithTimeout(ctx, versionProbeTimeout)
-	defer stop()
-	conn := connOf(s)
-	if c := p.take(s.ID, conn); c != nil {
-		if c.ag != nil {
-			var res agent.StatsResult
-			err := c.ag.Call(pctx, "stats", nil, &res)
-			if _, rpcErr := errors.AsType[*agent.RPCError](err); err == nil || rpcErr {
-				p.put(s.ID, c)
-				if err != nil {
-					return "", err
-				}
-				return statsAgentLine(res), nil
-			}
-		} else {
-			raw, err := c.st.Call(pctx, "")
-			if _, exited := errors.AsType[*vm.StreamExitError](err); err == nil || exited {
-				p.put(s.ID, c)
-				return raw, err
-			}
-		}
-		c.close()
-		if pctx.Err() != nil {
-			return "", pctx.Err()
-		}
-	}
-	v, err := vm.Probe(pctx, conn)
-	if err != nil {
-		return "", err
-	}
-	if p.openAgent != nil && agentEnabled() {
-		ag, aerr := p.openAgent(pctx, v)
-		if aerr != nil {
-			v.Close()
-			return "", aerr
-		}
-		if ag != nil {
-			var res agent.StatsResult
-			err := ag.Call(pctx, "stats", nil, &res)
-			if _, rpcErr := errors.AsType[*agent.RPCError](err); err == nil || rpcErr {
-				p.put(s.ID, &statsConn{conn: conn, v: v, ag: ag})
-				if err != nil {
-					return "", err
-				}
-				return statsAgentLine(res), nil
-			}
-			ag.Close()
-			v.Close()
-			return "", err
-		}
-	}
-	st, err := v.OpenStream(pctx, statsStreamSetup, statsStreamBody)
-	if err != nil {
-		v.Close()
-		return "", err
-	}
-	raw, err := st.Call(pctx, "")
-	if _, exited := errors.AsType[*vm.StreamExitError](err); err == nil || exited {
-		p.put(s.ID, &statsConn{conn: conn, v: v, st: st})
-		return raw, err
-	}
-	st.Close()
-	v.Close()
-	return "", err
+	return p.call(ctx, s, nil)
 }
 
 func statsRound(ctx context.Context, pool *statsPool, sessions []*session.Session, report func(id, raw string, sampleErr error) error) (err error) {

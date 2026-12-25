@@ -8,14 +8,27 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
+	"time"
 )
 
 const maxInflightRPCs = 32
+
+type nvidiaCache struct {
+	mu       sync.Mutex
+	bin      string
+	nextLook time.Time
+	nextRun  time.Time
+	last     []GPUStats
+}
 
 // Server handles multiplexed NDJSON RPC requests over an io.Reader/io.Writer pair.
 type Server struct {
 	version string
 	daemon  *Daemon
+
+	lastQuery atomic.Int64
+	nvidia    nvidiaCache
 
 	cpuMu      sync.Mutex
 	hasPrevCPU bool

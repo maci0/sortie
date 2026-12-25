@@ -62,3 +62,65 @@ func TestSyncFetchedRefsLooseAndAncestors(t *testing.T) {
 		t.Errorf("syncFetchedRefs(loose+ancestors) = %v, want nil", err)
 	}
 }
+
+func TestSyncFetchedRefsSinceSkipsUnchanged(t *testing.T) {
+	gitDir := t.TempDir()
+	packDir := filepath.Join(gitDir, "objects", "pack")
+	looseDir := filepath.Join(gitDir, "objects", "ab")
+	ns := "refs/remotes/sortie-1"
+	refDir := filepath.Join(gitDir, filepath.FromSlash(ns))
+	for _, d := range []string{packDir, looseDir, refDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldPack := filepath.Join(packDir, "pack-old.pack")
+	oldLoose := filepath.Join(looseDir, "000000000000")
+	changedLoose := filepath.Join(looseDir, "111111111111")
+	for _, p := range []string{oldPack, oldLoose, changedLoose} {
+		if err := os.WriteFile(p, []byte("old"), 0o444); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pre := snapshotGitObjects(gitDir)
+
+	newPack := filepath.Join(packDir, "pack-new.pack")
+	newLoose := filepath.Join(looseDir, "222222222222")
+	refFile := filepath.Join(refDir, "main")
+	packedRefs := filepath.Join(gitDir, "packed-refs")
+	for p, body := range map[string]string{
+		newPack:      "newpack",
+		newLoose:     "newloose",
+		refFile:      "0123456789abcdef0123456789abcdef01234567\n",
+		packedRefs:   "0123456789abcdef0123456789abcdef01234567 refs/heads/main\n",
+		changedLoose: "modified-longer",
+	} {
+		if p == changedLoose {
+			if err := os.Chmod(p, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	synced := map[string]bool{}
+	err := syncFetchedRefsWith(gitDir, ns, pre, func(p string) error {
+		synced[p] = true
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("syncFetchedRefsWith: %v", err)
+	}
+	for _, skip := range []string{oldPack, oldLoose} {
+		if synced[skip] {
+			t.Errorf("unexpectedly synced unchanged object %s", skip)
+		}
+	}
+	for _, want := range []string{newPack, newLoose, changedLoose, refFile, packedRefs} {
+		if !synced[want] {
+			t.Errorf("expected %s to be synced", want)
+		}
+	}
+}
