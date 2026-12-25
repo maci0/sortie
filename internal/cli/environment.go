@@ -28,6 +28,7 @@ type ServiceExtras struct {
 	Workdir         string
 	TTL             manifestDuration
 	Restart         string
+	NoHold          bool `yaml:"no_hold"`
 	Healthcheck     *serviceCheck
 	Lock            map[string]string
 	ProfileLock     string `yaml:"profile_lock"`

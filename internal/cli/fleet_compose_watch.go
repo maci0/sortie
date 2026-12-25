@@ -113,7 +113,7 @@ func (a *App) composeWatch(ctx context.Context, args []string) error {
 				}
 			}
 			r := outcome{Target: s.Name, ID: s.ID}
-			n, err := syncWatchSession(ctx, conns, s, dstClean, dirs, files)
+			n, err := a.syncWatchSession(ctx, conns, s, dstClean, dirs, files)
 			if err != nil {
 				delete(synced, s.ID)
 				r.Code = 1
@@ -190,12 +190,12 @@ func pruneWatchConns(conns map[string]*watchConn, targets []*session.Session) {
 	}
 }
 
-func syncWatchSession(ctx context.Context, conns map[string]*watchConn, s *session.Session, dst string, dirs []string, files []syncLocalFile) (int, error) {
+func (a *App) syncWatchSession(ctx context.Context, conns map[string]*watchConn, s *session.Session, dst string, dirs []string, files []syncLocalFile) (int, error) {
 	conn := connOf(s)
 	c := conns[s.ID]
 	reused := c != nil
 	if c == nil {
-		v, err := vm.Dial(ctx, conn)
+		v, err := a.dialVM(ctx, s)
 		if err != nil {
 			return 0, err
 		}
@@ -219,7 +219,7 @@ func syncWatchSession(ctx context.Context, conns map[string]*watchConn, s *sessi
 	if !reused || !transportErr || ctx.Err() != nil {
 		return n, err
 	}
-	v, derr := vm.Dial(ctx, conn)
+	v, derr := a.dialVM(ctx, s)
 	if derr != nil {
 		return 0, derr
 	}

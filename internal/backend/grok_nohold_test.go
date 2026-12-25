@@ -22,15 +22,22 @@ func TestCloudPromptNoHold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{promptMark, "tailcat serve", "install jq", "DECLINED", "FAILED", "end your turn immediately"} {
+	for _, want := range []string{promptMark, "tailcat serve", "install jq", "DECLINED", "FAILED", "When both steps succeed, end your turn immediately."} {
 		if !strings.Contains(prompt, want) {
-			t.Errorf("no-hold prompt missing %q:\n%s", want, prompt)
+			t.Errorf("no-hold prompt (with message) missing %q:\n%s", want, prompt)
 		}
 	}
-	for _, forbid := range []string{HoldingFile, "sleep 30", "RELEASE"} {
+	for _, forbid := range []string{HoldingFile, "sleep 30", "RELEASE", "When step 1 succeeds"} {
 		if strings.Contains(prompt, forbid) {
-			t.Errorf("no-hold prompt unexpectedly contains %q:\n%s", forbid, prompt)
+			t.Errorf("no-hold prompt (with message) unexpectedly contains %q:\n%s", forbid, prompt)
 		}
+	}
+	plain, err := cloudPromptNoHold(rv, "sortie-abc123", pub, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(plain, "When step 1 succeeds, end your turn immediately.") {
+		t.Errorf("no-hold prompt (without message) missing step-1 finish wording:\n%s", plain)
 	}
 }
 
@@ -141,5 +148,88 @@ func TestGrokProvisionNoHoldPausesAgentAfterBoot(t *testing.T) {
 				t.Fatalf("PauseBackgroundComposer calls = %d, want %d", paused, want)
 			}
 		})
+	}
+}
+
+func TestGrokNoHoldFailsFastOnFAILEDAndFollowupPinsModel(t *testing.T) {
+	var gotModel string
+	var gotFollowup string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/AddAsyncFollowupBackgroundComposer"):
+			var req struct {
+				Followup     string            `json:"followup"`
+				ModelDetails map[string]string `json:"modelDetails"`
+			}
+			_ = json.Unmarshal(body, &req)
+			gotFollowup = req.Followup
+			gotModel = req.ModelDetails["modelName"]
+			_, _ = w.Write([]byte(`{}`))
+		case strings.HasSuffix(r.URL.Path, "/GetBackgroundComposerInfo"):
+			_, _ = w.Write([]byte(`{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_FINISHED"}}}`))
+		case strings.HasSuffix(r.URL.Path, "/GetBackgroundComposerConversation"):
+			_, _ = w.Write([]byte(`{"conversation":[{"type":"MESSAGE_TYPE_AI","text":"Step 1 done."}]}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+	swapGrokRPC(t, srv)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+
+	resumed, err := (grok{}).Resume(t.Context(), &session.Session{ID: "20261225-130000", Backend: "grok", Agent: "bc-f"})
+	if err != nil || !resumed {
+		t.Fatalf("Resume = %v, %v; want true, nil", resumed, err)
+	}
+	if gotModel != grokModel {
+		t.Fatalf("Followup modelDetails.modelName = %q, want %q", gotModel, grokModel)
+	}
+	if !strings.Contains(gotFollowup, HoldingFile) || !strings.Contains(gotFollowup, "sleep 30") || !strings.Contains(gotFollowup, "background") {
+		t.Fatalf("grokHoldFollowup missing self-contained hold loop: %q", gotFollowup)
+	}
+}
+
+func TestGrokNoHoldDoesNotHangOnFailedSetup(t *testing.T) {
+	const topic = "sortie-noholdfail01"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetBackgroundComposerInfo"):
+			_, _ = w.Write([]byte(`{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_FINISHED"}}}`))
+		case strings.HasSuffix(r.URL.Path, "/GetBackgroundComposerConversation"):
+			_, _ = w.Write([]byte(`{"conversation":[{"type":"MESSAGE_TYPE_AI","text":"FAILED: curl exit 22"}]}`))
+		case strings.HasSuffix(r.URL.Path, "/ReadMachineTextFile"):
+			_, _ = w.Write([]byte(`{"content":""}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+	swapGrokRPC(t, srv)
+
+	ntfySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK) // no address ever arrives
+	}))
+	defer ntfySrv.Close()
+
+	old := AddressTimeout
+	AddressTimeout = 10 * time.Second
+	defer func() { AddressTimeout = old }()
+
+	s := &session.Session{Backend: "grok", Repo: "o/r", Branch: "main", Topic: topic, Agent: "bc-fail", NoHold: true}
+	env := Env{
+		PubKey:     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me",
+		NoHold:     true,
+		Rendezvous: NtfyRendezvous{&ntfy.Client{Base: ntfySrv.URL + "/", HTTP: ntfySrv.Client(), PollEvery: 5 * time.Millisecond}},
+	}
+	start := time.Now()
+	err := provisionCloud(t.Context(), grok{}, s, env, grokWaitS, nil)
+	if err == nil || !strings.Contains(err.Error(), "ended SSH setup") {
+		t.Fatalf("provisionCloud NoHold FAILED = %v, want immediate ended SSH setup error", err)
+	}
+	if time.Since(start) > 3*time.Second {
+		t.Fatalf("NoHold FAILED hung for %s", time.Since(start))
 	}
 }

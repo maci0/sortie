@@ -530,6 +530,9 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	defer v.Close()
 	stopClose := context.AfterFunc(ctx, v.Close)
 	defer stopClose()
+	if s.NoHold && canWake(s) {
+		defer a.resumeWhile(ctx, s)()
+	}
 	phase = "machine setup"
 	if err := a.setupEnvironment(ctx, v, l.flags); err != nil {
 		return s, err

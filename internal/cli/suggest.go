@@ -29,7 +29,7 @@ func unknownCommandMsg(name string) string {
 
 // commandSynonyms maps words other tools use to the sortie command for them.
 var commandSynonyms = map[string]string{
-	"kill": "stop", "remove": "rm", "delete": "rm", "destroy": "rm", "terminate": "rm", "pause": "stop",
+	"kill": "stop", "remove": "rm", "delete": "rm", "destroy": "rm", "terminate": "rm",
 	"create": "run", "launch": "run", "up": "run", "shell": "run shell", "connect": "ssh", "down": "compose down",
 	"images": "profiles", "container": "ls",
 }

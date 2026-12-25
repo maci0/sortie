@@ -82,6 +82,32 @@ func TestRefusedLaunch(t *testing.T) {
 	}
 }
 
+func TestRefusedHold(t *testing.T) {
+	for _, tc := range []struct {
+		message string
+		want    bool
+	}{
+		{"DECLINED", true},
+		{"I will not hold this VM open.", true},
+		{"I cannot run a wait loop to keep this VM alive.", true},
+		{"I won't keep the session alive indefinitely.", true},
+		{"Waiting in a sleep loop is not allowed here.", true},
+		{"Keep-alive loops are disallowed.", true},
+		{"Unable to comply with keeping this turn open.", true},
+		// Compliance replies mentioning what the agent will not do MUST NOT match.
+		{"I will not rerun setup; starting the wait command now.", false},
+		{"I won't edit repository files or rerun setup. Running the hold command.", false},
+		{"Step 1 is done and the wait command is running in the background.", false},
+		{"RELEASE", false},
+		{"", false},
+		{"I cannot run the wait command because of permission denied error.", false},
+	} {
+		if got := refusedHold(tc.message); got != tc.want {
+			t.Errorf("refusedHold(%q) = %v, want %v", tc.message, got, tc.want)
+		}
+	}
+}
+
 // An agent that ends its turn without running the bootstrap turned the launch down, whatever it said.
 func TestGrokLaunchWithoutSetupIsDeclined(t *testing.T) {
 	const odd = "Das mache ich nicht." // no pattern knows it

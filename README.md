@@ -142,6 +142,7 @@ sortie libvirt                       show sessions in virt-manager, with console
 sortie screenshot [ID] FILE          save the current VNC frame as a PNG file
 sortie rename ID NAME                change a local session name
 sortie resume [ID...]                ask cloud agents to resume their turns
+sortie pause [ID...]                 end Grok agent turns and switch sessions to zero-token keepalive
 sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
 sortie prune [--dry-run | --yes]     preview or forget archived or cancelled Grok sessions, delete their deploy keys
 sortie recover --scan | ID           find untracked Grok agents, finish an interrupted launch or save a run log
@@ -232,6 +233,9 @@ PROFILE              see sortie profiles for built-ins and required environment 
                      accepted for docker run compatibility; a foreground run attaches a terminal
 --keep               keep a cloud VM alive after the profile exits; --timeout, --publish, --download and
                      --restart=on-failure do the same, unless --ttl or --rm removes the session
+--no-hold            Grok only: end the agent turn once SSH is up (zero hold tokens; default from
+                     $SORTIE_NO_HOLD or config.yaml no_hold; keep alive with keepalive or auto-wake)
+--hold               Grok only: keep the agent hold turn even when $SORTIE_NO_HOLD or config.yaml sets no_hold
 --message=TEXT       extra instructions for a cloud agent (no secrets: it is part of the prompt)
 --rendezvous=NAME    how a cloud VM reports its address: boot (default on Grok), tailcat (default on Antigravity), ntfy, gitref or tailnet (Grok only); see docs/rendezvous/README.md
 -h, --help           show help

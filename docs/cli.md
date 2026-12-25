@@ -265,10 +265,11 @@ JSON fields · `items`
 
 ## sortie keepalive
 
-Resume ended turns of cloud agents until interrupted: Grok agents within seconds, others at each poll. With --no-turn, poke Grok VMs via machine reads without starting agent turns.
+Resume ended turns of cloud agents until interrupted: Grok agents within seconds, others at each poll. Falls back to zero-token machine reads if an agent declines or stops holding. With --no-turn, poke Grok VMs via machine reads without starting agent turns; add --pause to end active turns first.
 
 - `--interval` (duration) time between polls of every session; 5m with --no-turn · default `10m`
 - `--no-turn` (boolean) poke Grok VMs via machine reads without starting agent turns
+- `--pause` (boolean) with --no-turn: pause active Grok agent turns and mark sessions no-hold first
 - `ID` (string[], required) session IDs or names
 
 ## sortie libvirt
@@ -335,6 +336,14 @@ Manage Sortie's local Nomad server. Stop requires no saved managed workers, live
 - `ACTION` (string, required) managed server operation · `start`, `status`, `logs`, `stop`
 
 JSON fields · `status`, `http`, `rpc`, `logs`
+
+## sortie pause
+
+End a Grok agent's active turn without stopping its VM and mark the session no-hold.
+
+- `ID` (string[]) session IDs or names; without one, the newest session for this repo, or the only session
+
+JSON fields · `id`, `action`
 
 ## sortie port
 
@@ -457,7 +466,8 @@ Start a machine, run a launch profile on it, and attach; with --detach, print th
 - `-i, --interactive` (boolean) accepted for docker run compatibility; a foreground run attaches a terminal
 - `-t, --tty` (boolean) accepted for docker run compatibility; a foreground run attaches a terminal
 - `--keep` (boolean) keep a cloud VM alive after the profile exits; --timeout, --publish, --download and --restart=on-failure do the same, unless --ttl or --rm removes the session
-- `--no-hold` (boolean) Grok only: end the agent turn once SSH is up (zero hold tokens; keep alive with keepalive or auto-wake on SSH dial)
+- `--no-hold` (boolean) Grok only: end the agent turn once SSH is up (zero hold tokens; default from $SORTIE_NO_HOLD or config.yaml no_hold; keep alive with keepalive or auto-wake on SSH dial)
+- `--hold` (boolean) Grok only: keep the agent hold turn even when $SORTIE_NO_HOLD or config.yaml sets no_hold (conflicts with --no-hold)
 - `--message` (string) extra instructions for a cloud agent (no secrets)
 - `--rendezvous` (string) how a cloud VM reports its address (boot needs Grok and starts SSH from its environment; tailcat, the default on agy, goes straight to this host; ntfy depends on ntfy.sh, which limits and bans busy IP addresses; gitref needs a private repo; tailnet needs Grok, TS_AUTHKEY on the VM and this host on the tailnet) · default `boot` · `tailcat`, `ntfy`, `gitref`, `tailnet`, `boot`
 - `PROFILE` (string, required) after the flags: a launch profile (bench, blender, buildkit, code-server, devcontainer, docker, gauntlet, geekbench, ghrunner, jupyter, k0s, nomad, ollama, paseo, playwright, postgres, ray, redis, shell, vllm), or a path containing / to your own #! script

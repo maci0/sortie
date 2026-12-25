@@ -15,7 +15,12 @@ import (
 	"github.com/maci0/sortie/internal/textbound"
 )
 
-const grokStartMethod = "StartBackgroundComposerFromSnapshot"
+const (
+	grokStartMethod = "StartBackgroundComposerFromSnapshot"
+	// grokModel pins Grok Cloud Agents to composer-2.5 (faster, fewer tokens/steps,
+	// and avoids additional-usage pricing errors on third-party models).
+	grokModel = "composer-2.5"
+)
 
 func (g grok) launch(ctx context.Context, s *session.Session, prompt string) error {
 	_, err := g.launchAs(ctx, s, prompt, "bc-"+grokRequestID())
@@ -31,7 +36,7 @@ func (grok) launchAs(ctx context.Context, s *session.Session, prompt, id string)
 	if err := ctx.Err(); err != nil { // Ctrl-C during the preparation: nothing was sent
 		return false, &ProvisionNotStarted{Err: fmt.Errorf("start Grok agent: %w", err)}
 	}
-	payload := grokStartPayload(s.Repo, s.Branch, prompt, id, grokRequestID(), grokRequestID())
+	payload := grokStartPayload(s.Repo, s.Branch, prompt, id, grokRequestID(), grokRequestID(), agentName(s))
 	initialNotStarted := false
 	err := rpcPayload(ctx, grokStartMethod, "application/proto", payload, func(r io.Reader) error {
 		body, err := io.ReadAll(r)
@@ -95,10 +100,10 @@ func rateLimitedStart(err error) bool {
 
 // The field numbers match the Connect protobuf request emitted by the Grok CLI
 // for a fresh prompt from an existing branch.
-func grokStartPayload(repo, branch, prompt, agentID, messageID, requestID string) []byte {
+func grokStartPayload(repo, branch, prompt, agentID, messageID, requestID, name string) []byte {
 	repo = "github.com/" + repo
 
-	model := appendProtoBytes(nil, 1, []byte("default"))
+	model := appendProtoBytes(nil, 1, []byte(grokModel))
 	model = appendProtoUint(model, 8, 0)
 	source := appendProtoBytes(nil, 1, []byte("https://"+repo))
 	source = appendProtoBytes(source, 2, []byte(branch))
@@ -122,7 +127,11 @@ func grokStartPayload(repo, branch, prompt, agentID, messageID, requestID string
 	b = appendProtoBytes(b, 31, []byte(branch))
 	b = appendProtoBytes(b, 44, appendProtoBytes(nil, 1, kickoff))
 	b = appendProtoBytes(b, 46, []byte(requestID))
-	return appendProtoBytes(b, 49, []byte(messageID))
+	b = appendProtoBytes(b, 49, []byte(messageID))
+	if name != "" {
+		b = appendProtoBytes(b, 50, []byte(name))
+	}
+	return b
 }
 
 func grokRequestID() string {

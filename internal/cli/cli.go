@@ -93,6 +93,7 @@ MACHINES
   sortie screenshot [ID] FILE          save the current VNC frame as a PNG file
   sortie rename ID NAME                change a local session name
   sortie resume [ID...]                ask cloud agents to resume their turns
+  sortie pause [ID...]                 end Grok agent turns and switch sessions to zero-token keepalive
   sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
   sortie prune [--dry-run | --yes]     preview or forget archived or cancelled Grok sessions, delete their deploy keys
   sortie recover --scan | ID           find untracked Grok agents, finish an interrupted launch or save a run log
@@ -256,8 +257,10 @@ These limits end at readiness and do not limit the workload or attached session.
                        accepted for docker run compatibility; a foreground run attaches a terminal
   --keep               keep a cloud VM alive after the profile exits; --timeout, --publish, --download and
                        --restart=on-failure do the same, unless --ttl or --rm removes the session
-  --no-hold            Grok only: end the agent turn once SSH is up (zero hold tokens; keep alive
-                       with keepalive or auto-wake on SSH dial)
+  --no-hold            Grok only: end the agent turn once SSH is up (zero hold tokens; default from
+                       $SORTIE_NO_HOLD or config.yaml no_hold; keep alive with keepalive or auto-wake)
+  --hold               Grok only: keep the agent hold turn even when $SORTIE_NO_HOLD or config.yaml
+                       sets no_hold (conflicts with --no-hold)
   --message=TEXT       extra instructions for a cloud agent, carried out after it installs the
                        repository's dependencies and before the profile starts (no secrets: the
                        provider receives it in the agent's prompt)
@@ -1197,34 +1200,34 @@ func first(args []string) string {
 
 // runFlags are run's options, PROFILE and the arguments after it.
 type runFlags struct {
-	connectAttempts            int
-	versions                   map[string]string
-	setup                      [][]byte
-	caches                     []string
-	check                      *serviceCheck
-	workdir, pull, restart     string
-	publish                    []string // LOCAL:REMOTE pairs with distinct local ports
-	ttl                        time.Duration
-	uploads, downloads         []transfer
-	timeout                    time.Duration
-	dry, autoRemove, supervise bool
-	replicas, parallel         int
-	name                       string
-	labels                     []string
-	backend, host              string
-	provider                   string              // external provider name for --backend=provider
-	providerOpts               map[string][]string // parsed --provider-opt KEY=VALUE pairs
-	message                    string              // extra instructions for a cloud agent's prompt
-	rendezvous                 string              // as given; "" is tailcat
-	detach, keep, noHold, help bool
-	profile                    string // session.Profile: "" is gauntlet
-	profileLock                string
-	profileFile                string   // local script for the custom profile
-	profileName                string   // session.ScriptName, from a manifest
-	envFile                    string   // local KEY=VALUE file uploaded for gauntlet or a script profile
-	env                        []string // -e names, each set, non-empty and single-line in sortie's environment
-	image                      string   // container image a script profile runs in
-	gauntlet                   []string // arguments for the profile: gauntlet flags, or a script profile's args
+	connectAttempts                       int
+	versions                              map[string]string
+	setup                                 [][]byte
+	caches                                []string
+	check                                 *serviceCheck
+	workdir, pull, restart                string
+	publish                               []string // LOCAL:REMOTE pairs with distinct local ports
+	ttl                                   time.Duration
+	uploads, downloads                    []transfer
+	timeout                               time.Duration
+	dry, autoRemove, supervise            bool
+	replicas, parallel                    int
+	name                                  string
+	labels                                []string
+	backend, host                         string
+	provider                              string              // external provider name for --backend=provider
+	providerOpts                          map[string][]string // parsed --provider-opt KEY=VALUE pairs
+	message                               string              // extra instructions for a cloud agent's prompt
+	rendezvous                            string              // as given; "" is tailcat
+	detach, keep, noHold, noHoldSet, help bool
+	profile                               string // session.Profile: "" is gauntlet
+	profileLock                           string
+	profileFile                           string   // local script for the custom profile
+	profileName                           string   // session.ScriptName, from a manifest
+	envFile                               string   // local KEY=VALUE file uploaded for gauntlet or a script profile
+	env                                   []string // -e names, each set, non-empty and single-line in sortie's environment
+	image                                 string   // container image a script profile runs in
+	gauntlet                              []string // arguments for the profile: gauntlet flags, or a script profile's args
 }
 
 // runShortFlags are run's docker-style one-letter spellings of its long flags.
@@ -1292,6 +1295,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 func parseRunOptions(args []string) (runFlags, error) {
 	var f runFlags
 	var rawProviderOpts, setup []string
+	var sawNoHold, sawHold bool
 	profile, haveProfile := "", false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -1501,6 +1505,14 @@ func parseRunOptions(args []string) (runFlags, error) {
 			err = boolean(&f.keep)
 		case "no-hold":
 			err = boolean(&f.noHold)
+			sawNoHold = true
+			f.noHoldSet = true
+		case "hold":
+			var hold bool
+			err = boolean(&hold)
+			f.noHold = !hold
+			sawHold = true
+			f.noHoldSet = true
 		case "interactive", "tty":
 			err = boolean(new(bool)) // accepted like -i and -t
 		default:
@@ -1520,6 +1532,9 @@ func parseRunOptions(args []string) (runFlags, error) {
 	}
 	if f.help {
 		return f, nil // help wins over the cross-checks below: nothing runs
+	}
+	if sawNoHold && sawHold {
+		return f, usageErrf("--no-hold and --hold conflict")
 	}
 	if err := applyRunConfig(&f); err != nil {
 		return f, err
@@ -1594,7 +1609,10 @@ func parseRunOptions(args []string) (runFlags, error) {
 	if f.host != "" && f.backend != "ssh" {
 		return f, usageErrf("--host is for the ssh backend only")
 	}
-	if f.noHold && f.backend != "grok" {
+	if (f.noHold || sawHold) && f.backend != "grok" {
+		if sawHold {
+			return f, usageErrf("--hold is for the grok backend only")
+		}
 		return f, usageErrf("--no-hold is for the grok backend only")
 	}
 	if f.provider != "" && f.backend != "provider" {

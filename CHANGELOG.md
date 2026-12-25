@@ -2,6 +2,28 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Added
+
+- `sortie pause [ID...]` ends a Grok agent's active turn (`PauseBackgroundComposer`) without stopping the VM and marks the session `no_hold` so future commands keep it awake with zero-token `/proc/uptime` reads instead of reopening LLM turns.
+- `sortie keepalive --no-turn --pause ID...` pauses active Grok agent turns and marks sessions `no_hold` before starting the 5-minute zero-token wake loop.
+- `SORTIE_NO_HOLD`, `config.yaml` `no_hold`, and Compose `no_hold` default Grok launches to `--no-hold`; `sortie run --hold` overrides them per launch.
+
+### Changed
+
+- Grok launches and follow-up resumes pin `modelName` to `composer-2.5` (faster setup, fewer model steps/tokens, and avoids additional-usage pricing errors) and set the composer name in `StartBackgroundComposerFromSnapshot` field 50.
+- `grok.Resume` sends a self-contained single-command hold loop (`holdCommand` + background wait instruction), detects explicit hold refusals without `DECLINED` (`refusedHold`), and retries idempotent `PauseBackgroundComposer` calls on transient errors.
+- `grok.Provision` on `--no-hold` calls `PauseBackgroundComposer` immediately in parallel once SSH is up instead of waiting for startup warnings and rename.
+- `sortie keepalive` applies exponential backoff on rapid consecutive turn-ends and automatically falls back to zero-token `/proc/uptime` reads (5m interval) if a Grok agent declines to hold or ends its turn repeatedly without holding.
+- `sortie compose watch` dials through `dialVM` so suspended Grok VMs auto-wake without starting an agent turn.
+
+### Fixed
+
+- `resumeAgent` no longer sends follow-up prompts on `--no-hold` sessions from `status` or `wait`; `status` wakes unreachable `--no-hold` VMs via `/proc/uptime`, `wait` and foreground `run --no-hold` keep `--no-hold` VMs awake periodically while waiting, and the detached local supervisor (`runMonitor`) keeps supervised `--no-hold` VMs awake.
+- `waitSession` throttles periodic `resumeAgent` checks to `resumeEvery` (2m) instead of calling Grok's status/resume path on every 2s/10s poll.
+- `noHoldPrompt` instructs the agent to end its turn after both steps succeed when `--message` is set, and `--no-hold` launches fail fast on explicit `FAILED` replies or empty turns that never ran setup instead of hanging until `AddressTimeout`.
+
 ## 0.38.0
 
 ### Changed

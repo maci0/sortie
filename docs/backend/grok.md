@@ -30,11 +30,11 @@ Use the built-in foreground command on a host that stays online. It accepts mult
 sortie keepalive --interval 10m desk
 ```
 
-It follows Grok's update stream and reopens ended turns within ~10s (at most once/minute per agent), while still polling every session each interval if the stream drops.
+It follows Grok's update stream and reopens ended turns within ~10s (exponentially backing off on rapid turn-ends) while polling every session each interval if the stream drops. Launches and follow-ups use `composer-2.5` and embed the exact single-command hold loop. If an agent declines to hold or ends its turn repeatedly without holding, `keepalive` switches that session to zero-token `/proc/uptime` reads (5m interval) instead of retrying indefinitely.
 
-`sortie keepalive --no-turn desk` keeps the VM awake without agent turns, by reading `/proc/uptime` through Grok's API every 5 minutes. In [testing](../labs/grok-sidebar-api.md#idle-vm) both 5- and 10-minute reads held working and idle VMs for 4 hours, the longest tried. It too needs a host that stays online: without reads, Grok suspends the VM of an idle agent after about 15 minutes (or ~10 minutes after the last read), and what runs on it stops until something wakes it. While the agent runs its wait command, the VM stays up without any process of yours.
+`sortie keepalive --no-turn desk` keeps the VM awake without agent turns, by reading `/proc/uptime` through Grok's API every 5 minutes; add `--pause` (or run `sortie pause desk`) to end active turns on existing sessions and mark them `no_hold`. For new launches, pass `--no-hold`, set `SORTIE_NO_HOLD=1`, or set `no_hold: true` in `config.yaml` or `sortie.yaml` (`--hold` overrides per launch). In [testing](../labs/grok-sidebar-api.md#idle-vm) both 5- and 10-minute reads held working and idle VMs for 4 hours, the longest tried. It needs a host that stays online: without reads, Grok suspends the VM of an idle agent after about 15 minutes (or ~10 minutes after the last read), and what runs on it stops until something wakes it. While the agent runs its wait command, the VM stays up without any process of yours.
 
-Use `sortie inspect desk` to check without resuming, `sortie status desk` to allow resuming, or `sortie resume desk` explicitly. `--keep` controls release on workload exit; it cannot keep a sleeping host connected. A polling script is also included:
+Use `sortie inspect desk` to check without resuming, `sortie status desk` to allow resuming (or a zero-token wake on `no_hold` sessions), `sortie pause desk` to stop an active hold turn, or `sortie resume desk` explicitly. `--keep` controls release on workload exit; it cannot keep a sleeping host connected. A polling script is also included:
 
 ```sh
 scripts/grok-keepalive.sh ID

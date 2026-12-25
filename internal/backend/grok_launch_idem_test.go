@@ -3,8 +3,6 @@ package backend
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -18,11 +16,27 @@ func TestGrokStartPayload(t *testing.T) {
 	payload := grokStartPayload("maci0/rvm-gauntlet", "main", "rvm capture fixture",
 		"bc-0d11552a-4b88-4064-90b0-79a1ad72c10b",
 		"af2799e0-f450-4cdc-8e9f-0a00db9cbd14",
-		"62cfb454-989b-4f86-a8c7-3428fe2a2709")
-	// The digest pins a real client request captured with a synthetic login.
-	const want = "0e9cfa0d61104938782381ca58847f1607a5ff08a84a4e980d8d9b2d085a77b1"
-	if got := fmt.Sprintf("%x", sha256.Sum256(payload)); got != want {
-		t.Fatalf("start payload digest = %s, want %s", got, want)
+		"62cfb454-989b-4f86-a8c7-3428fe2a2709",
+		"shell VM maci0/rvm-gauntlet@main (20261225-000000)")
+	if got := string(protoBytesField(protoBytesField(payload, 4), 1)); got != grokModel {
+		t.Fatalf("model = %q, want %q", got, grokModel)
+	}
+	if got := string(protoBytesField(payload, 22)); got != "bc-0d11552a-4b88-4064-90b0-79a1ad72c10b" {
+		t.Fatalf("bc_id = %q", got)
+	}
+	if got := string(protoBytesField(payload, 50)); got != "shell VM maci0/rvm-gauntlet@main (20261225-000000)" {
+		t.Fatalf("name = %q", got)
+	}
+	if got := string(protoBytesField(protoBytesField(protoBytesField(protoBytesField(payload, 44), 1), 1), 1)); got != "rvm capture fixture" {
+		t.Fatalf("prompt = %q", got)
+	}
+	// Empty name omits field 50.
+	noName := grokStartPayload("maci0/rvm-gauntlet", "main", "rvm capture fixture",
+		"bc-0d11552a-4b88-4064-90b0-79a1ad72c10b",
+		"af2799e0-f450-4cdc-8e9f-0a00db9cbd14",
+		"62cfb454-989b-4f86-a8c7-3428fe2a2709", "")
+	if got := protoBytesField(noName, 50); len(got) != 0 {
+		t.Fatalf("expected empty field 50 when name is empty, got %q", got)
 	}
 }
 

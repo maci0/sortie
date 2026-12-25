@@ -520,3 +520,299 @@ func TestRecoverInterruptedLaunch(t *testing.T) {
 		})
 	}
 }
+
+type fakePauseWakeBackend struct {
+	failingBackend
+	resume func(context.Context, *session.Session) (bool, error)
+	pause  func(context.Context, *session.Session) error
+	wake   func(context.Context, *session.Session) error
+}
+
+func (f fakePauseWakeBackend) Resume(ctx context.Context, s *session.Session) (bool, error) {
+	if f.resume == nil {
+		return false, nil
+	}
+	return f.resume(ctx, s)
+}
+
+func (f fakePauseWakeBackend) Pause(ctx context.Context, s *session.Session) error {
+	return f.pause(ctx, s)
+}
+
+func (f fakePauseWakeBackend) Wake(ctx context.Context, s *session.Session) error {
+	return f.wake(ctx, s)
+}
+
+func TestResumeAgentSkipsNoHold(t *testing.T) {
+	t.Setenv("HOME", t.TempDir()) // no grok login: any real Resume attempt would warn
+	errb := &bytes.Buffer{}
+	a := &App{Out: &bytes.Buffer{}, Err: errb}
+	noHold := &session.Session{ID: "20261225-130001", Backend: "grok", Profile: "shell", Agent: "bc-nh", NoHold: true}
+	if a.resumeAgent(t.Context(), noHold, false) {
+		t.Fatal("resumeAgent(noHold) = true, want false")
+	}
+	if errb.Len() != 0 {
+		t.Fatalf("resumeAgent(noHold) wrote %q, want silence (no RPC)", errb.String())
+	}
+}
+
+func TestPauseCommandSetsNoHoldAndKeepaliveNoTurnPause(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	store := session.Store{Dir: t.TempDir()}
+	const id = "20261225-130010"
+	if err := store.Save(&session.Session{ID: id, Backend: "grok", Profile: "shell", Agent: "bc-p1"}); err != nil {
+		t.Fatal(err)
+	}
+	var pauses, wakes atomic.Int32
+	oldWake := wakeBackendFor
+	wakeBackendFor = func(s *session.Session) (backend.Backend, error) {
+		if s.Backend == "grok" {
+			return fakePauseWakeBackend{
+				pause: func(context.Context, *session.Session) error { pauses.Add(1); return nil },
+				wake:  func(context.Context, *session.Session) error { wakes.Add(1); return nil },
+			}, nil
+		}
+		return oldWake(s)
+	}
+	t.Cleanup(func() { wakeBackendFor = oldWake })
+
+	// --pause without --no-turn is a usage error.
+	now := time.Date(2026, 12, 25, 13, 0, 0, 0, time.UTC)
+	a := &App{Store: store, Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Now: func() time.Time { return now }}
+	var usage usageError
+	if err := a.keepalive(t.Context(), []string{"--pause", id}); !errors.As(err, &usage) {
+		t.Fatalf("keepalive --pause without --no-turn = %v, want usageError", err)
+	}
+
+	// Direct pause control marks no_hold=true and calls Pause.
+	s, err := store.Load(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.control(t.Context(), s, "pause"); err != nil {
+		t.Fatalf("control pause: %v", err)
+	}
+	if got := pauses.Load(); got != 1 {
+		t.Fatalf("pause calls = %d, want 1", got)
+	}
+	saved, err := store.Load(id)
+	if err != nil || !saved.NoHold {
+		t.Fatalf("saved session after pause = %+v, %v; want NoHold=true", saved, err)
+	}
+
+	// Reset NoHold and verify keepalive --no-turn --pause pauses then wakes on 5m interval.
+	saved.NoHold = false
+	if err := store.Save(saved); err != nil {
+		t.Fatal(err)
+	}
+	pauses.Store(0)
+	wakes.Store(0)
+	stop := errors.New("enough")
+	var sleeps []time.Duration
+	a.Sleep = func(_ context.Context, d time.Duration) error {
+		sleeps = append(sleeps, d)
+		return stop
+	}
+	if err := a.keepalive(t.Context(), []string{"--no-turn", "--pause", id}); !errors.Is(err, stop) {
+		t.Fatalf("keepalive --no-turn --pause = %v", err)
+	}
+	if pauses.Load() != 1 || wakes.Load() != 1 {
+		t.Fatalf("pauses=%d wakes=%d, want 1, 1", pauses.Load(), wakes.Load())
+	}
+	if !slices.Equal(sleeps, []time.Duration{5 * time.Minute}) {
+		t.Fatalf("sleeps = %v, want [5m0s]", sleeps)
+	}
+	saved, err = store.Load(id)
+	if err != nil || !saved.NoHold {
+		t.Fatalf("saved session after keepalive --pause = %+v, %v; want NoHold=true", saved, err)
+	}
+}
+
+func TestEndedTurnsBackoffAndExhaustion(t *testing.T) {
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	s := &session.Session{ID: "20261225-130020", Backend: "grok", Agent: "bc-flaky"}
+	targets := []*session.Session{s}
+	e := &endedTurns{
+		wake:    make(chan struct{}, 1),
+		agents:  map[string]bool{},
+		ignored: map[string]bool{},
+		taken:   map[string]time.Time{},
+		streaks: map[string]int{},
+	}
+	trigger := func(advance time.Duration) (due, exhausted []*session.Session) {
+		now = now.Add(advance)
+		e.agents[s.Agent] = true
+		return e.take(targets, now)
+	}
+	// 1st end: taken immediately (streak=1, next cooldown=1m).
+	due, ex := trigger(0)
+	if len(due) != 1 || len(ex) != 0 {
+		t.Fatalf("1st: due=%d ex=%d", len(due), len(ex))
+	}
+	// 30s later: within 1m cooldown, skipped.
+	due, ex = trigger(30 * time.Second)
+	if len(due) != 0 || len(ex) != 0 {
+		t.Fatalf("within 1m: due=%d ex=%d", len(due), len(ex))
+	}
+	// 1m after 1st: taken (streak=2, next cooldown=2m).
+	due, ex = trigger(30 * time.Second)
+	if len(due) != 1 || len(ex) != 0 {
+		t.Fatalf("2nd: due=%d ex=%d", len(due), len(ex))
+	}
+	// 1m30s after 2nd: within 2m backoff, skipped.
+	due, ex = trigger(90 * time.Second)
+	if len(due) != 0 || len(ex) != 0 {
+		t.Fatalf("within 2m backoff: due=%d ex=%d", len(due), len(ex))
+	}
+	// 2m after 2nd: taken (streak=3, next cooldown=4m).
+	due, ex = trigger(30 * time.Second)
+	if len(due) != 1 || len(ex) != 0 {
+		t.Fatalf("3rd: due=%d ex=%d", len(due), len(ex))
+	}
+	// 4m after 3rd: exceeds rapidTurnLimit (3) -> exhausted, ignored thereafter.
+	due, ex = trigger(4 * time.Minute)
+	if len(due) != 0 || len(ex) != 1 {
+		t.Fatalf("4th (exhausted): due=%d ex=%d, want 0, 1", len(due), len(ex))
+	}
+	// Subsequent events are ignored.
+	due, ex = trigger(10 * time.Minute)
+	if len(due) != 0 || len(ex) != 0 {
+		t.Fatalf("after ignore: due=%d ex=%d, want 0, 0", len(due), len(ex))
+	}
+}
+
+func TestKeepaliveFallsBackToWakeOnDeclined(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	store := session.Store{Dir: t.TempDir()}
+	const id = "20261225-130030"
+	if err := store.Save(&session.Session{ID: id, Backend: "grok", Profile: "shell", Agent: "bc-dec"}); err != nil {
+		t.Fatal(err)
+	}
+	feed := &stubFeed{}
+	swapFeed(t, feed)
+	var resumes, wakes atomic.Int32
+	oldWake := wakeBackendFor
+	wakeBackendFor = func(s *session.Session) (backend.Backend, error) {
+		if s.Backend == "grok" {
+			return fakePauseWakeBackend{
+				resume: func(context.Context, *session.Session) (bool, error) {
+					resumes.Add(1)
+					return false, fmt.Errorf("agent %s %w", s.Agent, backend.ErrDeclined)
+				},
+				pause: func(context.Context, *session.Session) error { return nil },
+				wake:  func(context.Context, *session.Session) error { wakes.Add(1); return nil },
+			}, nil
+		}
+		return oldWake(s)
+	}
+	t.Cleanup(func() { wakeBackendFor = oldWake })
+
+	now := time.Date(2026, 12, 25, 13, 0, 0, 0, time.UTC)
+	stop := errors.New("enough")
+	var sleeps []time.Duration
+	errb := &bytes.Buffer{}
+	a := &App{
+		Store: store, Out: &bytes.Buffer{}, Err: errb,
+		Now: func() time.Time { return now },
+		Sleep: func(_ context.Context, d time.Duration) error {
+			sleeps = append(sleeps, d)
+			if len(sleeps) >= 2 {
+				return stop
+			}
+			now = now.Add(d)
+			return nil
+		},
+	}
+	if err := a.keepalive(t.Context(), []string{id}); !errors.Is(err, stop) {
+		t.Fatalf("keepalive = %v, want stop", err)
+	}
+	// First poll hit Resume -> ErrDeclined -> immediate Wake + switch to 5m wake-only loop;
+	// second poll called Wake directly without touching Resume again.
+	if resumes.Load() != 1 {
+		t.Fatalf("resumes = %d, want 1", resumes.Load())
+	}
+	if wakes.Load() != 2 {
+		t.Fatalf("wakes = %d, want 2 (1 immediate on fallback + 1 on 5m poll)", wakes.Load())
+	}
+	if !slices.Equal(sleeps, []time.Duration{5 * time.Minute, 5 * time.Minute}) {
+		t.Fatalf("sleeps = %v, want [5m 5m]", sleeps)
+	}
+	if !strings.Contains(errb.String(), "switching keepalive to zero-token machine reads") {
+		t.Fatalf("missing fallback warning in %q", errb.String())
+	}
+}
+
+func TestNoHoldConfigEnvHoldOverrideAndCompose(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfgDir)
+	t.Setenv("SORTIE_NO_HOLD", "")
+	if err := os.MkdirAll(filepath.Join(cfgDir, "sortie"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(cfgDir, "sortie", "config.yaml")
+	if err := os.WriteFile(cfgPath, []byte("defaults:\n  backend: grok\n  no_hold: true\ncontexts:\n  holding:\n    no_hold: false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Config default applies to grok.
+	f, err := parseRunFlags([]string{"shell"})
+	if err != nil || !f.noHold {
+		t.Fatalf("config default no_hold: %+v, %v; want noHold=true", f, err)
+	}
+	// --hold overrides config default.
+	f, err = parseRunFlags([]string{"--hold", "shell"})
+	if err != nil || f.noHold {
+		t.Fatalf("--hold override: %+v, %v; want noHold=false", f, err)
+	}
+	// --no-hold and --hold conflict.
+	var usage usageError
+	if _, err := parseRunFlags([]string{"--no-hold", "--hold", "shell"}); !errors.As(err, &usage) {
+		t.Fatalf("--no-hold --hold = %v, want usageError", err)
+	}
+	// --hold on ssh is rejected.
+	if _, err := parseRunFlags([]string{"--backend=ssh", "--host=box", "--hold", "shell"}); !errors.As(err, &usage) {
+		t.Fatalf("--hold on ssh = %v, want usageError", err)
+	}
+	// Config no_hold does not leak onto explicit --backend=ssh.
+	f, err = parseRunFlags([]string{"--backend=ssh", "--host=box", "shell"})
+	if err != nil || f.noHold {
+		t.Fatalf("ssh with grok config no_hold: %+v, %v", f, err)
+	}
+	// SORTIE_NO_HOLD=false overrides config.yaml true.
+	t.Setenv("SORTIE_NO_HOLD", "false")
+	f, err = parseRunFlags([]string{"shell"})
+	if err != nil || f.noHold {
+		t.Fatalf("SORTIE_NO_HOLD=false: %+v, %v; want noHold=false", f, err)
+	}
+	// Invalid SORTIE_NO_HOLD fails fast.
+	t.Setenv("SORTIE_NO_HOLD", "maybe")
+	if _, err := parseRunFlags([]string{"shell"}); !errors.As(err, &usage) {
+		t.Fatalf("invalid SORTIE_NO_HOLD = %v, want usageError", err)
+	}
+	t.Setenv("SORTIE_NO_HOLD", "")
+
+	// Compose no_hold propagates to Grok service and rejects SSH service.
+	manifest := filepath.Join(t.TempDir(), "sortie.yaml")
+	if err := os.WriteFile(manifest, []byte("services:\n  w:\n    backend: grok\n    profile: shell\n    no_hold: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := readCompose(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := spec.plan(fleetState{}, false)
+	if err != nil || len(jobs) != 1 || !jobs[0].run.noHold {
+		t.Fatalf("compose grok no_hold jobs = %+v, %v", jobs, err)
+	}
+	badManifest := filepath.Join(t.TempDir(), "bad.yaml")
+	if err := os.WriteFile(badManifest, []byte("services:\n  w:\n    backend: ssh\n    host: box\n    profile: shell\n    no_hold: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	badSpec, err := readCompose(badManifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := badSpec.plan(fleetState{}, false); !errors.As(err, &usage) {
+		t.Fatalf("compose ssh no_hold = %v, want usageError", err)
+	}
+}

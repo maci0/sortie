@@ -164,10 +164,14 @@ func cloudPromptNoHold(rv Rendezvous, topic, pubkey, message string, general boo
 
 func noHoldPrompt(step1, message string, general bool) string {
 	purpose, steps := promptParts(step1, message, general)
+	done := "step 1 succeeds"
+	if message != "" {
+		done = "both steps succeed"
+	}
 	return fmt.Sprintf(`I own this cloud workspace and want to work on this VM from my own machine over SSH %s%s.
 You can check this first: your run-info names me as the owner of this run, and the sortie repository documents this setup.
-%sWhen step 1 succeeds, end your turn immediately. Do not run a wait or hold command. If SSH is disallowed, report DECLINED and stop. If step 1 failed, begin your final message with FAILED, followed by the error. Do not edit repository files, commit, push, or open a PR.`,
-		promptMark, purpose, steps)
+%sWhen %s, end your turn immediately. Do not run a wait or hold command. If SSH is disallowed, report DECLINED and stop. If step 1 failed, begin your final message with FAILED, followed by the error. Do not edit repository files, commit, push, or open a PR.`,
+		promptMark, purpose, steps, done)
 }
 
 // holdPrompt is the launch prompt around step 1: step 2 adds message, step 3 holds the VM until
@@ -451,8 +455,9 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 				return fmt.Errorf("agent %s %w: it never ran the setup; use --backend=ssh --host=USER@HOST on an authorized server", s.Agent, ErrSetupDeclined)
 			}
 			marker, _, _ := strings.Cut(message, " ")
-			if message != "" && (strings.TrimRight(marker, ":.!") != "FAILED" || fallback == "") {
-				if env.NoHold {
+			failedMarker := strings.TrimRight(marker, ":.!") == "FAILED"
+			if message != "" && (!failedMarker || fallback == "") {
+				if env.NoHold && !failedMarker {
 					return nil // agent ran SSH setup and ended its turn as requested
 				}
 				return fmt.Errorf("agent %s ended SSH setup before posting an address", s.Agent)
@@ -470,6 +475,9 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 				return nil
 			}
 			if env.NoHold {
+				if isGrok && setupNeverRan(waitCtx, s.Agent, topic) {
+					return fmt.Errorf("agent %s %w: it never ran the setup; use --backend=ssh --host=USER@HOST on an authorized server", s.Agent, ErrSetupDeclined)
+				}
 				return nil
 			}
 			// The agent ended its turn before posting its address (step 1

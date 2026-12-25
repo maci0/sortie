@@ -72,7 +72,7 @@ func TestUnknownFlagIsNamed(t *testing.T) {
 		"run --xy bench":               "unknown flag; options go before PROFILE (see sortie run --help)",
 		"run --id=5 bench":             "unknown flag; options go before PROFILE (see sortie run --help)",
 		"run --tty=yes bench":          "--tty expects true or false",
-		"pause worker":                 "unknown command; use sortie stop (see sortie --help)",
+		"kill worker":                  "unknown command; use sortie stop (see sortie --help)",
 		"status --":                    "no session",
 		"archive prune --older-than 7": `--older-than expects a duration; use units such as 30m, 12h or 7d`,
 	} {

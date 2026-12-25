@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/maci0/sortie/internal/backend"
@@ -24,6 +25,7 @@ type backendDefaults struct {
 	Backend  string `yaml:"backend" json:"backend"`
 	Host     string `yaml:"host" json:"host"`
 	Provider string `yaml:"provider" json:"provider"`
+	NoHold   *bool  `yaml:"no_hold,omitempty" json:"no_hold,omitempty"`
 }
 
 type sortieConfig struct {
@@ -208,10 +210,15 @@ func (d *backendDefaults) normalize() error {
 
 func (cfg sortieConfig) backendForContext(name string) backendDefaults {
 	ctx := cfg.Contexts[name]
+	noHold := cfg.Defaults.NoHold
+	if ctx.NoHold != nil {
+		noHold = ctx.NoHold
+	}
 	return backendDefaults{
 		Backend:  cmp.Or(ctx.Backend, cfg.Defaults.Backend),
 		Host:     cmp.Or(ctx.Host, cfg.Defaults.Host),
 		Provider: cmp.Or(ctx.Provider, cfg.Defaults.Provider),
+		NoHold:   noHold,
 	}
 }
 
@@ -233,6 +240,18 @@ func applyRunConfig(f *runFlags) error {
 	case "provider":
 		envProvider := foldBackendName(textbound.TrimEnvToken(os.Getenv("SORTIE_PROVIDER")))
 		f.provider = cmp.Or(f.provider, envProvider, defaults.Provider)
+	case "grok":
+		if !f.noHoldSet {
+			if raw := textbound.TrimEnvToken(os.Getenv("SORTIE_NO_HOLD")); raw != "" {
+				v, perr := strconv.ParseBool(raw)
+				if perr != nil {
+					return usageErrf("SORTIE_NO_HOLD expects true or false (or 1/0)")
+				}
+				f.noHold = v
+			} else if defaults.NoHold != nil {
+				f.noHold = *defaults.NoHold
+			}
+		}
 	}
 	return nil
 }

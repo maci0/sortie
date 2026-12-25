@@ -113,18 +113,27 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 		}
 		return fallback, err
 	})
-	var naming sync.WaitGroup
-	var nameErr error
+	var post sync.WaitGroup
+	var nameErr, pauseErr error
 	if err == nil {
+		// Pause immediately on --no-hold (without --message) so the agent stops burning
+		// tokens right after SSH is up, in parallel with naming and startup warnings.
+		if env.NoHold && env.Message == "" && ctx.Err() == nil {
+			post.Go(func() {
+				pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				defer cancel()
+				pauseErr = g.Pause(pctx, s)
+			})
+		}
 		// After the address, so the provider's prompt-derived title does not overwrite this name.
-		naming.Go(func() { nameErr = nameAgent(ctx, s) })
+		post.Go(func() { nameErr = nameAgent(ctx, s) })
 	}
 	// Grok has its warnings about 10 seconds after the request, before any address. A failed launch needs
 	// them too.
 	if s.Agent != "" && ctx.Err() == nil {
 		warnStartup(ctx, s, env)
 	}
-	naming.Wait()
+	post.Wait()
 	if err != nil {
 		if !attempted {
 			return &ProvisionNotStarted{Err: err}
@@ -134,12 +143,8 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 	if nameErr != nil { // costs only the label
 		env.warn("could not name agent "+s.Agent, nameErr)
 	}
-	if env.NoHold && env.Message == "" && ctx.Err() == nil {
-		pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		if perr := g.Pause(pctx, s); perr != nil {
-			env.warn("could not pause agent "+s.Agent+" after SSH came up", perr)
-		}
-		cancel()
+	if pauseErr != nil {
+		env.warn("could not pause agent "+s.Agent+" after SSH came up", pauseErr)
 	}
 	return nil
 }
@@ -160,13 +165,26 @@ func warnStartup(ctx context.Context, s *session.Session, env Env) {
 	}
 }
 
+func agentName(s *session.Session) string {
+	if s.ID == "" {
+		return ""
+	}
+	if !s.Gauntlet() {
+		return fmt.Sprintf("%s VM %s@%s (%s)", s.Profile, s.Repo, s.Branch, s.ID)
+	}
+	return fmt.Sprintf("gauntlet %s@%s (%s)", s.Repo, s.Branch, s.ID)
+}
+
 // nameAgent replaces the title Grok generates from the prompt ("Tailcat ssh server") with the run's
 // repo, branch and session ID. RenameBackgroundComposer takes the new title in newName; an unknown
 // field name is accepted and clears the title.
 func nameAgent(ctx context.Context, s *session.Session) error {
-	name := fmt.Sprintf("gauntlet %s@%s (%s)", s.Repo, s.Branch, s.ID)
-	if !s.Gauntlet() {
-		name = fmt.Sprintf("%s VM %s@%s (%s)", s.Profile, s.Repo, s.Branch, s.ID)
+	name := agentName(s)
+	if name == "" {
+		name = fmt.Sprintf("gauntlet %s@%s (%s)", s.Repo, s.Branch, s.ID)
+		if !s.Gauntlet() {
+			name = fmt.Sprintf("%s VM %s@%s (%s)", s.Profile, s.Repo, s.Branch, s.ID)
+		}
 	}
 	return rpc(ctx, "RenameBackgroundComposer", map[string]string{
 		"bcId": s.Agent, "newName": name,
@@ -196,14 +214,15 @@ func grokToken() (string, error) {
 	return auth["cursor::session"].Key, nil
 }
 
-// rpcReadOnly marks the Connect methods safe to retry on transient failures.
-// Mutations (Archive*) get one attempt (like the GitHub client's non-safe methods): a
-// retry after a lost response could repeat a state change.
+// rpcReadOnly marks the Connect methods safe to retry on transient failures
+// (read-only queries plus idempotent PauseBackgroundComposer). Non-idempotent
+// mutations get one attempt so a lost response cannot repeat a state change.
 var rpcReadOnly = map[string]bool{
 	"GetBackgroundComposerInfo":         true,
 	"GetBackgroundComposerConversation": true,
 	"ListBackgroundComposers":           true,
 	"GetPersonalEnvironmentJson":        true,
+	"PauseBackgroundComposer":           true,
 }
 
 func rpcAttempts(method string) int {
@@ -608,8 +627,13 @@ func (grok) Prunable(ctx context.Context, s *session.Session) (bool, error) {
 	}
 }
 
-// holdFollowup is the message Resume sends; it applies to older and current launch prompts.
-const holdFollowup = "My run on this VM is still going. Run only the final wait command from the SSH launch instructions until it prints RELEASE. Do not rerun setup. If waiting is disallowed or you will not hold the VM, reply DECLINED and stop."
+// grokHoldFollowup builds the self-contained message Resume sends. Embedding the
+// exact single-command hold loop avoids history searches after compaction and
+// upgrades older repeated-sleep sessions onto the low-token loop.
+func grokHoldFollowup() string {
+	return fmt.Sprintf("My run on this VM is still going. Run only this wait command in the foreground with the longest timeout your tool allows: '%s'. It prints RELEASE when my run is finished; then end your turn. If your tool moves the command to the background, wait for it to finish instead of starting it again. Do not rerun setup. If waiting is disallowed or you will not hold the VM, reply DECLINED and stop.",
+		holdCommand(grokWaitS, int(orphanAfter/time.Second)))
+}
 
 // ErrDeclined marks a Resume of an agent that declined to hold its VM.
 var ErrDeclined = errors.New("declined to hold its VM")
@@ -662,10 +686,10 @@ func (g grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err
 	if err != nil {
 		return false, fmt.Errorf("check the last message of agent %s before resume: %w", s.Agent, err)
 	}
-	if declined(msg) {
+	if declined(msg) || refusedHold(msg) {
 		return false, fmt.Errorf("agent %s %w, and Grok can recycle it within minutes: copy your work off it now", s.Agent, ErrDeclined)
 	}
-	if err := g.Followup(ctx, s, holdFollowup); err != nil {
+	if err := g.Followup(ctx, s, grokHoldFollowup()); err != nil {
 		return false, fmt.Errorf("resume agent %s: %w", s.Agent, err)
 	}
 	return true, nil
@@ -739,9 +763,13 @@ func (grok) Release(ctx context.Context, s *session.Session) error {
 }
 
 // Followup appends text to the agent's conversation, which starts a turn. One attempt (rpcAttempts):
-// the append is not idempotent.
+// the append is not idempotent. Pins modelDetails to grokModel so resumed sessions use composer too.
 func (grok) Followup(ctx context.Context, s *session.Session, text string) error {
-	err := rpc(ctx, "AddAsyncFollowupBackgroundComposer", map[string]string{"bcId": s.Agent, "followup": text}, nil)
+	err := rpc(ctx, "AddAsyncFollowupBackgroundComposer", map[string]any{
+		"bcId":         s.Agent,
+		"followup":     text,
+		"modelDetails": map[string]string{"modelName": grokModel},
+	}, nil)
 	if ambiguousGrokMutation(ctx, err) {
 		probe, cancel := context.WithTimeout(ctx, rpcTimeout)
 		defer cancel()

@@ -412,6 +412,9 @@ func (a *App) readStatus(ctx context.Context, s *session.Session, allowResume bo
 		cause = textbound.SingleLine(textbound.RedactHome(machineErr.Error()))
 	}
 	resumed := allowResume && (run == "running" || runErr != nil || !s.Runs()) && machine == backend.Finished && a.resumeAgent(ctx, s, false)
+	if allowResume && s.NoHold && runErr != nil && canWake(s) {
+		a.wakeOnce(ctx, s)
+	}
 	return statusOutput{
 		Name: optional(s.Name), Labels: append([]string{}, s.Labels...), ID: s.ID,
 		Backend: s.Backend, Repo: optional(s.Repo), Branch: optional(s.Branch), Profile: s.ProfileName(),
@@ -562,6 +565,10 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 	var lost time.Time
 	deadline, bounded := ctx.Deadline()
 	triedResume := false
+	var lastResume time.Time
+	if s.NoHold && canWake(s) {
+		defer a.resumeWhile(ctx, s)()
+	}
 	cursor := runStateCursor{openAgent: a.openAgent}
 	defer func() { cursor.close(false) }()
 	for {
@@ -580,7 +587,12 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 		case err != nil:
 			if !triedResume {
 				triedResume = true
-				a.resumeAgent(ctx, s, false)
+				if s.NoHold {
+					a.wakeOnce(ctx, s)
+				} else {
+					a.resumeAgent(ctx, s, false)
+					lastResume = a.now()
+				}
 			}
 			if misses == 0 {
 				lost = a.now()
@@ -616,7 +628,10 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 		case state == "running":
 			misses = 0
 			triedResume = false
-			a.resumeAgent(ctx, s, false)
+			if !s.NoHold && (lastResume.IsZero() || a.now().Sub(lastResume) >= resumeEvery) {
+				lastResume = a.now()
+				a.resumeAgent(ctx, s, false)
+			}
 		default:
 			// Fail closed on unexpected runState output (must be running / exited N / gone).
 			return fmt.Errorf("bad run state from the machine")
@@ -2426,11 +2441,32 @@ func canResume(s *session.Session) bool {
 	return ok
 }
 
+// wakeOnce pokes a Grok VM once via /proc/uptime read without starting an agent turn.
+func (a *App) wakeOnce(ctx context.Context, s *session.Session) {
+	if !canWake(s) {
+		return
+	}
+	b, err := wakeBackendFor(s)
+	if err != nil {
+		return
+	}
+	w, ok := b.(waker)
+	if !ok {
+		return
+	}
+	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	_ = w.Wake(pctx, s)
+	cancel()
+}
+
 // resumeAgent re-opens a cloud agent's turn when it ended early while the run still goes, so the
-// provider does not recycle the VM under it. A failure is a warning: the caller's own work does not
-// depend on it. A declined agent is reported once, since callers poll. raw marks a terminal in raw
-// mode (attach), which needs "\r\n" line ends.
+// provider does not recycle the VM under it. Never sends follow-ups to --no-hold sessions. A failure
+// is a warning: the caller's own work does not depend on it. A declined agent is reported once, since
+// callers poll. raw marks a terminal in raw mode (attach), which needs "\r\n" line ends.
 func (a *App) resumeAgent(ctx context.Context, s *session.Session, raw bool) bool {
+	if s.NoHold {
+		return false
+	}
 	b, err := backendFor(s)
 	if err != nil {
 		return false

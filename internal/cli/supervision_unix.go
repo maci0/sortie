@@ -189,6 +189,12 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 	}
 	cursor := runStateCursor{openAgent: a.openAgent, shared: shared}
 	defer func() { cursor.close(false) }()
+	var stopWake func()
+	defer func() {
+		if stopWake != nil {
+			stopWake()
+		}
+	}()
 	readState := func(ctx context.Context, s *session.Session) (string, error) {
 		if !s.Runs() {
 			return "disabled", nil
@@ -202,6 +208,9 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 		}
 		if err != nil || p.Retries > 0 && (s.Gauntlet() || !s.Runs() || !s.Keep) {
 			return 1
+		}
+		if stopWake == nil && s.NoHold && canWake(s) {
+			stopWake = a.resumeWhile(ctx, s)
 		}
 		if wait.Err() != nil {
 			cursor.close(false)

@@ -267,6 +267,9 @@ func (cfg composeSpec) plan(state fleetState, launch bool) ([]job, error) {
 		if s.Workdir != "" {
 			args = append(args, "--workdir="+s.Workdir)
 		}
+		if s.NoHold {
+			args = append(args, "--no-hold")
+		}
 		if s.Profile == "" {
 			return nil, usageErrf("%s: profile is required", name)
 		}

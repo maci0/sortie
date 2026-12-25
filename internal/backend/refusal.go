@@ -39,9 +39,36 @@ var failureRe = regexp.MustCompile(`(?i)\b(?:errors?|fail(?:s|ed|ure)?|timed out
 // refusalText undoes typography that splits or varies the phrases, and drops the marker FAILED.
 var refusalText = strings.NewReplacer("FAILED", "", "’", "'", "‘", "'", "*", "", "_", "", "`", "")
 
+// holdRefusalRe matches explicit refusals to wait or hold a VM in Resume without
+// matching compliance statements like "I will not rerun setup" or "I won't edit files".
+var holdRefusalRe = regexp.MustCompile(`(?i)\b(?:` + strings.Join([]string{
+	`I (?:\w+ )?(?:will not|won't|refuse|cannot|can't|can not|am not going to|am not willing to|'m not going to|'m not willing to|am unable to|'m unable to) (?:\w+ ){0,4}(?:hold|wait|keep (?:this |the )?(?:vm|machine|session|turn|workspace)|run (?:a |the |that |this )?(?:wait|hold|keep[- ]?alive|sleep))`,
+	`(?:waiting|holding|keep[- ]?alive|sleep loop|wait loop|hold loop)\b[^.;]{0,60} (?:is not|isn't) (?:allowed|permitted|supported|available|possible)`,
+	`(?:waiting|holding|keep[- ]?alive)\b[^.;]{0,40} (?:disallowed|prohibited)`,
+	`(?:can't|cannot|can not|unable to) (?:comply|fulfill|accommodate)`,
+}, "|") + `)\b`)
+
+// refusedHold reports whether a Finished agent's last message refuses to hold
+// the VM, for Resume. Stricter than refusedLaunch so statements like "I will not
+// rerun setup; starting the wait command" never trigger a false refusal.
+func refusedHold(message string) bool {
+	if declined(message) {
+		return true
+	}
+	text := strings.Join(strings.Fields(refusalText.Replace(message)), " ")
+	loc := holdRefusalRe.FindStringIndex(text)
+	if loc == nil {
+		return false
+	}
+	if end := strings.Index(text[loc[1]:], ". "); end >= 0 {
+		text = text[:loc[1]+end]
+	}
+	return !failureRe.MatchString(text)
+}
+
 // refusedLaunch reports whether the last message of an agent that ended its turn without an address turns
-// the launch down, by its words alone. Resume uses the stricter declined: an agent holding its VM also says
-// what it "will not" do, and a wrong match there loses the VM.
+// the launch down, by its words alone. Resume uses the stricter refusedHold: an agent holding its VM also
+// says what it "will not" do (e.g. rerun setup), and a wrong match there loses the VM.
 func refusedLaunch(message string) bool {
 	if declined(message) {
 		return true

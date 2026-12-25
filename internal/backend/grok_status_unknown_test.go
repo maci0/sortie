@@ -90,10 +90,10 @@ func TestGrokResumeOnlyFinished(t *testing.T) {
 			// Resume locks in the cache dir; keep it out of the real $HOME.
 			t.Setenv("XDG_CACHE_HOME", t.TempDir())
 			var mu sync.Mutex
-			var followups []map[string]string
+			var followups []map[string]any
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if strings.HasSuffix(r.URL.Path, "AddAsyncFollowupBackgroundComposer") {
-					var body map[string]string
+					var body map[string]any
 					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 						t.Error(err)
 					}
@@ -119,7 +119,8 @@ func TestGrokResumeOnlyFinished(t *testing.T) {
 				}
 				return
 			}
-			if len(followups) != 1 || followups[0]["bcId"] != "bc-1" || !strings.Contains(followups[0]["followup"], "final wait command") {
+			fstr, _ := followups[0]["followup"].(string)
+			if len(followups) != 1 || followups[0]["bcId"] != "bc-1" || !strings.Contains(fstr, "wait command") || !strings.Contains(fstr, HoldingFile) {
 				t.Errorf("follow-ups = %v, want one to bc-1 naming the wait command", followups)
 			}
 		})

@@ -40,8 +40,12 @@ type waker interface {
 	Wake(context.Context, *session.Session) error
 }
 
+type pauser interface {
+	Pause(context.Context, *session.Session) error
+}
+
 func canWake(s *session.Session) bool {
-	b, err := backendFor(s)
+	b, err := wakeBackendFor(s)
 	if err != nil {
 		return false
 	}
@@ -91,7 +95,7 @@ func (a *App) dialVM(ctx context.Context, s *session.Session) (*vm.VM, error) {
 
 func (a *App) control(ctx context.Context, s *session.Session, op string) error {
 	if op == "resume" {
-		b, err := backendFor(s)
+		b, err := wakeBackendFor(s)
 		if err != nil {
 			return err
 		}
@@ -99,11 +103,38 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 		if !ok {
 			return errors.New("this backend cannot resume an agent")
 		}
-		_, err = r.Resume(ctx, s)
+		resumed, err := r.Resume(ctx, s)
+		if err == nil && resumed && s.NoHold {
+			if cur, lerr := a.Store.Load(s.ID); lerr == nil && cur.NoHold {
+				cur.NoHold = false
+				_ = a.Store.Save(cur)
+			}
+		}
 		return err
 	}
+	if op == "pause" {
+		b, err := wakeBackendFor(s)
+		if err != nil {
+			return err
+		}
+		p, ok := b.(pauser)
+		if !ok {
+			return errors.New("this backend cannot pause an agent")
+		}
+		if err := p.Pause(ctx, s); err != nil {
+			return err
+		}
+		if cur, lerr := a.Store.Load(s.ID); lerr == nil && !cur.NoHold && cur.Backend == "grok" {
+			cur.NoHold = true
+			if serr := a.Store.Save(cur); serr != nil {
+				return serr
+			}
+		}
+		a.record(s, "pause", nil)
+		return nil
+	}
 	if op == "wake" {
-		b, err := backendFor(s)
+		b, err := wakeBackendFor(s)
 		if err != nil {
 			return err
 		}
@@ -206,9 +237,13 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("keepalive", flag.ContinueOnError)
 	every := durationFlag(fs, "interval", 10*time.Minute, "poll interval (default 5m with --no-turn)")
 	noTurn := fs.Bool("no-turn", false, "keep Grok VMs awake via machine reads without starting agent turns")
+	pause := fs.Bool("pause", false, "with --no-turn: pause active Grok agent turns and mark sessions no-hold first")
 	ids, help, err := a.parseMixed(fs, args)
 	if help || err != nil {
 		return err
+	}
+	if *pause && !*noTurn {
+		return usageErrf("--pause requires --no-turn")
 	}
 	intervalSet := flagWasSet(fs, "interval")
 	if *noTurn && !intervalSet {
@@ -230,6 +265,7 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 	}
 	var targets []*session.Session
 	seen := make(map[string]bool)
+	wakeOnly := make(map[string]bool)
 	allWake := true
 	for _, id := range ids {
 		s, err := a.resolve(ctx, id)
@@ -240,6 +276,7 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 			if !canWake(s) {
 				return fmt.Errorf("session %s does not support keepalive --no-turn", s.ID)
 			}
+			wakeOnly[s.ID] = true
 		} else {
 			allWake = false
 			if !canResume(s) {
@@ -254,18 +291,42 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 	if allWake && !intervalSet {
 		*every = 5 * time.Minute
 	}
+	if *pause {
+		errs := a.pollKeepalive(ctx, targets, func(ctx context.Context, s *session.Session, _ string) error {
+			return a.control(ctx, s, "pause")
+		})
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		for i, target := range targets {
+			if errs[i] != nil {
+				fmt.Fprintf(a.errWriter(), "warning: %s: pause failed: %s\n", target.ID, textbound.SingleLine(textbound.RedactHome(errs[i].Error())))
+			}
+		}
+	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	var ended *endedTurns
 	if !allWake {
 		ended = followEndedTurns(ctx, targets)
 	}
+	switchToWake := func(target *session.Session, reason string) {
+		wakeOnly[target.ID] = true
+		if ended != nil {
+			ended.ignore(target.Agent)
+		}
+		if !intervalSet && *every > 5*time.Minute {
+			*every = 5 * time.Minute
+		}
+		fmt.Fprintf(a.errWriter(), "warning: %s: %s; switching keepalive to zero-token machine reads (host must stay online)\n", target.ID, reason)
+		a.wakeOnce(ctx, target)
+	}
 	due := slices.Clone(targets)
 	next := time.Time{}
 	for {
 		errs := a.pollKeepalive(ctx, due, func(ctx context.Context, s *session.Session, _ string) error {
 			op := "resume"
-			if *noTurn || s.NoHold {
+			if *noTurn || s.NoHold || wakeOnly[s.ID] {
 				op = "wake"
 			}
 			return a.control(ctx, s, op)
@@ -278,6 +339,9 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 			if _, removed := errors.AsType[session.NotFoundError](err); removed {
 				fmt.Fprintf(a.errWriter(), "warning: %s: session removed, stopping its keepalive\n", target.ID)
 				targets = slices.DeleteFunc(targets, func(s *session.Session) bool { return s.ID == target.ID })
+				delete(wakeOnly, target.ID)
+			} else if errors.Is(err, backend.ErrDeclined) && !wakeOnly[target.ID] && canWake(target) {
+				switchToWake(target, "agent declined to hold")
 			} else if err != nil {
 				fmt.Fprintf(a.errWriter(), "warning: %s: keepalive failed: %s\n", target.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))
 			}
@@ -285,6 +349,7 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 		if len(targets) == 0 {
 			return nil
 		}
+		allWake = !slices.ContainsFunc(targets, func(s *session.Session) bool { return !wakeOnly[s.ID] })
 		if next.IsZero() {
 			next = a.now().Add(*every)
 		}
@@ -304,7 +369,13 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 				return err
 			}
 			if woken {
-				due = ended.take(targets, a.now())
+				var exhausted []*session.Session
+				due, exhausted = ended.take(targets, a.now())
+				for _, s := range exhausted {
+					if !wakeOnly[s.ID] && canWake(s) {
+						switchToWake(s, "agent ended its turn repeatedly without holding")
+					}
+				}
 			} else {
 				due, next = slices.Clone(targets), time.Time{}
 			}
@@ -316,23 +387,35 @@ const (
 	// endedGrace is how long keepalive waits after a turn ended: rm ends it too, just before it deletes the
 	// agent.
 	endedGrace = 5 * time.Second
-	// endedAgain keeps keepalive from reopening the turn of one agent over and over. Each turn costs tokens.
+	// endedAgain is the base cooldown keeping keepalive from reopening one agent's turn over and over.
 	endedAgain = time.Minute
+	// rapidTurnWindow treats a turn ending again within this window as failing to hold, triggering
+	// exponential backoff and (after rapidTurnLimit) automatic fallback to zero-token Wake reads.
+	rapidTurnWindow = 5 * time.Minute
+	rapidTurnLimit  = 3
 )
 
 // endedTurns collects the followed agents whose turn ended.
 type endedTurns struct {
 	wake chan struct{} // receives when an agent was added
 
-	mu     sync.Mutex
-	agents map[string]bool
-	taken  map[string]time.Time
+	mu      sync.Mutex
+	agents  map[string]bool
+	ignored map[string]bool
+	taken   map[string]time.Time
+	streaks map[string]int
 }
 
 // followEndedTurns learns from Grok's update stream when a turn of targets ends, so keepalive need not wait
 // for its next poll. The polls go on, since the stream may be down.
 func followEndedTurns(ctx context.Context, targets []*session.Session) *endedTurns {
-	e := &endedTurns{wake: make(chan struct{}, 1), agents: map[string]bool{}, taken: map[string]time.Time{}}
+	e := &endedTurns{
+		wake:    make(chan struct{}, 1),
+		agents:  map[string]bool{},
+		ignored: map[string]bool{},
+		taken:   map[string]time.Time{},
+		streaks: map[string]int{},
+	}
 	followed := map[string]bool{}
 	for _, s := range targets {
 		if s.Backend == "grok" && s.Agent != "" && !s.NoHold {
@@ -343,29 +426,61 @@ func followEndedTurns(ctx context.Context, targets []*session.Session) *endedTur
 		followGrok(ctx, nil, func(agent string, st backend.Status) {
 			if st == backend.Finished && followed[agent] {
 				e.mu.Lock()
-				e.agents[agent] = true
+				if !e.ignored[agent] {
+					e.agents[agent] = true
+					e.mu.Unlock()
+					nudge(e.wake)
+					return
+				}
 				e.mu.Unlock()
-				nudge(e.wake)
 			}
 		})
 	}
 	return e
 }
 
-// take returns the targets whose turn ended since the last call, except those taken within endedAgain: the
-// next poll has them.
-func (e *endedTurns) take(targets []*session.Session, now time.Time) []*session.Session {
+func (e *endedTurns) ignore(agent string) {
+	e.mu.Lock()
+	e.ignored[agent] = true
+	delete(e.agents, agent)
+	e.mu.Unlock()
+}
+
+// take returns the targets whose turn ended since the last call, applying exponential backoff on
+// rapid consecutive turn-ends and reporting targets that hit rapidTurnLimit so keepalive can fall
+// back to zero-token machine reads instead of burning tokens.
+func (e *endedTurns) take(targets []*session.Session, now time.Time) (due, exhausted []*session.Session) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	var due []*session.Session
 	for _, s := range targets {
-		if e.agents[s.Agent] && now.Sub(e.taken[s.Agent]) >= endedAgain {
-			e.taken[s.Agent] = now
-			due = append(due, s)
+		if !e.agents[s.Agent] || e.ignored[s.Agent] {
+			continue
 		}
+		prev := e.taken[s.Agent]
+		streak := e.streaks[s.Agent]
+		cooldown := endedAgain
+		if streak > 1 {
+			cooldown = min(endedAgain<<(streak-1), 8*time.Minute)
+		}
+		if !prev.IsZero() && now.Sub(prev) < cooldown {
+			continue
+		}
+		if !prev.IsZero() && now.Sub(prev) < rapidTurnWindow {
+			streak++
+		} else {
+			streak = 1
+		}
+		e.streaks[s.Agent] = streak
+		e.taken[s.Agent] = now
+		if streak > rapidTurnLimit {
+			e.ignored[s.Agent] = true
+			exhausted = append(exhausted, s)
+			continue
+		}
+		due = append(due, s)
 	}
 	clear(e.agents)
-	return due
+	return due, exhausted
 }
 
 // Probe independent sessions concurrently while keeping warnings in argument order.
