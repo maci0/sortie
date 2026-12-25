@@ -66,9 +66,9 @@ scripts/e2e/virt_manager.py .scratch/sortie-old .scratch/sortie-new
 
 Clicks through the real virt-manager on a hidden display, against machines simulated by a local sshd
 and VNC server with a delay, and compares the given binaries in alternating runs. `--machines`,
-`--rtt` and `--runs` set the scale, and `--shots DIR` saves each page. It needs Linux, virt-manager 5,
-sshd, Xvnc, Xvfb and `dbus-run-session`, and an otherwise idle computer. See the
-[results](../labs/virt-manager-latency.md).
+`--rtt` and `--runs` set the scale, `--saved` starts with the readings that an earlier run saved, and
+`--shots DIR` saves each page. It needs Linux, virt-manager 5, sshd, Xvnc, Xvfb and
+`dbus-run-session`, and an otherwise idle computer. See the [results](../labs/virt-manager-latency.md).
 
 ## Live matrix
 

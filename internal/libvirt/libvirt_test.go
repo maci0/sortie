@@ -115,6 +115,22 @@ func TestHostHasMemoryBeforeTheFirstReading(t *testing.T) {
 	}
 }
 
+// A machine that is off lends the host nothing, though its size is still known.
+func TestHostHasOnlyActiveMachines(t *testing.T) {
+	s := &Server{}
+	off := worker(Shutoff)
+	off.Name, off.UUID = "off", UUID{2}
+	s.Update([]Domain{worker(Running), off})
+	d, code, msg := serve(t, s).call(procNodeGetInfo, nil)
+	if code != 0 {
+		t.Fatal(msg)
+	}
+	d.take(32 * 4)
+	if hi, lo, cpus := d.u32(), d.u32(), d.i32(); hi != 0 || lo != 4096 || cpus != 4 {
+		t.Fatalf("memory %d KiB, %d CPUs", lo, cpus)
+	}
+}
+
 func TestListFilters(t *testing.T) {
 	s := &Server{}
 	off := worker(Shutoff)

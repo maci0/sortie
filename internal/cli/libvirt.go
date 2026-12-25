@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -37,15 +38,22 @@ func init() {
 
 const (
 	libvirtRefresh = 5 * time.Second  // between readings of the session list and of each machine
-	libvirtRetry   = 30 * time.Second // after a machine did not answer
+	libvirtRetry   = 30 * time.Second // after a machine did not answer, and between readings of the agents' states
+	libvirtLinger  = time.Minute      // connections stay open after the last client left, for the next one
 	// libvirtReading limits one reading. A late one closes the connection, which displays share, so it
 	// leaves a lost machine to the SSH keepalive.
 	libvirtReading = time.Minute
 	displayTimeout = 10 * time.Second // to open a display or a console on an open connection
 	// Connection attempts at once, in total and to one address. They mostly wait, but sshd refuses some above
-	// 10 (MaxStartups).
-	libvirtDials     = 32
+	// 10 (MaxStartups). One that takes longer than libvirtSlow, as to a lost machine, leaves its place in the
+	// total to another.
+	libvirtDials     = 128
 	libvirtHostDials = 8
+	libvirtSlow      = 5 * time.Second
+	// libvirtGone is how often a provider confirms the end of a machine before Sortie dials it again.
+	libvirtGone = 20
+	// maxReading bounds one saved reading. A usual one has 600 bytes.
+	maxReading = 8 << 10
 )
 
 func (a *App) libvirt(ctx context.Context, args []string) error {
@@ -122,6 +130,12 @@ type machine struct {
 	system   string // name of the operating system
 	kernel   string
 	sample   libvirt.Sample
+	raw      string // what parseMachine read, to be saved
+}
+
+// facts leaves out what changes with each reading.
+func (m machine) facts() machine {
+	return machine{hardware: m.hardware, system: m.system, kernel: m.kernel}
 }
 
 // libvirtWatch reads machines while a client is connected.
@@ -132,12 +146,62 @@ type libvirtWatch struct {
 	mu      sync.Mutex
 	hosts   map[string]chan struct{} // limits the attempts at each address
 	seen    map[string]machine
-	links   map[string]*link // open connections of the readers
+	unsaved bool                     // seen has other facts than the file
+	links   map[string]*link         // open connections of the readers
+	opening map[string]chan struct{} // closed when a reader's attempt to connect ends
+
+	agentsMu sync.Mutex // also held while reading them
+	agents   map[string]backend.Status
+	agentsAt time.Time
 }
 
 func newLibvirtWatch(a *App) *libvirtWatch {
 	return &libvirtWatch{a: a, slots: make(chan struct{}, libvirtDials), changed: make(chan struct{}, 1),
-		hosts: map[string]chan struct{}{}, seen: map[string]machine{}, links: map[string]*link{}}
+		hosts: map[string]chan struct{}{}, seen: map[string]machine{}, links: map[string]*link{}, opening: map[string]chan struct{}{}}
+}
+
+func (w *libvirtWatch) file() string { return filepath.Join(w.a.Store.Dir, "libvirt", "machines.json") }
+
+// load takes the last readings of an earlier run, whose states are unknown now. A file it cannot use is as
+// good as none, since the machines are read again.
+func (w *libvirtWatch) load() {
+	f, err := textbound.OpenNoFollowRegular(w.file())
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	var saved map[string]string
+	if json.NewDecoder(io.LimitReader(f, 64<<20)).Decode(&saved) != nil {
+		return
+	}
+	for id, raw := range saved {
+		if m, err := parseMachine(raw, time.Time{}); err == nil {
+			m.state, m.sample = libvirt.Paused, libvirt.Sample{}
+			w.seen[id] = m
+		}
+	}
+}
+
+// save writes the last reading of each machine if its facts changed.
+func (w *libvirtWatch) save() error {
+	w.mu.Lock()
+	unsaved := w.unsaved
+	w.unsaved = false
+	saved := make(map[string]string, len(w.seen))
+	for id, m := range w.seen {
+		if m.raw != "" && len(m.raw) <= maxReading {
+			saved[id] = m.raw
+		}
+	}
+	w.mu.Unlock()
+	if !unsaved {
+		return nil
+	}
+	b, err := json.Marshal(saved)
+	if err != nil {
+		return err
+	}
+	return publishFleetFile(w.file(), b, false)
 }
 
 // slot waits until addr may be dialed. The caller calls done after the attempt.
@@ -160,7 +224,9 @@ func (w *libvirtWatch) slot(ctx context.Context, addr string) (done func(), err 
 		<-host
 		return nil, ctx.Err()
 	}
-	return func() { <-w.slots; <-host }, nil
+	free := sync.OnceFunc(func() { <-w.slots })
+	slow := time.AfterFunc(libvirtSlow, free)
+	return func() { slow.Stop(); free(); <-host }, nil
 }
 
 // link is an SSH connection of a reader that displays use too, since a new one takes seconds. A console takes
@@ -170,6 +236,19 @@ type link struct {
 	users int             // guarded by libvirtWatch.mu
 	idle  context.Context // between readings; ends when a console takes the link
 	taken context.CancelFunc
+}
+
+// opened waits for a reader that is connecting to a machine, since it is done before a second connection is.
+func (w *libvirtWatch) opened(ctx context.Context, id string) {
+	w.mu.Lock()
+	opening := w.opening[id]
+	w.mu.Unlock()
+	if opening != nil {
+		select {
+		case <-opening:
+		case <-ctx.Done():
+		}
+	}
 }
 
 // borrow returns the open connection to a machine, or nil without one. The caller gives it back.
@@ -214,6 +293,7 @@ func (a *App) serveLibvirt(ctx context.Context, l net.Listener) error {
 		host = "localhost"
 	}
 	w := newLibvirtWatch(a)
+	w.load()
 	srv := &libvirt.Server{Hostname: "sortie on " + host, Connected: w.wake, Console: w.console, Graphics: w.graphics}
 	sessions, err := a.readableSessions()
 	if err != nil {
@@ -236,10 +316,23 @@ func (w *libvirtWatch) wake() {
 	}
 }
 
-// run keeps the domains current and one reader per session while clients are connected.
+// run keeps the domains current and one reader per session while clients are connected and shortly after.
 func (w *libvirtWatch) run(ctx context.Context, srv *libvirt.Server, sessions []*session.Session) {
+	var warned string
+	warn := func(err error) {
+		text := ""
+		if err != nil {
+			if text = unreadable(err); text != warned {
+				w.a.writeErrLocked(text + "\n")
+			}
+		}
+		warned = text
+	}
+	defer func() { warn(w.save()) }()
 	var wg sync.WaitGroup
 	defer wg.Wait()
+	ask := func(sessions []*session.Session) { wg.Go(func() { w.ask(ctx, sessions) }) }
+	ask(sessions) // so that the states are there when the first client comes
 	readers := map[string]context.CancelFunc{}
 	defer func() {
 		for _, stop := range readers {
@@ -248,9 +341,15 @@ func (w *libvirtWatch) run(ctx context.Context, srv *libvirt.Server, sessions []
 	}()
 	tick := time.NewTicker(libvirtRefresh)
 	defer tick.Stop()
-	var warned string
+	var used time.Time // when a client was last connected
 	for {
-		connected := srv.Clients() > 0
+		if srv.Clients() > 0 {
+			used = w.a.now()
+		}
+		connected := !used.IsZero() && w.a.now().Sub(used) < libvirtLinger
+		if connected && len(readers) == 0 {
+			ask(sessions)
+		}
 		live := make(map[string]bool, len(sessions))
 		for _, s := range sessions {
 			live[s.ID] = connected
@@ -275,13 +374,7 @@ func (w *libvirtWatch) run(ctx context.Context, srv *libvirt.Server, sessions []
 		case <-tick.C:
 		}
 		all, err := w.a.Store.List()
-		text := ""
-		if err != nil {
-			if text = unreadable(err); text != warned {
-				w.a.writeErrLocked(text + "\n")
-			}
-		}
-		warned = text
+		warn(errors.Join(err, w.save()))
 		if err == nil || len(all) > 0 { // a failed listing removes no domain
 			sessions = all
 		}
@@ -291,7 +384,54 @@ func (w *libvirtWatch) run(ctx context.Context, srv *libvirt.Server, sessions []
 func (w *libvirtWatch) set(ctx context.Context, id string, m machine) {
 	w.mu.Lock()
 	if ctx.Err() == nil {
+		w.unsaved = w.unsaved || m.facts() != w.seen[id].facts()
 		w.seen[id] = m
+	}
+	w.mu.Unlock()
+	w.wake()
+}
+
+// lost keeps what is known about a machine that does not answer, except its display and use.
+func (w *libvirtWatch) lost(ctx context.Context, id string, state libvirt.State) {
+	w.mu.Lock()
+	m := w.seen[id]
+	w.mu.Unlock()
+	m.state, m.sample, m.hardware.VNC = state, libvirt.Sample{}, 0
+	w.set(ctx, id, m)
+}
+
+// agentStates returns the states of all Grok agents, which one call reads, or nil if that fails.
+func (w *libvirtWatch) agentStates(ctx context.Context) map[string]backend.Status {
+	w.agentsMu.Lock()
+	defer w.agentsMu.Unlock()
+	if now := w.a.now(); w.agentsAt.IsZero() || now.Sub(w.agentsAt) >= libvirtRetry {
+		call, stop := context.WithTimeout(ctx, probeTimeout)
+		defer stop()
+		states, err := grokAgentStates(call)
+		if ctx.Err() != nil { // the reader that asked has ended, not the others
+			return nil
+		}
+		if err != nil {
+			states = nil
+		}
+		w.agents, w.agentsAt = states, now
+	}
+	return w.agents
+}
+
+// ask shows the states of the Grok agents until their machines are read, which takes longer.
+func (w *libvirtWatch) ask(ctx context.Context, sessions []*session.Session) {
+	if !slices.ContainsFunc(sessions, func(s *session.Session) bool { return s.Backend == "grok" }) {
+		return
+	}
+	states := w.agentStates(ctx)
+	w.mu.Lock()
+	for _, s := range sessions {
+		if st, ok := states[s.Agent]; ok && s.Backend == "grok" && w.links[s.ID] == nil {
+			m := w.seen[s.ID]
+			m.state, m.sample = domainState(st), libvirt.Sample{}
+			w.seen[s.ID] = m
+		}
 	}
 	w.mu.Unlock()
 	w.wake()
@@ -312,6 +452,17 @@ func (w *libvirtWatch) read(ctx context.Context, id string) {
 
 // connect samples s until the connection ends, and returns when to try again.
 func (w *libvirtWatch) connect(ctx context.Context, s *session.Session) time.Duration {
+	opening := make(chan struct{})
+	w.mu.Lock()
+	w.opening[s.ID] = opening
+	w.mu.Unlock()
+	opened := sync.OnceFunc(func() {
+		w.mu.Lock()
+		delete(w.opening, s.ID)
+		w.mu.Unlock()
+		close(opening)
+	})
+	defer opened()
 	done, err := w.slot(ctx, s.Addr)
 	if err != nil {
 		return 0
@@ -319,21 +470,30 @@ func (w *libvirtWatch) connect(ctx context.Context, s *session.Session) time.Dur
 	dial, stop := context.WithTimeout(ctx, versionProbeTimeout)
 	v, err := vm.Probe(dial, connOf(s))
 	stop()
-	if err != nil {
-		state := libvirt.Paused
-		if s.Backend != "ssh" { // whose status is the same SSH connection
-			state = w.providerState(ctx, s)
-		}
-		done()
-		w.set(ctx, s.ID, machine{state: state})
-		return libvirtRetry
-	}
 	done()
+	if err != nil {
+		opened()
+		for i := range libvirtGone {
+			state := w.providerState(ctx, s)
+			w.lost(ctx, s.ID, state)
+			if state != libvirt.Shutoff && state != libvirt.Crashed {
+				if i == 0 {
+					return libvirtRetry
+				}
+				break // it is back
+			}
+			if w.a.sleep(ctx, libvirtRetry) != nil {
+				break
+			}
+		}
+		return 0
+	}
 	l := &link{v: v, users: 1}
 	l.idle, l.taken = context.WithCancel(ctx)
 	w.mu.Lock()
 	w.links[s.ID] = l
 	w.mu.Unlock()
+	opened()
 	defer func() {
 		l.taken()
 		w.mu.Lock()
@@ -352,7 +512,9 @@ func (w *libvirtWatch) connect(ctx context.Context, s *session.Session) time.Dur
 		}
 		m, delay := machine{state: libvirt.Running}, libvirtRefresh
 		if err == nil {
-			m, err = parseMachine(raw, w.a.now())
+			if m, err = parseMachine(raw, w.a.now()); err == nil {
+				m.raw = raw
+			}
 		}
 		if err != nil { // it answers but has no Linux counters
 			delay = libvirtRetry
@@ -364,11 +526,26 @@ func (w *libvirtWatch) connect(ctx context.Context, s *session.Session) time.Dur
 	}
 }
 
+// providerState is for a machine that does not answer.
 func (w *libvirtWatch) providerState(ctx context.Context, s *session.Session) libvirt.State {
+	if s.Backend == "ssh" { // whose status is another SSH connection
+		return libvirt.Paused
+	}
+	if s.Backend == "grok" {
+		states := w.agentStates(ctx)
+		if st, ok := states[s.Agent]; ok || states == nil {
+			return domainState(st)
+		}
+	}
 	b, err := backendFor(s)
 	if err != nil {
 		return libvirt.Paused
 	}
+	done, err := w.slot(ctx, s.Addr) // a provider can be a program
+	if err != nil {
+		return libvirt.Paused
+	}
+	defer done()
 	ctx, stop := context.WithTimeout(ctx, probeTimeout)
 	defer stop()
 	st, _ := backend.StatusErrOf(ctx, b, s)
@@ -432,6 +609,7 @@ type terminal = func(ctx context.Context, cmd string, in io.Reader, out io.Write
 // terminal opens one on the reader's connection, or without a working one on a new connection. The caller
 // calls done after it.
 func (w *libvirtWatch) terminal(ctx context.Context, s *session.Session) (run terminal, done func(), err error) {
+	w.opened(ctx, s.ID)
 	if l := w.take(s.ID); l != nil {
 		// Its end closes the connection, which displays can share, so it does not come from the client.
 		opening, stop := context.WithTimeout(context.WithoutCancel(ctx), displayTimeout)
@@ -478,6 +656,7 @@ func (w *libvirtWatch) display(ctx context.Context, s *session.Session, viewer n
 		return errors.New("the machine has no VNC server")
 	}
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port)))
+	w.opened(ctx, s.ID)
 	if l := w.borrow(s.ID); l != nil {
 		serve, err := openDisplay(ctx, l.v, addr)
 		if err == nil {
@@ -557,6 +736,7 @@ func (w *libvirtWatch) domains(sessions []*session.Session) []libvirt.Domain {
 	for id := range w.seen {
 		if !live[id] {
 			delete(w.seen, id)
+			w.unsaved = true
 		}
 	}
 	return domains

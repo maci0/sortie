@@ -11,8 +11,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/maci0/sortie/internal/backend"
@@ -210,7 +214,10 @@ func TestLibvirtMachine(t *testing.T) {
 	stop()
 	<-done
 	m := w.seen[s.ID]
-	if m.state != libvirt.Running || runtime.GOOS == "linux" && (m.hardware.CPUs == 0 || m.hardware.MemoryKiB == 0 || m.sample.CPUTime == 0 || m.kernel == "") {
+	if _, err := parseMachine(m.raw, time.Now()); (m.raw != "") != (err == nil) {
+		t.Fatalf("keeps %q to be saved: %v", m.raw, err)
+	}
+	if m.state != libvirt.Running || runtime.GOOS == "linux" && (m.raw == "" || m.hardware.CPUs == 0 || m.hardware.MemoryKiB == 0 || m.sample.CPUTime == 0 || m.kernel == "") {
 		t.Fatalf("%+v", m)
 	}
 
@@ -296,9 +303,11 @@ func TestLibvirtSharesTheConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(v.Close) // of a failed test
 	reader := &link{v: v, users: 1}
 	reader.idle, reader.taken = context.WithCancel(t.Context())
-	w.links[s.ID] = reader
+	opening := make(chan struct{})
+	w.opening[s.ID] = opening
 	s.Addr = "127.0.0.1:1" // so that a second connection fails
 	if err := a.Store.Save(s); err != nil {
 		t.Fatal(err)
@@ -307,6 +316,15 @@ func TestLibvirtSharesTheConnection(t *testing.T) {
 	viewer, server := net.Pipe()
 	served := make(chan struct{})
 	go func() { defer close(served); w.graphics(t.Context(), sessionUUID(s.ID), server) }()
+	select {
+	case <-served:
+		t.Fatal("the display did not wait for the reader's connection")
+	case <-time.After(100 * time.Millisecond):
+	}
+	w.mu.Lock()
+	w.links[s.ID] = reader
+	w.mu.Unlock()
+	close(opening)
 	if _, err := io.ReadFull(viewer, make([]byte, 12)); err != nil {
 		t.Fatal(err)
 	}
@@ -358,4 +376,210 @@ func TestLibvirtDialsPerHost(t *testing.T) {
 	if n := len(w.slots); n != libvirtHostDials {
 		t.Errorf("%d attempts counted, want %d", n, libvirtHostDials)
 	}
+}
+
+// A lost machine leaves its place to others, but not at its address.
+func TestLibvirtSlowDial(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newLibvirtWatch(&App{})
+		ctx, cancel := context.WithTimeout(t.Context(), 2*libvirtSlow)
+		defer cancel()
+		var ends []func()
+		for i := range libvirtDials {
+			done, err := w.slot(ctx, strconv.Itoa(i))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ends = append(ends, done)
+		}
+		start := time.Now()
+		done, err := w.slot(ctx, "waiting")
+		if waited := time.Since(start); err != nil || waited != libvirtSlow {
+			t.Fatalf("waited %v, %v", waited, err)
+		}
+		for _, end := range append(ends, done) {
+			end()
+		}
+		if len(w.slots) != 0 || len(w.hosts["0"]) != 0 {
+			t.Errorf("%d attempts and %d at one address still counted", len(w.slots), len(w.hosts["0"]))
+		}
+	})
+}
+
+const testReading = "x86_64\n4\n100\n500\n8000 6000\n10 20\n170D\ndisk 10 90\nkernel 6.1\n"
+
+func TestLibvirtRemembersMachines(t *testing.T) {
+	a := &App{Store: session.Store{Dir: t.TempDir()}}
+	w := newLibvirtWatch(a)
+	read := func(id, raw string) {
+		t.Helper()
+		m, err := parseMachine(raw, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.raw = raw
+		w.set(t.Context(), id, m)
+	}
+	save := func(want bool) {
+		t.Helper()
+		if err := os.Remove(w.file()); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		if err := w.save(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(w.file()); (err == nil) != want {
+			t.Fatalf("saved %t, want %t", err == nil, want)
+		}
+	}
+	read("a", testReading)
+	read("b", testReading+strings.Repeat("x", maxReading))
+	save(true)
+	read("a", strings.Replace(testReading, "500", "600", 1))
+	save(false) // no fact changed
+	read("a", strings.Replace(testReading, "6.1", "6.2", 1))
+	save(true)
+	if fi, err := os.Stat(w.file()); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+		t.Fatalf("%v, %v", fi, err)
+	}
+
+	next := newLibvirtWatch(a)
+	next.load()
+	m := next.seen["a"]
+	if len(next.seen) != 1 || m.state != libvirt.Paused || m.kernel != "6.2" || m.hardware.VNC != 5901 || m.hardware.DiskKiB != 90 || m.sample != (libvirt.Sample{}) {
+		t.Fatalf("%+v", next.seen)
+	}
+	next.domains(nil) // the session is gone
+	if err := next.save(); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"{}", "[", `{"a":"x"}`, ""} {
+		if b, err := os.ReadFile(w.file()); text == "{}" && (err != nil || string(b) != text) {
+			t.Fatalf("%q, %v", b, err)
+		}
+		last := newLibvirtWatch(a)
+		if last.load(); len(last.seen) != 0 {
+			t.Fatalf("%q: %+v", text, last.seen)
+		}
+		if err := os.WriteFile(w.file(), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// One call tells the states of all agents, and an ended machine is not dialed until its agent is back.
+func TestLibvirtAgentStates(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("SSH_AUTH_SOCK", "")
+	calls, states := 0, map[string]backend.Status{"bc-1": backend.Finished, "bc-2": backend.Running}
+	old := grokAgentStates
+	defer func() { grokAgentStates = old }()
+	grokAgentStates = func(context.Context) (map[string]backend.Status, error) { calls++; return states, nil }
+	now, slept := time.Now(), 0
+	a := &App{Now: func() time.Time { return now }}
+	a.Sleep = func(_ context.Context, d time.Duration) error {
+		now = now.Add(d)
+		if slept++; slept == 3 {
+			states = map[string]backend.Status{"bc-1": backend.Running}
+		}
+		return nil
+	}
+	w := newLibvirtWatch(a)
+	gone := &session.Session{ID: "1", Backend: "grok", Agent: "bc-1", Transport: "none", Addr: "x"}
+	live := &session.Session{ID: "2", Backend: "grok", Agent: "bc-2"}
+	open := &session.Session{ID: "3", Backend: "grok", Agent: "bc-1"}
+	other := &session.Session{ID: "4", Backend: "ssh", Agent: "bc-1"}
+	w.ask(t.Context(), []*session.Session{other})
+	if calls != 0 {
+		t.Error("asked without a Grok session")
+	}
+	w.links["3"], w.seen["3"] = &link{}, machine{state: libvirt.Running}
+	w.seen["1"] = machine{state: libvirt.Paused, kernel: "6.1", hardware: libvirt.Hardware{CPUs: 4, VNC: 5901}}
+	w.ask(t.Context(), []*session.Session{gone, live, open, other})
+	if w.seen["1"].state != libvirt.Shutoff || w.seen["2"].state != libvirt.Running || w.seen["3"].state != libvirt.Running || w.seen["4"].state != 0 || calls != 1 {
+		t.Fatalf("%+v after %d calls", w.seen, calls)
+	}
+
+	if delay := w.connect(t.Context(), gone); delay != 0 || slept != 3 {
+		t.Errorf("dials again %v after %d waits", delay, slept)
+	}
+	if m := w.seen["1"]; m.state != libvirt.Running || m.kernel != "6.1" || m.hardware != (libvirt.Hardware{CPUs: 4}) {
+		t.Errorf("%+v", m)
+	}
+	if calls != 4 {
+		t.Errorf("%d calls", calls)
+	}
+	if delay := w.connect(t.Context(), gone); delay != libvirtRetry {
+		t.Errorf("dials a running machine again after %v", delay)
+	}
+	if len(w.slots) != 0 || len(w.opening) != 0 {
+		t.Errorf("%d attempts counted, %d opening", len(w.slots), len(w.opening))
+	}
+
+	grokAgentStates = func(context.Context) (map[string]backend.Status, error) { calls++; return nil, errors.New("no login") }
+	now, calls = now.Add(libvirtRetry), 0
+	for range 2 {
+		if st := w.providerState(t.Context(), gone); st != libvirt.Paused {
+			t.Errorf("state %v without an answer", st)
+		}
+	}
+	if calls != 1 {
+		t.Errorf("%d calls after a failure", calls)
+	}
+}
+
+// The connections outlive the last client for a while, for the next one.
+func TestLibvirtLingers(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sortie libvirt requires Linux or macOS")
+	}
+	a, s, _ := streamCmdFixture(t)
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	var late atomic.Int64
+	a.Now = func() time.Time { return time.Now().Add(time.Duration(late.Load())) }
+	w := newLibvirtWatch(a)
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	srv := &libvirt.Server{Connected: w.wake}
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel()
+	wg.Go(func() { _ = srv.Serve(ctx, l) })
+	wg.Go(func() { w.run(ctx, srv, []*session.Session{s}) })
+	reader := func() *link {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.links[s.ID]
+	}
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for !ok() {
+			if ctx.Err() != nil {
+				t.Fatal("no " + what)
+			}
+			w.wake()
+			time.Sleep(time.Millisecond)
+		}
+	}
+	client, err := net.Dial("tcp4", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	until("connection", func() bool { return reader() != nil })
+	first := reader()
+	client.Close()
+	until("end of the client", func() bool { return srv.Clients() == 0 })
+	for range 3 { // rounds of run, which take one each
+		w.changed <- struct{}{}
+	}
+	if first.idle.Err() != nil {
+		t.Fatal("the connection ended with the client")
+	}
+	late.Store(int64(libvirtLinger))
+	until("end of the connection", func() bool { return reader() == nil })
 }

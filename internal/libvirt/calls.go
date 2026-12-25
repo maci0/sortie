@@ -716,13 +716,15 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 
 func (s *Server) totals() (cpus int32, memoryKiB uint64) {
 	for _, d := range s.domains {
-		cpus += int32(min(d.CPUs, 1<<16))
-		memoryKiB += d.MemoryKiB
+		if d.State.active() {
+			cpus += int32(min(d.CPUs, 1<<16))
+			memoryKiB += d.MemoryKiB
+		}
 	}
 	return max(cpus, 1), max(memoryKiB, 1024) // clients divide by the CPUs and the MiB
 }
 
-// nodeInfo describes a host with the CPUs and memory of all domains, so that the client's host totals
+// nodeInfo describes a host with the CPUs and memory of all active domains, so that the client's host totals
 // are those of the fleet.
 func (s *Server) nodeInfo(e *encoder) {
 	cpus, memory := s.totals()

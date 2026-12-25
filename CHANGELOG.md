@@ -12,7 +12,10 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 - virt-manager no longer freezes while `sortie libvirt` connects to a display. If that fails, `sortie libvirt` prints the reason.
 - The text console of `sortie libvirt` opens over the SSH connection that is already open. With a round trip of 238 ms it takes 0.6 s instead of 2.5 s.
-- `sortie libvirt` connects to 32 machines at a time instead of 8, at most 8 at one address.
+- `sortie libvirt` connects to 128 machines at a time instead of 8, at most 8 at one address, and lost machines no longer delay the others.
+- `sortie libvirt` saves the last readings, so virt-manager shows the details of every machine at the next start before Sortie has connected. A machine that stops answering keeps them.
+- `sortie libvirt` reads the states of all Grok agents in one call at the start instead of one per machine that does not answer. It dials a machine whose provider reports its end only every 10 minutes instead of every 30 seconds.
+- The connections of `sortie libvirt` stay open for a minute after the last client left, so that a reopened virt-manager is ready at once.
 
 ## 0.36.0
 

@@ -15,7 +15,9 @@ Each saved session appears as a virtual machine with its name, or its ID if it h
 | Shut off | The provider reports it stopped, or its agent finished |
 | Crashed | The provider reports a failure or refusal |
 
-A machine without an answer keeps its name and description. The other values below need Linux on the machine and appear after its first reading, then every 5 seconds. Sortie connects to 32 machines at a time and to 8 at one address. At a round trip of 238 ms, 100 machines are read within 8 seconds.
+Every machine shows its name and description at once. The other values below need Linux on the machine and are read every 5 seconds. Sortie [saves](../recovery.md#state-and-durability) the last ones, so the next start shows them at once. A machine that stops answering keeps them, except its display and graphs.
+
+One call at the start reads the states of all Grok agents, before Sortie has connected to their machines. Sortie connects to 128 machines at a time and to 8 at one address. A machine that its provider reports as ended is dialed again when the provider reports it running, or after 10 minutes. With a simulated round trip of 238 ms, 122 machines behind tailcat tunnels are read within 4 seconds.
 
 | Page of a machine | Shows |
 |---|---|
@@ -28,11 +30,11 @@ A machine without an answer keeps its name and description. The other values bel
 
 | Tab under Edit, Connection Details | Shows |
 |---|---|
-| Overview | CPUs and memory of all machines read so far |
+| Overview | CPUs and memory of all machines read so far that are running or paused |
 | Virtual Networks | One network per session with the interface and its subnets |
 | Storage | One pool per session with the size and use of the root filesystem |
 
-A network or pool is inactive while its machine is not read. Other values on these pages are virt-manager's defaults, such as the chipset and a disabled DHCP range.
+A network or pool is inactive until its machine was read once. Other values on these pages are virt-manager's defaults, such as the chipset and a disabled DHCP range.
 
 virt-manager draws the memory, disk and network graphs only with their polling switched on under Edit, Preferences, Polling, or with:
 
@@ -65,7 +67,8 @@ Sortie speeds up the display of a server without a password. Photos and video ar
 ## Limits
 
 - Starting, stopping, deleting, editing and creating machines is refused. The error names the command to run, such as `sortie rm worker`.
-- Sortie connects to the machines only while a client is connected, and keeps one SSH connection to each, plus one per open console. An open connection keeps a cloud agent from ending its unused machine. Disconnect or close virt-manager when you are done.
+- Sortie connects to the machines while a client is connected, and stays connected for a minute after the last one left, so that a reopened virt-manager is ready at once. It keeps one SSH connection to each machine, plus one per open console. An open connection keeps a cloud agent from ending its unused machine. Disconnect or close virt-manager when you are done.
+- On Linux, each connection through a tailcat tunnel takes about 12 MB of memory, so 122 take 1.4 GB. These are fixed receive buffers of the WireGuard library.
 - The socket is `$XDG_RUNTIME_DIR/sortie/libvirt.sock`, or `libvirt/libvirt.sock` in the [session store](local-state.md) without that variable. Only your user can connect.
 
 [Sessions](README.md) · [Resource dashboard](stats.md) · [Measured latency](../labs/virt-manager-latency.md) · [Documentation](../README.md)

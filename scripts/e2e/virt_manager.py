@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Time the real virt-manager against `sortie libvirt` with a simulated distance to the machines.
 
-    scripts/e2e/virt_manager.py [--rtt MS] [--runs N] [--machines N] [--shots DIR] SORTIE [SORTIE...]
+    scripts/e2e/virt_manager.py [--rtt MS] [--runs N] [--machines N] [--saved] [--shots DIR] SORTIE [SORTIE...]
 
 Runs alternate between the given binaries. Each one starts an sshd and a VNC server for the current user on
 127.0.0.1, delays their traffic, and clicks through the windows of the first three machines on a hidden display.
 All machines are this one, so a reading is taken at most every four seconds and shared between them.
+Each run starts without readings of an earlier one, or with --saved, with those of an uncounted first run.
 Everything lives in ~/.cache/sortie-virt-manager and no saved session or setting is touched. The machine
 must be idle. Needs sshd, ssh-keygen, Xvnc, Xvfb, dbus-run-session and virt-manager 5.
 """
@@ -115,6 +116,8 @@ async def delay(rtt_ms, target, ports):
 
 def run_once(binary, args, sshd, ports):
     """Return what one pass of the client measured."""
+    if not args.saved:
+        (WORK / "state/sortie/libvirt/machines.json").unlink(missing_ok=True)
     env = {k: v for k, v in os.environ.items() if k not in ("WAYLAND_DISPLAY", "SSH_AUTH_SOCK", "SORTIE_SSH_KEY", "DBUS_SESSION_BUS_ADDRESS")}
     env |= dict(HOME=f"{WORK}/home", XDG_STATE_HOME=f"{WORK}/state", XDG_RUNTIME_DIR=f"{WORK}/run", XDG_CACHE_HOME=f"{WORK}/home/.cache",
                 XDG_CONFIG_HOME=f"{WORK}/home/.config", XDG_DATA_HOME=f"{WORK}/home/.local/share")
@@ -307,7 +310,7 @@ def report(name, runs):
             print(f"  {what:34} n={len(values):<4} median {statistics.median(values):8.1f}  min {min(values):8.1f}  max {max(values):8.1f}")
     print(name)
     line("until all machines are listed (ms)", [r["listed"] for r in runs if "listed" in r])
-    line("until all machines are read (ms)", [r["read"] for r in runs if "read" in r])
+    line("until all have their details (ms)", [r["read"] for r in runs if "read" in r])
     line("GUI stalls between the two (ms/run)", [sum(r["reading"]) for r in runs if "reading" in r])
     line("worst of them (ms)", [max(r["reading"], default=0) for r in runs if "reading" in r])
     line("stalls in 6 s without a click (ms)", [r["idle"] for r in runs if "idle" in r])
@@ -340,6 +343,7 @@ def main():
     p.add_argument("--rtt", type=float, default=238, metavar="MS", help="round trip to the machines (default 238, as measured to a Grok VM)")
     p.add_argument("--runs", type=int, default=3, metavar="N", help="passes per binary (default 3)")
     p.add_argument("--machines", type=int, default=OPENED, metavar="N", help=f"saved sessions, at least {OPENED} (default)")
+    p.add_argument("--saved", action="store_true", help="start with the readings an earlier run saved")
     p.add_argument("--shots", type=pathlib.Path, metavar="DIR", help="save every page as PNG, which disturbs the timing")
     p.add_argument("sortie", nargs="+", type=pathlib.Path)
     args = p.parse_args()
@@ -348,6 +352,8 @@ def main():
         args.shots.mkdir(parents=True, exist_ok=True)
     sshd, ports = prepare(args.machines)
     runs = {b: [] for b in args.sortie}
+    if args.saved:
+        run_once(args.sortie[-1].resolve(), args, sshd, ports)
     for _ in range(args.runs):
         for binary in args.sortie:
             runs[binary].append(run_once(binary.resolve(), args, sshd, ports))
