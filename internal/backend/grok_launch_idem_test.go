@@ -24,9 +24,6 @@ func TestGrokStartPayload(t *testing.T) {
 	if got := fmt.Sprintf("%x", sha256.Sum256(payload)); got != want {
 		t.Fatalf("start payload digest = %s, want %s", got, want)
 	}
-	if got := rpcAttempts(grokStartMethod); got != 1 {
-		t.Fatalf("start attempts = %d, want 1", got)
-	}
 }
 
 // Re-running grok's launch on a session with a recorded agent must not

@@ -55,6 +55,7 @@ type Session struct {
 	Image       string    `json:"image,omitempty"`        // container image the profile runs in; empty: on the machine
 	CachePaths  []string  `json:"cache_paths,omitempty"`
 	Keep        bool      `json:"keep,omitempty"`
+	NoHold      bool      `json:"no_hold,omitempty"`
 	DeployKeyID int64     `json:"deploy_key_id,omitempty"`
 	Created     time.Time `json:"created"`
 	// Versions at launch; empty in sessions from before they were recorded.
@@ -84,16 +85,11 @@ var providerNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 // maxHostKeyLen bounds a pinned SSH host public key stored in a session file.
 const maxHostKeyLen = 16 << 10
 
-// maxSessionFileBytes caps one session record Load buffers and save()
-// writes. Args, the only unbounded field, are argv-sized, so 1 MiB is
-// generous while bounding List's per-file allocation against a planted
-// oversized file.
+// maxSessionFileBytes caps session JSON read/write (bounds List allocations; Args is argv-sized).
 const maxSessionFileBytes = 1 << 20
 
-// hasLoneSurrogateEscape reports whether raw JSON bytes contain a \uXXXX
-// escape in D800-DFFF not paired with a following low-surrogate escape.
-// encoding/json decodes a lone surrogate to U+FFFD, silently corrupting
-// the field; a valid pair decodes to its astral rune and is left alone.
+// hasLoneSurrogateEscape reports unpaired \uD800..\uDFFF escapes in raw JSON
+// (encoding/json silently decodes them to U+FFFD; valid pairs pass).
 func hasLoneSurrogateEscape(b []byte) bool {
 	for i := 0; i+1 < len(b); i++ {
 		if b[i] != '\\' {
@@ -193,6 +189,9 @@ func (s *Session) validate() error {
 			return fmt.Errorf("bad provider name")
 		}
 	}
+	if s.NoHold && s.Backend != "grok" {
+		return errors.New("no_hold on non-grok backend")
+	}
 	if s.TmuxDir != "" {
 		if s.Backend != "agy" {
 			return errors.New("tmux_dir on non-agy backend")
@@ -237,11 +236,7 @@ func (s *Session) validate() error {
 	if s.Base != "" && !(len(s.Base) >= 7 && len(s.Base) <= 64 && textbound.IsHex(s.Base)) {
 		return fmt.Errorf("bad base commit")
 	}
-	// Topic is the rendezvous secret the cloud prompt carries; a present value must
-	// have NewTopicFrom's shape (shape only), or a crafted file routes the address
-	// wait (and the prompt splice) at an attacker-chosen topic. A topic beside a
-	// recorded Addr is stale (cleared when Addr lands) and ignored by
-	// provisionCloud's rerun guard.
+	// Topic must match NewTopicFrom's shape; stale Topic beside Addr is ignored on rerun.
 	if s.Topic != "" && !ntfy.ValidTopic(s.Topic) {
 		return fmt.Errorf("bad topic")
 	}
@@ -282,11 +277,8 @@ func (s *Session) validate() error {
 		if hasDotDotComponent(s.Workdir) {
 			return fmt.Errorf("workdir has a .. component")
 		}
-		// setup.sh rm -rf's Workdir before publishing a fresh clone, so a
-		// crafted "/", "~" or broad path must not load: pin it to the
-		// exact shapes backend.Workdir provisions (grok: /workspace;
-		// agy/ssh: ~/.sortie/<id>/<repo-name>). Empty stays loadable for
-		// minimal legacy files that never reach setup.
+		// Pin Workdir to backend.Workdir's exact shape (grok: /workspace; agy/ssh:
+		// ~/.sortie/<id>/<repo-name>) before setup.sh's rm -rf; empty stays loadable.
 		want := ""
 		switch s.Backend {
 		case "grok":
@@ -302,11 +294,8 @@ func (s *Session) validate() error {
 		}
 	}
 	for _, f := range []struct{ name, val string }{{"user", s.User}, {"agent", s.Agent}} {
-		// Variation selectors (U+FE00..U+FE0F, U+E0100..U+E01EF) are fine in
-		// branches/dirs (emoji VS15/VS16, which textbound.HasControl allows)
-		// but not in a login user or agent name. backend.parseHost refuses a
-		// VS-bearing user, so reject at ingestion, or such a file loads and
-		// fails cryptically at dial time.
+		// Reject variation selectors in login/agent (allowed in branches/dirs for emoji,
+		// rejected by backend.parseHost at dial).
 		if strings.HasPrefix(f.val, "-") || strings.ContainsAny(f.val, " /@;") || strings.IndexFunc(f.val, unicode.IsSpace) >= 0 || textbound.HasVariationSelector(f.val) {
 			return fmt.Errorf("bad %s", f.name)
 		}
@@ -370,14 +359,9 @@ func storeDirErr(dir string, err error) error {
 	return fmt.Errorf("session store %s: %w", textbound.DisplayPath(dir), textbound.RedactFSErr(err))
 }
 
-// ValidID reports whether id has NewID's form or the legacy MMDD-HHMMSS form
-// still found in stored sessions. IDs become file names and remote path
-// fragments, so a traversal id (../evil, a/b) must never reach the
-// filesystem; Remove of a missing well-formed id stays fine. validate and
-// checkID (every store entry point) use it, so a file that saves always loads
-// back. time.Parse rejects impossible dates (2026-02-31, Feb 29 in a non-leap
-// year, month 13, hour 24); the year-less legacy layout keeps Feb 29 valid
-// (year 0 parses as a leap year).
+// ValidID reports whether id matches NewID (YYYYMMDD-HHMMSS) or legacy
+// MMDD-HHMMSS (year 0 keeps Feb 29 valid), rejecting path traversal and
+// invalid calendar dates; shared by validate and checkID.
 func ValidID(id string) bool {
 	layout := "20060102-150405" // NewID
 	switch len(id) {
@@ -394,13 +378,9 @@ func ValidID(id string) bool {
 // Store holds one <id>.json per session.
 type Store struct{ Dir string }
 
-// DefaultStore is $XDG_STATE_HOME/sortie, else ~/.local/state/sortie. A
-// relative XDG_STATE_HOME names no state dir (XDG spec), so DefaultStore
-// keeps the home fallback (a test constructing a Store never inherits a
-// poisoned env) and the CLI must surface the misconfiguration via
-// StateDirErr, as cacheDir does for XDG_CACHE_HOME. With no home (HOME
-// unset, no passwd entry) it uses the system temp dir, not a cwd-relative
-// ".local/state/...", so the store stays put across cwd changes.
+// DefaultStore returns $XDG_STATE_HOME/sortie (if absolute), else
+// ~/.local/state/sortie, else $TMPDIR fallback (never cwd-relative). CLI
+// surfaces relative XDG_STATE_HOME or missing HOME via StateDirErr.
 func DefaultStore() Store {
 	if d := strings.Trim(os.Getenv("XDG_STATE_HOME"), " \t\r\n"); filepath.IsAbs(d) {
 		return Store{filepath.Join(d, "sortie")}
@@ -412,12 +392,8 @@ func DefaultStore() Store {
 	return Store{filepath.Join(home, ".local", "state", "sortie")}
 }
 
-// StateDirErr reports a set-but-relative XDG_STATE_HOME (blank counts as
-// unset): sessions would silently land in the home fallback, and `ls`/`rm`
-// would act on the wrong store. It also reports a missing home with no
-// absolute XDG_STATE_HOME: DefaultStore's TempDir fallback would let a
-// launch succeed into a store a later command (HOME restored) reports as
-// "no sessions". cacheDir fails the same way without XDG_CACHE_HOME or HOME.
+// StateDirErr rejects relative XDG_STATE_HOME (blank = unset) or missing HOME
+// without absolute XDG_STATE_HOME so sessions never silently land in fallbacks.
 func StateDirErr() error {
 	d := strings.Trim(os.Getenv("XDG_STATE_HOME"), " \t\r\n")
 	if d != "" && !filepath.IsAbs(d) {
@@ -441,12 +417,8 @@ func KnownBackend(name string) bool {
 
 var knownBackends = []string{"agy", "grok", "provider", "ssh"}
 
-// sshBackend and providerBackend reach their machines over plain TCP SSH;
-// every other known backend is a cloud agent reaching its VM over tailcat.
-// The Backend/Transport pairing is an invariant: Provision always sets both
-// (ssh.go/provider.go TransportSSH, cloud.go TransportTailcat), and readers
-// key off either half. Empty Transport stays loadable only with no Addr
-// (legacy minimal files: nothing to dial yet).
+// sshBackend and providerBackend use TransportSSH; other known backends use
+// TransportTailcat. Empty Transport is allowed only when Addr is empty.
 const (
 	sshBackend      = "ssh"
 	providerBackend = "provider"
@@ -542,11 +514,8 @@ func checkID(id string) error {
 	return nil
 }
 
-// normalizeCreated folds a persisted instant to UTC with no monotonic
-// reading, so file content and comparisons do not depend on the host zone,
-// a DST offset frozen at write time, or the writer's monotonic clock. Zero
-// stays zero: legacy/minimal files may carry no instant, and callers (ls
-// age) treat it as unknown rather than year 1.
+// normalizeCreated converts t to UTC without monotonic clock (zero stays zero
+// for legacy files).
 func normalizeCreated(t time.Time) time.Time {
 	if t.IsZero() {
 		return t
@@ -810,14 +779,10 @@ func (st Store) Exists(id string) bool {
 	return err == nil
 }
 
-// Load treats unknown keys, filename/ID mismatches, unknown backends or transports,
-// and fields rejected by Session.validate as corrupt: acting on them would run a
-// session this build cannot interpret. Add JSON keys with omitempty; never rename
-// or remove existing keys. Older files still load (legacy_test.go). Older binaries
-// reject unknown keys in newer files, so rollback must preserve access to newer
-// sessions (docs/recovery.md). Legacy/minimal files may omit fields. A present
-// Base must be a 7–64 digit hex Git ID and a present Dir must be absolute;
-// prepare() supplies both via rev-parse HEAD and --show-toplevel.
+// Load rejects unknown keys, ID/filename mismatches, unknown backends/transports,
+// or invalid fields as corrupt (schema is additive-only with omitempty; never
+// rename/remove keys; see docs/recovery.md). Legacy/minimal files may omit fields;
+// present Base must be 7-64 hex and Dir must be absolute.
 func (st Store) Load(id string) (*Session, error) {
 	if err := checkID(id); err != nil {
 		return nil, err
@@ -892,12 +857,9 @@ func (st Store) Load(id string) (*Session, error) {
 // readStoreDir lists the store; tests swap it to remove a file between listing and loading.
 var readStoreDir = os.ReadDir
 
-// List returns all sessions, newest first. A corrupt file is skipped and
-// named in the joined error, so it does not block the others (ls/Resolve/
-// rm --all stay usable; deleting an explicit corrupt ID still goes through
-// Load's strict path). The caller decides whether that is fatal (rm --all
-// refuses to act blind); List fails outright only on store-level errors
-// (unreadable directory). See docs/recovery.md "Corrupt session file".
+// List returns sessions newest-first, skipping corrupt files and joining their
+// names in err (callers decide whether fatal; store-level errors fail outright).
+// See docs/recovery.md "Corrupt session file".
 func (st Store) List() ([]*Session, error) {
 	ents, err := readStoreDir(st.Dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -941,12 +903,9 @@ func (st Store) List() ([]*Session, error) {
 	return out, errors.Join(corrupt...)
 }
 
-// Resolve returns the session named id. Without an id it returns the newest session whose local repo is
-// repoDir; outside a repo (repoDir empty) only a sole session is picked, so a command never acts on
-// another repo's run by accident. Corrupt files do not block reaching a good session by repo
-// (List skips them); an explicit id fails strict in Load. When nothing usable remains (all
-// corrupt, or the store unreadable) Resolve says so: "no sessions" would send the operator to
-// start a run while a live session's file sits unreadable beside its machine and deploy key
+// Resolve returns session id (strict Load), else the newest session for repoDir,
+// else the sole session when repoDir is empty. Skips corrupt files when a good
+// match exists; surfaces corrupt/store errors when nothing usable remains
 // (docs/recovery.md "Corrupt session file").
 func (st Store) Resolve(id, repoDir string) (*Session, error) {
 	if id != "" {
@@ -988,15 +947,9 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 			return s, nil
 		}
 	}
-	// Restore fallback: a state dir restored from a backup (or a repo moved
-	// by hand) records an absolute repo path that no longer exists. Repo
-	// (owner/name) survives the move, and repoDir's repo is read from its
-	// origin remote: when no session's Dir exists, the newest session of
-	// that repo is the restored one. Never across repos (Repo is validated
-	// at Save/Load), and only when every Dir is gone: a live different Dir
-	// is a different repo, left to the operator by the error below. The
-	// stat pass runs first because reading the remote costs two git
-	// processes whose answer a live Dir makes unused.
+	// Restore fallback: when all recorded Dirs are gone (moved/restored repo),
+	// match the newest session with repoDir's origin Repo (never across repos).
+	// Stat pass runs first to avoid git subprocesses when a live Dir exists.
 	if repoExists && allDirsGone(all) {
 		if repo := gitrepo.RepoOfDir(repoDir); repo != "" {
 			var newest *Session
@@ -1013,15 +966,9 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 	return nil, NotFoundError{"no session for " + textbound.DisplayPath(repoDir) + "; give an ID (sortie ls)"}
 }
 
-// samePath compares two Clean directory paths. When both exist, os.SameFile
-// decides, correct through symlinks and on case-insensitive (macOS default:
-// "/Users/x/Repo" is "/Users/x/repo") and case-sensitive filesystems alike,
-// with no GOOS branch. Otherwise (a moved/deleted repo) NFC equality
-// decides: macOS presents names in NFD while git or config may carry NFC
-// (or the reverse). A case-only difference never matches in the fallback:
-// on a case-insensitive filesystem SameFile already decided, and on a
-// case-sensitive one the spellings are distinct directories (probing a
-// lowercase form could hit a third, unrelated one).
+// samePath compares clean paths via os.SameFile when both exist (handles
+// symlinks and case-insensitive FS), else NFC equality (macOS NFD vs NFC;
+// case-only differences stay distinct).
 func samePath(a, b string) bool {
 	ac, bc := filepath.Clean(a), filepath.Clean(b)
 	if ai, err := os.Stat(ac); err == nil {

@@ -8,10 +8,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/maci0/sortie/internal/ntfy"
+	"github.com/maci0/sortie/internal/retry"
 	"github.com/maci0/sortie/internal/session"
 )
 
@@ -29,7 +32,6 @@ func TestGrokCreateReconciliation(t *testing.T) {
 		{"not found", 502, "", "missing", false, true, false},
 		{"refused", 429, "reached the limit", "", false, false, true},
 		{"logged out", 401, "", "", false, false, true},
-		{"rate limited", 429, "slow down", "unknown agent", false, false, true},
 		{"refused, lookup fails", 400, "invalid request", "missing", false, true, false},
 		{"timed out", 408, "", "unknown agent", false, true, false},
 		{"lost reply, not visible yet", 502, "", "unknown agent", false, true, false},
@@ -77,6 +79,70 @@ func TestGrokCreateReconciliation(t *testing.T) {
 			}
 			if creates != 1 || checks != wantChecks {
 				t.Fatalf("creates %d, checks %d", creates, checks)
+			}
+		})
+	}
+}
+
+// Grok turns away starts that follow too quickly. No agent exists then, so the same request goes again.
+// After any other error an agent may exist, and a repeat could start another.
+func TestGrokStartRateLimit(t *testing.T) {
+	const limited = 429
+	for _, tc := range []struct {
+		name          string
+		replies       []int // the last one repeats
+		lookup        string
+		creates       int
+		started, kept bool
+	}{
+		{"passes", []int{limited, limited, 200}, "", 3, true, true},
+		{"stays", []int{limited}, "", retry.Network.Attempts, false, false},
+		{"gateway error follows", []int{limited, 502}, "", 2, false, true},
+		{"gateway error, agent runs", []int{limited, 502}, "RUNNING", 2, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/"+grokStartMethod {
+					if tc.lookup == "" {
+						http.Error(w, "Background composer not found.", http.StatusNotFound)
+						return
+					}
+					fmt.Fprintf(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_%s"}}}`, tc.lookup)
+					return
+				}
+				body, _ := io.ReadAll(r.Body)
+				requests = append(requests, string(body))
+				switch code := tc.replies[min(len(requests), len(tc.replies))-1]; code {
+				case 200:
+					w.Write(appendProtoBytes(nil, 1, appendProtoBytes(nil, 1, protoBytesField(body, 22))))
+				case limited:
+					w.Header().Set("Retry-After", "7")
+					w.WriteHeader(code)
+					fmt.Fprint(w, `{"code":"resource_exhausted","message":"Rate limit exceeded for starting cloud agents"}`)
+				default:
+					w.WriteHeader(code)
+				}
+			}))
+			defer srv.Close()
+			stubRPC(t, srv)
+			var waits []time.Duration
+			SetRPCSleep(func(_ context.Context, d time.Duration) error {
+				waits = append(waits, d)
+				return nil
+			})
+			t.Cleanup(func() { SetRPCSleep(nil) })
+			s := &session.Session{Repo: "o/r", Branch: "main"}
+			err := (grok{}).launch(t.Context(), s, "prompt")
+			_, rejected := errors.AsType[*ProvisionNotStarted](err)
+			if (err == nil) != tc.started || (s.Agent != "") != tc.kept || rejected != !tc.kept {
+				t.Fatalf("agent %q, error %v, rejected %t", s.Agent, err, rejected)
+			}
+			if len(requests) != tc.creates || len(slices.Compact(slices.Clone(requests))) != 1 {
+				t.Fatalf("%d start requests, want %d identical ones", len(requests), tc.creates)
+			}
+			if len(waits) != tc.creates-1 || waits[0] != 7*time.Second {
+				t.Errorf("waits %v, want at least Retry-After between requests", waits)
 			}
 		})
 	}

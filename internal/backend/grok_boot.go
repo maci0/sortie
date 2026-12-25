@@ -17,12 +17,11 @@ import (
 	"github.com/maci0/sortie/internal/retry"
 )
 
-// BootRendezvous is TailcatRendezvous with the SSH server started by a terminal in the repository's Grok
-// environment instead of by the agent: docs/rendezvous/boot.md. The terminal's command is the same for
-// every launch with one key and script, until its date is renewed. Each VM derives a topic from the command's
-// seed and its own agent ID. It starts SSH only once the launcher wrote bootNotePath for the topic through
-// Grok's API, so agents sortie did not start stay closed. The agent still gets the ordinary bootstrap, which
-// reuses a running server and covers a VM booted from an older environment or an API that refuses the file.
+// BootRendezvous starts SSH via a Grok environment boot terminal instead of the
+// agent (docs/rendezvous/boot.md). Each VM derives a topic from the terminal's
+// seed + agent ID and starts SSH only once the launcher writes bootNotePath via
+// Grok's API (keeping unrelated agents closed). The agent still receives the
+// normal bootstrap as fallback for older snapshots or API errors.
 type BootRendezvous struct {
 	*TailcatRendezvous
 	agent, topic string             // the VM to announce the launch to; "" without a boot terminal

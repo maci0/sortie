@@ -8,6 +8,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/maci0/sortie/internal/session"
 )
 
 func TestRefusedLaunch(t *testing.T) {
@@ -137,5 +139,43 @@ func TestBootstrapOpensLockFirst(t *testing.T) {
 	}
 	if !strings.Contains(prompt, "\nexec 9>\""+bootLockPath(launchedTopic)+"\" && ") {
 		t.Errorf("the bootstrap does not start with %s", bootLockPath(launchedTopic))
+	}
+}
+
+// Once SSH is up, an agent that ended its turn does not hold the VM, whatever it said. One that is still at
+// work, or that Grok does not tell about, may yet do so.
+func TestGrokHoldDeclined(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status   string
+		message  string
+		declined bool
+		want     string // no error if empty
+	}{
+		"working":           {"RUNNING", "", false, ""},
+		"unreadable":        {"", "", false, ""},
+		"refused":           {"FINISHED", "DECLINED", true, `last message: "DECLINED"`},
+		"ended in silence":  {"FINISHED", "", true, "without holding the VM"},
+		"ended with thanks": {"FINISHED", "SSH is up.", true, `"SSH is up."`},
+		"failed":            {"ERROR", "", false, "is failed before it held the VM"},
+		"archived":          {"ARCHIVED", "", false, "is stopped before it held the VM"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fakeGrokRPC(t, func(method, _ string) string {
+				if method == "GetBackgroundComposerConversation" {
+					return fmt.Sprintf(`{"conversation":[{"type":"MESSAGE_TYPE_AI","text":%q}]}`, tc.message)
+				}
+				if tc.status == "" {
+					return `{}`
+				}
+				return strings.Replace(infoReply, "%", tc.status, 1)
+			})
+			err := (grok{}).HoldDeclined(t.Context(), &session.Session{Backend: "grok", Agent: "bc-1"})
+			if (err != nil) != (tc.want != "") || errors.Is(err, ErrSetupDeclined) != tc.declined {
+				t.Fatalf("HoldDeclined = %v", err)
+			}
+			if err != nil && !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("HoldDeclined = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }

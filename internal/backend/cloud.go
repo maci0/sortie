@@ -30,6 +30,8 @@ const (
 	// a provider slot: closing the local CLI does not end a remote agy turn.
 	ConnectedFile = "~/.sortie-connected"
 	orphanAfter   = 20 * time.Minute
+	// HoldingFile on a Grok VM shows that its agent has started the wait command.
+	HoldingFile = "~/.sortie-holding"
 	// MaxMessage bounds --message: it travels in the provider CLI's argv and the agent's prompt.
 	MaxMessage = 4000
 )
@@ -47,13 +49,7 @@ const DeclineWindow = 10 * time.Minute
 // session is a crashed launch. Derived here so the bounds cannot drift.
 func BootWindow() time.Duration { return DeclineWindow + AddressTimeout + 5*time.Minute }
 
-// ValidatePubKey is validPubkey (the prompt-safety gate) naming the key's
-// path on failure; cli.prepare uses it to reject a bad public-key line before
-// any machine starts. At launch the line is derived from the private key
-// (vm.FileKeyPubAndErr); doctor also validates a sibling .pub it finds. The
-// path in the error and regeneration hint is collapsed (~/…) by
-// textbound.DisplayPath: doctor output and launch refusals are shareable and
-// must not leak the username-bearing home path.
+// ValidatePubKey wraps validPubkey with a DisplayPath-redacted keyPath error.
 func ValidatePubKey(pubkey, keyPath string) (string, error) {
 	key, err := validPubkey(pubkey)
 	if err != nil {
@@ -63,12 +59,8 @@ func ValidatePubKey(pubkey, keyPath string) (string, error) {
 	return key, nil
 }
 
-// validPubkey parses pubkey as exactly one authorized_keys line (type + base64
-// blob + optional comment) and returns only type+blob to embed: the comment
-// (usually user@host) is personal data the cloud agent does not need.
-// The cloud prompt embeds the result in a double-quoted argument inside a
-// single-quoted sh -c script the agent runs as written, so anything that could
-// break that quoting (", ', $, backtick, newline, ;) must be rejected here.
+// validPubkey parses one authorized_keys line and returns "type base64" only
+// (stripping comment PII and rejecting shell metacharacters before prompt splice).
 func validPubkey(pubkey string) (string, error) {
 	// Drop one leading UTF-8 BOM (Windows editors); TrimSpace keeps U+FEFF,
 	// so the key type would read as "\ufeffssh-ed25519".
@@ -120,37 +112,15 @@ func ValidateMessage(msg string) error {
 // from the account's others by it.
 const promptMark = "using sortie (https://github.com/maci0/sortie)"
 
-// cloudPrompt asks the agent to start a key-only tailcat SSH server, report its address through rv
-// (retrying: with ntfy, providers share egress IPs that it rate-limits), and hold its turn until released. It says
-// plainly who wants the access and why: an unexplained "set up access, no commentary" prompt was refused
-// on agy as exposing the VM. It is plain shell text: a base64-encoded command made Grok fail the run
-// within seconds.
+// cloudPrompt builds the plain-shell bootstrap + optional --message + hold prompt
+// (base64 caused Grok failures; clear purpose avoids agy refusals).
 //
-// Step 1 is rerun-safe: an agent that loses its first attempt (interrupted
-// after the server started, a second turn re-issuing step 1) converges
-// instead of restarting tailcat. Download/extract runs only when ./tailcat is
-// absent; the server starts only when no address is logged, so a rerun over
-// a live server reuses the logged address instead of truncating tc.log with
-// a bind failure and posting an empty one. A `posted` marker records the
-// address a successful report delivered, so the post happens once per dir.
-// A rerun whose server died first stops the dead supervisor's process group
-// (so an orphaned tailcat cannot hold the key), then takes a fresh dir and
-// removes the stale one, else each rerun leaks a tailcat tree. The removal
-// is shape-guarded: the link lives in shared /tmp, so only a mktemp-shaped
-// target is deleted.
-//
-// The server outlives a crash: it runs under a restart loop from a key saved
-// with a fixed DERP region (tailcat genkey --fixed-region), so it answers on
-// the address sortie recorded (an ephemeral key changed the address on every
-// start). The key is synced right after genkey: else a VM crash can roll the
-// key file back, the next serve mints a new address, and the recorded one
-// points at nobody (the ack-not-durable window UploadCtx/run.sh close for the
-// deploy key and exit-code marker). tc.pid names the loop, which setsid makes
-// its process group leader.
-//
-// Step 2 carries only message (the user's --message, may be empty): the repository's toolchains
-// are installed without the agent (remote.Toolchains, as the Grok environment's install command and
-// from run.sh), so the agent's turns are the bootstrap and the hold.
+// Step 1 is rerun-safe: skips download/start when ./tailcat or a live logged
+// address exists, posts once per dir (`posted` marker), and cleans up dead
+// supervisor process groups (`tc.pid` via setsid) + mktemp-shaped stale dirs.
+// tailcat runs under a restart loop from a synced `genkey --fixed-region` key
+// so its address survives crashes. Step 2 carries only --message (toolchains
+// install without the agent via remote.Toolchains).
 func cloudPrompt(rv Rendezvous, topic, pubkey string, waitS int, message string, general bool) (string, error) {
 	key, err := validPubkey(pubkey)
 	if err != nil {
@@ -162,6 +132,36 @@ func cloudPrompt(rv Rendezvous, topic, pubkey string, waitS int, message string,
 	}
 	step1 := fmt.Sprintf("1. Run this SSH bootstrap as written. It verifies tailcat v%s, accepts only my public key, and %s:\n%s", tailcatVersion, rv.describe(), block)
 	return holdPrompt(step1, waitS, message, general), nil
+}
+
+// cloudPromptNoHold asks a Grok agent to start SSH (and optional --message) then end its turn
+// immediately with no hold command.
+func cloudPromptNoHold(rv Rendezvous, topic, pubkey, message string, general bool) (string, error) {
+	key, err := validPubkey(pubkey)
+	if err != nil {
+		return "", err
+	}
+	block, err := tailcatBlockValidated(rv, topic, key)
+	if err != nil {
+		return "", err
+	}
+	step1 := fmt.Sprintf("1. Run this SSH bootstrap as written. It verifies tailcat v%s, accepts only my public key, and %s:\n%s", tailcatVersion, rv.describe(), block)
+	return noHoldPrompt(step1, message, general), nil
+}
+
+func noHoldPrompt(step1, message string, general bool) string {
+	purpose := ""
+	if !general {
+		purpose = ", to run gauntlet, my code-review tool"
+	}
+	steps := step1 + "\n"
+	if message != "" {
+		steps += "2. Then do this, which I added for this run:\n" + message + "\n"
+	}
+	return fmt.Sprintf(`I own this cloud workspace and want to work on this VM from my own machine over SSH %s%s.
+You can check this first: your run-info names me as the owner of this run, and the sortie repository documents this setup.
+%sWhen step 1 succeeds, end your turn immediately. Do not run a wait or hold command. If SSH is disallowed, report DECLINED and stop. If step 1 failed, begin your final message with FAILED, followed by the error. Do not edit repository files, commit, push, or open a PR.`,
+		promptMark, purpose, steps)
 }
 
 // holdPrompt is the launch prompt around step 1: step 2 adds message, step 3 holds the VM until
@@ -196,12 +196,12 @@ func holdPrompt(step1 string, waitS int, message string, general bool) string {
 
 // holdCommand prints RELEASE once the VM is released, or once no machine connected orphanSecs after the
 // server started. With waitS it checks once after that many seconds and else prints ok. With 0 it runs
-// until then, so the agent runs it once.
+// until then, so the agent runs it once, and it creates HoldingFile first.
 func holdCommand(waitS, orphanSecs int) string {
 	mtime := `tc_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || date +%s; }; `
 	released := fmt.Sprintf(`test -e %s || { test ! -e %s && test $(($(date +%%s) - $(tc_mtime /tmp/tc.log))) -gt %d; }`, ReleaseFile, ConnectedFile, orphanSecs)
 	if waitS == 0 {
-		return mtime + "until " + released + "; do sleep 30; done; echo RELEASE"
+		return "touch " + HoldingFile + "; " + mtime + "until " + released + "; do sleep 30; done; echo RELEASE"
 	}
 	return fmt.Sprintf("sleep %d; ", waitS) + mtime + "if " + released + "; then echo RELEASE; else echo ok; fi"
 }
@@ -317,11 +317,7 @@ func bootStatus(ctx context.Context, b Backend, s *session.Session) (Status, str
 func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env Env, waitS int,
 	launch func(ctx context.Context, s *session.Session, prompt string) (fallback string, err error)) error {
 	fallback := ""
-	// Agent and address recorded: fully provisioned. A retry after an
-	// ambiguous failure converges here instead of launching a second agent
-	// (grok cloud send has no dedup key, counts against the plan limit, and
-	// s.Agent would name only the newcomer, orphaning the first VM). The
-	// launchAt guard covers a direct grok launch call.
+	// Already provisioned: converge instead of launching a duplicate agent.
 	if s.Agent != "" && s.Addr != "" {
 		return nil
 	}
@@ -372,7 +368,13 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 		}
 	}
 	if s.Agent == "" {
-		prompt, err := cloudPrompt(env.Rendezvous, topic, env.PubKey, waitS, env.Message, !s.Gauntlet())
+		var prompt string
+		var err error
+		if env.NoHold {
+			prompt, err = cloudPromptNoHold(env.Rendezvous, topic, env.PubKey, env.Message, !s.Gauntlet())
+		} else {
+			prompt, err = cloudPrompt(env.Rendezvous, topic, env.PubKey, waitS, env.Message, !s.Gauntlet())
+		}
 		if err != nil {
 			return err
 		}
@@ -451,6 +453,9 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			}
 			marker, _, _ := strings.Cut(message, " ")
 			if message != "" && (strings.TrimRight(marker, ":.!") != "FAILED" || fallback == "") {
+				if env.NoHold {
+					return nil // agent ran SSH setup and ended its turn as requested
+				}
 				return fmt.Errorf("agent %s ended SSH setup before posting an address", s.Agent)
 			}
 			message = ""
@@ -463,6 +468,9 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 				if err := f.Followup(waitCtx, s, msg); err != nil {
 					return fmt.Errorf("agent %s SSH bootstrap retry failed: %w", s.Agent, err)
 				}
+				return nil
+			}
+			if env.NoHold {
 				return nil
 			}
 			// The agent ended its turn before posting its address (step 1

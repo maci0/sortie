@@ -62,6 +62,8 @@ type Env struct {
 	PubKey string // authorized_keys line the machine's SSH server must accept
 	// Message holds optional cloud agent instructions (--message), checked by ValidateMessage.
 	Message string
+	// NoHold asks a Grok agent to end its turn once SSH is up (zero hold tokens).
+	NoHold bool
 	// PrepareGrok, when set, makes a Grok launch prepare the shared environment. True also refreshes its install.
 	PrepareGrok func() bool
 	Rendezvous  Rendezvous // carries a cloud VM's tailcat address to the launcher

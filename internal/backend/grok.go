@@ -33,6 +33,7 @@ const (
 	rpcTimeout = 30 * time.Second
 	// maxAgentMessageBytes caps the agent chat message a failed launch quotes.
 	maxAgentMessageBytes = 300
+	maxStartupWarnings   = 3
 )
 
 type grok struct{}
@@ -80,7 +81,13 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 		fallback := ""
 		if retryOnce {
 			// A retry must never replay user instructions.
-			retryPrompt, err := cloudPrompt(env.Rendezvous, s.Topic, env.PubKey, grokWaitS, "", !s.Gauntlet())
+			var retryPrompt string
+			var err error
+			if env.NoHold {
+				retryPrompt, err = cloudPromptNoHold(env.Rendezvous, s.Topic, env.PubKey, "", !s.Gauntlet())
+			} else {
+				retryPrompt, err = cloudPrompt(env.Rendezvous, s.Topic, env.PubKey, grokWaitS, "", !s.Gauntlet())
+			}
 			if err != nil {
 				return "", err
 			}
@@ -95,20 +102,62 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 			}
 		}
 		attempted = true
-		return fallback, g.launchAs(ctx, s, prompt, agentID)
+		initialNotStarted, err := g.launchAs(ctx, s, prompt, agentID)
+		if err == nil && initialNotStarted {
+			env.warn("Grok created agent "+s.Agent+" without starting its prompt turn", errors.New("initial_action_not_started"))
+			if _, isBoot := env.Rendezvous.(*BootRendezvous); !isBoot {
+				if ferr := g.Followup(ctx, s, prompt); ferr != nil {
+					env.warn("could not start prompt turn on agent "+s.Agent, ferr)
+				}
+			}
+		}
+		return fallback, err
 	})
+	var naming sync.WaitGroup
+	var nameErr error
+	if err == nil {
+		// After the address, so the provider's prompt-derived title does not overwrite this name.
+		naming.Go(func() { nameErr = nameAgent(ctx, s) })
+	}
+	// Grok has its warnings about 10 seconds after the request, before any address. A failed launch needs
+	// them too.
+	if s.Agent != "" && ctx.Err() == nil {
+		warnStartup(ctx, s, env)
+	}
+	naming.Wait()
 	if err != nil {
 		if !attempted {
 			return &ProvisionNotStarted{Err: err}
 		}
 		return err
 	}
-	// After the address, so the provider's prompt-derived title does not overwrite this name. A
-	// failed rename costs only the label.
-	if err := nameAgent(ctx, s); err != nil {
-		env.warn("could not name agent "+s.Agent, err)
+	if nameErr != nil { // costs only the label
+		env.warn("could not name agent "+s.Agent, nameErr)
+	}
+	if env.NoHold && env.Message == "" && ctx.Err() == nil {
+		pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		if perr := g.Pause(pctx, s); perr != nil {
+			env.warn("could not pause agent "+s.Agent+" after SSH came up", perr)
+		}
+		cancel()
 	}
 	return nil
+}
+
+// warnStartup shows Grok's warnings on how the VM started, such as without the environment's setup. A failed
+// read costs only them.
+func warnStartup(ctx context.Context, s *session.Session, env Env) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	c, err := readGrokComposer(ctx, s)
+	if err != nil {
+		return
+	}
+	for _, w := range c.warnings[:min(len(c.warnings), maxStartupWarnings)] {
+		if w.Text != "" {
+			env.warn("Grok reports", errors.New(textbound.TruncateBytes([]byte(textbound.SingleLine(w.Text)), maxAgentMessageBytes)))
+		}
+	}
 }
 
 // nameAgent replaces the title Grok generates from the prompt ("Tailcat ssh server") with the run's
@@ -171,12 +220,8 @@ func rpcAttempts(method string) int {
 var (
 	rpcToken    = grokToken
 	rpcEndpoint = cursorRPC
-	// rpcHTTPClient is the process-wide Connect client: one Transport, so
-	// keep-alive connections pool across calls and retries instead of one
-	// TCP+TLS+HTTP/2 handshake per ls Status poll. Tests replace the whole
-	// pointer (srv.Client()).
-	// After a network change an HTTP/2 connection never answers and stays in the pool, so an unanswered
-	// ping closes it, sooner than rpcTimeout ends the call that waits on it.
+	// Process-wide pooled Connect client (tests swap the pointer); HTTP/2 ping
+	// closes hung connections after network changes before rpcTimeout.
 	rpcHTTPClient = &http.Client{Timeout: rpcTimeout, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConns: 4, MaxIdleConnsPerHost: 2, IdleConnTimeout: 90 * time.Second,
 		HTTP2: &http.HTTP2Config{SendPingTimeout: 10 * time.Second, PingTimeout: 10 * time.Second}}}
 	rpcBackoffBase = retry.Network.Base
@@ -241,6 +286,7 @@ type rpcStatusError struct {
 	Code   int
 	Status string // e.g. "404 Not Found"
 	Body   string // trimmed response body, already capped by the caller
+	Detail string // Grok's explanation from the whole body, for display; "" if it has none
 	// Err records the body read/drain failure that cut the snippet short.
 	Err error
 }
@@ -248,17 +294,48 @@ type rpcStatusError struct {
 func (e *rpcStatusError) Unwrap() error { return e.Err }
 
 func (e *rpcStatusError) Error() string {
-	if e.Body != "" {
-		return fmt.Sprintf("%s: %s: %s", e.Method, e.Status, e.Body)
+	if text := cmp.Or(e.Detail, e.Body); text != "" {
+		return fmt.Sprintf("%s: %s: %s", e.Method, e.Status, text)
 	}
 	return fmt.Sprintf("%s: %s", e.Method, e.Status)
 }
 
-// rpcClient is rpcHTTPClient with redirects held to the initial host: rpc
-// carries the grok login token, which must not go off-host or in cleartext
-// (https->http downgrade). The shared client is copied, never mutated. A
-// rejected hop sets *blocked, so rpc fails permanently instead of retrying
-// the refusal.
+// maxRPCErrorBytes bounds the error body searched for Grok's explanation, which can start beyond Body.
+const maxRPCErrorBytes = 16 << 10
+
+// maxRPCDetailBytes caps the explanation shown.
+const maxRPCDetailBytes = 512
+
+func newRPCStatusError(method string, resp *http.Response) *rpcStatusError {
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxRPCErrorBytes))
+	textbound.DrainBody(resp.Body)
+	body, _ := textbound.StatusSnippet(bytes.NewReader(b))
+	return &rpcStatusError{Method: method, Code: resp.StatusCode, Status: resp.Status, Body: body, Detail: rpcErrorDetail(b), Err: err}
+}
+
+// rpcErrorDetail returns the explanation in a Connect error body. The outer message is often just "Error".
+func rpcErrorDetail(body []byte) string {
+	var reply struct {
+		Message string `json:"message"`
+		Details []struct {
+			Debug grokFailure `json:"debug"`
+		} `json:"details"`
+	}
+	if json.Unmarshal(body, &reply) != nil {
+		return ""
+	}
+	detail := reply.Message
+	for _, d := range reply.Details {
+		if text := d.Debug.Details.Detail; text != "" {
+			detail = text
+			break
+		}
+	}
+	return textbound.TruncateBytes([]byte(textbound.RedactHome(textbound.SingleLine(detail))), maxRPCDetailBytes)
+}
+
+// rpcClient copies rpcHTTPClient keeping redirects on initial host/scheme (never
+// leaking the grok token); rejected hops set *blocked to stop retries.
 func rpcClient(blocked *atomic.Bool) *http.Client {
 	base := rpcHTTPClient
 	if base == nil {
@@ -301,7 +378,7 @@ func rpcPayload(ctx context.Context, method, contentType string, payload []byte,
 	policy.Base = base
 	policy.Attempts = rpcAttempts(method)
 	policy.Sleep = rpcSleepFn()
-	return retry.Do(ctx, policy, func() error {
+	try := func() error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+method, bytes.NewReader(payload))
 		if err != nil {
 			return retry.Permanent(err)
@@ -318,8 +395,7 @@ func rpcPayload(ctx context.Context, method, contentType string, payload []byte,
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
-			body, rerr := textbound.StatusSnippet(resp.Body)
-			err := &rpcStatusError{Method: method, Code: resp.StatusCode, Status: resp.Status, Body: body, Err: rerr}
+			err := newRPCStatusError(method, resp)
 			if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 				return retry.After(err, retry.ParseRetryAfter(resp.Header, rpcNowTime()))
 			}
@@ -332,6 +408,17 @@ func rpcPayload(ctx context.Context, method, contentType string, payload []byte,
 		derr := decode(io.LimitReader(resp.Body, 4<<20))
 		textbound.DrainBody(resp.Body) // the capped decode stops early; drain the tail for reuse
 		return derr
+	}
+	if method != grokStartMethod {
+		return retry.Do(ctx, policy, try)
+	}
+	policy.Attempts = retry.Network.Attempts
+	return retry.Do(ctx, policy, func() error {
+		err := try()
+		if rateLimitedStart(err) {
+			return err
+		}
+		return retry.Permanent(err)
 	})
 }
 
@@ -431,6 +518,12 @@ type grokComposer struct {
 	Status     string `json:"status"`
 	IsArchived bool   `json:"isArchived"`
 	failure    string // Grok's own words on why the agent failed, unsanitized
+	warnings   []grokWarning
+}
+
+// grokWarning is Grok's note on a VM that started differently than its environment asks, unsanitized.
+type grokWarning struct {
+	Text string `json:"userFacingMessage"`
 }
 
 type grokFailure struct {
@@ -442,14 +535,16 @@ type grokFailure struct {
 func readGrokComposer(ctx context.Context, s *session.Session) (grokComposer, error) {
 	var info struct {
 		Composer struct {
-			Composer       grokComposer `json:"composer"`
-			StartError     grokFailure  `json:"startError"`
-			PermanentError grokFailure  `json:"permanentError"`
+			Composer        grokComposer  `json:"composer"`
+			StartError      grokFailure   `json:"startError"`
+			PermanentError  grokFailure   `json:"permanentError"`
+			StartupWarnings []grokWarning `json:"startupWarnings"`
 		} `json:"composer"`
 	}
 	err := rpc(ctx, "GetBackgroundComposerInfo", map[string]string{"bcId": s.Agent}, &info)
 	c := info.Composer.Composer
 	c.failure = cmp.Or(info.Composer.StartError.Details.Detail, info.Composer.PermanentError.Details.Detail)
+	c.warnings = info.Composer.StartupWarnings
 	return c, err
 }
 
@@ -479,19 +574,10 @@ var ErrDeclined = errors.New("declined to hold its VM")
 // declined matches anywhere: agents wrap the word in markup or a sentence.
 func declined(message string) bool { return strings.Contains(message, "DECLINED") }
 
-// Resume re-opens the turn of an agent that ended it early (Finished), so it holds the VM again;
-// Grok recycles a finished agent's VM, run and all. resumed reports whether a follow-up was sent.
-// Callers use it only while the run still goes: after the run, the wait command prints RELEASE.
-//
-// The status check and follow-up POST are one cross-process
-// read-modify-write: wait and attach (and an operator's status) poll Resume
-// on independent timers, and two callers both reading Finished would send
-// the follow-up twice, a non-idempotent append the provider cannot dedup. A
-// per-session trust lock (resumeLockTarget) serializes check-and-send; the
-// waiter re-reads status inside it and sends nothing once the first
-// follow-up flipped the agent to RUNNING. A lost-response send (POST
-// landed, reply dropped) re-reads status once and adopts the landed
-// follow-up as this call's resume only on a proven live state.
+// Resume reopens a Finished agent's turn while the run is still active (else
+// Grok recycles the VM). Serializes status check + follow-up POST under a
+// per-session trust lock to avoid duplicate appends; on lost response, re-reads
+// status once to adopt a landed follow-up.
 func (g grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err error) {
 	if s.Agent == "" {
 		return false, nil
@@ -540,6 +626,24 @@ func (g grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err
 		return false, fmt.Errorf("resume agent %s: %w", s.Agent, err)
 	}
 	return true, nil
+}
+
+// HoldDeclined reports why the agent of a reachable VM will not hold it, asked before the agent has started
+// its wait command. ErrSetupDeclined means the agent ended its turn instead. An unreadable status is nil:
+// the agent may still be deciding.
+func (g grok) HoldDeclined(ctx context.Context, s *session.Session) error {
+	st, detail, _ := bootStatus(ctx, g, s)
+	switch st {
+	case Failed, Stopped:
+		return fmt.Errorf("agent %s is %s before it held the VM%s", s.Agent, st, detail)
+	case Finished:
+		err := fmt.Errorf("agent %s %w: it ended its turn without holding the VM", s.Agent, ErrSetupDeclined)
+		if msg, merr := g.LastMessage(ctx, s); merr == nil && msg != "" {
+			err = fmt.Errorf("%w (agent's last message: %q)", err, textbound.TruncateBytes([]byte(msg), maxAgentMessageBytes))
+		}
+		return err
+	}
+	return nil
 }
 
 // resumeLockTarget names the per-session trust-lock target Resume serializes

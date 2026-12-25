@@ -18,19 +18,21 @@ import (
 const grokStartMethod = "StartBackgroundComposerFromSnapshot"
 
 func (g grok) launch(ctx context.Context, s *session.Session, prompt string) error {
-	return g.launchAs(ctx, s, prompt, "bc-"+grokRequestID())
+	_, err := g.launchAs(ctx, s, prompt, "bc-"+grokRequestID())
+	return err
 }
 
 // launchAs starts the agent under id, which the caller may have derived a topic from. An error leaves
 // s.Agent empty only if no agent can exist (ProvisionNotStarted).
-func (grok) launchAs(ctx context.Context, s *session.Session, prompt, id string) error {
+func (grok) launchAs(ctx context.Context, s *session.Session, prompt, id string) (bool, error) {
 	if s.Agent != "" {
-		return nil
+		return false, nil
 	}
 	if err := ctx.Err(); err != nil { // Ctrl-C during the preparation: nothing was sent
-		return &ProvisionNotStarted{Err: fmt.Errorf("start Grok agent: %w", err)}
+		return false, &ProvisionNotStarted{Err: fmt.Errorf("start Grok agent: %w", err)}
 	}
 	payload := grokStartPayload(s.Repo, s.Branch, prompt, id, grokRequestID(), grokRequestID())
+	initialNotStarted := false
 	err := rpcPayload(ctx, grokStartMethod, "application/proto", payload, func(r io.Reader) error {
 		body, err := io.ReadAll(r)
 		if err != nil {
@@ -41,38 +43,54 @@ func (grok) launchAs(ctx context.Context, s *session.Session, prompt, id string)
 		if agent == "" || textbound.HasControl(agent) {
 			return errors.New("grok start response has no valid agent ID")
 		}
+		if v, ok := protoUintField(body, 7); ok && v != 0 {
+			initialNotStarted = true
+		}
 		s.Agent = agent
 		return nil
 	})
 	if err == nil {
-		return nil
+		return initialNotStarted, nil
 	}
 	if _, ok := errors.AsType[*ProvisionNotStarted](err); ok {
-		return err
+		return false, err
 	}
-	if status, ok := errors.AsType[*rpcStatusError](err); ok && status.Code/100 == 4 && strings.Contains(status.Body, "reached the limit") {
-		return &ProvisionNotStarted{Err: errors.New("grok refused the agent: plan limit of running cloud agents reached; stop one with sortie rm")}
+	if grokPlanLimit(err) {
+		return false, &ProvisionNotStarted{Err: errors.New("grok refused the agent: plan limit of running cloud agents reached; stop one with sortie rm")}
 	}
 	if status, ok := errors.AsType[*rpcStatusError](err); ok && (status.Code == http.StatusUnauthorized || status.Code == http.StatusForbidden) {
-		return &ProvisionNotStarted{Err: fmt.Errorf("start Grok agent: %w", err)}
+		return false, &ProvisionNotStarted{Err: fmt.Errorf("start Grok agent: %w", err)}
 	}
 	if op, ok := errors.AsType[*net.OpError](err); ok && (op.Op == "dial" || op.Op == "proxyconnect") {
-		return &ProvisionNotStarted{Err: fmt.Errorf("start Grok agent: %w", err)} // no connection, so nothing was sent
+		return false, &ProvisionNotStarted{Err: fmt.Errorf("start Grok agent: %w", err)} // no connection, so nothing was sent
 	}
 	// The agent may exist, or appear after the lookup below, so the session keeps its ID for rollback and rm.
 	s.Agent = id
-	// Never repeat the create. Ctrl-C can land after Grok accepted it, so the lookup ignores the cancellation.
+	// Never repeat a create that may have been accepted. Ctrl-C can land after Grok accepted it, so the lookup ignores the cancellation.
 	probe, cancel := context.WithTimeout(context.WithoutCancel(ctx), rpcTimeout)
 	defer cancel()
 	st, lookupErr := (grok{}).StatusErr(probe, s)
 	if st == Running && ctx.Err() == nil {
-		return nil
+		return false, nil
 	}
 	if status, ok := errors.AsType[*rpcStatusError](err); ok && status.Code/100 == 4 && status.Code != http.StatusRequestTimeout && grokAgentMissing(lookupErr) {
 		s.Agent = "" // Grok refused the request, so no agent can appear later
-		return &ProvisionNotStarted{Err: fmt.Errorf("start Grok agent: %w", err)}
+		return false, &ProvisionNotStarted{Err: fmt.Errorf("start Grok agent: %w", err)}
 	}
-	return fmt.Errorf("start Grok agent: %w", err)
+	return false, fmt.Errorf("start Grok agent: %w", err)
+}
+
+// grokPlanLimit reports a start refused because the account runs as many agents as its plan allows.
+func grokPlanLimit(err error) bool {
+	status, ok := errors.AsType[*rpcStatusError](err)
+	return ok && status.Code/100 == 4 && strings.Contains(status.Body, "reached the limit")
+}
+
+// rateLimitedStart reports a start Grok turned away for coming too soon after others, for about 10 s when
+// observed. No agent exists, so the same request can go again. After any other error one may.
+func rateLimitedStart(err error) bool {
+	status, ok := errors.AsType[*rpcStatusError](err)
+	return ok && status.Code == http.StatusTooManyRequests && !grokPlanLimit(err)
 }
 
 // The field numbers match the Connect protobuf request emitted by the Grok CLI
@@ -124,6 +142,45 @@ func appendProtoBytes(b []byte, field uint64, value []byte) []byte {
 func appendProtoUint(b []byte, field, value uint64) []byte {
 	b = binary.AppendUvarint(b, field<<3)
 	return binary.AppendUvarint(b, value)
+}
+
+func protoUintField(b []byte, field uint64) (uint64, bool) {
+	for len(b) != 0 {
+		tag, n := binary.Uvarint(b)
+		if n <= 0 || tag>>3 == 0 {
+			return 0, false
+		}
+		b = b[n:]
+		var size uint64
+		switch tag & 7 {
+		case 0:
+			v, vn := binary.Uvarint(b)
+			if vn <= 0 {
+				return 0, false
+			}
+			if tag>>3 == field {
+				return v, true
+			}
+			size = uint64(vn)
+		case 1:
+			size = 8
+		case 2:
+			size, n = binary.Uvarint(b)
+			if n <= 0 || size > uint64(len(b)-n) {
+				return 0, false
+			}
+			b = b[n:]
+		case 5:
+			size = 4
+		default:
+			return 0, false
+		}
+		if size > uint64(len(b)) {
+			return 0, false
+		}
+		b = b[size:]
+	}
+	return 0, false
 }
 
 func protoBytesField(b []byte, field uint64) []byte {

@@ -52,7 +52,7 @@ func stubGrok(t *testing.T, answer func(method string, body map[string]any, r *h
 	rpcHTTPClient = &http.Client{Timeout: rpcTimeout, Transport: bootTransport(func(r *http.Request) (*http.Response, error) {
 		b, _ := io.ReadAll(r.Body)
 		method := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
-		if method == grokStreamMethod && len(b) > 5 {
+		if (method == grokStreamMethod || method == grokBootMethod) && len(b) > 5 {
 			b = b[5:]
 		}
 		var body map[string]any

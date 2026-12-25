@@ -328,3 +328,65 @@ func TestPrefetchCachesOnlyWholeTarballs(t *testing.T) {
 		})
 	}
 }
+
+func TestPrepareGrokEnvTriggersBuildWhenInstallChanges(t *testing.T) {
+	var mu sync.Mutex
+	envJSON := `{"terminals":[]}`
+	var builds []string
+	buildStatus := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetPersonalEnvironmentJson"):
+			_ = json.NewEncoder(w).Encode(map[string]string{"environmentJson": envJSON})
+		case strings.HasSuffix(r.URL.Path, "/SetPersonalEnvironmentJson"):
+			var body map[string]string
+			_ = json.Unmarshal(data, &body)
+			envJSON = body["environmentJson"]
+			_ = json.NewEncoder(w).Encode(map[string]any{"environment": map[string]string{"publicId": "env-123"}})
+		case strings.HasSuffix(r.URL.Path, "/TriggerEnvironmentBuild"):
+			var body map[string]string
+			_ = json.Unmarshal(data, &body)
+			builds = append(builds, body["environmentPublicId"])
+			w.WriteHeader(buildStatus)
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	stubRPC(t, srv)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+
+	// Changing install triggers TriggerEnvironmentBuild once with environmentPublicId.
+	if _, err := prepareGrokEnv(t.Context(), "github.com/o/r", true, time.Now(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(builds) != 1 || builds[0] != "env-123" {
+		t.Fatalf("builds after install update = %v, want [env-123]", builds)
+	}
+
+	// Updating only terminals does not trigger a build.
+	builds = nil
+	boot := func(seed string, date time.Time) (string, error) {
+		return "export SORTIE_BOOT_SEED=" + seed + " SORTIE_BOOT_DATE=" + date.Format(bootDate) + "; true", nil
+	}
+	if _, err := prepareGrokEnv(t.Context(), "github.com/o/r", false, time.Now(), boot); err != nil {
+		t.Fatal(err)
+	}
+	if len(builds) != 0 {
+		t.Fatalf("builds after terminals-only update = %v, want none", builds)
+	}
+
+	// A failing TriggerEnvironmentBuild does not fail prepareGrokEnv.
+	buildStatus = http.StatusInternalServerError
+	if err := deployGrokEnvFrom(t.Context(), "github.com/o/r", `{"install":"echo updated","terminals":[]}`, envJSON); err != nil {
+		t.Fatalf("deployGrokEnvFrom should ignore build trigger failure, got %v", err)
+	}
+	if len(builds) != 1 || builds[0] != "env-123" {
+		t.Fatalf("builds on 500 = %v, want [env-123]", builds)
+	}
+}

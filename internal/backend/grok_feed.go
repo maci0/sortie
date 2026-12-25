@@ -228,11 +228,11 @@ func openGrokStream(ctx context.Context, method string, request any) (io.ReadClo
 	got, _, _ := strings.Cut(resp.Header.Get("Content-Type"), ";")
 	if resp.StatusCode != http.StatusOK || got != contentType {
 		defer resp.Body.Close()
-		body, rerr := textbound.StatusSnippet(resp.Body)
 		if resp.StatusCode == http.StatusOK {
+			textbound.DrainBody(resp.Body)
 			return nil, errNotGrokStream
 		}
-		return nil, &rpcStatusError{Method: method, Code: resp.StatusCode, Status: resp.Status, Body: body, Err: rerr}
+		return nil, newRPCStatusError(method, resp)
 	}
 	return resp.Body, nil
 }

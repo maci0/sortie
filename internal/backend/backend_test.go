@@ -155,7 +155,7 @@ func TestCloudPromptGrokHold(t *testing.T) {
 		// where the agent can check that the owner asked, and why it should wait
 		"your run-info names me as the owner", "sortie repository documents this setup", "recycled soon after your turn ends",
 		// one loop that ends only at release, so the agent runs it once
-		"until test -e ~/.sortie-release", "; do sleep 30; done; echo RELEASE",
+		"'touch ~/.sortie-holding; tc_mtime()", "until test -e ~/.sortie-release", "; do sleep 30; done; echo RELEASE",
 		// same orphan-release check as the timed hold, evaluated each pass
 		"test ! -e ~/.sortie-connected", "-gt 1200", "tc_mtime /tmp/tc.log", "stat -c %Y", "stat -f %m",
 		// a backgrounded command must hold the turn open, not be re-run or abandoned

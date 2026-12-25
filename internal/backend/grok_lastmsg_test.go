@@ -83,7 +83,7 @@ func TestGrokBootDiagnostics(t *testing.T) {
 					}
 					fmt.Fprintf(w, `{"conversation":[{"type":"MESSAGE_TYPE_AI","text":%q}]}`, tc.message)
 				case r.Method == http.MethodGet:
-				case strings.HasSuffix(r.URL.Path, "/ReadMachineTextFile"), strings.HasSuffix(r.URL.Path, "/"+grokStreamMethod):
+				case strings.HasSuffix(r.URL.Path, "/ReadMachineTextFile"), strings.HasSuffix(r.URL.Path, "/"+grokStreamMethod), strings.HasSuffix(r.URL.Path, "/"+grokBootMethod):
 					http.Error(w, "404 Not Found", http.StatusNotFound)
 				default:
 					t.Errorf("unexpected follow-up: %s", r.URL.Path)

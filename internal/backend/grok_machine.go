@@ -3,9 +3,12 @@ package backend
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
+
+	"github.com/maci0/sortie/internal/session"
 )
 
 // Grok's API reads and writes text files on an agent's VM as its login user, without SSH and before
@@ -19,7 +22,7 @@ var (
 	errNoMachineFile = errors.New("no such file on the VM")
 )
 
-// machineErr names the two answers that a starting VM gives.
+// machineErr names the answers that a starting VM gives.
 func machineErr(err error) error {
 	status, ok := errors.AsType[*rpcStatusError](err)
 	if !ok {
@@ -28,6 +31,7 @@ func machineErr(err error) error {
 	for reason, named := range map[string]error{
 		"machineFileReason=FILE_NOT_FOUND": errNoMachineFile,
 		"MACHINE_NOT_PROVISIONED":          errNoMachine,
+		"pod not found":                    errNoMachine,
 		"NO_VM_CONNECTION_INFO_YET":        errNoMachine,
 	} {
 		if strings.Contains(status.Body, reason) {
@@ -38,11 +42,12 @@ func machineErr(err error) error {
 }
 
 // machineRefused reports an error of the calls below that asking again will not change. The login can be
-// renewed and an agent can be unknown for a moment after its launch.
+// renewed. A Connect not_found is about the agent, its VM or a file, each of which can be unknown for a moment
+// after a launch, while a method that Grok removed answers 404 without that code.
 func machineRefused(err error) bool {
 	status, ok := errors.AsType[*rpcStatusError](err)
 	return ok && status.Code < 500 && status.Code != http.StatusTooManyRequests &&
-		status.Code != http.StatusUnauthorized && !grokAgentMissing(err)
+		status.Code != http.StatusUnauthorized && !strings.Contains(status.Body, `"code":"not_found"`) && !grokAgentMissing(err)
 }
 
 func readMachineFile(ctx context.Context, agent, path string) (string, error) {
@@ -96,4 +101,27 @@ func readBootLog(ctx context.Context, agent, topic string) (addr, stage string, 
 		return "", bootNoAddress, false, nil
 	}
 	return addr, "", false, nil
+}
+
+// Wake pokes a Grok VM via a /proc/uptime read without starting an agent turn
+// or fetching machine credentials.
+func (grok) Wake(ctx context.Context, s *session.Session) error {
+	if s.Agent == "" {
+		return errors.New("session has no Grok agent ID")
+	}
+	if _, err := readMachineFile(ctx, s.Agent, "/proc/uptime"); err != nil && !errors.Is(err, errNoMachineFile) {
+		return fmt.Errorf("wake agent %s: %w", s.Agent, err)
+	}
+	return nil
+}
+
+// Pause ends a Grok agent's active turn without deleting or archiving the VM.
+func (grok) Pause(ctx context.Context, s *session.Session) error {
+	if s.Agent == "" {
+		return errors.New("session has no Grok agent ID")
+	}
+	if err := rpc(ctx, "PauseBackgroundComposer", map[string]string{"bcId": s.Agent}, nil); err != nil {
+		return fmt.Errorf("pause agent %s: %w", s.Agent, err)
+	}
+	return nil
 }

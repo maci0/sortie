@@ -17,6 +17,7 @@ import (
 
 const (
 	noVMReply   = `{"code":"not_found","message":"Cloud Agent machine is gone. (cursorServerUrlReason=MACHINE_NOT_PROVISIONED)"}`
+	noPodReply  = `{"code":"not_found","message":"pod not found in backgroundComposerPod kv"}` // for a moment after the launch
 	noFileReply = `{"code":"not_found","message":"File not found (machineFileReason=FILE_NOT_FOUND)"}`
 	infoReply   = `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_%"}}}`
 )
@@ -102,6 +103,7 @@ func TestGrokLaunchSaysWhereItStopped(t *testing.T) {
 	}{
 		"no VM":           {http.StatusNotFound, noVMReply, "(" + bootNoVM + ")", ""},
 		"connection info": {http.StatusBadRequest, `{"message":"not ready yet. (cursorServerUrlReason=NO_VM_CONNECTION_INFO_YET)"}`, "(" + bootNoVM + ")", ""},
+		"no pod":          {http.StatusNotFound, noPodReply, "(" + bootNoVM + ")", ""},
 		"no setup":        {http.StatusNotFound, noFileReply, "(" + bootNoSetup + ")", ""},
 		"no address":      {http.StatusOK, `{"content":"# starting"}`, "(" + bootNoAddress + ")", ""},
 		"API gone":        {http.StatusNotFound, "404 Not Found", "no tailcat address", bootNoVM},
@@ -245,6 +247,8 @@ func TestBootAnnouncementGivesUp(t *testing.T) {
 		"no such method": {http.StatusNotFound, "404 Not Found", 1, 1},
 		"forbidden":      {http.StatusForbidden, `{"code":"permission_denied"}`, 1, 1},
 		"no VM":          {http.StatusNotFound, noVMReply, 380, 410},
+		"no pod":         {http.StatusNotFound, noPodReply, 380, 410},
+		"other lookup":   {http.StatusNotFound, `{"code":"not_found","message":"x not found"}`, 380, 410},
 		"agent unknown":  {http.StatusNotFound, unknown, 380, 410},
 		"server error":   {http.StatusBadGateway, "", 380, 410},
 	} {

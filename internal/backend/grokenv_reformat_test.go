@@ -45,7 +45,7 @@ func TestDeployOneGrokEnvReformattedReadback(t *testing.T) {
 	stubRPC(t, srv)
 
 	envJSON := "{\"install\":\"café <deps>\",\"terminals\":[]}"
-	if err := deployOneGrokEnv(context.Background(), "github.com/o/r", envJSON); err != nil {
+	if _, err := deployOneGrokEnv(context.Background(), "github.com/o/r", envJSON); err != nil {
 		t.Errorf("reformatted readback rejected: %v", err)
 	}
 }

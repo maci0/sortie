@@ -133,8 +133,16 @@ func (l *grokLaunch) result(ctx context.Context, waitErr error) (string, error) 
 	if l.err != nil && ctx.Err() == nil {
 		waitErr = l.err
 	}
-	if l.stage != "" && !errors.Is(waitErr, ErrSetupDeclined) {
+	if errors.Is(waitErr, ErrSetupDeclined) {
+		return "", waitErr
+	}
+	if l.stage != "" {
 		waitErr = fmt.Errorf("%w (%s)", waitErr, l.stage)
+	}
+	if ctx.Err() == nil {
+		if trouble := bootTrouble(ctx, l.agent, l.topic); trouble != "" {
+			waitErr = fmt.Errorf("%w (%s)", waitErr, trouble)
+		}
 	}
 	return "", waitErr
 }

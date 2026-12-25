@@ -445,7 +445,7 @@ func TestLaunchAsSendsAgentID(t *testing.T) {
 	defer srv.Close()
 	stubRPC(t, srv)
 	s := &session.Session{ID: "20261208-120000", Repo: "o/r", Branch: "main"}
-	if err := (grok{}).launchAs(t.Context(), s, "prompt", bootTestID); err != nil {
+	if _, err := (grok{}).launchAs(t.Context(), s, "prompt", bootTestID); err != nil {
 		t.Fatal(err)
 	}
 	if got := string(protoBytesField(body, 22)); got != bootTestID {
