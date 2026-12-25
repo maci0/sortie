@@ -2,11 +2,13 @@
 // between a viewer on this computer and a server without a password, and asks the server for more than the
 // viewer does: JPEG for photographic areas, which TigerVNC sharpens without loss once they rest, updates
 // that do not wait for the viewer's requests, and fences, by which the server measures the connection and
-// does not queue outdated frames.
+// does not queue outdated frames. It can fetch the first picture before there is a viewer, and keep the display
+// of one that left for the next.
 package vnc
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -58,16 +60,39 @@ const (
 	fenceSupported = 7 // block before, block after, synchronize next
 	maxFence       = 64
 	maxServerName  = 1 << 16
+	maxOpening     = 1 << 10
+	maxPicture     = 32 << 20
+	maxKept        = 8 << 20 // the next viewer decodes it in about a second
+	maxDown        = 256
+	clipboardCaps  = 1 << 24 // the extended clipboard message that a viewer needs to use it
 )
+
+// VirtManager is how gtk-vnc 1.6, the viewer of virt-manager, opens a display of 24 bits per pixel.
+var VirtManager = append([]byte{0, 0, 0, 0, 32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0},
+	encodingsMessage(encTight, -309, encExtendedKey, -316, encLEDState, encExtendedSize, encDesktopSize, encDesktopName, encClipboard,
+		encLastRect, 0x574D5669, -259, encAlphaCursor, encCursor, -240, encPointerChange, encZRLE, 5, 2, encCopyRect, encRaw)...)
 
 // Server is a VNC server after the handshake.
 type Server struct {
 	conn net.Conn
 	r    *bufio.Reader
-	w    *bufio.Writer // to the viewer
+	w    *bufio.Writer // to the viewer, used by the goroutine of run
 	init []byte        // the ServerInit message
 
-	mu         sync.Mutex // guards writes to conn and what follows
+	record  *recording // the end of w
+	waiting bool       // for the picture of Prefetch, used by the goroutine of run
+	pixels  bool       // the server sent some, used by the same
+	fetched chan struct{}
+	first   []byte // the first request of a viewer
+	want    []byte // what a viewer has to send for the record to be right
+	opening []byte // what the viewer sent before its first request
+	ended   chan struct{}
+	err     error // of run, once ended closes
+
+	mu         sync.Mutex        // guards writes to conn and what follows
+	early      bool              // there is no viewer yet, or no other one
+	changed    bool              // the viewer chose other encodings later
+	down       map[string][]byte // what releases the keys and buttons that the viewer holds down
 	width      uint16
 	height     uint16
 	format     pixelFormat
@@ -103,7 +128,7 @@ func Handshake(conn net.Conn) (*Server, error) {
 	if _, err := conn.Write(append([]byte(version+none+shared), encodingsMessage(encFence, encContinuous)...)); err != nil {
 		return nil, err
 	}
-	s := &Server{conn: conn, quality: farQuality}
+	s := &Server{conn: conn, quality: farQuality, down: map[string][]byte{}}
 	s.r = bufio.NewReaderSize(flushingReader{s}, 1<<16)
 	hello := make([]byte, len(version))
 	if _, err := io.ReadFull(s.r, hello); err != nil {
@@ -144,6 +169,7 @@ func Handshake(conn net.Conn) (*Server, error) {
 	}
 	s.width, s.height = binary.BigEndian.Uint16(s.init), binary.BigEndian.Uint16(s.init[2:])
 	s.format = parseFormat(s.init[4:])
+	s.first = s.fullRequest(0)
 	return s, nil
 }
 
@@ -159,29 +185,224 @@ func (f flushingReader) Read(b []byte) (int, error) {
 	return f.s.conn.Read(b)
 }
 
-// Serve relays between the server and viewer until one of them ends, and closes both.
-func (s *Server) Serve(viewer net.Conn) error {
-	defer s.conn.Close()
+// Prefetch fetches the first picture for a viewer that will open the display with opening, such as
+// VirtManager or the Opening of an earlier viewer. The connection stays open until Serve or Close.
+func (s *Server) Prefetch(opening []byte) error {
+	s.early, s.want = true, append(slices.Clone(opening), s.first...)
+	s.waiting, s.fetched = true, make(chan struct{})
+	r := bufio.NewReader(bytes.NewReader(s.want))
+	for {
+		if err := s.message(r); err == io.EOF {
+			break
+		} else if err != nil {
+			s.conn.Close()
+			return err
+		}
+	}
+	s.run(nil)
+	return nil
+}
+
+func (s *Server) Close() { s.conn.Close() }
+
+// Fetched closes when the picture of Prefetch has arrived. It stays open if the server ends before.
+func (s *Server) Fetched() <-chan struct{} { return s.fetched }
+
+// Ended closes when the server ends a display that Prefetch prepared or Serve returned.
+func (s *Server) Ended() <-chan struct{} { return s.ended }
+
+// Opening is what the viewer sent before its first request, or nil if that was too long.
+func (s *Server) Opening() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.opening) > maxOpening {
+		return nil
+	}
+	return slices.Clone(s.opening)
+}
+
+// recording passes on what the server sends and keeps it, so that the next viewer can have it from the start.
+type recording struct {
+	mu     sync.Mutex
+	viewer io.Writer // nil without one
+	kept   []byte
+	lost   bool // it was too much to keep
+	once   bool // what comes is not for the next viewer, used by the goroutine of run
+}
+
+var errFull = errors.New("the VNC server sent too much without a viewer")
+
+func (r *recording) Write(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	limit := maxPicture
+	if r.viewer != nil {
+		limit = maxKept
+		if _, err := r.viewer.Write(p); err != nil {
+			r.viewer = nil // Serve notices its end
+		}
+	}
+	if !r.once && !r.lost {
+		if r.kept = append(r.kept, p...); len(r.kept) > limit {
+			r.kept, r.lost = nil, true
+		}
+	}
+	if r.viewer == nil && r.lost {
+		return 0, errFull
+	}
+	return len(p), nil
+}
+
+func (r *recording) attach(viewer io.Writer) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.viewer = viewer
+	_, err := viewer.Write(r.kept)
+	return err
+}
+
+// detach forgets the viewer and tells whether the next one can have the record.
+func (r *recording) detach() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.viewer = nil
+	return !r.lost && len(r.kept) <= maxKept
+}
+
+// run passes on what the server sends until it ends.
+func (s *Server) run(viewer io.Writer) {
+	s.record = &recording{viewer: viewer}
+	s.w = bufio.NewWriterSize(s.record, 1<<16)
+	s.ended = make(chan struct{})
+	go func() {
+		for s.err == nil {
+			s.err = s.fromServer()
+		}
+		s.conn.Close()
+		close(s.ended)
+	}()
+}
+
+// Serve relays between the server and viewer until one of them ends, and closes viewer. It returns the server if
+// that can serve the next viewer, which then sees the display at once, else it closes the server. A viewer that
+// opens the display in another way than the last one gets the server that again returns.
+func (s *Server) Serve(viewer net.Conn, again func() (*Server, error)) (next *Server, err error) {
+	defer func() {
+		if next == nil {
+			s.conn.Close()
+		}
+	}()
 	defer viewer.Close()
 	in := bufio.NewReader(viewer)
 	if err := s.greet(in, viewer); err != nil {
-		return err
+		return s.unseen(viewer), err
 	}
-	s.w = bufio.NewWriterSize(viewer, 1<<16)
+	if s.early {
+		if fits, err := begins(in, s.want); err != nil {
+			return s.unseen(viewer), err
+		} else if fits {
+			_, _ = in.Discard(len(s.want))
+			if err := s.show(viewer); err != nil {
+				return s.unseen(viewer), err
+			}
+		} else {
+			s.conn.Close()
+			other, err := again()
+			if err != nil {
+				return nil, err
+			}
+			s = other
+		}
+	}
+	if s.ended == nil {
+		s.run(viewer)
+	}
+	var left bool
 	done := make(chan error, 1)
 	go func() {
-		err := s.fromViewer(in)
-		s.conn.Close()
-		viewer.Close()
+		var err error
+		left, err = s.fromViewer(in)
 		done <- err
 	}()
-	var err error
-	for err == nil {
-		err = s.fromServer()
+	select {
+	case <-s.ended:
+		viewer.Close()
+		return nil, errors.Join(s.err, <-done)
+	case err := <-done:
+		viewer.Close() // a write to it can block the record
+		if left && s.park() {
+			return s, nil
+		}
+		s.conn.Close()
+		<-s.ended
+		return nil, errors.Join(s.err, err)
 	}
-	s.conn.Close()
+}
+
+// unseen returns the server if it does not know of the viewer, which can come again.
+func (s *Server) unseen(viewer net.Conn) *Server {
 	viewer.Close()
-	return errors.Join(err, <-done)
+	if s.early && s.record.detach() {
+		return s
+	}
+	return nil
+}
+
+// park makes the server wait for the next viewer, without the keys and buttons that the last one held down, and
+// tells whether it can.
+func (s *Server) park() bool {
+	kept := s.record.detach()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !kept || s.changed || !s.requested || len(s.opening) > maxOpening || len(s.down) > maxDown {
+		return false
+	}
+	s.want = append(slices.Clone(s.opening), s.first...)
+	var b []byte
+	for _, up := range s.down {
+		b = append(b, up...)
+	}
+	clear(s.down)
+	if s.continuous {
+		b = append(b, s.continuousUpdates(0)...)
+	}
+	s.early, s.continuous = true, false
+	_, err := s.conn.Write(b)
+	return err == nil
+}
+
+// begins tells whether the next bytes of r are want. It reads no byte beyond the first that is not, since a
+// viewer may wait for an answer to it.
+func begins(r *bufio.Reader, want []byte) (bool, error) {
+	for n := range want {
+		b, err := r.Peek(n + 1)
+		if err != nil {
+			return false, err
+		}
+		if b[n] != want[n] {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// show gives the viewer the record and asks the server for what has changed since.
+func (s *Server) show(viewer io.Writer) error {
+	if err := s.record.attach(viewer); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.early = false
+	if _, err := s.conn.Write(s.fullRequest(1)); err != nil {
+		return err
+	}
+	return s.enableContinuous()
+}
+
+// fullRequest asks for the whole display, or for its changes only.
+func (s *Server) fullRequest(changes byte) []byte {
+	return binary.BigEndian.AppendUint16(binary.BigEndian.AppendUint16([]byte{3, changes, 0, 0, 0, 0}, s.width), s.height)
 }
 
 func (s *Server) greet(r io.Reader, w io.Writer) error {
@@ -222,35 +443,49 @@ func (s *Server) send(b []byte) error {
 	return err
 }
 
-func (s *Server) fromViewer(r *bufio.Reader) error {
+// fromViewer passes on what the viewer sends until it ends, and tells whether that was between two messages.
+func (s *Server) fromViewer(r *bufio.Reader) (left bool, err error) {
 	for {
-		kind, err := r.Peek(1)
-		if err != nil {
-			return err
+		if _, err := r.Peek(1); err != nil {
+			return true, err
 		}
-		switch kind[0] {
-		case 0:
-			err = s.setFormat(r)
-		case 2:
-			err = s.setEncodings(r)
-		case 3:
-			err = s.request(r)
-		case 4: // key
-			err = s.forward(r, 8, nil)
-		case 5: // pointer
-			err = s.forward(r, 6, nil)
-		case 6: // clipboard
-			err = s.forward(r, 8, func(b []byte) int64 { return clipboardLength(b[4:]) })
-		case 251: // desktop size
-			err = s.forward(r, 8, func(b []byte) int64 { return 16 * int64(b[6]) })
-		case 255: // extended key
-			err = s.forward(r, 12, nil)
-		default:
-			err = fmt.Errorf("unknown viewer message %d", kind[0])
+		if err := s.message(r); err != nil {
+			return false, err
 		}
-		if err != nil {
-			return err
-		}
+	}
+}
+
+// message handles one message of the viewer.
+func (s *Server) message(r *bufio.Reader) error {
+	kind, err := r.Peek(1)
+	if err != nil {
+		return err
+	}
+	switch kind[0] {
+	case 0:
+		return s.setFormat(r)
+	case 2:
+		return s.setEncodings(r)
+	case 3:
+		return s.request(r)
+	case 4: // key
+		return s.forward(r, 8, nil)
+	case 5: // pointer
+		return s.forward(r, 6, nil)
+	case 6: // clipboard
+		return s.forward(r, 8, func(b []byte) int64 { return clipboardLength(b[4:]) })
+	case 251: // desktop size
+		return s.forward(r, 8, func(b []byte) int64 { return 16 * int64(b[6]) })
+	case 255: // extended key
+		return s.forward(r, 12, nil)
+	}
+	return fmt.Errorf("unknown viewer message %d", kind[0])
+}
+
+// opened notes a message from before the first request. The caller holds s.mu.
+func (s *Server) opened(b ...byte) {
+	if !s.requested && len(s.opening) <= maxOpening {
+		s.opening = append(s.opening, b...)
 	}
 }
 
@@ -266,16 +501,37 @@ func (s *Server) forward(r io.Reader, n int, rest func([]byte) int64) error {
 	if _, err := io.ReadFull(r, b); err != nil {
 		return err
 	}
-	if rest == nil {
-		return s.send(b)
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, err := s.conn.Write(b); err != nil {
 		return err
 	}
+	if rest == nil {
+		s.hold(b)
+		return nil
+	}
 	_, err := io.CopyN(s.conn, r, rest(b))
 	return err
+}
+
+// hold notes a key or button that the viewer pressed or released. The caller holds s.mu.
+func (s *Server) hold(b []byte) {
+	id, up := string(b[:1]), slices.Clone(b)
+	switch b[0] {
+	case 4:
+		id += string(b[4:]) // the symbol
+		up[1] = 0
+	case 5:
+		up[1] = 0
+	case 255:
+		id += string(b[8:]) // the key
+		up[2], up[3] = 0, 0
+	}
+	if bytes.Equal(up, b) {
+		delete(s.down, id)
+	} else if len(s.down) <= maxDown { // more than that, and park gives up
+		s.down[id] = up
+	}
 }
 
 func (s *Server) setFormat(r io.Reader) error {
@@ -289,6 +545,7 @@ func (s *Server) setFormat(r io.Reader) error {
 		return errors.New("the viewer changed its pixel format")
 	}
 	s.format = parseFormat(b[4:])
+	s.opened(b...)
 	_, err := s.conn.Write(b)
 	return err
 }
@@ -311,13 +568,15 @@ func (s *Server) setEncodings(r io.Reader) error {
 		return err
 	}
 	var encodings []int32
-	for ; len(list) > 0; list = list[4:] {
-		if e := int32(binary.BigEndian.Uint32(list)); slices.Contains(relayed, e) {
+	for b := list; len(b) > 0; b = b[4:] {
+		if e := int32(binary.BigEndian.Uint32(b)); slices.Contains(relayed, e) {
 			encodings = append(encodings, e)
 		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.opened(append(head, list...)...)
+	s.changed = s.changed || s.requested
 	if s.format.jpeg {
 		encodings = append(encodings, encQuality+s.quality)
 	}
@@ -385,13 +644,9 @@ func (s *Server) fromServer() error {
 		}
 		return s.copyN(6 * int64(binary.BigEndian.Uint16(b[4:])))
 	case 2: // bell
-		return s.copyN(1)
-	case 3: // clipboard
-		b, err := s.take(8)
-		if err != nil {
-			return err
-		}
-		return s.copyN(clipboardLength(b[4:]))
+		return s.once(1)
+	case 3:
+		return s.clipboard()
 	case 150: // the server can send updates without requests
 		_, _ = s.r.Discard(1)
 		s.mu.Lock()
@@ -404,16 +659,50 @@ func (s *Server) fromServer() error {
 	return fmt.Errorf("unknown VNC message %d", kind[0])
 }
 
+// clipboard passes the contents of the clipboard on, but not to the next viewer, for which they are outdated.
+func (s *Server) clipboard() error {
+	b, err := s.r.Peek(8)
+	if err != nil {
+		return err
+	}
+	n, extended := clipboardLength(b[4:]), b[4]&0x80 != 0
+	if extended && n >= 4 {
+		if b, err = s.r.Peek(12); err != nil {
+			return err
+		}
+		if binary.BigEndian.Uint32(b[8:])&clipboardCaps != 0 {
+			return s.copyN(8 + n)
+		}
+	}
+	return s.once(8 + n)
+}
+
+// once passes n bytes to this viewer only.
+func (s *Server) once(n int64) error {
+	if err := s.w.Flush(); err != nil {
+		return err
+	}
+	s.record.once = true
+	defer func() { s.record.once = false }()
+	if err := s.copyN(n); err != nil {
+		return err
+	}
+	return s.w.Flush()
+}
+
 // enableContinuous asks for updates of the whole display, if the server can and the viewer is ready. The
 // caller holds s.mu.
 func (s *Server) enableContinuous() error {
-	if !s.able || !s.requested {
+	if !s.able || !s.requested || s.early {
 		return nil
 	}
 	s.continuous = true
-	b := []byte{150, 1, 0, 0, 0, 0}
-	_, err := s.conn.Write(binary.BigEndian.AppendUint16(binary.BigEndian.AppendUint16(b, s.width), s.height))
+	_, err := s.conn.Write(s.continuousUpdates(1))
 	return err
+}
+
+func (s *Server) continuousUpdates(enable byte) []byte {
+	return binary.BigEndian.AppendUint16(binary.BigEndian.AppendUint16([]byte{150, enable, 0, 0, 0, 0}, s.width), s.height)
 }
 
 // fence answers the server once the viewer has everything before it.
@@ -447,11 +736,29 @@ func (s *Server) update() error {
 	}
 	for range binary.BigEndian.Uint16(head[2:]) {
 		last, err := s.rect()
-		if err != nil || last {
+		if err != nil {
 			return err
 		}
+		if last {
+			break
+		}
 	}
-	return nil
+	if !s.waiting {
+		return nil
+	}
+	if s.pixels {
+		s.waiting = false
+		close(s.fetched)
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.early { // the viewer asks itself
+		return nil
+	}
+	// TigerVNC first sends the pointer and layout alone, and takes the request as answered.
+	_, err = s.conn.Write(s.fullRequest(1))
+	return err
 }
 
 var errRect = errors.New("invalid VNC rectangle")
@@ -469,7 +776,9 @@ func (s *Server) rect() (last bool, err error) {
 	format := s.format
 	s.mu.Unlock()
 	mask := (w + 7) / 8 * h
-	switch encoding := int32(binary.BigEndian.Uint32(head[8:])); encoding {
+	encoding := int32(binary.BigEndian.Uint32(head[8:]))
+	s.pixels = s.pixels || encoding >= 0
+	switch encoding {
 	case encRaw:
 		return false, s.copyN(w * h * int64(format.bytes))
 	case encCopyRect:

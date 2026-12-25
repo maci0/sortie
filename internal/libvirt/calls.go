@@ -270,6 +270,7 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 		cpus, _ := s.totals()
 		e.i32(cpus)
 	case procListAllDomains:
+		c.listing(procDomainGetXMLDesc)
 		need, flags := d.i32() != 0, d.u32()
 		var found []*domain
 		for _, dom := range s.domains {
@@ -315,6 +316,7 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 		e.count(0)
 	case procListAllNetworks, procListAllPools:
 		need, flags, active := d.i32() != 0, d.u32(), Domain.poolActive
+		c.listing(map[int32]int32{procListAllNetworks: procNetworkGetXMLDesc, procListAllPools: procStoragePoolGetXMLDesc}[proc])
 		if proc == procListAllNetworks {
 			active = Domain.networkActive
 		}
@@ -375,6 +377,7 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 			if err != nil {
 				return err
 			}
+			c.described(proc, n.UUID)
 			e.str(desc)
 		case procNetworkGetBridgeName:
 			e.str(n.NIC)
@@ -409,6 +412,7 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 			return err
 		}
 		d.u32() // flags
+		c.described(proc, p.UUID)
 		e.str(poolDesc(p.Domain))
 	case procStoragePoolIsActive, procStoragePoolIsPersistent:
 		p, err := s.poolArg(d)
@@ -663,6 +667,7 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 		if err != nil {
 			return err
 		}
+		c.described(proc, dom.UUID)
 		e.str(desc)
 	case procDomainGetInfo:
 		e.i32(int32(dom.State)) // XDR widens the char and the short to four bytes

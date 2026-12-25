@@ -1353,42 +1353,64 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 	}
 }
 
-// OpenTerminal opens a session with an 80 by 24 PTY and returns what runs one command on it, wired to in and
-// out. The end of ctx closes the connection only while the session opens, afterwards the session alone, since others
-// may share the connection. The PTY is requested without waiting for the answer, which saves a round trip, so
-// cmd has to check for one. The command does not wait for a Read of in, which may outlive it.
-func (v *VM) OpenTerminal(ctx context.Context) (func(ctx context.Context, cmd string, in io.Reader, out io.Writer) error, error) {
-	s, err := v.openSession(ctx)
-	if err != nil {
+// Session runs one command, wired to in, unless that is nil, and out. The end of ctx ends the session and leaves
+// the connection to others. The command does not wait for a Read of in, which may outlive it.
+type Session func(ctx context.Context, cmd string, in io.Reader, out io.Writer) error
+
+// OpenTerminal opens a session with an 80 by 24 PTY, whose error output goes to out too. The PTY is requested
+// without waiting for the answer, which saves a round trip, so the command has to check for one.
+func (v *VM) OpenTerminal(ctx context.Context) (Session, error) { return v.openShared(ctx, true) }
+
+// OpenStream opens a session without a PTY, whose error output is dropped.
+func (v *VM) OpenStream(ctx context.Context) (Session, error) { return v.openShared(ctx, false) }
+
+// openShared fails at once if the machine allows no other session on the connection. The end of ctx closes the
+// connection, but only until openShared returns.
+func (v *VM) openShared(ctx context.Context, terminal bool) (Session, error) {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	stop := context.AfterFunc(ctx, func() { v.Close() })
+	s, err := v.ssh.NewSession()
+	stop()
+	if err != nil {
+		return nil, errors.Join(err, ctx.Err())
+	}
+	v.sessions.Add(1)
 	return func(ctx context.Context, cmd string, in io.Reader, out io.Writer) error {
 		defer v.sessions.Add(-1)
 		defer s.Close()
-		pty := struct { // RFC 4254, 6.2
-			Term                string
-			Cols, Rows          uint32
-			WidthPix, HeightPix uint32
-			Modes               string
-		}{Term: "xterm-256color", Cols: 80, Rows: 24, Modes: "\x00"}
-		if _, err := s.SendRequest("pty-req", false, ssh.Marshal(pty)); err != nil {
-			return err
-		}
-		stdin, err := s.StdinPipe() // Wait would wait for s.Stdin
-		if err != nil {
-			return err
-		}
 		gate := &writeGate{failed: make(chan struct{})} // the two copies must not write out at once
-		s.Stdout, s.Stderr = gate.wrap(out), gate.wrap(out)
-		go func() {
-			_, _ = io.Copy(stdin, in)
-			_ = stdin.Close()
-		}()
+		s.Stdout = gate.wrap(out)
+		if terminal {
+			s.Stderr = s.Stdout
+			pty := struct { // RFC 4254, 6.2
+				Term                string
+				Cols, Rows          uint32
+				WidthPix, HeightPix uint32
+				Modes               string
+			}{Term: "xterm-256color", Cols: 80, Rows: 24, Modes: "\x00"}
+			if _, err := s.SendRequest("pty-req", false, ssh.Marshal(pty)); err != nil {
+				return err
+			}
+		}
+		if in != nil {
+			stdin, err := s.StdinPipe() // Wait would wait for s.Stdin
+			if err != nil {
+				return err
+			}
+			go func() {
+				_, _ = io.Copy(stdin, in)
+				_ = stdin.Close()
+			}()
+		}
 		done := make(chan error, 1)
 		go func() { done <- runSession(s, cmd) }()
 		select {
 		case err := <-done:
 			return err
+		case <-gate.failed: // the copy stopped, which leaves the command waiting
+			return gate.err
 		case <-ctx.Done(): // a command that ignores the hangup would keep Wait from returning
 			return ctx.Err()
 		}

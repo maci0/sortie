@@ -208,7 +208,8 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan
 		cmd := exec.Command("bash", "-c", cmdline)
 		cmd.Dir = s.Home
 		cmd.Env = env
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = ch, ch, ch.Stderr()
+		cmd.Stdout, cmd.Stderr = ch, ch.Stderr()
+		stdin, err := cmd.StdinPipe() // Wait would wait for the end of cmd.Stdin, unlike sshd
 		setPgid(cmd)
 		// Kill the child's group when the channel closes, like sshd on
 		// hangup: a grandchild inherits ch as stdout/stderr, so killing only
@@ -229,8 +230,14 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan
 			}
 		}
 		status := uint32(0)
-		err := cmd.Start()
 		if err == nil {
+			err = cmd.Start()
+		}
+		if err == nil {
+			go func() {
+				_, _ = io.Copy(stdin, ch)
+				_ = stdin.Close()
+			}()
 			done := make(chan struct{})
 			var wg sync.WaitGroup
 			wg.Go(func() {

@@ -25,7 +25,9 @@ Sortie ships one Go binary. Backends establish SSH access. Upload, setup, attach
 | `internal/textbound` | rune-safe truncation of untrusted error bodies; shareable path/error rendering (`DisplayPath`, `RedactFSErr`), `HomeDir`, `SyncDir` (the durable-publish fsync shared by every writer layer), `HasControl` (the one control/invisible-format rule for shell-bound fields) plus `HasVariationSelector` (the variation selectors `HasControl` lets through for emoji, which a login, agent name or provider handle must also refuse), and `ReadCappedFile` |
 | `internal/sshtest` | in-process SSH server for tests |
 | `internal/libvirt` | the part of libvirt's RPC protocol that virt-manager and virsh need to list, describe and graph machines and open their console and VNC display; hand-written because the subset is small and a Go client library has no server side. Knows no sessions: `internal/cli/libvirt.go` feeds it |
-| `internal/vnc` | speeds up a VNC display between a local viewer and a distant server: asks for JPEG, continuous updates and fences, which the viewer does not, and hides them from it. It delimits messages but decodes no pixels. `internal/cli/libvirt.go` uses it |
+| `internal/vnc` | speeds up a VNC display between a local viewer and a distant server: asks for JPEG, continuous updates and fences, which the viewer does not, and hides them from it. It can fetch the first picture before there is a viewer, and keep the display of one that left for the next. It delimits messages but decodes no pixels. `internal/cli/libvirt.go` uses it |
+| `internal/echo` | shows the keys typed into a distant console before the machine echoes them, where the echo is certain, and corrects the line if the machine answers differently. `internal/cli/libvirt_ready.go` uses it |
+| `internal/held` | keeps the output of a shell that waits for its user |
 | `internal/deadnet` | HTTP connection that stops answering, for tests |
 | `internal/tools` | build-tagged `tools` only: pins `govulncheck` (`golang.org/x/vuln`) in go.mod so `make vuln` runs the go.sum-verified binary, never a floating fetch; never compiled into the shipped binary |
 

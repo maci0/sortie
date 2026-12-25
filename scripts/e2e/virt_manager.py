@@ -5,7 +5,7 @@
 
 Runs alternate between the given binaries. Each one starts an sshd and a VNC server for the current user on
 127.0.0.1, delays their traffic, and clicks through the windows of the first three machines on a hidden display.
-All machines are this one, so a reading is taken at most every four seconds and shared between them.
+All machines are this one, so they share one stream of readings.
 Each run starts without readings of an earlier one, or with --saved, with those of an uncounted first run.
 Everything lives in ~/.cache/sortie-virt-manager and no saved session or setting is touched. The machine
 must be idle. Needs sshd, ssh-keygen, Xvnc, Xvfb, dbus-run-session and virt-manager 5.
@@ -37,18 +37,26 @@ def free_ports(n):
     return ports
 
 
-# Runs what the client asked for. A reading, which starts with "set -e", is reused while it is fresh.
+# Runs what the client asked for. The readings of all machines, a loop that starts with "arch=", come from SHARED,
+# beginning with the last one that has all details. So does the single reading of ce4dad9, which starts with "set -e".
 FORCED = """#!/bin/sh
+cd "${0%/*}" || exit
 case $SSH_ORIGINAL_COMMAND in
+"arch="*)
+  test -e command || { printf %s "$SSH_ORIGINAL_COMMAND" >"command.$$" && mv "command.$$" command; }
+  until test -s readings && grep -q "^[.]$" readings; do sleep 0.01; done
+  exec tail -n +"$(awk 'BEGIN{n=1} n{start=NR;n=0} /^all$/{full=start} /^[.]$/{last=full;n=1} END{print last}' readings)" -f readings ;;
 "set -e"*)
-  saved=$0.$(printf %s "$SSH_ORIGINAL_COMMAND" | cksum | cut -d' ' -f1)
-  if test -z "$(find "$saved" -mmin -0.066 2>/dev/null)"; then
-    "$SHELL" -c "$SSH_ORIGINAL_COMMAND" >"$saved.$$" && mv "$saved.$$" "$saved"
+  if test -z "$(find reading -mmin -0.066 2>/dev/null)"; then
+    "$SHELL" -c "$SSH_ORIGINAL_COMMAND" >"reading.$$" && mv "reading.$$" reading
   fi
-  exec cat "$saved" ;;
+  exec cat reading ;;
 esac
-exec "$SHELL" -c "$SSH_ORIGINAL_COMMAND"
+cd && exec "$SHELL" -c "$SSH_ORIGINAL_COMMAND"
 """
+SHARED = """rm -f command readings reading
+until test -e command; do sleep 0.01; done
+exec "$SHELL" -c "$(cat command)" >readings"""
 
 
 def prepare(machines):
@@ -65,6 +73,7 @@ def prepare(machines):
         f"AuthorizedKeysFile {WORK}/home/.ssh/id_ed25519.pub\nPasswordAuthentication no\nAllowTcpForwarding yes\n"
         f"MaxStartups 1000\nForceCommand /bin/sh {WORK}/forced\n")
     (WORK / "forced").write_text(FORCED)
+    (WORK / "home/.zshrc").touch()  # without one zsh asks a new user
     host = (WORK / "host.pub").read_text()
     (WORK / "home/.ssh/known_hosts").write_text("".join(f"[127.0.0.1]:{p} {host}" for p in ports))
     for i in range(machines):
@@ -129,8 +138,10 @@ def run_once(binary, args, sshd, ports):
         return started[-1]
     try:
         start(shutil.which("sshd") or "/usr/bin/sshd", "-D", "-e", "-f", WORK / "sshd_config")
+        start("sh", "-c", SHARED, cwd=WORK)
         start(sys.executable, "-I", __file__, "--delay", args.rtt, sshd, *ports)
-        start("Xvnc", f":{VNC_DISPLAY}", "-localhost", "-SecurityTypes", "None", "-geometry", "1280x800", "-depth", "24")
+        start("Xvnc", f":{VNC_DISPLAY}", "-localhost", "-SecurityTypes", "None", "-geometry", "1280x800", "-depth", "24", "-wr",
+              "-BlacklistThreshold", 2 * args.machines + 9)  # all machines share this server
         start("Xvfb", f":{CLIENT_DISPLAY}", "-screen", "0", "1600x1000x24")
         time.sleep(1.5)
         server = start(binary, "libvirt", env=env, stdout=subprocess.PIPE, text=True)
@@ -164,7 +175,7 @@ def client(uri, out, machines, shots):
     from virtManager import virtmanager
 
     gui, start = threading.get_ident(), time.monotonic()
-    result = dict(gui_calls=[], stalls=[], clicks={}, windows=[], errors=[])
+    result = dict(gui_calls=[], stalls=[], clicks={}, windows=[], keys=[], errors=[])
     ms = lambda since: round((time.monotonic() - since) * 1e3, 2)
 
     def timed(name, call):
@@ -215,6 +226,11 @@ def client(uri, out, machines, shots):
                 raise TimeoutError
             yield 5
 
+    def drawn(pixbuf):
+        """Tell whether the picture has arrived up to its last pixel. It is black before, and its background is not."""
+        return pixbuf and all(any(pixbuf.new_subpixbuf(x, y, 1, 1).read_pixel_bytes().get_data()[:3])
+                              for x, y in ((9, 9), (pixbuf.get_width() - 1, pixbuf.get_height() - 1)))
+
     def script():
         from virtManager.connmanager import vmmConnectionManager
         from virtManager.details import serialcon
@@ -249,7 +265,18 @@ def client(uri, out, machines, shots):
             window.show()
             seen = dict(open=ms(t))
             yield from until(window._console._viewer_is_visible)
+            seen["display"] = ms(t)  # connected, but still black
+            yield from until(lambda: drawn(window._console.vmwindow_viewer_get_pixbuf()))
             seen["picture"] = ms(t)
+            yield 8000
+            for again in ("later", "soon"):  # opened again after 8 s, and at once
+                window.close()
+                yield 500
+                t = time.monotonic()
+                window.show()
+                yield from until(window._console._viewer_is_visible)
+                yield from until(lambda: drawn(window._console.vmwindow_viewer_get_pixbuf()))
+                seen[again] = ms(t)
             click("details", window.activate_config_page)
             pages = window._details.widget("hw-list")
             for _ in range(5):
@@ -275,7 +302,14 @@ def client(uri, out, machines, shots):
             yield from until(lambda: printed)
             seen["text"] = round((printed[0] - t) * 1e3, 2)
             result["windows"].append(seen)
-            yield 100
+            yield 1000
+            for key in "echo hello":
+                printed.clear()
+                t = time.monotonic()
+                console._serial_consoles[-1]._vteterminal.emit("commit", key, 1)
+                yield from until(lambda: printed)
+                result["keys"].append(round((printed[0] - t) * 1e3, 2))
+                yield 60
             click("close", window.close)
             yield 300
         click("connection details", lambda: vmmHost.show_instance(None, conn))
@@ -314,8 +348,10 @@ def report(name, runs):
     line("GUI stalls between the two (ms/run)", [sum(r["reading"]) for r in runs if "reading" in r])
     line("worst of them (ms)", [max(r["reading"], default=0) for r in runs if "reading" in r])
     line("stalls in 6 s without a click (ms)", [r["idle"] for r in runs if "idle" in r])
-    for key, what in (("open", "open a window"), ("picture", "until its picture"), ("text", "until the console prints")):
+    for key, what in (("open", "open a window"), ("display", "until its display is connected"), ("picture", "until its picture"), ("later", "reopened after 8 s"), ("soon", "reopened at once"), ("text", "until the console prints")):
         line(what + " (ms)", [w[key] for r in runs for w in r["windows"]])
+    line("picture after the window (ms)", [w["picture"] - w["open"] for r in runs for w in r["windows"]])
+    line("until a typed key shows (ms)", [k for r in runs for k in r["keys"]])
     line("libvirt calls of the GUI (ms/run)", [sum(ms for _, ms in r["gui_calls"]) for r in runs])
     line("slowest call of the GUI (ms)", [max(ms for _, ms in r["gui_calls"]) for r in runs])
     line("GUI stalls over 50 ms (ms/run)", [sum(r["stalls"]) for r in runs])

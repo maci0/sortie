@@ -15,9 +15,9 @@ Each saved session appears as a virtual machine with its name, or its ID if it h
 | Shut off | The provider reports it stopped, or its agent finished |
 | Crashed | The provider reports a failure or refusal |
 
-Every machine shows its name and description at once. The other values below need Linux on the machine and are read every 5 seconds. Sortie [saves](../recovery.md#state-and-durability) the last ones, so the next start shows them at once. A machine that stops answering keeps them, except its display and graphs.
+Every machine shows its name and description at once. The other values below need Linux on the machine. Sortie reads the graphs' values every second and the rest every 5 seconds. It [saves](../recovery.md#state-and-durability) the last ones, so the next start shows them at once. A machine that stops answering keeps them, except its display and graphs.
 
-One call at the start reads the states of all Grok agents, before Sortie has connected to their machines. Sortie connects to 128 machines at a time and to 8 at one address. A machine that its provider reports as ended is dialed again when the provider reports it running, or after 10 minutes. With a simulated round trip of 238 ms, 122 machines behind tailcat tunnels are read within 4 seconds.
+One call at the start reads the states of all Grok agents, before Sortie has connected to their machines. Sortie connects to 128 machines at a time and to 8 at one address. It tries a machine that does not answer again after 1 second, then at growing intervals up to 30 seconds, and at once when its address changes. A machine that its provider reports as ended is dialed again when the provider reports it running, or after 10 minutes. While a client is connected, new and removed sessions show within about 0.1 seconds. With a simulated round trip of 238 ms, 122 machines behind tailcat tunnels are read within 4 seconds.
 
 | Page of a machine | Shows |
 |---|---|
@@ -46,7 +46,11 @@ done
 
 ## Text console
 
-The console opens the shell of `sortie ssh`, in the checkout for a Gauntlet session. It takes over the open SSH connection, and Sortie opens another one for the readings. libvirt does not transmit the window size, so the terminal has 80 columns and 24 rows. Change that in the shell with `stty cols 160 rows 48`.
+The console is the shell of `sortie ssh`, in the checkout for a Gauntlet session. One waits on every connected machine, so its prompt shows at once.
+
+At a round trip of 20 ms or more, characters and backspaces typed at a prompt show before the machine echoes them. If the machine answers differently, the line is corrected. Sortie does this only where it expects the echo, so not for a password, in full-screen programs or in a shell that colors its input. A program that turns the echo off at a usual prompt shows what you type for up to a second.
+
+libvirt does not transmit the window size, so the terminal has 80 columns and 24 rows. Change that in the shell with `stty cols 160 rows 48`.
 
 ## VNC
 
@@ -60,14 +64,15 @@ Without a password, every user of the machine can open the display. It appears w
 
 The window opens before the display is connected. If that fails, virt-manager says only that the viewer was disconnected, and the terminal of `sortie libvirt` prints the reason.
 
-Sortie speeds up the display of a server without a password. Photos and video arrive as JPEG and become exact once they rest, while text stays exact. A server with continuous updates, such as TigerVNC, sends changes without waiting for requests. For a round trip under 30 ms, the JPEG quality is higher. A server with a password, or one older than protocol 3.8, is passed through unchanged.
+Sortie speeds up the display of a server without a password. From TigerVNC it fetches the first picture before you open the window, for 8 machines at a time, and keeps the display of a closed window for the next one, up to 8 MiB. What shows first can be old, but the changes follow after one round trip. Photos and video arrive as JPEG and become exact once they rest, while text stays exact. A server with continuous updates, such as TigerVNC, sends changes without waiting for requests. For a round trip under 30 ms, the JPEG quality is higher. A server with a password, or one older than protocol 3.8, is passed through unchanged.
 
 `sortie screenshot worker desktop.png` saves the current frame of the same display without virt-manager. It needs a server without a password, refuses an existing file and also runs on Windows. The frame is compressed without loss: 4.7 MB for the 1920x1200 desktop of a Grok VM with its photo wallpaper.
 
 ## Limits
 
 - Starting, stopping, deleting, editing and creating machines is refused. The error names the command to run, such as `sortie rm worker`.
-- Sortie connects to the machines while a client is connected, and stays connected for a minute after the last one left, so that a reopened virt-manager is ready at once. It keeps one SSH connection to each machine, plus one per open console. An open connection keeps a cloud agent from ending its unused machine. Disconnect or close virt-manager when you are done.
+- Sortie connects to the machines when it starts, and stays connected while a client is and for 5 minutes after the last one left, so that a reopened virt-manager is ready at once. An open connection keeps a cloud agent from ending its unused machine. Press Ctrl-C when you are done.
+- Each machine has one SSH connection with the readings and a waiting shell, and with TigerVNC a waiting viewer, whose picture has about 1 MB on a Grok VM. On a Grok VM, the readings take 0.7% of a CPU core and send 130 bytes a second.
 - On Linux, each connection through a tailcat tunnel takes about 12 MB of memory, so 122 take 1.4 GB. These are fixed receive buffers of the WireGuard library.
 - The socket is `$XDG_RUNTIME_DIR/sortie/libvirt.sock`, or `libvirt/libvirt.sock` in the [session store](local-state.md) without that variable. Only your user can connect.
 

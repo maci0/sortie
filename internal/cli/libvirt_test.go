@@ -23,14 +23,20 @@ import (
 	"github.com/maci0/sortie/internal/libvirt"
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/vm"
+	"github.com/maci0/sortie/internal/vnc"
 )
 
 func TestParseMachine(t *testing.T) {
 	swapOSInfoDir(t) // without a database every ID counts as known
-	const counters = "x86_64\n4\n100\n12345\n8000 6000\n10 20\n170D\n"
-	const good = counters + `disk 5000 20000
-root /dev/vda1 ext4
+	const counters = "x86_64\n100\n4\n12345\n8000 6000\n10 20"
+	const good = counters + `
 io 4096 8192
+all
+vnc 170D
+xvnc 5910
+xvnc 5901
+disk 5000 20000
+root /dev/vda1 ext4
 nic eth0 52:54:00:AB:00:01
 inet 10.0.0.5/24
 inet 10.0.0.6/24
@@ -38,34 +44,38 @@ inet6 2001:db8::5/64
 os ubuntu 24.04 debian
 system Ubuntu 24.04.1 LTS
 kernel 6.8.0-45-generic
-cpu AMD EPYC 7763 64-Core Processor
-`
-	hw := libvirt.Hardware{Arch: "x86_64", CPUs: 4, MemoryKiB: 8000, VNC: 5901}
-	m, err := parseMachine(counters, time.Unix(1, 0))
+cpu AMD EPYC 7763 64-Core Processor`
+	hw := libvirt.Hardware{Arch: "x86_64", CPUs: 4, MemoryKiB: 8000}
+	m, err := parseMachine(machine{}, counters, time.Unix(1, 0))
 	if err != nil || m.state != libvirt.Running || m.hardware != hw ||
 		m.sample != (libvirt.Sample{At: time.Unix(1, 0), UsedKiB: 2000, CPUTime: 123450 * time.Millisecond, RxBytes: 10, TxBytes: 20}) {
 		t.Fatalf("%+v, %v", m, err)
 	}
 	hw.DiskKiB, hw.DiskDevice, hw.DiskFormat, hw.NIC, hw.MAC = 20000, "/dev/vda1", "ext4", "eth0", "52:54:00:ab:00:01"
 	hw.IPv4, hw.IPv6 = netip.MustParsePrefix("10.0.0.5/24"), netip.MustParsePrefix("2001:db8::5/64")
-	hw.OS, hw.CPUModel = "http://ubuntu.com/ubuntu/24.04", "AMD EPYC 7763 64-Core Processor"
-	m, err = parseMachine(good, time.Unix(1, 0))
-	if err != nil || m.hardware != hw || m.diskUsed != 5000 || m.system != "Ubuntu 24.04.1 LTS" || m.kernel != "6.8.0-45-generic" ||
+	hw.OS, hw.CPUModel, hw.VNC = "http://ubuntu.com/ubuntu/24.04", "AMD EPYC 7763 64-Core Processor", 5901
+	m, err = parseMachine(machine{}, good, time.Unix(1, 0))
+	if err != nil || m.hardware != hw || m.diskUsed != 5000 || m.system != "Ubuntu 24.04.1 LTS" || m.kernel != "6.8.0-45-generic" || m.xvnc != 5901 ||
 		m.sample.ReadBytes != 4096 || m.sample.WriteBytes != 8192 {
 		t.Fatalf("%+v, %v", m, err)
+	}
+	next, err := parseMachine(m, strings.Replace(counters, "6000", "5000", 1), time.Unix(2, 0))
+	if err != nil || next.facts() != m.facts() || next.xvnc != 5901 || next.diskUsed != 5000 ||
+		next.sample != (libvirt.Sample{At: time.Unix(2, 0), UsedKiB: 3000, CPUTime: m.sample.CPUTime, RxBytes: 10, TxBytes: 20}) {
+		t.Fatalf("a short reading: %+v, %v", next, err)
 	}
 	for _, bad := range []string{
 		"", "x86_64 4 100", strings.Replace(good, "x86_64", "<x>", 1), strings.Replace(good, "\n4\n", "\n0\n", 1),
 		strings.Replace(good, "\n100\n", "\n0\n", 1), strings.Replace(good, "6000", "9000", 1),
-		strings.Replace(good, "170D", "0016", 1), strings.Replace(good, "12345", "9223372036854775807", 1),
+		strings.Replace(good, "12345", "9223372036854775807", 1),
 		strings.Replace(good, "10 20", "10 20 30", 1),
 	} {
-		if m, err := parseMachine(bad, time.Unix(1, 0)); err == nil || m.hardware != (libvirt.Hardware{}) {
+		if m, err := parseMachine(machine{}, bad, time.Unix(1, 0)); !errors.Is(err, errReading) || m.hardware != (libvirt.Hardware{}) {
 			t.Errorf("%q: %+v, %v", bad, m, err)
 		}
 	}
-	m, err = parseMachine(counters+"disk 20001 20000\nio x 1\nnic tun0 \ninet 10.0.0.300/24\ncpu a\x1b[2J"+strings.Repeat("x", 300)+"\nother 1\n", time.Unix(1, 0))
-	if h := m.hardware; err != nil || h.DiskKiB != 0 || h.NIC != "" || h.IPv4.IsValid() || h.OS != "" || strings.Contains(h.CPUModel, "\x1b") || len([]rune(h.CPUModel)) != 200 {
+	m, err = parseMachine(machine{}, counters+"\nvnc 0016\nxvnc 22\ndisk 20001 20000\nio x 1\nnic tun0 \ninet 10.0.0.300/24\ncpu a\x1b[2J"+strings.Repeat("x", 300)+"\nother 1\n", time.Unix(1, 0))
+	if h := m.hardware; err != nil || h.VNC != 0 || m.xvnc != 0 || h.DiskKiB != 0 || h.NIC != "" || h.IPv4.IsValid() || h.OS != "" || strings.Contains(h.CPUModel, "\x1b") || len([]rune(h.CPUModel)) != 200 {
 		t.Fatalf("invalid facts: %+v, %v", m, err)
 	}
 }
@@ -214,7 +224,7 @@ func TestLibvirtMachine(t *testing.T) {
 	stop()
 	<-done
 	m := w.seen[s.ID]
-	if _, err := parseMachine(m.raw, time.Now()); (m.raw != "") != (err == nil) {
+	if _, err := parseMachine(machine{}, m.raw, time.Now()); (m.raw != "") != (err == nil) {
 		t.Fatalf("keeps %q to be saved: %v", m.raw, err)
 	}
 	if m.state != libvirt.Running || runtime.GOOS == "linux" && (m.raw == "" || m.hardware.CPUs == 0 || m.hardware.MemoryKiB == 0 || m.sample.CPUTime == 0 || m.kernel == "") {
@@ -262,7 +272,10 @@ func TestLibvirtMachine(t *testing.T) {
 	}
 }
 
-// vncServer accepts connections until the test ends and sends each the start of a handshake.
+// vncUpdate is a picture of one raw pixel.
+const vncUpdate = "\x00\x00\x00\x01" + "\x00\x00\x00\x00\x00\x01\x00\x01\x00\x00\x00\x00" + "blue"
+
+// vncServer accepts connections until the test ends and sends each its part of a handshake and a picture.
 func vncServer(t *testing.T, security string) uint16 {
 	t.Helper()
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -280,7 +293,7 @@ func vncServer(t *testing.T, security string) uint16 {
 				defer c.Close()
 				_, _ = io.WriteString(c, "RFB 003.008\n"+security)
 				if security == "\x01\x01" {
-					_, _ = c.Write(append(be(uint32(0)), vncInit(9, 9)...))
+					_, _ = c.Write(be(uint32(0), uint16(9), uint16(9), vnc.VirtManager[4:20], uint32(4), "desk", vncUpdate))
 				}
 				_, _ = io.Copy(io.Discard, c)
 			}()
@@ -304,8 +317,7 @@ func TestLibvirtSharesTheConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(v.Close) // of a failed test
-	reader := &link{v: v, users: 1}
-	reader.idle, reader.taken = context.WithCancel(t.Context())
+	reader := newLink(v)
 	opening := make(chan struct{})
 	w.opening[s.ID] = opening
 	s.Addr = "127.0.0.1:1" // so that a second connection fails
@@ -339,10 +351,7 @@ func TestLibvirtSharesTheConnection(t *testing.T) {
 	if _, err := bufio.NewReader(screen).ReadString('2'); err != nil {
 		t.Fatal(err)
 	}
-	if reader.idle.Err() == nil || w.links[s.ID] != nil {
-		t.Fatal("the reader keeps the connection of a console")
-	}
-	w.giveBack(reader) // as the reader does then
+	w.giveBack(reader) // it ends first
 	go func() { _, _ = io.Copy(io.Discard, screen) }()
 	cancel()
 	<-ended
@@ -406,14 +415,14 @@ func TestLibvirtSlowDial(t *testing.T) {
 	})
 }
 
-const testReading = "x86_64\n4\n100\n500\n8000 6000\n10 20\n170D\ndisk 10 90\nkernel 6.1\n"
+const testReading = "x86_64\n100\n4\n500\n8000 6000\n10 20\nall\nvnc 170D\ndisk 10 90\nkernel 6.1"
 
 func TestLibvirtRemembersMachines(t *testing.T) {
 	a := &App{Store: session.Store{Dir: t.TempDir()}}
 	w := newLibvirtWatch(a)
 	read := func(id, raw string) {
 		t.Helper()
-		m, err := parseMachine(raw, time.Now())
+		m, err := parseMachine(machine{}, raw, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -433,7 +442,7 @@ func TestLibvirtRemembersMachines(t *testing.T) {
 		}
 	}
 	read("a", testReading)
-	read("b", testReading+strings.Repeat("x", maxReading))
+	read("b", testReading+"\n"+strings.Repeat("x", maxReading))
 	save(true)
 	read("a", strings.Replace(testReading, "500", "600", 1))
 	save(false) // no fact changed
@@ -500,8 +509,8 @@ func TestLibvirtAgentStates(t *testing.T) {
 		t.Fatalf("%+v after %d calls", w.seen, calls)
 	}
 
-	if delay := w.connect(t.Context(), gone); delay != 0 || slept != 3 {
-		t.Errorf("dials again %v after %d waits", delay, slept)
+	if back := w.connect(t.Context(), gone); !back || slept != 3 {
+		t.Errorf("back %t after %d waits", back, slept)
 	}
 	if m := w.seen["1"]; m.state != libvirt.Running || m.kernel != "6.1" || m.hardware != (libvirt.Hardware{CPUs: 4}) {
 		t.Errorf("%+v", m)
@@ -509,8 +518,8 @@ func TestLibvirtAgentStates(t *testing.T) {
 	if calls != 4 {
 		t.Errorf("%d calls", calls)
 	}
-	if delay := w.connect(t.Context(), gone); delay != libvirtRetry {
-		t.Errorf("dials a running machine again after %v", delay)
+	if w.connect(t.Context(), gone) {
+		t.Error("a machine that does not answer did")
 	}
 	if len(w.slots) != 0 || len(w.opening) != 0 {
 		t.Errorf("%d attempts counted, %d opening", len(w.slots), len(w.opening))
@@ -545,12 +554,11 @@ func TestLibvirtLingers(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-	srv := &libvirt.Server{Connected: w.wake}
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer cancel()
-	wg.Go(func() { _ = srv.Serve(ctx, l) })
-	wg.Go(func() { w.run(ctx, srv, []*session.Session{s}) })
+	wg.Go(func() { _ = w.srv.Serve(ctx, l) })
+	wg.Go(func() { w.run(ctx, []*session.Session{s}) })
 	reader := func() *link {
 		w.mu.Lock()
 		defer w.mu.Unlock()
@@ -573,11 +581,11 @@ func TestLibvirtLingers(t *testing.T) {
 	until("connection", func() bool { return reader() != nil })
 	first := reader()
 	client.Close()
-	until("end of the client", func() bool { return srv.Clients() == 0 })
+	until("end of the client", func() bool { return w.srv.Clients() == 0 })
 	for range 3 { // rounds of run, which take one each
 		w.changed <- struct{}{}
 	}
-	if first.idle.Err() != nil {
+	if reader() != first {
 		t.Fatal("the connection ended with the client")
 	}
 	late.Store(int64(libvirtLinger))

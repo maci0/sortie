@@ -12,11 +12,16 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 - Commands that connect to a cloud VM over tailcat keep the list of relays for a day instead of downloading it each time, which took about 1 second.
 - virt-manager no longer freezes while `sortie libvirt` connects to a display. If that fails, `sortie libvirt` prints the reason.
-- The text console of `sortie libvirt` opens over the SSH connection that is already open. With a round trip of 238 ms it takes 0.6 s instead of 2.5 s.
+- The text console of `sortie libvirt` shows its prompt at once, since a shell waits on every connected machine. With a round trip of 238 ms it took 2.5 s.
+- Characters typed at a prompt in that console show at once instead of after a round trip.
+- `sortie libvirt` fetches the picture of a TigerVNC display, such as that of a Grok VM, before its window opens, and keeps that of a closed window for the next time.
+- virt-manager no longer misses details that arrive while it loads its list. It ignores such events, so `sortie libvirt` repeats them.
+- The graphs of `sortie libvirt` are read every second instead of every 5 seconds. New and removed sessions show within about 0.1 seconds instead of 5.
+- `sortie libvirt` connects when it starts instead of when the first client does. It tries a machine that did not answer again after 1 second, then at growing intervals up to 30 seconds.
 - `sortie libvirt` connects to 128 machines at a time instead of 8, at most 8 at one address, and lost machines no longer delay the others.
 - `sortie libvirt` saves the last readings, so virt-manager shows the details of every machine at the next start before Sortie has connected. A machine that stops answering keeps them.
 - `sortie libvirt` reads the states of all Grok agents in one call at the start instead of one per machine that does not answer. It dials a machine whose provider reports its end only every 10 minutes instead of every 30 seconds.
-- The connections of `sortie libvirt` stay open for a minute after the last client left, so that a reopened virt-manager is ready at once.
+- The connections of `sortie libvirt` stay open for 5 minutes after the last client left, so that a reopened virt-manager is ready at once.
 
 ## 0.36.0
 

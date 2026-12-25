@@ -167,10 +167,8 @@ func (s *Server) Update(domains []Domain) {
 			s.lastID++
 			n.id = s.lastID
 		} else {
-			n.id, n.prev = o.id, o.prev
-			if !d.Sample.At.Equal(o.Sample.At) {
-				n.prev = o.Sample
-			}
+			n.id = o.id
+			n.sampled(o.Sample, o.prev, d.Sample)
 		}
 		next = append(next, n)
 		if o != nil && o.Name != d.Name { // clients track everything by name, so a rename is a removal and an addition
@@ -227,6 +225,25 @@ func (s *Server) Update(domains []Domain) {
 	}
 }
 
+// SetSample updates the counters of one domain, about which clients get no event.
+func (s *Server) SetSample(id UUID, sample Sample) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if d, err := s.find(func(d *domain) bool { return d.UUID == id }); err == nil {
+		d.sampled(d.Sample, d.prev, sample)
+	}
+}
+
+// sampled continues from the last two samples, unless next is older.
+func (d *domain) sampled(last, prev, next Sample) {
+	switch {
+	case next.At.Equal(last.At), next.At.Before(last.At) && !next.At.IsZero():
+		d.Sample, d.prev = last, prev
+	default:
+		d.Sample, d.prev = next, last
+	}
+}
+
 // repeats tells whether the last queued event about the same object is the same, so that a client which has
 // not read the object yet needs no other.
 func (s *Server) repeats(e event) bool {
@@ -238,7 +255,7 @@ func (s *Server) repeats(e event) bool {
 	return false
 }
 
-// deliver sends the queued events until ctx ends.
+// deliver sends the queued events and the due reminders until ctx ends.
 func (s *Server) deliver(ctx context.Context) {
 	for {
 		s.mu.Lock()
@@ -248,10 +265,14 @@ func (s *Server) deliver(ctx context.Context) {
 			n++
 		}
 		s.events = slices.Delete(s.events, 0, n)
+		if n == 0 && s.remind(time.Now()) {
+			n = 1
+		}
 		s.mu.Unlock()
 		if n == 0 {
 			select {
 			case <-s.queued:
+			case <-time.After(reminderFirst):
 			case <-ctx.Done():
 				return
 			}
@@ -303,21 +324,100 @@ func eventFor(from, to State) int32 {
 // emit sends one event to the callbacks registered for it.
 func (s *Server) emit(ev event) {
 	for c := range s.clients {
-		for _, cb := range c.callbacks[ev.proc] {
-			var e encoder
-			e.i32(cb)
-			if ev.proc == procEventLifecycle {
-				e.domain(ev.d)
-			} else {
-				e.object(ev.d)
-			}
-			for _, v := range ev.values {
-				e.i32(v)
-			}
-			h := header{prog: program, vers: 1, proc: ev.proc, kind: kindMessage}
-			c.send(item{msg: h.message(e.b)})
+		if !c.event(ev) {
+			continue
+		}
+		switch o := (object{describes[ev.proc], ev.d.UUID}); {
+		case ev.proc != procEventPoolRefresh && ev.values[0] == eventUndefined:
+			delete(c.knows, o)
+			delete(c.unread, o)
+		case c.knows[o]:
+			c.unread[o] = &reminder{event: ev, at: time.Now().Add(reminderFirst), wait: reminderFirst}
 		}
 	}
+}
+
+// virt-manager drops an event about an object whose description it has read but not registered yet. It then lists
+// all objects, reads the description for a second copy of the object and drops that too. So a client that read a
+// description and does not do so after an event, or only after listing all, gets the event again, first after
+// reminderFirst and then at doubling intervals until reminderLast has passed.
+const (
+	reminderFirst = 250 * time.Millisecond
+	reminderLast  = 16 * time.Second
+)
+
+// object is a domain, pool or network, by the procedure that reads its description.
+type object struct {
+	proc int32
+	id   UUID
+}
+
+// describes has that procedure for each event.
+var describes = map[int32]int32{
+	procEventLifecycle:        procDomainGetXMLDesc,
+	procEventPoolLifecycle:    procStoragePoolGetXMLDesc,
+	procEventPoolRefresh:      procStoragePoolGetXMLDesc,
+	procEventNetworkLifecycle: procNetworkGetXMLDesc,
+}
+
+type reminder struct {
+	event
+	at     time.Time
+	wait   time.Duration
+	listed bool // the client listed all since the event
+}
+
+// remind repeats one event that is due, and tells whether there was one.
+func (s *Server) remind(now time.Time) bool {
+	for c := range s.clients {
+		for o, r := range c.unread {
+			if now.Before(r.at) {
+				continue
+			}
+			c.event(r.event)
+			if r.wait *= 2; r.wait > reminderLast {
+				delete(c.unread, o)
+			}
+			r.at, r.listed = now.Add(r.wait), false
+			return true
+		}
+	}
+	return false
+}
+
+// described notes that the client has the current description of an object.
+func (c *client) described(proc int32, id UUID) {
+	o := object{proc, id}
+	c.knows[o] = true
+	if r := c.unread[o]; r != nil && !r.listed {
+		delete(c.unread, o)
+	}
+}
+
+// listing notes that the client lists all objects whose description proc reads.
+func (c *client) listing(proc int32) {
+	for o, r := range c.unread {
+		r.listed = r.listed || o.proc == proc
+	}
+}
+
+// event sends ev to the callbacks registered for it, and tells whether there are any.
+func (c *client) event(ev event) bool {
+	for _, cb := range c.callbacks[ev.proc] {
+		var e encoder
+		e.i32(cb)
+		if ev.proc == procEventLifecycle {
+			e.domain(ev.d)
+		} else {
+			e.object(ev.d)
+		}
+		for _, v := range ev.values {
+			e.i32(v)
+		}
+		h := header{prog: program, vers: 1, proc: ev.proc, kind: kindMessage}
+		c.send(item{msg: h.message(e.b)})
+	}
+	return len(c.callbacks[ev.proc]) > 0
 }
 
 // Serve accepts clients on l until ctx ends, then closes l and every connection.
@@ -340,7 +440,7 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 			}
 			return err
 		}
-		c := &client{s: s, conn: conn, out: make(chan item, maxQueued), output: make(chan struct{}, maxOutput), streams: map[uint32]*stream{}, callbacks: map[int32][]int32{}}
+		c := newClient(s, conn)
 		c.ctx, c.cancel = context.WithCancel(ctx)
 		if !s.add(c) {
 			c.cancel()
@@ -395,13 +495,20 @@ type client struct {
 	conn      net.Conn
 	ctx       context.Context // ends with the connection
 	cancel    context.CancelFunc
-	out       chan item          // guarded by s.mu for sends
-	output    chan struct{}      // slots for console output in out
-	jobs      sync.WaitGroup     // consoles and displays
-	streams   map[uint32]*stream // by serial, guarded by s.mu
-	displays  int                // guarded by s.mu
-	nextCB    int32              // guarded by s.mu
-	callbacks map[int32][]int32  // IDs by the procedure of their event, guarded by s.mu
+	out       chan item            // guarded by s.mu for sends
+	output    chan struct{}        // slots for console output in out
+	jobs      sync.WaitGroup       // consoles and displays
+	streams   map[uint32]*stream   // by serial, guarded by s.mu
+	displays  int                  // guarded by s.mu
+	nextCB    int32                // guarded by s.mu
+	callbacks map[int32][]int32    // IDs by the procedure of their event, guarded by s.mu
+	knows     map[object]bool      // whose description it has read, guarded by s.mu
+	unread    map[object]*reminder // of them, those with an event since, guarded by s.mu
+}
+
+func newClient(s *Server, conn net.Conn) *client {
+	return &client{s: s, conn: conn, out: make(chan item, maxQueued), output: make(chan struct{}, maxOutput), streams: map[uint32]*stream{},
+		callbacks: map[int32][]int32{}, knows: map[object]bool{}, unread: map[object]*reminder{}}
 }
 
 func (c *client) run() {

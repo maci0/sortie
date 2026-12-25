@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -327,6 +329,106 @@ func TestEventsOfTwoDomainsAreSpaced(t *testing.T) {
 	}
 }
 
+// virt-manager drops an event that arrives between its reading of a description and its listing of the object.
+func TestDroppedEventIsRepeated(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := worker(Running)
+		s := &Server{queued: make(chan struct{}, 1)}
+		s.Update([]Domain{d})
+		c := newClient(s, nil)
+		s.clients = map[*client]struct{}{c: {}}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go s.deliver(ctx)
+		list := func() {
+			t.Helper()
+			for _, proc := range []int32{procListAllDomains, procListAllNetworks, procListAllPools} {
+				var args, reply encoder
+				args.i32(1)
+				args.u32(0)
+				s.mu.Lock()
+				err := c.call(header{prog: program, vers: 1, proc: proc}, &decoder{b: args.b}, &reply)
+				s.mu.Unlock()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		read := func() {
+			t.Helper()
+			for _, proc := range []int32{procDomainGetXMLDesc, procNetworkGetXMLDesc, procStoragePoolGetXMLDesc} {
+				var args, reply encoder
+				if domainArg(d.UUID)(&args); proc != procDomainGetXMLDesc {
+					args = encoder{}
+					args.object(&domain{Domain: d})
+				}
+				args.u32(0)
+				s.mu.Lock()
+				err := c.call(header{prog: program, vers: 1, proc: proc}, &decoder{b: args.b}, &reply)
+				s.mu.Unlock()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		events := func(after time.Duration) (n int) {
+			time.Sleep(after)
+			synctest.Wait()
+			for len(c.out) > 0 {
+				<-c.out
+				n++
+			}
+			return n
+		}
+		change := func() {
+			d.CPUs++
+			d.DiskKiB += toldStep
+			d.MAC = fmt.Sprintf("52:54:00:00:00:%02d", d.CPUs)
+			s.Update([]Domain{d})
+		}
+
+		read()
+		change()
+		if n := events(time.Hour); n != 0 {
+			t.Fatalf("%d events without a callback", n)
+		}
+		for _, proc := range []int32{procEventLifecycle, procEventPoolRefresh, procEventNetworkLifecycle} {
+			c.callbacks[proc] = []int32{1}
+		}
+		change()
+		if n := events(reminderFirst / 2); n != 3 {
+			t.Fatalf("%d events, want 3", n)
+		}
+		if n := events(reminderFirst + 4*eventPause); n != 3 {
+			t.Errorf("%d repeated events, want 3", n)
+		}
+		read()
+		if n := events(time.Hour); n != 0 {
+			t.Errorf("%d events about descriptions that were read again", n)
+		}
+		change()
+		events(0)
+		list()
+		read() // for a copy that virt-manager drops
+		if n := events(reminderFirst + 4*eventPause); n != 3 {
+			t.Errorf("%d repeated events after a listing, want 3", n)
+		}
+		read()
+		if n := events(time.Hour); n != 0 {
+			t.Errorf("%d events about descriptions that were read again", n)
+		}
+		change()
+		if n := events(time.Hour); n <= 6 || n > 30 || len(c.unread) != 0 {
+			t.Errorf("%d events for a client that never reads again, %d still waiting", n, len(c.unread))
+		}
+		read()
+		s.Update(nil)
+		if n := events(time.Hour); n != 2 || len(c.knows) != 1 { // the pool has no callback for its removal
+			t.Errorf("%d events about a removed session, %d descriptions known", n, len(c.knows))
+		}
+	})
+}
+
 func TestQueuedEventIsNotRepeated(t *testing.T) {
 	s := &Server{clients: map[*client]struct{}{{}: {}}} // nothing delivers
 	d := worker(Running)
@@ -471,6 +573,39 @@ func TestCountersAdvanceSmoothly(t *testing.T) {
 	}
 }
 
+// SetSample and Update can come in any order, since the readings behind them do not wait for each other.
+func TestSetSample(t *testing.T) {
+	at := func(sec int64) Sample {
+		if sec == 0 {
+			return Sample{}
+		}
+		return Sample{At: time.Unix(sec, 0), RxBytes: uint64(sec)}
+	}
+	s := &Server{}
+	id := UUID{1}
+	update := func(sec int64) { s.Update([]Domain{{Name: "a", UUID: id, Sample: at(sec)}}) }
+	update(1)
+	for i, c := range []struct {
+		set        func(sec int64)
+		sec        int64
+		last, prev int64
+	}{
+		{func(sec int64) { s.SetSample(id, at(sec)) }, 2, 2, 1},
+		{func(sec int64) { s.SetSample(id, at(sec)) }, 3, 3, 2},
+		{update, 2, 3, 2}, // late
+		{update, 3, 3, 2},
+		{update, 4, 4, 3},
+		{func(sec int64) { s.SetSample(UUID{2}, at(sec)) }, 5, 4, 3},
+		{update, 0, 0, 4}, // lost
+		{func(sec int64) { s.SetSample(id, at(sec)) }, 6, 6, 0},
+	} {
+		c.set(c.sec)
+		if d := s.domains[0]; d.Sample != at(c.last) || d.prev != at(c.prev) {
+			t.Errorf("%d: %+v after %+v", i, d.Sample, d.prev)
+		}
+	}
+}
+
 func TestConsoleStream(t *testing.T) {
 	s := &Server{Console: func(_ context.Context, id UUID, in io.Reader, out io.Writer) error {
 		if id != (UUID{1}) {
@@ -567,7 +702,7 @@ func FuzzCall(f *testing.F) {
 		d := worker(Running)
 		d.DiskKiB, d.MAC, d.IPv4 = 9, "52:54:00:00:00:01", netip.MustParsePrefix("10.0.0.5/24")
 		s.Update([]Domain{d})
-		c := &client{s: s, streams: map[uint32]*stream{}, callbacks: map[int32][]int32{}}
+		c := newClient(s, nil)
 		var out encoder
 		_ = c.call(header{prog: program, vers: 1, proc: proc}, &decoder{b: args}, &out)
 		if len(out.b)%4 != 0 {
