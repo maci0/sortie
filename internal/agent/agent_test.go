@@ -75,7 +75,11 @@ func TestAgentRPCsAndMultiplexing(t *testing.T) {
 	}
 
 	// Sync inspect with regular file, dir, and symlink refusal.
-	root := t.TempDir()
+	// Resolved first: sync_inspect refuses symlinked parents, and macOS temp dirs are below /var.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	sub := filepath.Join(root, "sub")
 	if err := os.Mkdir(sub, 0o700); err != nil {
 		t.Fatal(err)

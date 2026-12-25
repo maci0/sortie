@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -86,10 +87,15 @@ func TestDaemonRingBuffersAndProxy(t *testing.T) {
 		t.Fatalf("unexpected daemon_info: %+v", info)
 	}
 
-	waitUntil(t, "metric samples", func() bool {
-		var mr MetricsHistoryResult
-		return c.Call(t.Context(), "metrics_history", MetricsHistoryParams{Limit: 10}, &mr) == nil && len(mr.Samples) >= 1
-	})
+	var mr MetricsHistoryResult
+	if runtime.GOOS == "linux" {
+		waitUntil(t, "metric samples", func() bool {
+			return c.Call(t.Context(), "metrics_history", MetricsHistoryParams{Limit: 10}, &mr) == nil && len(mr.Samples) >= 1
+		})
+	} else if err := c.Call(t.Context(), "metrics_history", MetricsHistoryParams{Limit: 10}, &mr); err != nil || len(mr.Samples) != 0 {
+		// stats requires Linux, so nothing is sampled elsewhere.
+		t.Fatalf("metrics_history = %+v, %v, want no samples", mr, err)
+	}
 
 	var ev EventsResult
 	if err := c.Call(t.Context(), "events", EventsParams{Limit: 10}, &ev); err != nil {
