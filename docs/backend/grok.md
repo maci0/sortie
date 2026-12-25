@@ -16,7 +16,7 @@ Use a clean, pushed GitHub branch and an unencrypted SSH file key. Sortie uses y
 
 If Grok reports an error before publishing the address, Sortie shows the provider status and elapsed wait. An empty conversation and a failed conversation lookup produce different diagnostics. Neither establishes a provider timeout.
 
-If the agent declines SSH or the session wait, Sortie stops the launch without requesting another turn. To use a server you control, follow the [direct SSH guide](ssh.md) and check it first, for example with `sortie doctor --backend=ssh --host=user@worker --profile=shell`.
+If the agent declines SSH or the session wait before the address arrives, Sortie prints its reply, releases it and sends the same prompt to a new agent, up to three agents within the startup limit. It starts none later than 10 minutes after the first. It does not ask the agent that declined again. With `--message` the first refusal ends the launch, since the agent may already have carried out the message. Sortie recognizes the word `DECLINED` and [refusals in other words](../labs/grok-hold-prompt.md#how-agents-refuse), such as "I will not run that bootstrap", unless the reply reports a failure. To use a server you control, follow the [direct SSH guide](ssh.md) and check it first, for example with `sortie doctor --backend=ssh --host=user@worker --profile=shell`.
 
 ## Keep a detached VM reachable
 
@@ -32,11 +32,11 @@ Use `sortie inspect desk` to check without resuming, `sortie status desk` to all
 scripts/grok-keepalive.sh ID
 ```
 
-It calls `sortie status` every 600 seconds by default (`SORTIE_KEEPALIVE_SECONDS` changes it). Sortie can reopen a finished turn while the VM is needed. The agent holds its own turn with `sleep 3500`; the poll catches a turn that ended early. In an experiment a managed VM lost SSH 12-15 minutes after its composer went idle and a follow-up restored it about 2-3 minutes later, so 600 s stays under the idle window.
+It calls `sortie status` every 600 seconds by default (`SORTIE_KEEPALIVE_SECONDS` changes it). Sortie can reopen a finished turn while the VM is needed. The agent holds its own turn with one command that polls for release every 30 seconds; the poll catches a turn that ended early. In an experiment a managed VM lost SSH 12-15 minutes after its composer went idle and a follow-up restored it about 2-3 minutes later, so 600 s stays under the idle window.
 
 Sortie's login is the `cursor::session` token in `~/.grok/auth.json`, a 60-day JWT it reads on every RPC and never refreshes; that lifetime needs no refresh code for normal use. After it expires, `sortie status` and `sortie run` fail with 401 until the `grok`/`cursor-agent` CLI refreshes the file or `grok login` runs.
 
-A host-side keepalive can also be deterministic: `POST https://api2.cursor.sh/aiserver.v1.BackgroundComposerService/AddAsyncFollowupBackgroundComposer` with `Authorization: Bearer` set to that token and `{"bcId":AGENT,"followup":"Keepalive. Reply ok and end your turn."}`. It starts a turn and refreshes the idle timer; the agent may re-enter its `sleep 3500` loop. Poking every 30 minutes left a hibernation gap; 5-10 minutes keeps SSH reachable. The tokens on a running VM's process lines are not composer logins and do not reach the API: `--trace-auth-token` is a user OIDC JWT scoped to the website (`aud: https://cursor.com`), and `--auth-token`/`--pty-auth-token` are local-daemon credentials. Any process on the VM can read them, so treat the VM as holding a website-scoped user token ([token usage lab](../labs/grok-token-usage.md)).
+A host-side keepalive can also be deterministic: `POST https://api2.cursor.sh/aiserver.v1.BackgroundComposerService/AddAsyncFollowupBackgroundComposer` with `Authorization: Bearer` set to that token and `{"bcId":AGENT,"followup":"Keepalive. Reply ok and end your turn."}`. It starts a turn and refreshes the idle timer; the agent may re-enter its release-polling hold. Poking every 30 minutes left a hibernation gap; 5-10 minutes keeps SSH reachable. The tokens on a running VM's process lines are not composer logins and do not reach the API: `--trace-auth-token` is a user OIDC JWT scoped to the website (`aud: https://cursor.com`), and `--auth-token`/`--pty-auth-token` are local-daemon credentials. Any process on the VM can read them, so treat the VM as holding a website-scoped user token ([token usage lab](../labs/grok-token-usage.md)).
 
 ## Release and recovery
 

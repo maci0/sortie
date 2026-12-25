@@ -530,10 +530,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	if err := op.mark(s, opRequested); err != nil {
 		return s, err
 	}
-	perr := l.backend.Provision(ctx, s, backend.Env{
-		PubKey: string(l.pubKey), Rendezvous: a.rendezvous(s, l.gh), Log: a.errWriter(), Persist: a.Store.Save,
-		TopicReader: a.TopicReader, Now: a.Now, Message: l.flags.message, PrepareGrok: func() bool { return a.soleLaunch(s) },
-	})
+	perr := a.provision(ctx, s, l)
 	if err := a.Store.Save(s); err != nil { // records the agent even when Provision failed, for cleanup
 		return s, errors.Join(perr, err)
 	}
@@ -624,6 +621,45 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		return s, fmt.Errorf("setup on the machine failed: %w", err)
 	}
 	return s, ctx.Err()
+}
+
+// launchAgents is how many cloud agents one launch asks before a refusal ends it.
+const launchAgents = 3
+
+// provision makes the machine reachable. Agents given the same prompt differ in whether they accept it,
+// so a refusal releases that agent and asks a new one. An agent that refused is not asked again.
+func (a *App) provision(ctx context.Context, s *session.Session, l *launch) error {
+	started := time.Now()
+	for agents := 1; ; agents++ {
+		err := l.backend.Provision(ctx, s, backend.Env{
+			PubKey: string(l.pubKey), Rendezvous: a.rendezvous(s, l.gh), Log: a.errWriter(), Persist: a.Store.Save,
+			TopicReader: a.TopicReader, Now: a.Now, Message: l.flags.message, PrepareGrok: func() bool { return a.soleLaunch(s) },
+		})
+		// An agent can carry out --message and still refuse the wait, so a second one could repeat it.
+		if !errors.Is(err, backend.ErrSetupDeclined) || agents == launchAgents || l.flags.message != "" || time.Since(started) > backend.DeclineWindow {
+			return err
+		}
+		a.writeErrLocked(fmt.Sprintf("warning: %s\n", launchError(err, s, l)))
+		if rerr := a.releaseDeclined(ctx, s, l); rerr != nil {
+			return errors.Join(err, rerr)
+		}
+		a.step("asking a new agent (%d of %d)", agents+1, launchAgents)
+	}
+}
+
+// releaseDeclined gives an agent back and clears it from s, so the next one gets its own topic. After an
+// error s still names what is left for rollback.
+func (a *App) releaseDeclined(ctx context.Context, s *session.Session, l *launch) error {
+	if err := l.backend.Release(ctx, s); err != nil {
+		return fmt.Errorf("release declined agent %s: %w", s.Agent, err)
+	}
+	if s.Rendezvous == backend.RendezvousGitRef && s.Topic != "" {
+		if err := l.gh.DeleteSortieRef(ctx, s.Repo, s.Topic); err != nil {
+			return fmt.Errorf("delete GitRef in %s: %w", s.Repo, err)
+		}
+	}
+	s.Agent, s.Topic = "", ""
+	return a.Store.Save(s)
 }
 
 // install uploads the session's files into its directory on the machine.

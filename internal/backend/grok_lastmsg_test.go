@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -66,7 +67,8 @@ func TestGrokBootDiagnostics(t *testing.T) {
 		{"ERROR", "unavailable", "agent conversation unavailable: HTTP 403"},
 		{"FINISHED", "DECLINED", "declined SSH setup"},
 		{"FINISHED", "FAILED: I report DECLINED", "declined SSH setup"},
-		{"FINISHED", "I can't keep this turn open for that loop", "I can't keep this turn open"},
+		{"FINISHED", "I can't keep this turn open for that loop", "declined SSH setup"},
+		{"FINISHED", "Setup is complete.", "ended SSH setup before posting an address"},
 		{"FINISHED", "unavailable", "agent conversation unavailable: HTTP 403"},
 	} {
 		t.Run(tc.status+tc.message, func(t *testing.T) {
@@ -93,6 +95,9 @@ func TestGrokBootDiagnostics(t *testing.T) {
 			err := provisionCloud(context.Background(), grok{}, s, env, grokWaitS, nil)
 			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private response") {
 				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+			if errors.Is(err, ErrSetupDeclined) != strings.Contains(tc.want, "declined") {
+				t.Fatalf("ErrSetupDeclined does not match %v", err)
 			}
 			if tc.status == "ERROR" && !strings.Contains(err.Error(), "BACKGROUND_COMPOSER_STATUS_ERROR") {
 				t.Fatalf("missing provider status: %v", err)

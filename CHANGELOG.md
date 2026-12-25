@@ -8,6 +8,12 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 - `sortie usage [--watch] [ID | --all]` reads Grok token and cache counters from the Cloud Agents API with a user key in `CURSOR_API_KEY`. `--watch` prints the difference between readings. Readings are kept as lifecycle events, and `rm` saves a last reading before deleting the conversation.
 
+### Changed
+
+- A Grok VM holds its turn with one command that polls for release every 30 seconds, instead of a ~58-minute sleep the agent re-ran each time Grok backgrounded it. Release is noticed within 30 seconds. Grok still wakes the agent about every 55 minutes, for about two model steps instead of three.
+- The launch prompt says that you want to work on the VM over SSH from your own machine, that the wait keeps the VM up, and where a Grok agent can check who asked. In test launches 138 of 139 agents accepted it, against 37 of 45 with the prompt of 0.36.0 ([launch prompts](docs/labs/grok-hold-prompt.md)). Antigravity gets only the first part.
+- A Grok launch whose agent refuses SSH setup before the VM is reachable releases it and asks a new agent with the same prompt, up to three in total. Before, the first refusal ended the launch. With `--message` it still does. Refusals without the word `DECLINED`, such as "I will not run that bootstrap", are recognized too.
+
 ## 0.36.0
 
 ### Breaking

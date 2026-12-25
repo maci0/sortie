@@ -63,6 +63,7 @@ See [supervision](sessions/supervision.md#detached-deadlines-and-ports) for a ti
 - [Antigravity Kubernetes trial](labs/antigravity-kubernetes.md)
 - [Grok dashboard API](labs/grok-dashboard-api.md): dashboard routes and which the grok CLI login reaches
 - [What a Grok launch leaves to the agent](labs/grok-launch-determinism.md)
+- [Launch prompts for Grok agents](labs/grok-hold-prompt.md)
 - [Token and cache use of Grok agents](labs/grok-token-usage.md)
 - [Address discovery without ntfy, and profile end-to-end runs](labs/address-discovery-and-profile-e2e.md)
 

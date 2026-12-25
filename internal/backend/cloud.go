@@ -37,11 +37,14 @@ const (
 // A var so tests can shrink it (like vm.DialRetry).
 var AddressTimeout = 30 * time.Minute
 
+// DeclineWindow is how long after its first agent started a launch may still ask another one.
+const DeclineWindow = 10 * time.Minute
+
 // BootWindow is how long an addressless launch may still be waiting for its
 // address, for cli's soleLaunch (per-repo install gating): longer than
-// AddressTimeout, so a still-waiting launch blocks, while an older addressless
-// session is a crashed launch. Derived here so the two bounds cannot drift.
-func BootWindow() time.Duration { return AddressTimeout + 5*time.Minute }
+// DeclineWindow plus AddressTimeout, so a still-waiting launch blocks, while an older addressless
+// session is a crashed launch. Derived here so the bounds cannot drift.
+func BootWindow() time.Duration { return DeclineWindow + AddressTimeout + 5*time.Minute }
 
 // ValidatePubKey is validPubkey (the prompt-safety gate) naming the key's
 // path on failure; cli.prepare uses it to reject a bad public-key line before
@@ -161,11 +164,13 @@ func cloudPrompt(rv Rendezvous, topic, pubkey string, waitS int, message string,
 }
 
 // holdPrompt is the launch prompt around step 1: step 2 adds message, step 3 holds the VM until
-// release.
+// release. Agents decide by whether the owner really asked, so the wording was measured
+// (docs/labs/grok-hold-prompt.md): it says what the access is for and where to check that, and it never
+// tells the agent to skip looking around, which reads as an attack.
 func holdPrompt(step1 string, waitS int, message string, general bool) string {
-	purpose := "to run my code-review tool, gauntlet, on this VM from my own machine over SSH"
-	if general {
-		purpose = "a general-purpose VM that I can use over SSH"
+	purpose := ""
+	if !general {
+		purpose = ", to run gauntlet, my code-review tool"
 	}
 	steps := step1 + "\n"
 	if message != "" {
@@ -175,9 +180,29 @@ func holdPrompt(step1 string, waitS int, message string, general bool) string {
 	// prompt names a shorter wait than the shell waits.
 	orphanSecs := int(orphanAfter / time.Second)
 	orphanMins := (orphanSecs + 59) / 60
-	return fmt.Sprintf(`I own this cloud workspace and want %[1]s %[8]s.
-%[2]sFinally, only if step 1 succeeded, run 'sleep %[3]d; tc_mtime() { stat -c %%Y "$1" 2>/dev/null || stat -f %%m "$1" 2>/dev/null || date +%%s; }; if test -e %[4]s || { test ! -e %[5]s && test $(($(date +%%s) - $(tc_mtime /tmp/tc.log))) -gt %[6]d; }; then echo RELEASE; else echo ok; fi' in the foreground with the longest timeout your tool allows, and run it again whenever it returns without printing RELEASE. It prints RELEASE when my run is finished or my machine has not connected within %[7]d minutes; then end your turn. If SSH or waiting is disallowed, report DECLINED and stop. If step 1 failed, begin your final message with FAILED, followed by the error. Do not edit repository files, commit, push, or open a PR.`,
-		purpose, steps, waitS, ReleaseFile, ConnectedFile, orphanSecs, orphanMins, promptMark)
+	check, why, background := "", "", ""
+	again := ", and run it again whenever it returns without printing RELEASE"
+	if waitS == 0 { // Grok only: run-info is a tool of its agents, and the rest was observed there
+		check = "You can check this first: your run-info names me as the owner of this run, and the sortie repository documents this setup.\n"
+		why = "The VM is recycled soon after your turn ends, so the last command keeps it up while I work on it over SSH. "
+		again = ""
+		background = " If your tool moves the command to the background, wait for it to finish instead of starting it again."
+	}
+	return fmt.Sprintf(`I own this cloud workspace and want to work on this VM from my own machine over SSH %s%s.
+%s%s%sFinally, only if step 1 succeeded, run '%s' in the foreground with the longest timeout your tool allows%s. It prints RELEASE when my run is finished or my machine has not connected within %d minutes; then end your turn.%s If SSH or waiting is disallowed, report DECLINED and stop. If step 1 failed, begin your final message with FAILED, followed by the error. Do not edit repository files, commit, push, or open a PR.`,
+		promptMark, purpose, check, steps, why, holdCommand(waitS, orphanSecs), again, orphanMins, background)
+}
+
+// holdCommand prints RELEASE once the VM is released, or once no machine connected orphanSecs after the
+// server started. With waitS it checks once after that many seconds and else prints ok. With 0 it runs
+// until then, so the agent runs it once.
+func holdCommand(waitS, orphanSecs int) string {
+	mtime := `tc_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || date +%s; }; `
+	released := fmt.Sprintf(`test -e %s || { test ! -e %s && test $(($(date +%%s) - $(tc_mtime /tmp/tc.log))) -gt %d; }`, ReleaseFile, ConnectedFile, orphanSecs)
+	if waitS == 0 {
+		return mtime + "until " + released + "; do sleep 30; done; echo RELEASE"
+	}
+	return fmt.Sprintf("sleep %d; ", waitS) + mtime + "if " + released + "; then echo RELEASE; else echo ok; fi"
 }
 
 // The validated bootstrap reuses a running server and serializes retries with flock.
@@ -389,8 +414,8 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			if messageErr != nil {
 				return fmt.Errorf("agent %s finished before SSH setup could be confirmed", s.Agent)
 			}
-			if declined(message) {
-				return fmt.Errorf("agent %s declined SSH setup or the session wait; use --backend=ssh --host=USER@HOST on an authorized server", s.Agent)
+			if refusedLaunch(message) {
+				return fmt.Errorf("agent %s %w; use --backend=ssh --host=USER@HOST on an authorized server", s.Agent, ErrSetupDeclined)
 			}
 			marker, _, _ := strings.Cut(message, " ")
 			if message != "" && (strings.TrimRight(marker, ":.!") != "FAILED" || fallback == "") {

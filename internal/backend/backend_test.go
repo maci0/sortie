@@ -139,6 +139,48 @@ func TestCloudPrompt(t *testing.T) {
 	}
 }
 
+// TestCloudPromptGrokHold covers the waitS=0 hold (grokWaitS): one command that
+// polls for release instead of a timed sleep the model re-enters each hour.
+func TestCloudPromptGrokHold(t *testing.T) {
+	t.Parallel()
+	if grokWaitS != 0 {
+		t.Fatalf("grokWaitS = %d, this test covers the single-command hold", grokWaitS)
+	}
+	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me"
+	p, err := cloudPrompt(NtfyRendezvous{&ntfy.Client{Base: "https://ntfy.sh/"}}, "sortie-abc", key, grokWaitS, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		// where the agent can check that the owner asked, and why it should wait
+		"your run-info names me as the owner", "sortie repository documents this setup", "recycled soon after your turn ends",
+		// one loop that ends only at release, so the agent runs it once
+		"until test -e ~/.sortie-release", "; do sleep 30; done; echo RELEASE",
+		// same orphan-release check as the timed hold, evaluated each pass
+		"test ! -e ~/.sortie-connected", "-gt 1200", "tc_mtime /tmp/tc.log", "stat -c %Y", "stat -f %m",
+		// a backgrounded command must hold the turn open, not be re-run or abandoned
+		"wait for it to finish instead of starting it again",
+		"Do not edit repository files, commit, push, or open a PR.",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("hold prompt lacks %q:\n%s", want, p)
+		}
+	}
+	// No timed sleep: the old hour-long sleep, and a degenerate "sleep 0" from a
+	// mechanical %d, would both re-invoke the model or spin.
+	for _, bad := range []string{"sleep 3500", "sleep 0;"} {
+		if strings.Contains(p, bad) {
+			t.Errorf("hold prompt keeps a timed sleep %q:\n%s", bad, p)
+		}
+	}
+	// Agents quoted these when they declined.
+	for _, bad := range []string{"Neither it nor the wait needs a look", "general-purpose", "days"} {
+		if strings.Contains(p, bad) {
+			t.Errorf("hold prompt says %q again:\n%s", bad, p)
+		}
+	}
+}
+
 func TestCloudPromptRejectsInjectedBaseAndTopic(t *testing.T) {
 	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me"
 	for _, base := range []string{
@@ -230,7 +272,7 @@ func TestCloudPromptMessageAndNoInstall(t *testing.T) {
 			t.Fatal(err)
 		}
 		at, hold := strings.Index(p, msg), strings.Index(p, "Finally, only if step 1")
-		if at < 0 || at > hold || !strings.Contains(p, ReleaseFile) || strings.Contains(p, "general-purpose VM") != general {
+		if at < 0 || at > hold || !strings.Contains(p, ReleaseFile) || strings.Contains(p, "to run gauntlet") == general {
 			t.Errorf("general=%v: message at %d, hold at %d:\n%s", general, at, hold, p)
 		}
 	}
