@@ -70,6 +70,16 @@ var bootLogAddr = regexp.MustCompile(`tc[A-Za-z0-9_-]{40,}`)
 // bootLogPath is tailcat's log in the bootstrap directory for topic.
 func bootLogPath(topic string) string { return "/tmp/sortie-tailcat-" + topic + ".current/tc.log" }
 
+// bootLockPath is the file the bootstrap for topic opens first. It stays when the bootstrap fails.
+func bootLockPath(topic string) string { return "/tmp/sortie-tailcat-" + topic + ".lock" }
+
+// setupNeverRan reports that the agent's VM runs and the bootstrap for topic never did. It is false if
+// the API does not tell.
+func setupNeverRan(ctx context.Context, agent, topic string) bool {
+	_, err := readMachineFile(ctx, agent, bootLockPath(topic))
+	return errors.Is(err, errNoMachineFile)
+}
+
 // readBootLog reads the VM's address from the bootstrap's log, or else how far the launch got. An error
 // means the API did not answer the question. unusable tells that it never will.
 func readBootLog(ctx context.Context, agent, topic string) (addr, stage string, unusable bool, err error) {

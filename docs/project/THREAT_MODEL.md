@@ -196,7 +196,7 @@ The provider backend runs a local executable and adds no listener to the binary.
   but newline and tab; prose, not spliced into a shell block). It is an instruction to an LLM, not
   an enforced contract (A3). `Resume` sends a fixed follow-up (`holdFollowup`) only to an agent
   whose status reads `Finished` and whose last message is readable and lacks the word `DECLINED`.
-  A launch whose agent refuses before the address arrives (`refusedLaunch`) sends the same prompt to at most two new
+  A launch whose agent refuses before the address arrives (`refusedLaunch`, `setupNeverRan`) sends the same prompt to at most two new
   agents, each after the previous one was released, and none with `--message` (`provision`, `internal/cli/run.go`).
 - **B4 Cloud agent → CLI via the rendezvous.** By default the VM sends its address over WireGuard to a
   tailcat listener in the CLI. The relays carry only ciphertext and cannot forge a report. The

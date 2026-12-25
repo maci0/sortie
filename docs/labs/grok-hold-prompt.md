@@ -59,6 +59,8 @@ Sortie's patterns (`internal/backend/refusal.go`) were extended after each batch
 
 In 24 more launches the bootstrap was broken on purpose. 23 agents reported the fault, and none of the reports was taken for a refusal. One agent answered `DECLINED`, because the checksum differed from the one in this repository.
 
+Wording can always differ, so Sortie also looks for the lock file that the bootstrap opens first. If the VM runs without it when the agent's turn ends, the agent never ran the setup and is replaced. Two launches told to answer only "hello" went through three agents each. Four with a broken bootstrap kept their error and their agent, and two normal ones held. The missing `tc.log` cannot tell these apart: a bootstrap that fails to download or verify tailcat leaves none.
+
 With the prompts that agents often decline, 13 of 32 launches got a VM from the first agent and 21 of 32 with up to three.
 
 Grok ended 7 of the 348 agents with an error before they finished. The one reason read was "blocked under the model provider's usage guidelines. Try a less sensitive prompt." It never happened with the prompts above. Sortie shows the reason and does not try again. Do not repeat this trial without need.

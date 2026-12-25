@@ -149,6 +149,7 @@ An earlier run is not counted: a follow-up reopened the turn after 6 minutes, fr
 | Address from the VM | A launch reads `/tmp/sortie-tailcat-TOPIC.current/tc.log` every 2 s, and every 10 s after 3 minutes, beside the [rendezvous](../rendezvous/README.md#what-the-channel-controls). The first address wins. `sortie recover ID` does the same for an [interrupted launch](../recovery.md#first-steps) | The rendezvous alone | `grok_machine.go`, `grok_launch_watch.go` |
 | Status stream | A launch, `ls --watch` and `keepalive` each follow one stream for all agents. `keepalive` waits 5 s after a turn ends, since `rm` ends it too, and reopens an agent's turn at most once a minute | Polls: between address reads, every 5 s and at each `--interval` | `grok_feed.go` |
 | Why a launch is stuck | The error ends with the stage the log or its absence shows | The agent's status and last message | `readBootLog` |
+| Whether the agent ran the setup | Once its turn ends without an address, a launch reads `/tmp/sortie-tailcat-TOPIC.lock`, which the bootstrap opens first. If it is missing, the agent [declined](../backend/grok.md#if-ssh-setup-stops) | The wording of its reply | `setupNeverRan` |
 | Every agent | `listGrokAgents` follows `nextPageToken` for up to 50 pages of 1,000 | `ls` keeps a partial list, `doctor` and `recover --scan` refuse it | `grok_agents.go` |
 | Announce a `boot` launch | Sortie writes its listener's address to `/tmp/TOPIC.listener`, which the [boot terminal](../rendezvous/boot.md#bootstrap) waits for | The agent starts SSH | `grok_boot.go` |
 

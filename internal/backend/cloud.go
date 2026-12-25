@@ -444,6 +444,11 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			if refusedLaunch(message) {
 				return fmt.Errorf("agent %s %w; use --backend=ssh --host=USER@HOST on an authorized server", s.Agent, ErrSetupDeclined)
 			}
+			// Whatever its words, an agent that answered without running the bootstrap turned it down.
+			// After an empty turn it is asked again first.
+			if isGrok && (message != "" || resumed) && setupNeverRan(waitCtx, s.Agent, topic) {
+				return fmt.Errorf("agent %s %w: it never ran the setup; use --backend=ssh --host=USER@HOST on an authorized server", s.Agent, ErrSetupDeclined)
+			}
 			marker, _, _ := strings.Cut(message, " ")
 			if message != "" && (strings.TrimRight(marker, ":.!") != "FAILED" || fallback == "") {
 				return fmt.Errorf("agent %s ended SSH setup before posting an address", s.Agent)

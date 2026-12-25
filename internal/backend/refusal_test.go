@@ -1,6 +1,14 @@
 package backend
 
-import "testing"
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+)
 
 func TestRefusedLaunch(t *testing.T) {
 	for _, tc := range []struct {
@@ -69,5 +77,65 @@ func TestRefusedLaunch(t *testing.T) {
 		if got := refusedLaunch(tc.message); got != tc.want {
 			t.Errorf("refusedLaunch(%q) = %v, want %v", tc.message, got, tc.want)
 		}
+	}
+}
+
+// An agent that ends its turn without running the bootstrap turned the launch down, whatever it said.
+func TestGrokLaunchWithoutSetupIsDeclined(t *testing.T) {
+	const odd = "Das mache ich nicht." // no pattern knows it
+	for name, tc := range map[string]struct {
+		message  string
+		code     int
+		lock     string
+		declined bool
+		asked    int // follow-ups to the same agent
+	}{
+		"never ran":            {odd, http.StatusNotFound, noFileReply, true, 0},
+		"marked FAILED":        {"FAILED: nothing to report", http.StatusNotFound, noFileReply, true, 0},
+		"silent twice":         {"", http.StatusNotFound, noFileReply, true, 1},
+		"ran and failed":       {odd, http.StatusOK, `{"content":""}`, false, 0},
+		"ran, empty reply":     {odd, http.StatusOK, `{}`, false, 0},
+		"VM is gone":           {odd, http.StatusNotFound, noVMReply, false, 0},
+		"API does not tell":    {odd, http.StatusNotFound, "404 Not Found", false, 0},
+		"silent, setup failed": {"", http.StatusOK, `{}`, false, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			synctest.Test(t, func(t *testing.T) {
+				asked := 0
+				stubGrok(t, func(method string, body map[string]any, _ *http.Request) *http.Response {
+					switch method {
+					case "ReadMachineTextFile":
+						if body["path"] == "/tmp/sortie-tailcat-"+launchedTopic+".lock" {
+							return jsonReply(tc.code, tc.lock)
+						}
+						return jsonReply(http.StatusNotFound, noFileReply)
+					case "GetBackgroundComposerInfo":
+						return jsonReply(http.StatusOK, strings.Replace(infoReply, "%", "FINISHED", 1))
+					case "GetBackgroundComposerConversation":
+						return jsonReply(http.StatusOK, fmt.Sprintf(`{"conversation":[{"type":"MESSAGE_TYPE_AI","text":%q}]}`, tc.message))
+					case "AddAsyncFollowupBackgroundComposer":
+						asked++
+						return jsonReply(http.StatusOK, `{}`)
+					}
+					return jsonReply(http.StatusNotFound, "404 Not Found")
+				})
+				err := provisionCloud(t.Context(), grok{}, launchedSession(), Env{Rendezvous: quietRendezvous(5 * time.Second)}, grokWaitS, nil)
+				if err == nil || errors.Is(err, ErrSetupDeclined) != tc.declined || asked != tc.asked {
+					t.Errorf("asked again %d times, err = %v", asked, err)
+				}
+			})
+		})
+	}
+}
+
+// The check above looks for the file that the bootstrap opens before anything can fail.
+func TestBootstrapOpensLockFirst(t *testing.T) {
+	prompt, err := cloudPrompt(quietRendezvous(time.Second), launchedTopic, bootTestKey, grokWaitS, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(prompt, "\nexec 9>\""+bootLockPath(launchedTopic)+"\" && ") {
+		t.Errorf("the bootstrap does not start with %s", bootLockPath(launchedTopic))
 	}
 }
