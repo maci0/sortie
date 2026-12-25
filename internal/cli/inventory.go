@@ -36,6 +36,16 @@ esac
 printf '%s\n' "$os" "$(uname -m 2>/dev/null)" "$(getconf _NPROCESSORS_ONLN 2>/dev/null)" "$memory" "$(df -Pk / 2>/dev/null | awk 'NR==2 {print $2}')"
 printf '%s\n' end`
 
+func inspectInventoryOn(ctx context.Context, v *vm.VM) inventory {
+	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
+	defer cancel()
+	raw, err := v.OutputCtx(ctx, inventoryCommand)
+	if err != nil {
+		return inventory{}
+	}
+	return parseInventory(raw)
+}
+
 func inspectInventory(ctx context.Context, s *session.Session) inventory {
 	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
 	defer cancel()
@@ -44,11 +54,7 @@ func inspectInventory(ctx context.Context, s *session.Session) inventory {
 		return inventory{}
 	}
 	defer v.Close()
-	raw, err := v.OutputCtx(ctx, inventoryCommand)
-	if err != nil {
-		return inventory{}
-	}
-	return parseInventory(raw)
+	return inspectInventoryOn(ctx, v)
 }
 
 func parseInventory(raw string) inventory {

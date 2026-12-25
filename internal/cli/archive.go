@@ -17,7 +17,6 @@ import (
 
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
-	"github.com/maci0/sortie/internal/vm"
 )
 
 const archiveMarker = ".sortie-archive-v1.json"
@@ -199,7 +198,7 @@ func openArchiveRoot(stateDir string, create bool) (*os.Root, error) {
 }
 
 func (a *App) saveArchive(ctx context.Context, root *os.Root, s *session.Session) (archiveItem, error) {
-	v, err := vm.Dial(ctx, connOf(s))
+	v, err := a.dialVM(ctx, s)
 	if err != nil {
 		return archiveItem{}, err
 	}

@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -265,5 +266,123 @@ func TestSupervisorLinuxStartupOptIn(t *testing.T) {
 	}
 	if err := a.monitorStartup(t.Context(), false); err == nil {
 		t.Fatal("disabled an unrelated service")
+	}
+}
+
+func TestMonitorReusesConnectionAndChannel(t *testing.T) {
+	f := newFixture(t)
+	if err := os.Remove(filepath.Join(f.remoteD, "exit-code")); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	pollsFile := filepath.Join(f.remoteD, "polls")
+	stub := "#!/bin/sh\nc='" + pollsFile + "'\nn=0\n[ -f \"$c\" ] && n=$(cat \"$c\")\nn=$((n+1))\necho \"$n\" > \"$c\"\nif [ \"$n\" -lt 3 ]; then exit 0; fi\necho 0 > '" + filepath.Join(f.remoteD, "exit-code") + "'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte(stub), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	path := filepath.Join(f.app.Store.Dir, "supervisor", f.s.ID)
+	plan := monitorPlan{Created: f.s.Created}
+	if err := writeMonitorJSON(path, plan); err != nil {
+		t.Fatal(err)
+	}
+	matches := func() bool { _, err := os.Stat(path); return err == nil }
+	sleeps := 0
+	f.app.Sleep = func(ctx context.Context, _ time.Duration) error {
+		sleeps++
+		return ctx.Err()
+	}
+	beforeConns := f.srv.Conns()
+	beforeCmds := len(f.srv.Commands())
+	if status := runMonitor(t.Context(), f.app, f.s.ID, path, plan, matches); status != 0 || sleeps != 2 {
+		t.Fatalf("monitor = %d after %d sleeps, want 0 after 2", status, sleeps)
+	}
+	if got := f.srv.Conns() - beforeConns; got != 1 {
+		t.Errorf("connections = %d, want 1", got)
+	}
+	if got := len(f.srv.Commands()) - beforeCmds; got != 1 {
+		t.Errorf("commands = %d, want 1", got)
+	}
+}
+
+func TestMonitorSharesConnectionWithPublishedPorts(t *testing.T) {
+	f := newFixture(t)
+	if err := os.Remove(filepath.Join(f.remoteD, "exit-code")); err != nil {
+		t.Fatal(err)
+	}
+	service, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	_, remotePort, _ := net.SplitHostPort(service.Addr().String())
+	go func() {
+		for {
+			c, err := service.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				_, _ = c.Write([]byte("ok"))
+			}()
+		}
+	}()
+	freePort := func() string {
+		l, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, p, _ := net.SplitHostPort(l.Addr().String())
+		l.Close()
+		return p
+	}
+	p1, p2 := freePort(), freePort()
+	dir := t.TempDir()
+	pollsFile := filepath.Join(f.remoteD, "polls")
+	stub := "#!/bin/sh\nc='" + pollsFile + "'\nn=0\n[ -f \"$c\" ] && n=$(cat \"$c\")\nn=$((n+1))\necho \"$n\" > \"$c\"\nif [ \"$n\" -lt 3 ]; then exit 0; fi\necho 0 > '" + filepath.Join(f.remoteD, "exit-code") + "'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte(stub), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	path := filepath.Join(f.app.Store.Dir, "supervisor", f.s.ID)
+	plan := monitorPlan{Created: f.s.Created, Publish: p1 + ":" + remotePort, PublishMore: []string{p2 + ":" + remotePort}}
+	if err := writeMonitorJSON(path, plan); err != nil {
+		t.Fatal(err)
+	}
+	matches := func() bool { _, err := os.Stat(path); return err == nil }
+	portChecked := false
+	f.app.Sleep = func(ctx context.Context, _ time.Duration) error {
+		if !portChecked {
+			portChecked = true
+			for _, p := range []string{p1, p2} {
+				deadline := time.Now().Add(5 * time.Second)
+				for {
+					c, derr := net.DialTimeout("tcp4", "127.0.0.1:"+p, 200*time.Millisecond)
+					if derr == nil {
+						buf := make([]byte, 2)
+						_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+						_, rerr := c.Read(buf)
+						c.Close()
+						if rerr == nil && string(buf) == "ok" {
+							break
+						}
+					}
+					if time.Now().After(deadline) {
+						t.Errorf("forwarded port %s did not answer", p)
+						break
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			}
+		}
+		return ctx.Err()
+	}
+	before := f.srv.Conns()
+	if status := runMonitor(t.Context(), f.app, f.s.ID, path, plan, matches); status != 0 {
+		t.Fatalf("monitor = %d, want 0", status)
+	}
+	if got := f.srv.Conns() - before; got != 1 {
+		t.Errorf("connections = %d, want 1", got)
 	}
 }

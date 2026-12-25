@@ -401,6 +401,7 @@ func TestWaitSharesConnectionAcrossPolls(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	before := f.srv.Conns()
+	beforeCmds := len(f.srv.Commands())
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	if err := f.app.waitSession(ctx, f.s, 10*time.Millisecond, false); err != exitCode(7) {
@@ -408,5 +409,8 @@ func TestWaitSharesConnectionAcrossPolls(t *testing.T) {
 	}
 	if n := f.srv.Conns() - before; n != 1 {
 		t.Fatalf("two polls made %d connections", n)
+	}
+	if n := len(f.srv.Commands()) - beforeCmds; n != 1 {
+		t.Fatalf("two polls ran %d commands", n)
 	}
 }

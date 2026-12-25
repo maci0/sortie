@@ -141,7 +141,7 @@ func (a *App) cp(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	v, err := vm.Dial(ctx, connOf(s))
+	v, err := a.dialVM(ctx, s)
 	if err != nil {
 		return err
 	}

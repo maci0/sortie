@@ -3,10 +3,12 @@ package cli
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
+	"github.com/maci0/sortie/internal/agent"
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/vm"
@@ -27,7 +29,7 @@ type healthResult struct {
 
 func (a *App) health(ctx context.Context, args []string) error {
 	return a.withTarget(ctx, args, func(s *session.Session) error {
-		result, err := probeHealth(ctx, s)
+		result, err := probeHealthWith(ctx, s, a.openAgent)
 		if err != nil {
 			return err
 		}
@@ -44,6 +46,10 @@ func (a *App) health(ctx context.Context, args []string) error {
 }
 
 func probeHealth(ctx context.Context, s *session.Session) (healthResult, error) {
+	return probeHealthWith(ctx, s, nil)
+}
+
+func probeHealthWith(ctx context.Context, s *session.Session, openAgent func(context.Context, *vm.VM) (*agent.Client, error)) (healthResult, error) {
 	result := healthResult{ID: s.ID, Profile: s.ProfileName(), Status: "unknown", Check: "ssh"}
 	pctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
 	defer cancel()
@@ -58,6 +64,31 @@ func probeHealth(ctx context.Context, s *session.Session) (healthResult, error) 
 	}
 
 	result.Check = "workload"
+	if openAgent != nil && agentEnabled() {
+		ag, aerr := openAgent(pctx, v)
+		if aerr != nil {
+			return result, aerr
+		}
+		if ag != nil {
+			defer ag.Close()
+			var hr agent.HealthResult
+			err := ag.Call(pctx, "health", agent.HealthParams{
+				Dir:       sessionDirPath(s),
+				Target:    "=sortie-" + s.ID + ":",
+				Profile:   cmp.Or(s.Profile, remote.ProfileGauntlet),
+				Image:     s.Image,
+				Container: "sortie-" + s.ID,
+			}, &hr)
+			if err == nil {
+				result.Status, result.Check, result.ExitCode = hr.Status, hr.Check, hr.ExitCode
+				return result, ctx.Err()
+			}
+			var re *agent.RPCError
+			if !errors.As(err, &re) || re.Code != "unsupported" {
+				return result, ctx.Err()
+			}
+		}
+	}
 	// Without the colon tmux finds no pane for an exact session name, and still exits 0.
 	pane := remote.Quote("=sortie-" + s.ID + ":")
 	cmd := "sh -c " + remote.Quote(healthCommand) + " sh " + qSessionDir(s) + " " + pane + " " +

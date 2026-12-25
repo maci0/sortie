@@ -289,11 +289,18 @@ func (w *libvirtWatch) connect(ctx context.Context, s *session.Session) bool {
 		w.mu.Unlock()
 		w.giveBack(l)
 	}()
+	openCtx, stopOpen := context.WithTimeout(ctx, libvirtReading)
+	st, err := v.OpenStream(openCtx, libvirtStreamSetup, libvirtStreamBody)
+	stopOpen()
+	if err != nil {
+		return true
+	}
+	defer st.Close()
 	for {
 		out, stop := context.WithTimeout(ctx, libvirtReading)
-		raw, err := v.OutputCtx(out, libvirtSample)
+		raw, err := st.Call(out, "")
 		stop()
-		if _, exited := errors.AsType[*ssh.ExitError](err); err != nil && !exited {
+		if _, exited := errors.AsType[*vm.StreamExitError](err); err != nil && !exited {
 			return true
 		}
 		m, delay := machine{state: libvirt.Running}, libvirtRefresh
@@ -490,16 +497,38 @@ func sessionUUID(id string) (u libvirt.UUID) {
 	return u
 }
 
-// libvirtSample prints the architecture, CPUs, clock ticks per second, busy ticks, memory total and
+const libvirtStreamSetup = `_arch=$(uname -m 2>/dev/null || true)
+_hz=$(getconf CLK_TCK 2>/dev/null || echo 100)`
+
+// libvirtStreamBody prints the architecture, CPUs, clock ticks per second, busy ticks, memory total and
 // available in KiB, received and sent bytes, and the port of vncPortScript.
-const libvirtSample = `set -e
-uname -m
-awk '/^cpu[0-9]/ {n++} END{print n+0}' /proc/stat
-getconf CLK_TCK 2>/dev/null || echo 100
-awk '/^cpu / {printf "%.0f\n",$2+$3+$4+$7+$8;exit}' /proc/stat
-awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2;ok=1} END{if(!ok||!t)exit 1; printf "%.0f %.0f\n",t,a}' /proc/meminfo
-awk 'NR>2 {sub(/^ */,""); i=index($0,":"); if(substr($0,1,i)!="lo:"){split(substr($0,i+1),f," ");r+=f[1];t+=f[9]}} END{printf "%.0f %.0f\n",r,t}' /proc/net/dev
-` + vncPortScript
+const libvirtStreamBody = `if [ -n "$_arch" ]; then
+    set -- /proc/stat /proc/meminfo /proc/net/dev
+    [ -r /proc/net/tcp ] && set -- "$@" /proc/net/tcp
+    [ -r /proc/net/tcp6 ] && set -- "$@" /proc/net/tcp6
+    awk -v arch="$_arch" -v hz="$_hz" '
+    BEGIN { p="0" }
+    FILENAME=="/proc/stat" && /^cpu[0-9]/ { n++ }
+    FILENAME=="/proc/stat" && /^cpu / { busy=$2+$3+$4+$7+$8; has_cpu=1 }
+    FILENAME=="/proc/meminfo" && /^MemTotal:/ { mt=$2 }
+    FILENAME=="/proc/meminfo" && /^MemAvailable:/ { ma=$2; has_mem=1 }
+    FILENAME=="/proc/net/dev" && FNR>2 {
+        sub(/^ */,""); i=index($0,":")
+        if (i>0 && substr($0,1,i)!="lo:") {
+            split(substr($0,i+1),f," "); rx+=f[1]; tx+=f[9]
+        }
+    }
+    (FILENAME=="/proc/net/tcp" || FILENAME=="/proc/net/tcp6") && $4=="0A" {
+        split($2,a,":")
+        if ((a[1]=="0100007F" || a[1]=="7F000001" || a[1]~/^0+$/) && a[2]>="170C" && a[2]<="176F" && (p=="0" || a[2]<p)) p=a[2]
+    }
+    END {
+        if (!has_cpu || !has_mem || !mt) exit 1
+        printf "%s\n%d\n%s\n%.0f\n%.0f %.0f\n%.0f %.0f\n%s\n", arch, n+0, hz, busy, mt, ma, rx, tx, p
+    }' "$@"
+else
+    false
+fi`
 
 // vncPortScript prints in hex the lowest port from 5900 to 5999 that listens on 127.0.0.1 or every address,
 // or 0.

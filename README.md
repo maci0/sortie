@@ -23,18 +23,18 @@ sortie rm --dry-run ID                # preview cleanup of a specific session
 
 ### Install
 
-Run Sortie on Linux or macOS (amd64 or arm64) with Linux x86_64 workers. CI only cross-compiles and vets Windows, where `update` is refused; upgrade there with another `go install`.
+Run Sortie on Linux or macOS (amd64/arm64) with Linux x86_64 workers. CI only cross-compiles and vets Windows, where `update` is refused; upgrade there via `go install`.
 
-If you used the pre-rename launcher, finish or `rm` its sessions with it first; it keeps a separate store.
+Finish or `rm` any pre-rename launcher sessions with that launcher first; it uses a separate store.
 
-With Go installed and its binary directory on `PATH`, install from `main`:
+With Go installed and its bin dir on `PATH`, install from `main`:
 
 ```sh
 go install github.com/maci0/sortie/cmd/sortie@main
 sortie --help
 ```
 
-To install this checkout instead (for example, if the published binary lacks `sortie skill install`), run `go install ./cmd/sortie` from the repository root.
+To install this checkout instead (e.g. if the published binary lacks `sortie skill install`), run `go install ./cmd/sortie` from the repo root.
 
 ### Check your backend
 
@@ -66,25 +66,25 @@ Removal leaves the SSH server running. For other workloads, run `sortie profiles
 
 ### Save a project in sortie.yaml
 
-Use `sortie run` for one launch. To repeat a launch or manage several services together, run `sortie compose init` in the project directory. Choose a profile and backend, then preview the generated `sortie.yaml` with `sortie config`.
+Use `sortie run` for single launches. To repeat a launch or manage multiple services, run `sortie compose init` in the project directory, pick a profile and backend, and preview `sortie.yaml` with `sortie config`.
 
-To name it `Sortiefile`, pass the name explicitly, as in `sortie compose --file Sortiefile config`. See the [Compose guide](docs/fleet/README.md#compose) for YAML fields, launch, downloads and cleanup.
+For `Sortiefile`, pass it explicitly (`sortie compose --file Sortiefile config`). See the [Compose guide](docs/fleet/README.md#compose) for YAML fields, launch, downloads and cleanup.
 
 ### Open the dashboard (optional)
 
-Run `sortie manager` on Linux or macOS with Git and [Bun](https://bun.sh) installed. Sortie checks GitHub for the latest [Sortie Manager](https://github.com/maci0/sortie-manager) release, caches its source and locked dependencies by tag, and checks the release’s exact Bun version.
+Run `sortie manager` on Linux or macOS with Git and [Bun](https://bun.sh). Sortie fetches the latest [Sortie Manager](https://github.com/maci0/sortie-manager) release from GitHub, caches source and locked dependencies by tag, and checks its exact Bun version.
 
-The browser opens when the local server is ready; if it cannot open, use the private login link printed in the terminal and keep it private. Press Ctrl-C to stop the server. `SORTIE_MANAGER_PORT` overrides the default port (7777).
+Your browser opens when ready; otherwise open the printed private login link (keep it private). Press Ctrl-C to stop. `SORTIE_MANAGER_PORT` overrides default port 7777.
 
 ### Install the agent skill (optional)
 
-Install the bundled [Sortie skill](skills/sortie/SKILL.md) offline for your account. It directs agents to the installed CLI’s help and schema.
+Install the bundled [Sortie skill](skills/sortie/SKILL.md) offline; it points agents to the installed CLI’s help and schema.
 
 ```sh
 sortie skill install
 ```
 
-The installer writes `~/.agents/skills/sortie/SKILL.md` and prints its path. For one project, run `sortie skill install .agents/skills` from its root instead. Reinstalling an identical file is safe; the installer refuses to overwrite local edits.
+Writes `~/.agents/skills/sortie/SKILL.md` and prints its path. For one project, run `sortie skill install .agents/skills` from its root. Reinstalling an identical file is safe; local edits are never overwritten.
 
 ## Usage
 
@@ -137,6 +137,7 @@ sortie diff [ID]                     show tracked changes since Gauntlet launche
 
 MACHINES
 sortie port [ID] LOCAL:REMOTE        forward a loopback port through SSH
+sortie mux start|status|stop         run or inspect the local SSH connection multiplexer
 sortie libvirt                       show sessions in virt-manager, with console and VNC
 sortie screenshot [ID] FILE          save the current VNC frame as a PNG file
 sortie rename ID NAME                change a local session name
@@ -170,6 +171,8 @@ sortie cache ls|prune                list or prune release binaries
 sortie system df|orphans|prune|prune-boot
                                      inspect state, prune release caches or remove boot rendezvous
 sortie info                          show local capabilities and session count
+sortie agent status|events|metrics|stop [ID]
+                                     inspect or control the opt-in resident sortie-agent daemon
 sortie update [--check]              replace this binary with the latest checksum-verified release
 sortie skill install [DIRECTORY]     install the bundled agent guide
 sortie completion SHELL              print a shell completion script
@@ -234,15 +237,15 @@ PROFILE              see sortie profiles for built-ins and required environment 
 -h, --help           show help
 ```
 
-Single-machine startup, preflight through readiness, is limited to 15 minutes for `shell` and an hour for other profiles; with replicas, each preflight and each machine start has its own limit. Earlier deadlines still apply. Failed launches get two more minutes for rollback. Startup limits do not affect attached sessions or workload lifetimes.
+Single-machine startup (preflight through readiness) is capped at 15 minutes for `shell` and 1 hour for other profiles; replicas get separate limits per preflight and per machine start. Earlier deadlines still apply. Failed launches get 2 extra minutes for rollback. Startup limits do not apply to attached sessions or workload lifetimes.
 
-Run `sortie profiles` to see required and paired environment keys before launch. Use `sortie ps` to find IDs and `sortie -o json inspect ID` for machine and profile state. `status` can resume a finished Grok agent; `inspect` never requests a resume. See [fleet workflows](docs/fleet/README.md) for Compose, transfers, recovery and telemetry.
+Run `sortie profiles` for required/paired env keys, `sortie ps` for IDs, and `sortie -o json inspect ID` for machine/profile state (`status` may resume a finished Grok agent; `inspect` never does). See [fleet workflows](docs/fleet/README.md) for Compose, transfers, recovery and telemetry.
 
-`sortie logs` follows from the beginning by default. Use `-f` or `--follow` to follow explicitly, `--follow=false` for a snapshot and `--tail N` for the last N lines (default `all`). After a benchmark finishes, `sortie logs --tail 1 --follow=false ID` prints the final line.
+`sortie logs` follows from the start by default; use `-f`/`--follow` explicitly, `--follow=false` for a snapshot, and `--tail N` for the last N lines (default `all`), e.g. `sortie logs --tail 1 --follow=false ID` for a benchmark's final line.
 
-An ID defaults to the newest session for the current repo, or the only session outside a repo. `exec` and `ssh` run a command there only after `--`, as in `sortie exec -- COMMAND`. Sessions live in `$XDG_STATE_HOME/sortie` (default `~/.local/state/sortie`), and `rm` keeps each run log, at most its last 256 MiB, as `logs/ID.log` there. Exit codes: 0 success, 1 error, 2 usage error, 3 update available (`update --check`), 124 `wait --timeout` expired, 130 interrupted; `wait`, `exec` and `ssh` pass the remote exit code through.
+ID defaults to the newest session for the current repo, or the sole session outside a repo. `exec` and `ssh` require `--` before a command (`sortie exec -- COMMAND`). Sessions live in `$XDG_STATE_HOME/sortie` (default `~/.local/state/sortie`); `rm` keeps up to the last 256 MiB of each run log at `logs/ID.log`. Exit codes: 0 success, 1 error, 2 usage, 3 update available (`update --check`), 124 `wait --timeout`, 130 interrupted; `wait`, `exec` and `ssh` forward the remote exit code.
 
-See `sortie inspect --format '{{.Machine}}' ID` for one field, `sortie ps --format '{{.ID}} {{.Profile}}'` for one line per session, `sortie events --follow=false` for a finite event stream and `sortie system orphans` for untracked local artifacts. See [local state](docs/sessions/local-state.md) before importing or recovering sessions.
+Examples: `sortie inspect --format '{{.Machine}}' ID` (one field), `sortie ps --format '{{.ID}} {{.Profile}}'` (one line per session), `sortie events --follow=false` (finite stream), `sortie system orphans` (untracked artifacts). Read [local state](docs/sessions/local-state.md) before importing or recovering sessions.
 
 ### Selection and recovery
 
@@ -257,11 +260,11 @@ sortie rm --dry-run render
 sortie logs --saved 20261212-120000
 ```
 
-`ps`, `ls` and `list` take `-a, --all` (default true), `-q, --quiet` (IDs only), repeated `-f, --filter` for backend, name, profile, label or status, `--sort` for created, name, backend or profile, and `--watch`. `batch` takes `-l, --label` (repeatable, all must match), `--parallel`, `--dry-run` and `-y, --yes`. `compose` takes the same options with `-f, --file` in place of `--label`, plus `--template`, and accepts `-d, --detach` with `up`. Options work before or after the action, except that `batch exec` needs them before it, and options specific to `compose init` or `compose watch` go after it. Durations take units such as `30m`, `12h` or `7d`. Use `sortie COMMAND --help` for examples.
+`ps`/`ls`/`list` accept `-a, --all` (default true), `-q, --quiet` (IDs only), repeatable `-f, --filter` (backend, name, profile, label, status), `--sort` (created, name, backend, profile), and `--watch`. `batch` takes repeatable `-l, --label` (all must match), `--parallel`, `--dry-run`, and `-y, --yes`. `compose` takes those same options with `-f, --file` instead of `--label`, plus `--template`, and `-d, --detach` for `up`. Options go before or after the action, except `batch exec` requires them before, and options specific to `compose init`/`compose watch` go after. Durations accept units like `30m`, `12h`, `7d`. See `sortie COMMAND --help` for examples.
 
 ### Scripting
 
-With `-o json` before the command, data commands print one JSON document (JSON Lines for `events`, streaming `stats`, `usage` and `ps --watch`); a failure prints `{"error":{"kind":...,"message":...}}` as the last line of stderr. In text mode, empty listings print a message to stderr and nothing to stdout. `sortie schema` describes every command, its arguments, output fields, error kinds and exit codes in the [clispec](https://clispec.dev) 0.3 format, without network or credentials.
+With `-o json` before the command, data commands emit one JSON document (JSON Lines for `events`, streaming `stats`, `usage`, `ps --watch`); errors print `{"error":{"kind":...,"message":...}}` as stderr's last line. In text mode, empty listings print to stderr and nothing to stdout. `sortie schema` emits [clispec](https://clispec.dev) 0.3 specs (commands, args, output fields, error kinds, exit codes) offline without credentials.
 
 ```sh
 sortie -o json run -d shell   # prints {"id":…,"backend":…,"profile":…}
@@ -310,11 +313,11 @@ The [backend guide](docs/backend/README.md) compares prerequisites and removal b
 | [`ssh`](docs/backend/ssh.md) | your server, its host key in `~/.ssh/known_hosts`; bash, git, tmux, curl, sha256sum or shasum | host-dependent |
 | [`provider`](docs/backend/provider.md) | `sortie-provider-<NAME>` on `PATH` returning a direct TCP SSH endpoint (`provision`/`status`/`release`) | provider-dependent |
 
-A detached cloud workload requests release on exit unless launched with `--keep`, `--timeout`, `--publish` or `--restart=on-failure`; detaching alone does not preserve the VM. A kept VM stays until `sortie rm` or a `--ttl` removes the session. Shell sessions have no exit marker and require explicit removal. [Foreground cleanup and transfers](docs/fleet/README.md#transfers-and-cleanup) follow the selected options. Copy out needed files before forced removal. [Grok keepalive and conversation deletion](docs/backend/grok.md) · [Antigravity session cleanup](docs/backend/agy.md)
+A detached cloud workload requests release on exit unless `--keep`, `--timeout`, `--publish` or `--restart=on-failure` is set; detaching alone does not keep the VM. Kept VMs stay until `sortie rm` or `--ttl`. Shell sessions have no exit marker and require explicit removal. [Foreground cleanup and transfers](docs/fleet/README.md#transfers-and-cleanup) follow selected options; copy out needed files before forced removal. [Grok keepalive and conversation deletion](docs/backend/grok.md) · [Antigravity session cleanup](docs/backend/agy.md)
 
 ## Rendezvous
 
-Grok and Antigravity need a channel to return the VM’s tailcat address. On Grok, the default is [boot](docs/rendezvous/boot.md): the repository's Grok environment starts SSH before the agent acts, and the agent starts it if that fails. On Antigravity it is [tailcat](docs/rendezvous/tailcat.md). With both, the VM reports straight to the launcher over the relays SSH uses. [ntfy](docs/rendezvous/ntfy.md) limits each IP address and bans busy ones. [Git ref](docs/rendezvous/gitref.md) needs a private GitHub repository for any cloud profile. [Tailnet](docs/rendezvous/tailnet.md) needs Grok runtime configuration and MagicDNS. SSH and external providers supply the endpoint directly. [Compare trust and setup](docs/rendezvous/README.md).
+Grok and Antigravity need a channel to return the VM’s tailcat address. Default is [boot](docs/rendezvous/boot.md) on Grok (the repo's Grok environment starts SSH before the agent acts, falling back to the agent on failure) and [tailcat](docs/rendezvous/tailcat.md) on Antigravity; both report directly to the launcher over the SSH relays. [ntfy](docs/rendezvous/ntfy.md) rate-limits and bans busy IPs. [Git ref](docs/rendezvous/gitref.md) requires a private GitHub repo for any cloud profile. [Tailnet](docs/rendezvous/tailnet.md) requires Grok runtime config and MagicDNS. SSH and external providers supply the endpoint directly. [Compare trust and setup](docs/rendezvous/README.md).
 
 ## Status
 

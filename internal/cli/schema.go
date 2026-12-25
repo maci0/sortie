@@ -140,6 +140,7 @@ var schemaCommands = []schemaCommand{
 			{Name: "--interactive", Short: "-i", Type: "boolean", Description: "accepted for docker run compatibility; a foreground run attaches a terminal"},
 			{Name: "--tty", Short: "-t", Type: "boolean", Description: "accepted for docker run compatibility; a foreground run attaches a terminal"},
 			{Name: "--keep", Type: "boolean", Description: "keep a cloud VM alive after the profile exits; --timeout, --publish, --download and --restart=on-failure do the same, unless --ttl or --rm removes the session"},
+			{Name: "--no-hold", Type: "boolean", Description: "Grok only: end the agent turn once SSH is up (zero hold tokens; keep alive with keepalive or auto-wake on SSH dial)"},
 			{Name: "--message", Type: "string", Description: "extra instructions for a cloud agent (no secrets)"},
 			{Name: "--rendezvous", Type: "string", Enum: []string{"tailcat", "ntfy", "gitref", "tailnet", "boot"}, Default: "boot", Description: "how a cloud VM reports its address (boot needs Grok and starts SSH from its environment; tailcat, the default on agy, goes straight to this host; ntfy depends on ntfy.sh, which limits and bans busy IP addresses; gitref needs a private repo; tailnet needs Grok, TS_AUTHKEY on the VM and this host on the tailnet)"},
 			{Name: "PROFILE", Type: "string", Required: true, Description: "after the flags: a launch profile (" + strings.Join(launchProfiles(), ", ") + "), or a path containing / to your own #! script"},

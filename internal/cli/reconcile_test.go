@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/maci0/sortie/internal/session"
 )
@@ -191,5 +193,54 @@ func TestIdleRemovalResumes(t *testing.T) {
 				t.Fatalf("removed = %v, want %v: %v", removed, tc.removed, err)
 			}
 		})
+	}
+}
+
+func TestReconcileWatchReusesConnectionAndChannel(t *testing.T) {
+	f := newFixture(t)
+	if err := os.Remove(filepath.Join(f.remoteD, "exit-code")); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	dir := t.TempDir()
+	p := filepath.Join(dir, "sortie.yaml")
+	if err := os.WriteFile(p, []byte("services:\n  worker:\n    backend: ssh\n    host: "+f.s.Addr+"\n    profile: bench\n    reconcile: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := readCompose(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.s.Name, f.s.Profile, f.s.Labels = "worker", "bench", []string{cfg.project, "compose-slot=worker"}
+	f.s.Base, f.s.Workdir, f.s.Repo, f.s.Branch, f.s.Dir = "", "", "", "", ""
+	if err := f.app.Store.Save(f.s); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	passes := 0
+	f.app.Sleep = func(ctx context.Context, _ time.Duration) error {
+		passes++
+		if passes == 2 {
+			cancel()
+		}
+		return ctx.Err()
+	}
+	f.app.Out = &bytes.Buffer{}
+	beforeConns := f.srv.Conns()
+	beforeCmds := len(f.srv.Commands())
+	err = f.app.reconcile(ctx, []string{"--file", p, "--yes", "--watch", "--interval", "1s"})
+	if !errors.Is(err, context.Canceled) || passes != 2 {
+		t.Fatalf("reconcile --watch = %v after %d passes", err, passes)
+	}
+	if got := f.srv.Conns() - beforeConns; got != 1 {
+		t.Errorf("connections = %d, want 1", got)
+	}
+	if got := len(f.srv.Commands()) - beforeCmds; got != 1 {
+		t.Errorf("commands = %d, want 1", got)
 	}
 }

@@ -260,6 +260,29 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	} else {
 		checks = append(checks, check{name: "session state dir " + textbound.DisplayPath(a.Store.Dir)})
 	}
+	if merr := vm.MuxSocketErr(os.Getenv("SORTIE_MUX")); merr != nil {
+		checks = append(checks, check{name: "SSH mux socket (SORTIE_MUX)", err: merr})
+	}
+	if agentEnabled() {
+		explicit, auto, aerr := agentSpec()
+		switch {
+		case aerr != nil:
+			checks = append(checks, check{name: "opt-in guest helper (SORTIE_AGENT)", err: aerr})
+		case !auto:
+			checks = append(checks, check{name: "opt-in guest helper " + textbound.DisplayPath(explicit)})
+		default:
+			if found := a.findLocalAgentBinary(); found != "" {
+				checks = append(checks, check{name: "opt-in guest helper " + textbound.DisplayPath(found)})
+			} else {
+				checks = append(checks, check{name: "opt-in guest helper (SORTIE_AGENT=1)", err: errors.New("no local sortie-agent binary found; falls back to SSH shell (build with make build-agent)"), warn: true})
+			}
+		}
+		if agentDaemonEnabled() {
+			checks = append(checks, check{name: "opt-in guest helper daemon (SORTIE_AGENT_DAEMON=1)"})
+		}
+	} else if raw := strings.Trim(os.Getenv("SORTIE_AGENT_DAEMON"), " \t\r\n"); strings.EqualFold(raw, "1") || strings.EqualFold(raw, "true") {
+		checks = append(checks, check{name: "opt-in guest helper daemon (SORTIE_AGENT_DAEMON)", err: errors.New("ignored while SORTIE_AGENT is disabled"), warn: true})
+	}
 	wg.Wait()
 	if gauntlet {
 		checks = append(checks, check{name: "GitHub token", err: terr})
@@ -494,6 +517,26 @@ func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(s
 	warning("Optional local kubectl", onPath("kubectl"))
 	warning("Optional local Nomad CLI", onPath("nomad"))
 	warning("Optional local Paseo CLI", onPath("paseo"))
+	if vm.MuxSocketErr(os.Getenv("SORTIE_MUX")) == nil {
+		if raw := strings.Trim(os.Getenv("SORTIE_MUX"), " \t\r\n"); raw == "off" || raw == "0" {
+			warning("Optional SSH connection mux (SORTIE_MUX)", errors.New("disabled via SORTIE_MUX"))
+		} else if sock, merr := vm.MuxSocket(os.Getenv("XDG_RUNTIME_DIR"), a.Store.Dir); merr == nil && sock != "" {
+			mctx, mcancel := context.WithTimeout(ctx, 2*time.Second)
+			conns, serr := vm.MuxStatus(mctx, sock)
+			mcancel()
+			switch {
+			case serr == nil:
+				checks = append(checks, check{name: fmt.Sprintf("Optional SSH connection mux %s (%d pooled)", textbound.DisplayPath(sock), len(conns))})
+			case errors.Is(serr, vm.ErrMuxNotRunning):
+				warning("Optional SSH connection mux "+textbound.DisplayPath(sock), errors.New("stopped; start with sortie mux start"))
+			default:
+				warning("Optional SSH connection mux", serr)
+			}
+		}
+	}
+	if !agentEnabled() {
+		warning("Optional guest helper (SORTIE_AGENT)", errors.New("disabled by default; set SORTIE_AGENT=1 or an absolute binary path to opt in"))
+	}
 	return checks
 }
 
@@ -526,10 +569,8 @@ func doctorTailnet(ctx context.Context) error {
 // (gauntlet/microagent are linux_amd64).
 const sha256Tool = `(command -v sha256sum >/dev/null || command -v shasum >/dev/null) || printf 'sha256sum/shasum '`
 
-// probeServer connects to an ssh backend's server and checks the tools the remote scripts need
-// (bash, git, tmux, curl and a SHA-256 tool; jq/xz are checked only when a Zig project needs them).
-// Bounded by probeTimeout like runState, ls and rm, so a server that stalls the SSH handshake (or a
-// remote command that never returns) cannot hang doctor.
+// probeServer connects to an ssh host under probeTimeout and checks remote tool
+// prerequisites (bash, git, tmux, curl, SHA-256 tool; jq/xz for Zig projects).
 func (a *App) probeServer(ctx context.Context, b backend.Backend, workers bool) []check {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()

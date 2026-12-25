@@ -72,7 +72,7 @@ func addCommand(fn handler, usage, summary, example, effects string, args []sche
 	}
 	cmdUsage[name] = help.String() + "\n  -h, --help           show this help\n\nExample: sortie " + example + "\n"
 	errs := sessionErrors
-	if slices.Contains([]string{"info", "nomad", "job", "node", "cache", "system", "config", "skill", "manager", "supervisor", "lock", "budget"}, name) {
+	if slices.Contains([]string{"info", "nomad", "job", "node", "cache", "system", "config", "skill", "manager", "supervisor", "lock", "budget", "mux"}, name) {
 		errs = baseErrors
 	}
 	c := schemaCommand{Name: name, Description: summary, Effects: effects, Args: args, Errors: errs, OutputFields: fields, OutputKind: "data", Cardinality: "single"}
@@ -138,7 +138,11 @@ func init() {
 		}, op+" [ID...]", action.description, op+" worker", write, ids, str("id"), str("action"))
 		schemaCommands[len(schemaCommands)-1].Extensions["x-multiple-output"] = []schemaField{{Name: "results", Type: "array", Items: &schemaItems{Type: "object", Fields: []schemaField{str("id"), str("action")}}}}
 	}
-	addCommand((*App).keepalive, "keepalive [--interval DUR] ID...", "Resume ended turns of cloud agents until interrupted: Grok agents within seconds, others at each poll.", "keepalive worker", "idempotent", []schemaArg{{Name: "--interval", Type: "duration", Default: "10m", Description: "time between polls of every session"}, {Name: "ID", Type: "string[]", Required: true, Description: "session IDs or names"}})
+	addCommand((*App).keepalive, "keepalive [--interval DUR] [--no-turn] ID...", "Resume ended turns of cloud agents until interrupted: Grok agents within seconds, others at each poll. With --no-turn, poke Grok VMs via machine reads without starting agent turns.", "keepalive worker", "idempotent", []schemaArg{
+		{Name: "--interval", Type: "duration", Default: "10m", Description: "time between polls of every session; 5m with --no-turn"},
+		{Name: "--no-turn", Type: "boolean", Description: "poke Grok VMs via machine reads without starting agent turns"},
+		{Name: "ID", Type: "string[]", Required: true, Description: "session IDs or names"},
+	})
 	addCommand((*App).info, "info", "Show the local version, backends, profiles and session count.", "-o json info", read, nil, str("version"), integer("sessions"), stringsField("backends"), stringsField("profiles"))
 	work := func(op string) handler {
 		return func(a *App, ctx context.Context, args []string) error { return a.workFiles(ctx, op, args) }

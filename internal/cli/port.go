@@ -59,10 +59,145 @@ func (a *App) port(ctx context.Context, args []string) error {
 	return a.forwardPort(ctx, s, l, r, false)
 }
 
+type vmLease struct {
+	v    *vm.VM
+	dead chan struct{}
+	once sync.Once
+	refs int
+	drop bool
+}
+
+func (l *vmLease) markDead() {
+	l.once.Do(func() { close(l.dead) })
+}
+
+// sharedVM lets a supervisor's state probe and published port forwards share one SSH connection.
+type sharedVM struct {
+	dialMu  sync.Mutex
+	mu      sync.Mutex
+	conn    vm.Conn
+	current *vmLease
+	closed  bool
+}
+
+func (s *sharedVM) acquire(ctx context.Context, conn vm.Conn) (*vmLease, error) {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil, errors.New("shared SSH connection closed")
+	}
+	if l := s.current; l != nil && !l.drop && s.conn == conn {
+		l.refs++
+		s.mu.Unlock()
+		return l, nil
+	}
+	s.mu.Unlock()
+
+	s.dialMu.Lock()
+	defer s.dialMu.Unlock()
+
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil, errors.New("shared SSH connection closed")
+	}
+	if l := s.current; l != nil && !l.drop && s.conn == conn {
+		l.refs++
+		s.mu.Unlock()
+		return l, nil
+	}
+	s.mu.Unlock()
+
+	dial, stop := context.WithTimeout(ctx, 15*time.Second)
+	v, err := vm.Probe(dial, conn)
+	stop()
+	if err != nil {
+		return nil, err
+	}
+	l := &vmLease{v: v, dead: make(chan struct{}), refs: 1}
+	go func() {
+		v.Wait()
+		s.mu.Lock()
+		l.drop = true
+		if s.current == l {
+			s.current = nil
+		}
+		closeVM := l.refs == 0
+		s.mu.Unlock()
+		l.markDead()
+		if closeVM {
+			v.Close()
+		}
+	}()
+
+	var old *vmLease
+	var closeOld bool
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		l.markDead()
+		v.Close()
+		return nil, errors.New("shared SSH connection closed")
+	}
+	if s.current != nil {
+		old = s.current
+		old.drop = true
+		closeOld = old.refs == 0
+	}
+	s.conn = conn
+	s.current = l
+	s.mu.Unlock()
+	if old != nil {
+		old.markDead()
+		if closeOld {
+			old.v.Close()
+		}
+	}
+	return l, nil
+}
+
+func (s *sharedVM) release(l *vmLease, broken bool) {
+	s.mu.Lock()
+	l.refs--
+	if broken {
+		l.drop = true
+		if s.current == l {
+			s.current = nil
+		}
+		l.markDead()
+	}
+	closeVM := l.drop && l.refs == 0
+	s.mu.Unlock()
+	if closeVM {
+		l.v.Close()
+	}
+}
+
+func (s *sharedVM) close() {
+	s.mu.Lock()
+	s.closed = true
+	l := s.current
+	s.current = nil
+	closeVM := false
+	if l != nil {
+		l.drop = true
+		l.markDead()
+		closeVM = l.refs == 0
+	}
+	s.mu.Unlock()
+	if closeVM {
+		l.v.Close()
+	}
+}
+
 func (a *App) forwardPort(ctx context.Context, s *session.Session, l, r string, retryBind bool) error {
+	return a.forwardPortOn(ctx, nil, s, l, r, retryBind)
+}
+
+func (a *App) forwardPortOn(ctx context.Context, shared *sharedVM, s *session.Session, l, r string, retryBind bool) error {
 	delay := time.Second
 	for ctx.Err() == nil {
-		retry, stable, err := a.forwardPortOnce(ctx, s, l, r, retryBind)
+		retry, stable, err := a.forwardPortOnce(ctx, shared, s, l, r, retryBind)
 		if !retry {
 			return err
 		}
@@ -85,26 +220,53 @@ func (a *App) forwardPort(ctx context.Context, s *session.Session, l, r string, 
 // portConns limits the open connections of one forward. A var so tests can shrink it.
 var portConns = 512
 
-func (a *App) forwardPortOnce(ctx context.Context, s *session.Session, l, r string, retryBind bool) (retry, stable bool, err error) {
+func (a *App) forwardPortOnce(ctx context.Context, shared *sharedVM, s *session.Session, l, r string, retryBind bool) (retry, stable bool, err error) {
 	listener, err := net.Listen("tcp4", l)
 	if err != nil {
 		return retryBind, false, err
 	}
 	defer listener.Close()
-	dial, stop := context.WithTimeout(ctx, 15*time.Second)
-	v, err := vm.Probe(dial, connOf(s))
-	stop()
-	if err != nil {
-		return true, false, err
+	var v *vm.VM
+	var lease *vmLease
+	if shared != nil {
+		lease, err = shared.acquire(ctx, connOf(s))
+		if err != nil {
+			return true, false, err
+		}
+		v = lease.v
+	} else {
+		dial, stop := context.WithTimeout(ctx, 15*time.Second)
+		if !retryBind {
+			dial = a.withWake(dial, s, false)
+		}
+		v, err = vm.Probe(dial, connOf(s))
+		stop()
+		if err != nil {
+			return true, false, err
+		}
 	}
 	connected := a.now()
 	var wg sync.WaitGroup
 	defer wg.Wait()
-	defer v.Close()
+	if shared != nil {
+		defer shared.release(lease, false)
+	} else {
+		defer v.Close()
+	}
 	parent := ctx
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	go func() { v.Wait(); cancel() }()
+	if shared != nil {
+		go func() {
+			select {
+			case <-lease.dead:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+	} else {
+		go func() { v.Wait(); cancel() }()
+	}
 	context.AfterFunc(ctx, func() { listener.Close() })
 	a.step("%s -> %s on %s", l, r, s.ID)
 	slots := make(chan struct{}, portConns)

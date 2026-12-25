@@ -160,6 +160,7 @@ func (a *App) runOne(ctx context.Context, f runFlags) error {
 		if err := a.schedule(launchCtx, s, f); err != nil {
 			return fmt.Errorf("session %s launched but monitor failed: %w", s.ID, err)
 		}
+		a.registerGuestSupervision(launchCtx, s, f)
 	} else if managed {
 		if f.ttl > 0 {
 			deadline, _ := launchCtx.Deadline()
@@ -377,12 +378,8 @@ func parseGitIdentity(cfg string) (name, email string) {
 	return name, email
 }
 
-// microagentConfig returns the config path and, for a default config with no
-// home, the cause. A path env: ASCII trim only, like SORTIE_SSH_KEY and
-// XDG_CACHE_HOME (vm.KeyPath). A Unicode trim would rewrite a leading-NBSP path
-// onto a different file; untrimmed, checkMicroagentConfig refuses it as relative.
-// With no home the path is a nonexistent temp-dir anchor naming no operator file,
-// so checkMicroagentConfig fails on it and nothing is uploaded.
+// microagentConfig returns the config path (ASCII-trimmed like SORTIE_SSH_KEY)
+// and any missing-home error (uses a nonexistent anchor when HOME is unset).
 func microagentConfig() (string, error) {
 	if p := strings.Trim(os.Getenv("MICROAGENT_CONFIG"), " \t\r\n"); p != "" {
 		return p, nil
@@ -395,11 +392,8 @@ func microagentConfig() (string, error) {
 	return filepath.Join(home, ".microagent", "config.toml"), nil
 }
 
-// checkMicroagentConfig requires p to be an absolute path to a readable regular
-// file, opened no-follow like install's uploadCfg. install reads the config only
-// after a cloud VM is provisioned and an agent started, so a non-file, unreadable
-// file or symlink must fail here, before anything starts. doctor runs the same
-// check, so its "microagent config" line predicts prepare() exactly.
+// checkMicroagentConfig requires an absolute, readable, non-symlink regular
+// file before provisioning (shared with doctor).
 func checkMicroagentConfig(p string) error {
 	if !filepath.IsAbs(p) {
 		return fmt.Errorf("microagent config at %s is relative (set an absolute path in MICROAGENT_CONFIG or unset it)", textbound.DisplayPath(p))
@@ -437,7 +431,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		}
 		s = &session.Session{
 			NomadIP: l.nomadIP, Name: l.flags.name, Labels: l.flags.labels, ID: id, Backend: l.flags.backend, Provider: l.flags.provider, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
-			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Profile: l.flags.profile, ScriptName: l.flags.profileName, Image: l.flags.image, Created: now, Rendezvous: recordedRendezvous(l.flags.rendezvous, l.flags.backend, l.backend.Cloud()),
+			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, NoHold: l.flags.noHold, Profile: l.flags.profile, ScriptName: l.flags.profileName, Image: l.flags.image, Created: now, Rendezvous: recordedRendezvous(l.flags.rendezvous, l.flags.backend, l.backend.Cloud()),
 			SortieVersion: a.Version, GauntletVersion: l.gauntletTag, MicroagentVersion: l.mTag,
 			CachePaths: l.flags.caches,
 		}
@@ -526,65 +520,17 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	if err := ctx.Err(); err != nil {
 		return s, err
 	}
-	phase = "machine provisioning"
 	if err := op.mark(s, opRequested); err != nil {
 		return s, err
 	}
-	perr := a.provision(ctx, s, l)
-	if err := a.Store.Save(s); err != nil { // records the agent even when Provision failed, for cleanup
-		return s, errors.Join(perr, err)
-	}
-	if perr != nil {
-		if s.Agent != "" && s.Addr == "" && l.backend.Cloud() {
-			phase = "SSH address discovery"
-		}
-		return s, perr
-	}
-	if err := op.mark(s, opSetup); err != nil {
-		return s, err
-	}
-
-	if !s.Gauntlet() {
-		a.step("connecting to the machine")
-	} else {
-		a.step("connecting and installing gauntlet %s, microagent %s", l.gauntletTag, l.mTag)
-	}
-	phase = "SSH connection"
-	l.unreached = true
-	if s.Backend == "ssh" && l.flags.connectAttempts == 0 {
-		if err := checkHostname(ctx, s.Addr); err != nil {
-			return s, err
-		}
-	}
-	v, err := vm.DialAttempts(ctx, connOf(s), l.flags.connectAttempts)
+	v, err := a.bringUp(ctx, op, s, l, &phase)
 	if err != nil {
 		return s, err
 	}
-	l.unreached = false
 	defer v.Close()
 	stopClose := context.AfterFunc(ctx, v.Close)
 	defer stopClose()
-	if s.Backend == "provider" {
-		phase = "cloud-init"
-		if err := a.waitCloudInit(ctx, v, cloudInitStatus); err != nil {
-			return s, err
-		}
-	}
 	phase = "machine setup"
-	if l.backend.Cloud() { // tells the agent someone connected, so it holds the VM past orphanAfter
-		// Synced: a VM crash before the flush would roll the marker back, the
-		// agent would end its turn orphanAfter past boot mid-install, and the
-		// session would point at a recycled VM.
-		if err := v.RunCtx(ctx, cloudMarkerCmd(backend.ConnectedFile), nil, nil, nil); err != nil {
-			return s, err
-		}
-	}
-	a.record(s, "setup", nil)
-	for _, t := range l.flags.uploads {
-		if err := copyPath(ctx, v, t, false, true); err != nil {
-			return s, fmt.Errorf("stage input: %w", err)
-		}
-	}
 	if err := a.setupEnvironment(ctx, v, l.flags); err != nil {
 		return s, err
 	}
@@ -623,33 +569,145 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	return s, ctx.Err()
 }
 
-// launchAgents is how many cloud agents one launch asks before a refusal ends it.
-const launchAgents = 3
+const (
+	// launchAgents is how many cloud agents one launch asks before a refusal ends it.
+	launchAgents = 3
+	// holdWait bounds the wait for the agent's decision. Agents took 38 to 55 s from the launch.
+	holdWait = 3 * time.Minute
+	holdPoll = 2 * time.Second
+)
 
-// provision makes the machine reachable. Agents given the same prompt differ in whether they accept it,
-// so a refusal releases that agent and asks a new one. An agent that refused is not asked again.
-func (a *App) provision(ctx context.Context, s *session.Session, l *launch) error {
+// bringUp returns a machine that nothing of the user's has run on. Agents given the same prompt differ in
+// whether they accept it, so a refusal releases that agent and asks a new one. An agent that refused is not
+// asked again.
+func (a *App) bringUp(ctx context.Context, op *operationJournal, s *session.Session, l *launch, phase *string) (*vm.VM, error) {
 	started := time.Now()
 	for agents := 1; ; agents++ {
-		err := l.backend.Provision(ctx, s, backend.Env{
-			PubKey: string(l.pubKey), Rendezvous: a.rendezvous(s, l.gh), Log: a.errWriter(), Persist: a.Store.Save,
-			TopicReader: a.TopicReader, Now: a.Now, Message: l.flags.message, PrepareGrok: func() bool { return a.soleLaunch(s) },
-		})
+		v, err := a.connect(ctx, op, s, l, phase)
 		// An agent can carry out --message and still refuse the wait, so a second one could repeat it.
 		if !errors.Is(err, backend.ErrSetupDeclined) || agents == launchAgents || l.flags.message != "" || time.Since(started) > backend.DeclineWindow {
-			return err
+			return v, err
 		}
 		a.writeErrLocked(fmt.Sprintf("warning: %s\n", launchError(err, s, l)))
-		if rerr := a.releaseDeclined(ctx, s, l); rerr != nil {
-			return errors.Join(err, rerr)
+		if rerr := a.releaseDeclined(ctx, op, s, l); rerr != nil {
+			return nil, errors.Join(err, rerr)
 		}
 		a.step("asking a new agent (%d of %d)", agents+1, launchAgents)
 	}
 }
 
+// connect provisions a machine, connects to it and uploads the inputs. If work follows, it then waits for a
+// cloud agent to hold the machine. The caller closes the connection, and an error leaves none open.
+func (a *App) connect(ctx context.Context, op *operationJournal, s *session.Session, l *launch, phase *string) (_ *vm.VM, err error) {
+	*phase = "machine provisioning"
+	perr := l.backend.Provision(ctx, s, backend.Env{
+		PubKey: string(l.pubKey), Rendezvous: a.rendezvous(s, l.gh), Log: a.errWriter(), Persist: a.Store.Save,
+		TopicReader: a.TopicReader, Now: a.Now, Message: l.flags.message, NoHold: l.flags.noHold, PrepareGrok: func() bool { return a.soleLaunch(s) },
+	})
+	if err := a.Store.Save(s); err != nil { // records the agent even when Provision failed, for cleanup
+		return nil, errors.Join(perr, err)
+	}
+	if perr != nil {
+		if s.Agent != "" && s.Addr == "" && l.backend.Cloud() {
+			*phase = "SSH address discovery"
+		}
+		return nil, perr
+	}
+	if err := op.mark(s, opSetup); err != nil {
+		return nil, err
+	}
+
+	if !s.Gauntlet() {
+		a.step("connecting to the machine")
+	} else {
+		a.step("connecting and installing gauntlet %s, microagent %s", l.gauntletTag, l.mTag)
+	}
+	*phase = "SSH connection"
+	l.unreached = true
+	if s.Backend == "ssh" && l.flags.connectAttempts == 0 {
+		if err := checkHostname(ctx, s.Addr); err != nil {
+			return nil, err
+		}
+	}
+	v, err := vm.DialAttempts(ctx, connOf(s), l.flags.connectAttempts)
+	if err != nil {
+		return nil, err
+	}
+	l.unreached = false
+	stopClose := context.AfterFunc(ctx, v.Close)
+	defer func() {
+		stopClose()
+		if err != nil {
+			v.Close()
+		}
+	}()
+	if s.Backend == "provider" {
+		*phase = "cloud-init"
+		if err := a.waitCloudInit(ctx, v, cloudInitStatus); err != nil {
+			return nil, err
+		}
+	}
+	*phase = "machine setup"
+	if l.backend.Cloud() { // tells the agent someone connected, so it holds the VM past orphanAfter
+		// Synced: a VM crash before the flush would roll the marker back, the
+		// agent would end its turn orphanAfter past boot mid-install, and the
+		// session would point at a recycled VM.
+		if err := v.RunCtx(ctx, cloudMarkerCmd(backend.ConnectedFile), nil, nil, nil); err != nil {
+			return nil, err
+		}
+	}
+	a.record(s, "setup", nil)
+	for _, t := range l.flags.uploads {
+		if err := copyPath(ctx, v, t, false, true); err != nil {
+			return nil, fmt.Errorf("stage input: %w", err)
+		}
+	}
+	if !s.NoHold && (s.Runs() || len(l.flags.setup) > 0) {
+		*phase = "wait for the agent to hold the machine"
+		if err := a.awaitHold(ctx, v, s, l); err != nil {
+			return nil, err
+		}
+	}
+	return v, nil
+}
+
+// awaitHold waits until the agent runs the command that keeps its machine up: SSH can start before the agent
+// decides. An agent still undecided after holdWait does not stop the launch.
+func (a *App) awaitHold(ctx context.Context, v *vm.VM, s *session.Session, l *launch) error {
+	b, ok := l.backend.(interface {
+		HoldDeclined(context.Context, *session.Session) error
+	})
+	if !ok || l.flags.message != "" { // --message comes before the wait and can take long
+		return nil
+	}
+	deadline := a.now().Add(holdWait)
+	for first := true; ; first = false {
+		out, err := v.OutputCtx(ctx, "if [ -e "+remote.Path(backend.HoldingFile)+" ]; then echo holding; fi")
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(out) == "holding" {
+			return nil
+		}
+		if err := b.HoldDeclined(ctx, s); err != nil {
+			return err
+		}
+		if !a.now().Before(deadline) {
+			a.writeErrLocked(fmt.Sprintf("warning: agent %s has not started to hold the machine after %s; going on\n", s.Agent, holdWait))
+			return nil
+		}
+		if first {
+			a.step("waiting for the agent to hold the machine")
+		}
+		if err := a.sleep(ctx, holdPoll); err != nil {
+			return err
+		}
+	}
+}
+
 // releaseDeclined gives an agent back and clears it from s, so the next one gets its own topic. After an
 // error s still names what is left for rollback.
-func (a *App) releaseDeclined(ctx context.Context, s *session.Session, l *launch) error {
+func (a *App) releaseDeclined(ctx context.Context, op *operationJournal, s *session.Session, l *launch) error {
 	if err := l.backend.Release(ctx, s); err != nil {
 		return fmt.Errorf("release declined agent %s: %w", s.Agent, err)
 	}
@@ -658,7 +716,10 @@ func (a *App) releaseDeclined(ctx context.Context, s *session.Session, l *launch
 			return fmt.Errorf("delete GitRef in %s: %w", s.Repo, err)
 		}
 	}
-	s.Agent, s.Topic = "", ""
+	if err := op.mark(s, opRequested); err != nil {
+		return err
+	}
+	s.Agent, s.Topic, s.Transport, s.Addr = "", "", "", ""
 	return a.Store.Save(s)
 }
 
@@ -850,11 +911,8 @@ func removeSessionCmd(s *session.Session, cloud bool) string {
 		cmd = "{ " + cmd + " || true; }"
 	}
 	if cloud {
-		// Synced: the release file is the only signal that ends the cloud
-		// agent's turn. Unsynced, it can roll back on a VM crash after rm
-		// deleted the session (and its local record), stranding the VM on a
-		// quota slot. rm -rf needs no sync: a rollback resurrecting the wiped
-		// dir only leaves debris a retry re-wipes, never data loss.
+		// Sync the release file so a VM crash after rm cannot strand the cloud slot
+		// (rm -rf needs no sync).
 		cmd += " && " + cloudMarkerCmd(backend.ReleaseFile)
 	}
 	return cmd

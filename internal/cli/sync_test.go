@@ -484,3 +484,64 @@ func TestSyncWithoutLocalExecBits(t *testing.T) {
 		t.Errorf("remote script = %q, %v, want the new one, still executable", got, err)
 	}
 }
+
+func TestSyncBatchesManyFilesAndChecksNestedSymlinks(t *testing.T) {
+	requireSyncTools(t)
+	f := newFixture(t)
+	v, err := vm.Dial(t.Context(), connOf(f.s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	local := t.TempDir()
+	sub := filepath.Join(local, "sub")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		" leading space ": "lead",
+		"file 'quoted'":   "quote",
+		"-flag":           "dash",
+		"sub/nested":      "deep",
+	}
+	for rel, body := range files {
+		copyTestWrite(t, filepath.Join(local, rel), body, 0o600)
+	}
+	before := len(f.srv.Commands())
+	if n, err := syncTree(t.Context(), v, local, "~/batched"); err != nil || n != len(files) {
+		t.Fatalf("initial sync = %d, %v; want %d", n, err, len(files))
+	}
+	if cmds := len(f.srv.Commands()) - before; cmds > 3 {
+		t.Errorf("initial sync ran %d commands, want <= 3", cmds)
+	}
+	for rel, want := range files {
+		got, err := os.ReadFile(filepath.Join(f.srv.Home, "batched", rel))
+		if err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v; want %q", rel, got, err, want)
+		}
+	}
+	before = len(f.srv.Commands())
+	if n, err := syncTree(t.Context(), v, local, "~/batched"); err != nil || n != 0 {
+		t.Fatalf("repeat sync = %d, %v; want 0", n, err)
+	}
+	if cmds := len(f.srv.Commands()) - before; cmds != 1 {
+		t.Errorf("unchanged repeat sync ran %d commands, want 1", cmds)
+	}
+	if err := os.RemoveAll(filepath.Join(f.srv.Home, "batched", "sub")); err != nil {
+		t.Fatal(err)
+	}
+	realDir := filepath.Join(f.srv.Home, "real-sub")
+	if err := os.Mkdir(realDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realDir, filepath.Join(f.srv.Home, "batched", "sub")); err != nil {
+		t.Fatal(err)
+	}
+	copyTestWrite(t, filepath.Join(local, "new"), "should-not-upload", 0o600)
+	if _, err := syncTree(t.Context(), v, local, "~/batched"); err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Fatalf("nested symlink sync = %v, want symbolic link refusal", err)
+	}
+	if _, err := os.Stat(filepath.Join(f.srv.Home, "batched", "new")); !os.IsNotExist(err) {
+		t.Fatalf("sync mutated remote state before rejecting nested symlink: %v", err)
+	}
+}

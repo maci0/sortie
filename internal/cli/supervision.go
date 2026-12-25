@@ -11,8 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/maci0/sortie/internal/agent"
+	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 const monitorName = "sortie-session-monitor"
@@ -61,6 +64,61 @@ func (a *App) schedule(ctx context.Context, s *session.Session, f runFlags) erro
 		p.Deadline = t
 	}
 	return a.startPlan(s, p)
+}
+
+func (a *App) registerGuestSupervision(ctx context.Context, s *session.Session, f runFlags) {
+	if !agentDaemonEnabled() || !s.Runs() {
+		return
+	}
+	if f.timeout == 0 && f.ttl == 0 && f.restart != "on-failure" {
+		return
+	}
+	spec := agent.SuperviseSpec{
+		ID:     s.ID,
+		Dir:    sessionDirPath(s),
+		Target: "=sortie-" + s.ID + ":",
+	}
+	if f.restart == "on-failure" {
+		if n, err := restartRetries(); err == nil {
+			spec.MaxRetries = n
+		}
+	}
+	if f.ttl > 0 {
+		if dl, ok := ctx.Deadline(); ok {
+			spec.ReleaseAt = dl.Unix()
+		} else {
+			spec.ReleaseAt = a.now().Add(f.ttl).Unix()
+		}
+	}
+	if f.timeout > 0 {
+		t := a.now().Add(f.timeout).Unix()
+		if spec.ReleaseAt == 0 || t < spec.ReleaseAt {
+			spec.TimeoutAt = t
+		}
+	}
+	if b, err := backendFor(s); err == nil && b.Cloud() {
+		spec.Cloud = true
+		spec.ReleaseFile = backend.ReleaseFile
+	}
+	pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	v, err := vm.Probe(pctx, connOf(s))
+	if err != nil {
+		a.writeErrLocked("warning: guest supervision registration failed: " + textbound.SingleLine(textbound.RedactHome(err.Error())) + "\n")
+		return
+	}
+	defer v.Close()
+	ag, err := a.openAgentDaemon(pctx, v, true)
+	if err != nil || ag == nil {
+		if err != nil {
+			a.writeErrLocked("warning: guest supervision registration failed: " + textbound.SingleLine(textbound.RedactHome(err.Error())) + "\n")
+		}
+		return
+	}
+	defer ag.Close()
+	if err := ag.Call(pctx, "supervise_set", spec, nil); err != nil {
+		a.writeErrLocked("warning: guest supervision registration failed: " + textbound.SingleLine(textbound.RedactHome(err.Error())) + "\n")
+	}
 }
 
 func (a *App) startPlan(s *session.Session, p monitorPlan) error {

@@ -56,6 +56,9 @@ func (a *App) watchStats(ctx context.Context, targets func() ([]*session.Session
 	if err = render([]string{"Waiting for Linux metrics..."}); err != nil {
 		return err
 	}
+	pool := newStatsPool()
+	pool.openAgent = a.openAgent
+	defer pool.closeAll()
 	for {
 		if err = ctx.Err(); err != nil {
 			return err
@@ -69,7 +72,7 @@ func (a *App) watchStats(ctx context.Context, targets func() ([]*session.Session
 			rows = append(rows, unreadable(err))
 		}
 		lines := make(map[string]string, len(sessions))
-		err = statsRound(ctx, sessions, func(id, raw string, sampleErr error) error {
+		err = statsRound(ctx, pool, sessions, func(id, raw string, sampleErr error) error {
 			if sampleErr == nil {
 				var fields [len(statKeys)]uint64
 				fields, sampleErr = parseStats(raw)

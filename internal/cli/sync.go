@@ -1,8 +1,13 @@
 package cli
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -11,8 +16,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/maci0/sortie/internal/agent"
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/textbound"
 	"github.com/maci0/sortie/internal/vm"
@@ -45,12 +52,12 @@ func (a *App) sync(ctx context.Context, args []string) error {
 	if err := validateSyncLocal(ctx, args[1], path.Clean(args[2])); err != nil {
 		return err
 	}
-	v, err := vm.Dial(ctx, connOf(s))
+	v, err := a.dialVM(ctx, s)
 	if err != nil {
 		return err
 	}
 	defer v.Close()
-	uploaded, err := syncTree(ctx, v, args[1], path.Clean(args[2]))
+	uploaded, err := syncTreeWith(ctx, v, args[1], path.Clean(args[2]), a.openAgent)
 	if err != nil {
 		return err
 	}
@@ -126,105 +133,367 @@ func syncParents(p string) string {
 	return out.String()
 }
 
-func syncTree(ctx context.Context, v *vm.VM, local, dst string) (int, error) {
+// localExecBits is false where the file system reports no executable bit, so a missing one says nothing. A var for tests.
+var localExecBits = runtime.GOOS != "windows"
+
+type syncLocalFile struct {
+	local string
+	rel   string
+	sum   string
+	exec  bool
+}
+
+type syncRemoteFile struct {
+	exec bool
+	sum  string
+}
+
+type syncUploadItem struct {
+	file       syncLocalFile
+	remoteExec bool
+}
+
+const syncInspectLimit = 32 << 20
+
+type boundedBuffer struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (b *boundedBuffer) Write(p []byte) (int, error) {
+	if b.buf.Len()+len(p) > b.max {
+		return 0, fmt.Errorf("output exceeds %d byte limit", b.max)
+	}
+	return b.buf.Write(p)
+}
+
+func collectSyncLocal(ctx context.Context, local, dst string) (dirs []string, files []syncLocalFile, err error) {
 	local = filepath.Clean(local)
-	uploaded := 0
-	err := filepath.WalkDir(local, func(file string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+	err = filepath.WalkDir(local, func(file string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return fmt.Errorf("sync %s: %w", textbound.DisplayPath(file), textbound.RedactFSErr(walkErr))
 		}
-		if err = ctx.Err(); err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		rel, err := filepath.Rel(local, file)
 		if err != nil {
 			return err
 		}
-		target := path.Join(dst, filepath.ToSlash(rel))
+		relSlash := filepath.ToSlash(rel)
+		target := path.Join(dst, relSlash)
 		if !validSyncPath(target) {
-			return usageErrf("invalid path in sync source")
+			return fmt.Errorf("sync %s: %w", textbound.DisplayPath(file), usageErrf("invalid path in sync source"))
 		}
 		switch {
 		case entry.IsDir():
-			err = runTransfer(ctx, v, syncParents(target)+syncNoLink(target)+" && umask 077 && mkdir -p -- "+remote.Path(target), nil, nil)
+			dirs = append(dirs, relSlash)
 		case entry.Type().IsRegular():
-			var changed bool
-			changed, err = syncUploadFile(ctx, v, file, target)
-			if changed {
-				uploaded++
+			f, err := textbound.OpenNoFollowRegular(file)
+			if err != nil {
+				return fmt.Errorf("sync %s: %w", textbound.DisplayPath(file), err)
 			}
+			info, err := f.Stat()
+			if err != nil {
+				f.Close()
+				return fmt.Errorf("sync %s: %w", textbound.DisplayPath(file), err)
+			}
+			sum, _, err := copyHash(ctx, f)
+			f.Close()
+			if err != nil {
+				return fmt.Errorf("sync %s: %w", textbound.DisplayPath(file), err)
+			}
+			files = append(files, syncLocalFile{local: file, rel: relSlash, sum: sum, exec: info.Mode()&0100 != 0})
 		default:
-			err = usageErrf("sync accepts only regular files and directories")
-		}
-		if err != nil {
-			return fmt.Errorf("sync %s: %w", textbound.DisplayPath(file), err)
+			return fmt.Errorf("sync %s: %w", textbound.DisplayPath(file), usageErrf("sync accepts only regular files and directories"))
 		}
 		return nil
 	})
-	return uploaded, err
+	return dirs, files, err
 }
 
-// localExecBits is false where the file system reports no executable bit, so a missing one says nothing. A var for tests.
-var localExecBits = runtime.GOOS != "windows"
+const syncInspectScript = `root=$1
+_sha() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; }
+while IFS= read -r line; do
+    kind=${line%% *}
+    rest=${line#* }
+    idx=${rest%% *}
+    rel=${rest#* }
+    case "$rel" in
+        .) p=$root ;;
+        *) p=$root/$rel ;;
+    esac
+    if [ -L "$p" ]; then printf '%s is a symbolic link\n' "$p" >&2; exit 1; fi
+    case "$kind" in
+        D)
+            if [ -e "$p" ] && [ ! -d "$p" ]; then printf '%s is not a directory\n' "$p" >&2; exit 1; fi
+            if [ -d "$p" ]; then printf 'D %s\n' "$idx"; fi ;;
+        F)
+            if [ -e "$p" ] && [ ! -f "$p" ]; then printf '%s is not a regular file\n' "$p" >&2; exit 1; fi
+            if [ -f "$p" ]; then
+                x=0
+                [ -x "$p" ] && x=1
+                _h=$(_sha < "$p") || exit 1
+                printf 'F %s %s %s\n' "$idx" "$x" "${_h%% *}"
+            fi ;;
+    esac
+done`
 
-const syncDigest = "{ if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; } < "
+func syncInspect(ctx context.Context, v *vm.VM, dst string, dirs []string, files []syncLocalFile) (map[int]bool, map[int]syncRemoteFile, error) {
+	var in strings.Builder
+	for i, d := range dirs {
+		fmt.Fprintf(&in, "D %d %s\n", i, d)
+	}
+	for i, f := range files {
+		fmt.Fprintf(&in, "F %d %s\n", i, f.rel)
+	}
+	cmd := syncParents(dst) + "sh -c " + remote.Quote(syncInspectScript) + " sh " + remote.Path(dst)
+	out := boundedBuffer{max: syncInspectLimit}
+	if err := runTransfer(ctx, v, cmd, strings.NewReader(in.String()), &out); err != nil {
+		return nil, nil, err
+	}
+	existingDirs := make(map[int]bool)
+	remoteFiles := make(map[int]syncRemoteFile)
+	for line := range strings.SplitSeq(out.buf.String(), "\n") {
+		if line == "" {
+			continue
+		}
+		fields := strings.Fields(line)
+		switch fields[0] {
+		case "D":
+			if len(fields) != 2 {
+				return nil, nil, errors.New("invalid sync inspect response")
+			}
+			idx, err := strconv.Atoi(fields[1])
+			if err != nil || idx < 0 || idx >= len(dirs) {
+				return nil, nil, errors.New("invalid sync inspect directory index")
+			}
+			existingDirs[idx] = true
+		case "F":
+			if len(fields) != 4 || (fields[2] != "0" && fields[2] != "1") {
+				return nil, nil, errors.New("invalid sync inspect response")
+			}
+			idx, err := strconv.Atoi(fields[1])
+			if err != nil || idx < 0 || idx >= len(files) {
+				return nil, nil, errors.New("invalid sync inspect file index")
+			}
+			remoteFiles[idx] = syncRemoteFile{exec: fields[2] == "1", sum: fields[3]}
+		default:
+			return nil, nil, errors.New("invalid sync inspect response")
+		}
+	}
+	return existingDirs, remoteFiles, nil
+}
 
-func syncUploadFile(ctx context.Context, v *vm.VM, local, dst string) (bool, error) {
-	f, err := textbound.OpenNoFollowRegular(local)
+const syncMkdirScript = `root=$1
+while IFS= read -r rel; do
+    case "$rel" in
+        .) p=$root ;;
+        *) p=$root/$rel ;;
+    esac
+    if [ -L "$p" ]; then printf '%s is a symbolic link\n' "$p" >&2; exit 1; fi
+    if [ -e "$p" ] && [ ! -d "$p" ]; then printf '%s is not a directory\n' "$p" >&2; exit 1; fi
+    umask 077 && mkdir -p -- "$p" || exit 1
+done`
+
+const syncPublishScript = `root=$1 stage=$2 archive=$3 want=$4 preserve=$5
+_sha() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; }
+got=$(_sha < "$archive") || exit 1
+if [ "${got%% *}" != "$want" ]; then
+    echo "staged archive checksum mismatch" >&2
+    exit 1
+fi
+umask 077 && mkdir -- "$stage" && tar -xf "$archive" -C "$stage" || exit 1
+while IFS= read -r line; do
+    kind=${line%% *}
+    rest=${line#* }
+    case "$kind" in
+        D)
+            rel=$rest
+            case "$rel" in
+                .) p=$root ;;
+                *) p=$root/$rel ;;
+            esac
+            if [ -L "$p" ]; then printf '%s is a symbolic link\n' "$p" >&2; exit 1; fi
+            if [ -e "$p" ] && [ ! -d "$p" ]; then printf '%s is not a directory\n' "$p" >&2; exit 1; fi
+            mkdir -p -- "$p" || exit 1 ;;
+        F)
+            idx=${rest%% *}
+            rel=${rest#* }
+            case "$rel" in
+                .) p=$root ;;
+                *) p=$root/$rel ;;
+            esac
+            if [ -L "$p" ]; then printf '%s is a symbolic link\n' "$p" >&2; exit 1; fi
+            if [ -e "$p" ] && [ ! -f "$p" ]; then printf '%s is not a regular file\n' "$p" >&2; exit 1; fi
+            if [ "$preserve" = 1 ] && [ -x "$p" ]; then
+                chmod u+x -- "$stage/$idx" || exit 1
+            fi
+            mv -fT -- "$stage/$idx" "$p" || exit 1 ;;
+    esac
+done
+rm -rf -- "$stage" "$archive"`
+
+func syncTree(ctx context.Context, v *vm.VM, local, dst string) (int, error) {
+	return syncTreeWith(ctx, v, local, dst, nil)
+}
+
+func syncTreeWith(ctx context.Context, v *vm.VM, local, dst string, openAgent func(context.Context, *vm.VM) (*agent.Client, error)) (int, error) {
+	dirs, files, err := collectSyncLocal(ctx, local, dst)
 	if err != nil {
-		return false, err
+		return 0, err
 	}
-	defer f.Close()
-	info, err := f.Stat()
+	var existingDirs map[int]bool
+	var remoteFiles map[int]syncRemoteFile
+	inspected := false
+	if openAgent != nil && agentEnabled() {
+		ag, aerr := openAgent(ctx, v)
+		if aerr != nil {
+			return 0, aerr
+		}
+		if ag != nil {
+			fileRels := make([]string, len(files))
+			for i, f := range files {
+				fileRels[i] = f.rel
+			}
+			var si agent.SyncInspectResult
+			ierr := ag.Call(ctx, "sync_inspect", agent.SyncInspectParams{Root: dst, Dirs: dirs, Files: fileRels}, &si)
+			ag.Close()
+			if ierr == nil {
+				existingDirs = make(map[int]bool, len(si.ExistingDirs))
+				for _, idx := range si.ExistingDirs {
+					existingDirs[idx] = true
+				}
+				remoteFiles = make(map[int]syncRemoteFile, len(si.Files))
+				for idx, rf := range si.Files {
+					remoteFiles[idx] = syncRemoteFile{exec: rf.Exec, sum: rf.Sum}
+				}
+				inspected = true
+			} else {
+				var re *agent.RPCError
+				if !errors.As(ierr, &re) || (re.Code != "unsupported" && re.Code != "method_not_found") {
+					return 0, ierr
+				}
+			}
+		}
+	}
+	if !inspected {
+		existingDirs, remoteFiles, err = syncInspect(ctx, v, dst, dirs, files)
+		if err != nil {
+			return 0, err
+		}
+	}
+	var missingDirs []string
+	for i, d := range dirs {
+		if !existingDirs[i] {
+			missingDirs = append(missingDirs, d)
+		}
+	}
+	var changed []syncUploadItem
+	for i, f := range files {
+		rf, ok := remoteFiles[i]
+		if ok && rf.sum == f.sum && (!localExecBits || rf.exec == f.exec) {
+			continue
+		}
+		changed = append(changed, syncUploadItem{file: f, remoteExec: rf.exec})
+	}
+	if len(missingDirs) == 0 && len(changed) == 0 {
+		return 0, nil
+	}
+	if len(changed) == 0 {
+		var in strings.Builder
+		for _, d := range missingDirs {
+			in.WriteString(d)
+			in.WriteByte('\n')
+		}
+		cmd := syncParents(dst) + "sh -c " + remote.Quote(syncMkdirScript) + " sh " + remote.Path(dst)
+		if err := runTransfer(ctx, v, cmd, strings.NewReader(in.String()), nil); err != nil {
+			return 0, err
+		}
+		return 0, nil
+	}
+
+	tmp, err := os.CreateTemp("", "sortie-sync-*")
 	if err != nil {
-		return false, err
+		return 0, err
 	}
-	sum, _, err := copyHash(ctx, f)
-	if err != nil {
-		return false, err
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	sum := sha256.New()
+	tw := tar.NewWriter(io.MultiWriter(tmp, sum))
+	for i, item := range changed {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		f, err := textbound.OpenNoFollowRegular(item.file.local)
+		if err != nil {
+			return 0, fmt.Errorf("sync %s: %w", textbound.DisplayPath(item.file.local), err)
+		}
+		info, err := f.Stat()
+		if err != nil {
+			f.Close()
+			return 0, fmt.Errorf("sync %s: %w", textbound.DisplayPath(item.file.local), err)
+		}
+		mode := int64(0600)
+		if item.file.exec || (!localExecBits && item.remoteExec) {
+			mode = 0700
+		}
+		hdr := &tar.Header{Name: strconv.Itoa(i), Mode: mode, Typeflag: tar.TypeReg, Size: info.Size()}
+		if err := tw.WriteHeader(hdr); err != nil {
+			f.Close()
+			return 0, err
+		}
+		_, err = io.Copy(tw, io.LimitReader(ctxReader{ctx, f}, info.Size()))
+		if err = errors.Join(err, f.Close()); err != nil {
+			return 0, fmt.Errorf("sync %s: %w", textbound.DisplayPath(item.file.local), err)
+		}
 	}
-	mode, executable := os.FileMode(0600), "test ! -x "
-	if info.Mode()&0100 != 0 {
-		mode, executable = 0700, "test -x "
+	if err := tw.Close(); err != nil {
+		return 0, err
 	}
-	if !localExecBits {
-		executable = "test -e "
+	archiveSum := hex.EncodeToString(sum.Sum(nil))
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		return 0, err
 	}
-	q := remote.Path(dst)
-	guard := syncParents(dst) + syncNoLink(dst) + " && " + syncRequire(dst, "not a regular file", "! -e", "-f")
-	got, err := v.LongOutputCtx(ctx, guard+" && { if test -f "+q+" && "+executable+q+"; then "+syncDigest+q+"; fi; }")
-	if err != nil || first(strings.Fields(got)) == sum {
-		return false, err
-	}
-	if _, err = f.Seek(0, io.SeekStart); err != nil {
-		return false, err
-	}
+
 	stage := path.Join(path.Dir(dst), ".sortie-sync-"+rand.Text())
-	staged := remote.Path(stage)
+	archive := stage + ".tar"
+	stageArg := remote.Path(syncOperand(stage))
+	archiveArg := remote.Path(syncOperand(archive))
+	cleaned := false
 	defer func() {
+		if cleaned {
+			return
+		}
 		cleanup, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
 		defer cancel()
-		// UploadCtx writes to a file of its own beside the stage. After a dropped network its shell can hold
-		// that file for hours. sh, since zsh refuses a pattern without a match.
-		_ = v.CleanupCtx(cleanup, syncParents(stage)+`sh -c 'rm -f -- "$0" "$0".sortie-upload-*' `+staged)
+		// UploadCtx writes to a file of its own beside the archive. After a dropped network its shell can
+		// hold that file for hours. sh, since zsh refuses a pattern without a match.
+		_ = v.CleanupCtx(cleanup, syncParents(stage)+`sh -c 'mv -T -- "$0" "$0-gone" 2>/dev/null && cp /dev/null "$0.tar" 2>/dev/null; for i in 1 2 3 4 5 6 7 8 9 10; do rm -rf -- "$0" "$0-gone" "$0.tar" "$0.tar".sortie-upload-* && break; sleep 1; done' `+stageArg)
 	}()
-	if err = v.UploadCtx(ctx, syncOperand(stage), mode, f); err != nil {
-		return false, err
+
+	if err := v.UploadCtx(ctx, syncOperand(archive), 0600, tmp); err != nil {
+		return 0, err
 	}
-	got, err = v.LongOutputCtx(ctx, syncDigest+staged)
-	if err != nil {
-		return false, err
+
+	var in strings.Builder
+	for _, d := range missingDirs {
+		fmt.Fprintf(&in, "D %s\n", d)
 	}
-	if first(strings.Fields(got)) != sum {
-		return false, fmt.Errorf("staged file checksum mismatch")
+	for i, item := range changed {
+		fmt.Fprintf(&in, "F %d %s\n", i, item.file.rel)
 	}
+	preserve := "0"
 	if !localExecBits {
-		guard += " && { ! test -x " + q + " || chmod u+x " + remote.Path(syncOperand(stage)) + "; }"
+		preserve = "1"
 	}
-	if err = runTransfer(ctx, v, guard+" && mv -fT -- "+staged+" "+q, nil, nil); err != nil {
-		return false, err
+	cmd := syncParents(dst) + syncParents(stage) + "sh -c " + remote.Quote(syncPublishScript) +
+		" sh " + remote.Path(dst) + " " + stageArg + " " + archiveArg + " " + remote.Quote(archiveSum) + " " + preserve
+	if err := runTransfer(ctx, v, cmd, strings.NewReader(in.String()), nil); err != nil {
+		return 0, err
 	}
-	return true, nil
+	cleaned = true
+	return len(changed), nil
 }
 
 // UploadCtx uses dirname without an option terminator.

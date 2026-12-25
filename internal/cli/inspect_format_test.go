@@ -76,3 +76,23 @@ func TestInspectFormatUsage(t *testing.T) {
 		t.Fatalf("inspect schema args = %+v", sc.Args)
 	}
 }
+
+func TestInspectUsesSingleConnection(t *testing.T) {
+	for _, profile := range []string{"shell", "bench"} {
+		t.Run(profile, func(t *testing.T) {
+			f := newFixture(t)
+			f.s.Profile = profile
+			f.s.Base, f.s.Workdir, f.s.Repo, f.s.Branch, f.s.Dir = "", "", "", "", ""
+			if err := f.app.Store.Save(f.s); err != nil {
+				t.Fatal(err)
+			}
+			before := f.srv.Conns()
+			if _, err := f.app.readStatus(t.Context(), f.s, false); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.srv.Conns() - before; got != 1 {
+				t.Errorf("inspect (%s) made %d SSH connections, want 1", profile, got)
+			}
+		})
+	}
+}

@@ -77,6 +77,49 @@ func TestStatsAllStream(t *testing.T) {
 	}
 }
 
+func TestStatsStreamReusesConnectionAndChannel(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux /proc telemetry")
+	}
+	for _, args := range [][]string{{"--all"}, nil} {
+		name := "single"
+		if len(args) > 0 {
+			name = "all"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			out := &bytes.Buffer{}
+			f.app.Out = out
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			rounds := 0
+			f.app.Sleep = func(ctx context.Context, _ time.Duration) error {
+				rounds++
+				if rounds == 2 {
+					cancel()
+				}
+				return ctx.Err()
+			}
+			beforeConns := f.srv.Conns()
+			beforeCmds := len(f.srv.Commands())
+			runArgs := args
+			if len(runArgs) == 0 {
+				runArgs = []string{f.s.ID}
+			}
+			err := f.app.stats(ctx, runArgs)
+			if !errors.Is(err, context.Canceled) || strings.Count(out.String(), "CPU ") != 2 {
+				t.Fatalf("stats %v: %q, %v", runArgs, out, err)
+			}
+			if got := f.srv.Conns() - beforeConns; got != 1 {
+				t.Errorf("connections = %d, want 1", got)
+			}
+			if got := len(f.srv.Commands()) - beforeCmds; got != 1 {
+				t.Errorf("commands = %d, want 1", got)
+			}
+		})
+	}
+}
+
 // writeNewerRecord saves a session record with a field this version refuses.
 func writeNewerRecord(t *testing.T, store session.Store, id string) {
 	t.Helper()

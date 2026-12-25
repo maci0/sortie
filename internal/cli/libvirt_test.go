@@ -224,3 +224,35 @@ func TestLibvirtSharesTheConnection(t *testing.T) {
 		t.Fatal("still open without a user")
 	}
 }
+
+func TestLibvirtStreamReusesConnectionAndChannel(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sortie libvirt requires Linux or macOS")
+	}
+	f := newFixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	readings := 0
+	f.app.Sleep = func(ctx context.Context, _ time.Duration) error {
+		readings++
+		if readings == 2 {
+			cancel()
+		}
+		return ctx.Err()
+	}
+	w := &libvirtWatch{a: f.app, slots: make(chan struct{}, 1), changed: make(chan struct{}, 1), seen: map[string]machine{}, links: map[string]*link{}}
+	beforeConns := f.srv.Conns()
+	beforeCmds := len(f.srv.Commands())
+	if !w.connect(ctx, f.s) {
+		t.Fatal("connect returned false")
+	}
+	if readings != 2 {
+		t.Fatalf("readings = %d, want 2", readings)
+	}
+	if got := f.srv.Conns() - beforeConns; got != 1 {
+		t.Errorf("connections = %d, want 1", got)
+	}
+	if got := len(f.srv.Commands()) - beforeCmds; got != 1 {
+		t.Errorf("commands = %d, want 1", got)
+	}
+}

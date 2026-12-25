@@ -26,6 +26,7 @@ import (
 	"golang.org/x/term"
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/maci0/sortie/internal/agent"
 	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/github"
 	"github.com/maci0/sortie/internal/gitrepo"
@@ -59,11 +60,7 @@ const (
 	// streamed to a temp file, so a compromised or runaway machine cannot fill the
 	// local disk. Raise only if a run's new commits could legitimately exceed it.
 	maxBundleBytes = 2 << 30
-	// maxDrainCheckLines bounds the remote git-log lines rm's work check buffers.
-	// OutputCtx caps bytes (32 MiB), but each line becomes a local batch-check entry
-	// and a line of .dropped evidence, so a runaway history would bloat one rm's
-	// transfer and evidence file. Over the cap the check fails closed as "unchecked"
-	// (the --force evidence path), never passing a truncated list as complete.
+	// Caps remote git-log lines buffered by rm's work check (over cap fails closed as "unchecked").
 	maxDrainCheckLines = 4096
 )
 
@@ -94,7 +91,7 @@ func (a *App) attach(ctx context.Context, s *session.Session) error {
 	// Show progress while the dial retries, possibly for minutes.
 	fmt.Fprintf(a.Err, "==> connecting to %s (Ctrl-C to stop)\n", s.ID)
 	defer a.resumeWhile(ctx, s)()
-	return vm.Attach(ctx, connOf(s), cmd, a.reconnecting)
+	return vm.Attach(a.withWake(ctx, s, true), connOf(s), cmd, a.reconnecting)
 }
 
 // reconnecting reports a dropped attach/ssh connection before Attach retries.
@@ -113,7 +110,7 @@ func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) err
 // streamInput runs cmd until it ends or ctx is cancelled (Ctrl-C). On cancellation Close terminates
 // the session, then the goroutine is joined: it must not write to a.Out/a.Err after returning.
 func (a *App) streamInput(ctx context.Context, s *session.Session, cmd string, stdin io.Reader) error {
-	v, err := vm.Dial(ctx, connOf(s))
+	v, err := a.dialVM(ctx, s)
 	if err != nil {
 		return err
 	}
@@ -266,7 +263,7 @@ func (a *App) ssh(ctx context.Context, args []string, requireCommand bool) error
 	}
 	cmd := cd + strings.Join(args, " ") // joined like ssh joins its command words
 	if term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())) {
-		v, err := vm.Dial(ctx, connOf(s))
+		v, err := a.dialVM(ctx, s)
 		if err != nil {
 			return err
 		}
@@ -288,7 +285,7 @@ func (a *App) sshShell(ctx context.Context, s *session.Session, cd string) error
 		return withKind(kindTTYRequired, fmt.Errorf("ssh with no command needs a terminal; give a COMMAND (sortie ssh %s COMMAND)", s.ID))
 	}
 	defer a.resumeWhile(ctx, s)()
-	return vm.Attach(ctx, connOf(s), cd+loginShell, a.reconnecting)
+	return vm.Attach(a.withWake(ctx, s, true), connOf(s), cd+loginShell, a.reconnecting)
 }
 
 // exitCodeForRemote maps a remote command's *ssh.ExitError to this process's exit
@@ -322,13 +319,18 @@ func runState(ctx context.Context, s *session.Session) (string, error) {
 // runStateOn reports a workload that stop, start or restart is working on as running: neither its tmux
 // session nor its exit status need exist until that operation ends. Its lock (see control) tells. A lock
 // directory outlives a killed operation, so an old one counts for nothing.
+func runStateSetup(s *session.Session) string {
+	return fmt.Sprintf(`state() { if [ -f %[1]s/exit-code ]; then echo "exited $(cat %[1]s/exit-code)"; `+
+		`elif tmux has-session -t %[2]s 2>/dev/null; then echo running; else return 1; fi; }
+controlled() { if command -v flock >/dev/null; then [ -f %[1]s/.control.lock ] || return 1; flock -sn %[1]s/.control.lock true; [ $? = 1 ]; `+
+		`else [ -n "$(find %[1]s/.control -prune -mmin -5 2>/dev/null)" ]; fi; }`,
+		qSessionDir(s), tmuxTarget(s))
+}
+
+const runStateBody = `(state || if controlled; then echo running; else state || echo gone; fi)`
+
 func runStateOn(ctx context.Context, s *session.Session, v *vm.VM) (string, error) {
-	return v.OutputCtx(ctx, fmt.Sprintf(`state() { if [ -f %[1]s/exit-code ]; then echo "exited $(cat %[1]s/exit-code)"; `+
-		`elif tmux has-session -t %[2]s 2>/dev/null; then echo running; else return 1; fi; }; `+
-		`controlled() { if command -v flock >/dev/null; then [ -f %[1]s/.control.lock ] || return 1; flock -sn %[1]s/.control.lock true; [ $? = 1 ]; `+
-		`else [ -n "$(find %[1]s/.control -prune -mmin -5 2>/dev/null)" ]; fi; }; `+
-		`state || if controlled; then echo running; else state || echo gone; fi`, // the operation may have just ended
-		qSessionDir(s), tmuxTarget(s)))
+	return v.OutputCtx(ctx, runStateSetup(s)+"\n"+runStateBody)
 }
 
 func (a *App) status(ctx context.Context, s *session.Session, allowResume bool) error {
@@ -351,13 +353,8 @@ func (a *App) readStatus(ctx context.Context, s *session.Session, allowResume bo
 	var run string
 	var runErr error
 	var resources *inventory
-	if !allowResume {
-		wg.Go(func() {
-			got := inspectInventory(ctx, s)
-			resources = &got
-		})
-	}
-	if s.Backend == "ssh" && s.Runs() {
+	wantInventory := !allowResume
+	if s.Backend == "ssh" {
 		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 		defer cancel()
 		dctx, stop := context.WithTimeout(pctx, versionProbeTimeout)
@@ -366,10 +363,17 @@ func (a *App) readStatus(ctx context.Context, s *session.Session, allowResume bo
 		if err != nil {
 			machine = backend.Unknown
 			machineErr = fmt.Errorf("probe %s: %w", s.Addr, err)
-			runErr = err
+			if s.Runs() {
+				runErr = err
+			} else {
+				run = "disabled"
+			}
+			if wantInventory {
+				resources = &inventory{}
+			}
 		} else {
 			machine = backend.Running
-			run, runErr = runStateOn(pctx, s, v)
+			run, runErr, resources = a.probeStatusOn(pctx, v, s, wantInventory)
 			v.Close()
 		}
 	} else {
@@ -378,7 +382,30 @@ func (a *App) readStatus(ctx context.Context, s *session.Session, allowResume bo
 			defer cancel()
 			machine, machineErr = backend.StatusErrOf(pctx, b, s)
 		})
-		run, runErr = runState(ctx, s)
+		if !s.Runs() && !wantInventory {
+			run = "disabled"
+		} else {
+			timeout := versionProbeTimeout
+			if s.Runs() {
+				timeout = probeTimeout
+			}
+			pctx, cancel := context.WithTimeout(ctx, timeout)
+			v, err := vm.Probe(pctx, connOf(s))
+			if err != nil {
+				if s.Runs() {
+					runErr = err
+				} else {
+					run = "disabled"
+				}
+				if wantInventory {
+					resources = &inventory{}
+				}
+			} else {
+				run, runErr, resources = a.probeStatusOn(pctx, v, s, wantInventory)
+				v.Close()
+			}
+			cancel()
+		}
 	}
 	if runErr != nil {
 		run = "unknown (" + runErr.Error() + ")"
@@ -397,6 +424,69 @@ func (a *App) readStatus(ctx context.Context, s *session.Session, allowResume bo
 		Machine: string(machine), MachineError: optional(cause), Run: textbound.SingleLine(textbound.RedactHome(run)),
 		Resumed: resumed, Inventory: resources,
 	}, nil
+}
+
+func (a *App) probeStatusOn(ctx context.Context, v *vm.VM, s *session.Session, wantInventory bool) (run string, runErr error, resources *inventory) {
+	if agentEnabled() {
+		ag, err := a.openAgent(ctx, v)
+		if err != nil {
+			if s.Runs() {
+				runErr = err
+			} else {
+				run = "disabled"
+			}
+			if wantInventory {
+				resources = &inventory{}
+			}
+			return run, runErr, resources
+		}
+		if ag != nil {
+			defer ag.Close()
+			if s.Runs() {
+				var rs agent.RunStateResult
+				runErr = ag.Call(ctx, "run_state", agent.RunStateParams{Dir: sessionDirPath(s), Target: "=sortie-" + s.ID + ":"}, &rs)
+				run = rs.State
+			} else {
+				run = "disabled"
+			}
+			if wantInventory {
+				var inv agent.InventoryResult
+				var got inventory
+				if ag.Call(ctx, "inventory", nil, &inv) == nil {
+					if inv.OS != "" {
+						got.OS = optional(textbound.SingleLine(textbound.TruncateBytes([]byte(inv.OS), 64)))
+					}
+					if inv.Arch != "" {
+						got.Arch = optional(textbound.SingleLine(textbound.TruncateBytes([]byte(inv.Arch), 64)))
+					}
+					if inv.LogicalCPUs > 0 {
+						n := inv.LogicalCPUs
+						got.LogicalCPUs = &n
+					}
+					if inv.MemoryTotalKiB > 0 {
+						n := inv.MemoryTotalKiB
+						got.MemoryTotalKiB = &n
+					}
+					if inv.DiskTotalKiB > 0 {
+						n := inv.DiskTotalKiB
+						got.DiskTotalKiB = &n
+					}
+				}
+				resources = &got
+			}
+			return run, runErr, resources
+		}
+	}
+	if s.Runs() {
+		run, runErr = runStateOn(ctx, s, v)
+	} else {
+		run = "disabled"
+	}
+	if wantInventory {
+		got := inspectInventoryOn(ctx, v)
+		resources = &got
+	}
+	return run, runErr, resources
 }
 
 func (a *App) printStatus(s *session.Session, result statusOutput) error {
@@ -484,7 +574,17 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 	deadline, bounded := ctx.Deadline()
 	triedResume := false
 	var v *vm.VM
+	var st *vm.Stream
+	var ag *agent.Client
 	closeProbe := func() {
+		if ag != nil {
+			ag.Close()
+			ag = nil
+		}
+		if st != nil {
+			st.Close()
+			st = nil
+		}
 		if v != nil {
 			v.Close()
 			v = nil
@@ -493,26 +593,38 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 	defer closeProbe()
 	for {
 		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-		var st string
+		var state string
 		var err error
 		if v == nil {
 			v, err = vm.Probe(pctx, connOf(s))
+			if err == nil && agentEnabled() {
+				ag, err = a.openAgent(pctx, v)
+			}
+			if err == nil && ag == nil {
+				st, err = v.OpenStream(pctx, runStateSetup(s), runStateBody)
+			}
 		}
 		if err == nil {
-			st, err = runStateOn(pctx, s, v)
+			if ag != nil {
+				var rs agent.RunStateResult
+				err = ag.Call(pctx, "run_state", agent.RunStateParams{Dir: sessionDirPath(s), Target: "=sortie-" + s.ID + ":"}, &rs)
+				state = rs.State
+			} else {
+				state, err = st.Call(pctx, "")
+			}
 		}
 		cancel()
 		if err != nil {
 			closeProbe()
 		}
 		recorded := false
-		if err != nil || st == "gone" {
+		if err != nil || state == "gone" {
 			code, known, removed := a.removedExit(s)
 			if removed && !known {
 				return fmt.Errorf("session %s was removed before wait read its exit status", s.ID)
 			}
 			if recorded = known; known {
-				st, err = fmt.Sprintf("exited %d", code), nil
+				state, err = fmt.Sprintf("exited %d", code), nil
 			}
 		}
 		switch {
@@ -527,10 +639,10 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 			if misses++; misses >= waitMisses && !bounded && a.now().Sub(lost) >= waitOutage {
 				return fmt.Errorf("machine unreachable %d times in a row: %w", misses, err)
 			}
-		case st == "gone":
+		case state == "gone":
 			return errors.New("no run on the machine: neither a tmux session nor an exit status")
-		case strings.HasPrefix(st, "exited "):
-			code, err := strconv.Atoi(strings.TrimPrefix(st, "exited "))
+		case strings.HasPrefix(state, "exited "):
+			code, err := strconv.Atoi(strings.TrimPrefix(state, "exited "))
 			if err != nil {
 				return fmt.Errorf("bad exit status from the machine")
 			}
@@ -552,15 +664,12 @@ func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Du
 				}
 			}
 			return exitCode(code)
-		case st == "running":
+		case state == "running":
 			misses = 0
 			triedResume = false
 			a.resumeAgent(ctx, s, false)
 		default:
-			// Fail closed: runState prints only "running", "exited N" or "gone".
-			// Treating anything else (MOTD/banner on stdout, a wrapped exit-code
-			// file, a run.sh change) as running would reset the miss counter and
-			// wait forever on an ended run.
+			// Fail closed on unexpected runState output (must be running / exited N / gone).
 			return fmt.Errorf("bad run state from the machine")
 		}
 		// Timers can stand still while the computer sleeps, so the wall clock counts, too: Round drops the
@@ -738,10 +847,7 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
-	// "no new commits" only when git refused an empty bundle: a partial bundle
-	// (disk full, capped writer, kill) can carry the same fatal line over a
-	// truncated pack. git writes only the header ("# v2 git bundle\n") before
-	// refusing, so size decides, not stderr alone.
+	// Confirm empty bundle by size (header-only), not stderr alone (truncated packs can match).
 	if err != nil && strings.Contains(errb.String(), "empty bundle") {
 		if head, herr := textbound.ReadCappedFile(path, len("# v2 git bundle\n\n")); herr == nil && len(head) <= len("# v2 git bundle\n\n") && strings.HasPrefix(string(head), "# v2 git bundle\n") {
 			if err := dropPulledRefs(ctx, s); err != nil {
@@ -822,14 +928,9 @@ func commonGitDir(ctx context.Context, dir string) (string, error) {
 	return common, err
 }
 
-// syncFetchedRefs fsyncs the files a pull fetch created (pack files, loose
-// objects, the refs/remotes/sortie-ID/* ref files, packed-refs if present), then
-// every directory holding them, deepest first: a dir sync does not flush file
-// data, a file sync does not flush a new dir entry, and pull needs both before
-// acking work rm may wipe (see pull). Only the fetched namespace and the
-// pack/object stores are walked. A missing path (e.g. a fetch that reused an
-// existing pack) is skipped; the next fetch's walk covers it. A cruft pack or
-// FETCH_HEAD carries no ref pull acks, and the pack walk covers objects/pack whole.
+// syncFetchedRefs fsyncs pulled pack/loose objects, refs/remotes/sortie-ID/*,
+// packed-refs, and their containing directories deepest-first before pull acks.
+// Missing paths (reused pack) are skipped.
 func syncFetchedRefs(gitDir, ns string) error {
 	var files []string
 	packDir := filepath.Join(gitDir, "objects", "pack")
@@ -918,11 +1019,7 @@ func syncFetchedRefs(gitDir, ns string) error {
 		synced[f] = true
 		dirs[filepath.Dir(f)] = true
 	}
-	// Re-walk once: a pack either concurrent pull renamed in after the first
-	// listing must be synced before either acks (same session and refs; the
-	// surviving pack carries both fetches' objects). A vanished temp is not a
-	// failure. Already-synced packs are skipped (a renamed-in pack is a new path,
-	// so never in synced).
+	// Re-walk packDir once so any pack renamed in by a concurrent pull is synced before ack.
 	if ents, err := os.ReadDir(packDir); err == nil {
 		for _, e := range ents {
 			if e.IsDir() || strings.HasPrefix(e.Name(), "tmp_") {
@@ -1072,7 +1169,7 @@ func (a *App) list(ctx context.Context, name string, args ...string) error {
 		return usageErrf("--sort expects %s", orList(listSortKeys))
 	}
 	if !*watch {
-		return a.listOnce(ctx, filters, *quiet, *sort, tmpl, nil)
+		return a.listOnce(ctx, filters, *quiet, *sort, tmpl, nil, nil)
 	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -1080,8 +1177,11 @@ func (a *App) list(ctx context.Context, name string, args ...string) error {
 	feed := sync.OnceValue(func() grokFeed {
 		return followGrok(ctx, grokAgentStates, func(string, backend.Status) { nudge(changed) })
 	})
+	sshPool := newSSHWatchPool()
+	sshPool.openAgent = a.openAgent
+	defer sshPool.closeAll()
 	for {
-		if err := a.listOnce(ctx, filters, *quiet, *sort, tmpl, feed); err != nil {
+		if err := a.listOnce(ctx, filters, *quiet, *sort, tmpl, feed, sshPool); err != nil {
 			return err
 		}
 		woken, err := a.sleepOr(ctx, 5*time.Second, changed)
@@ -1094,9 +1194,151 @@ func (a *App) list(ctx context.Context, name string, args ...string) error {
 	}
 }
 
+type sshWatchConn struct {
+	conn vm.Conn
+	v    *vm.VM
+	st   *vm.Stream
+	ag   *agent.Client
+}
+
+func (c *sshWatchConn) close() {
+	if c.ag != nil {
+		c.ag.Close()
+	}
+	if c.st != nil {
+		c.st.Close()
+	}
+	c.v.Close()
+}
+
+type sshWatchPool struct {
+	mu        sync.Mutex
+	conns     map[string]*sshWatchConn
+	openAgent func(context.Context, *vm.VM) (*agent.Client, error)
+}
+
+func newSSHWatchPool() *sshWatchPool {
+	return &sshWatchPool{conns: make(map[string]*sshWatchConn)}
+}
+
+func (p *sshWatchPool) prune(sessions []*session.Session) {
+	keep := make(map[string]vm.Conn, len(sessions))
+	for _, s := range sessions {
+		if s.Backend == "ssh" {
+			keep[s.ID] = connOf(s)
+		}
+	}
+	var drop []*sshWatchConn
+	p.mu.Lock()
+	for id, c := range p.conns {
+		if conn, ok := keep[id]; !ok || conn != c.conn {
+			drop = append(drop, c)
+			delete(p.conns, id)
+		}
+	}
+	p.mu.Unlock()
+	for _, c := range drop {
+		c.close()
+	}
+}
+
+func (p *sshWatchPool) take(id string, conn vm.Conn) *sshWatchConn {
+	p.mu.Lock()
+	c := p.conns[id]
+	if c != nil {
+		delete(p.conns, id)
+	}
+	p.mu.Unlock()
+	if c != nil && c.conn != conn {
+		c.close()
+		return nil
+	}
+	return c
+}
+
+func (p *sshWatchPool) put(id string, c *sshWatchConn) {
+	p.mu.Lock()
+	old := p.conns[id]
+	p.conns[id] = c
+	p.mu.Unlock()
+	if old != nil {
+		old.close()
+	}
+}
+
+func (p *sshWatchPool) closeAll() {
+	p.mu.Lock()
+	drop := make([]*sshWatchConn, 0, len(p.conns))
+	for id, c := range p.conns {
+		drop = append(drop, c)
+		delete(p.conns, id)
+	}
+	p.mu.Unlock()
+	for _, c := range drop {
+		c.close()
+	}
+}
+
+func (p *sshWatchPool) probe(ctx context.Context, s *session.Session, refresh func(*vm.VM)) error {
+	conn := connOf(s)
+	if c := p.take(s.ID, conn); c != nil {
+		var err error
+		if c.ag != nil {
+			var ping agent.PingResult
+			err = c.ag.Call(ctx, "ping", nil, &ping)
+		} else {
+			_, err = c.st.Call(ctx, "")
+		}
+		if err == nil {
+			if refresh != nil {
+				refresh(c.v)
+			}
+			p.put(s.ID, c)
+			return nil
+		}
+		c.close()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+	v, err := vm.Probe(ctx, conn)
+	if err != nil {
+		return err
+	}
+	if p.openAgent != nil && agentEnabled() {
+		ag, aerr := p.openAgent(ctx, v)
+		if aerr != nil {
+			v.Close()
+			return aerr
+		}
+		if ag != nil {
+			if refresh != nil {
+				refresh(v)
+			}
+			p.put(s.ID, &sshWatchConn{conn: conn, v: v, ag: ag})
+			return nil
+		}
+	}
+	st, err := v.OpenStream(ctx, "", ":")
+	if err != nil {
+		v.Close()
+		return err
+	}
+	if _, err := st.Call(ctx, ""); err != nil {
+		st.Close()
+		v.Close()
+		return err
+	}
+	if refresh != nil {
+		refresh(v)
+	}
+	p.put(s.ID, &sshWatchConn{conn: conn, v: v, st: st})
+	return nil
+}
+
 // listOnce prints the sessions once. feed, for --watch, starts to follow the Grok agents on its first call
 // and returns the feed. It is not called without a Grok session.
-func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort string, tmpl *template.Template, feed func() grokFeed) error {
+func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort string, tmpl *template.Template, feed func() grokFeed, sshPool *sshWatchPool) error {
 	all, err := a.Store.List()
 	if err != nil {
 		// List skips corrupt files (named here); the rest still list.
@@ -1197,6 +1439,9 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 	} else {
 		close(grokDone)
 	}
+	if sshPool != nil {
+		sshPool.prune(all)
+	}
 	// Fixed worker pool: a goroutine per session would grow without bound as the
 	// store accumulates sessions.
 	jobs := make(chan int)
@@ -1213,28 +1458,35 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 					probeErrs[i] = err
 					continue
 				}
-				// The ssh backend's Status is an SSH dial: probe once and refresh
-				// versions over that connection. A successful dial is exactly its
-				// Running (ssh.go StatusErr); a failed one names the same cause. A
-				// provider session also has transport ssh, but its provider owns the
-				// machine state (a stopped machine may still answer SSH), so it takes
-				// the StatusErrOf path below. Cloud/agy statuses never dial either,
-				// and ls shows their recorded versions.
+				// ssh Status is an SSH dial: probe once and refresh versions on that
+				// connection. provider/cloud/agy use StatusErrOf (no dial; recorded versions).
 				if all[i].Backend == "ssh" {
 					// versionProbeTimeout (20s), the ssh backend's own Status
 					// bound, not probeTimeout (a minute).
 					pctx, pcancel := context.WithTimeout(ctx, versionProbeTimeout)
-					v, perr := vm.Probe(pctx, connOf(all[i]))
+					var perr error
+					if sshPool != nil {
+						var refresh func(*vm.VM)
+						if all[i].Gauntlet() {
+							refresh = func(v *vm.VM) { a.refreshVersionsOn(ctx, v, all[i]) }
+						}
+						perr = sshPool.probe(pctx, all[i], refresh)
+					} else {
+						v, err := vm.Probe(pctx, connOf(all[i]))
+						perr = err
+						if perr == nil {
+							if all[i].Gauntlet() {
+								a.refreshVersionsOn(ctx, v, all[i])
+							}
+							v.Close()
+						}
+					}
 					pcancel()
 					if perr != nil {
 						probeErrs[i] = fmt.Errorf("probe %s: %w", all[i].Addr, perr)
 						continue
 					}
 					states[i] = backend.Running
-					if all[i].Gauntlet() {
-						a.refreshVersionsOn(ctx, v, all[i])
-					}
-					v.Close()
 					continue
 				}
 				// A cloud machine's state comes from the provider API; ls shows the
@@ -1350,11 +1602,8 @@ feed:
 	return w.Flush()
 }
 
-// refreshVersionsOn reads the gauntlet and microagent versions installed in a running session's
-// directory over an already-dialed connection (ls's ssh probe) and saves them when they differ
-// from the recorded ones: an update on the machine (bin/gauntlet update, then a hot reload)
-// changes them after launch. A machine that does not answer, or answers with anything but two
-// version lines, keeps the recorded ones. ls never dials only to refresh versions; the caller owns v.
+// refreshVersionsOn reads installed gauntlet/microagent versions over an
+// existing connection v and saves changes (keeps recorded versions on error).
 func (a *App) refreshVersionsOn(ctx context.Context, v *vm.VM, s *session.Session) {
 	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
 	defer cancel()
@@ -1416,12 +1665,8 @@ func ageText(age time.Duration) string {
 	return fmt.Sprintf("%dd%dh", hours/24, hours%24)
 }
 
-// sessionAgeAt is the wall-clock age of a persisted instant, for display only. Created has no
-// monotonic reading (JSON), so a backward clock step between runs is clamped at zero. Timeouts and
-// retries use monotonic timers, never this value.
-//
-// A zero Created (legacy/minimal file) is unknown, not year 1: now.Sub(zero) would saturate at
-// the maximum Duration (~292 years), so it reports 0.
+// sessionAgeAt returns display wall-clock age clamped at 0 (zero Created or
+// backward clock steps return 0; never used for timeouts/retries).
 func sessionAgeAt(now, created time.Time) time.Duration {
 	if created.IsZero() {
 		return 0
@@ -1695,12 +1940,9 @@ func (a *App) saveLastUsage(ctx context.Context, b backend.Backend, s *session.S
 	a.recordUsage(s, u)
 }
 
-// ensureLogDir creates logDir (0700, plus missing store ancestors), tightens a
-// wider existing one, then fsyncs each parent a creation entered.
-// saveRunLog/writeDroppedWorkAt fsync the file and the logs dir, but without the
-// parent sync the logs dir's entry can roll back on power loss, losing the log
-// and dropped-work evidence after rm wiped the only remote copy
-// (docs/recovery.md relies on this). A sync failure fails closed.
+// ensureLogDir creates/tightens logDir (0700) and fsyncs each parent entered
+// so power loss cannot drop logs/ID.log or ID.dropped after rm wipes the remote
+// copy (docs/recovery.md). Fails closed on sync error.
 func ensureLogDir(logDir string) error {
 	created := textbound.MissingDirs(logDir)
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
@@ -1799,6 +2041,7 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 	if err := op.mark(s, opReleased); err != nil {
 		return err
 	}
+	vm.MuxEvict(ctx, connOf(s))
 	return a.finishCleanup(ctx, op, s, gh, keys)
 }
 
@@ -1818,13 +2061,8 @@ func (a *App) recordUnverifiedDrop(s *session.Session, reason, notice string) er
 	return nil
 }
 
-// keySweep deletes removed sessions' deploy keys, listing each repo's key set once
-// per command, not once per session: rm --all and prune over N sessions made N
-// listings, each O(every key in the repo). Titles are unique per session and only
-// sessions doomed before the listing are swept, so one snapshot per repo stays
-// correct; a key deleted out from under it 404s, which DeleteDeployKey counts as
-// deleted. A failure also holds for the command: it comes after the client's own
-// retries, minutes under a rate limit. Parallel removals share one keySweep.
+// keySweep deletes deploy keys using one repo listing snapshot per command
+// (shared by parallel removals; 404 counts as deleted; failures persist for the command).
 type keySweep struct {
 	repos sync.Map // repo -> *keyListing
 }
@@ -1885,11 +2123,8 @@ func (a *App) forgetSession(ctx context.Context, s *session.Session, gh *github.
 	if err := a.closeBudget(ctx, s); err != nil {
 		return err
 	}
-	// Sweep by session title, not only the recorded id: a kill between the create
-	// POST and saving its ID strands an unrecorded write key, and a racing retry may
-	// have created a second under the same title. The sweep covers the recorded id
-	// when the list shows it, so that id is deleted separately only when missing (a
-	// key retitled by hand).
+	// Sweep by title (catches unrecorded/duplicate keys from crashes or retries)
+	// plus recorded ID separately if retitled.
 	if s.Gauntlet() && gh != nil {
 		title := "sortie " + s.ID
 		ids, err := keys.titleIDs(ctx, gh, s.Repo, norm.NFC.String(title))
@@ -1942,16 +2177,10 @@ func sessionGone(ctx context.Context, v *vm.VM, s *session.Session) (bool, error
 	}
 }
 
-// drain keeps the log, checks for work only the machine has, then wipes the session there. Without
-// force a failed log save or worktree check aborts the removal before anything is wiped: the check
-// must fail closed, or a transient SSH error would silently delete the only copy of the work.
-//
-// Reruns converge: when the session dir is already gone, drain succeeds without
-// re-saving the log (which would truncate the only copy) or checking a gone checkout.
-// A cloud machine is told to release each time.
-//
-// An interrupt ends drain before the wipe, also under force: a command it cut short proves nothing about the
-// machine.
+// drain saves the log, checks unpushed work, and wipes the remote session dir.
+// Without force, probe/log/work failures abort before wipe (fail closed);
+// interrupts always abort before wipe. Already-wiped dirs converge without
+// re-saving logs; cloud VMs always get the release signal.
 func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, force bool) error {
 	gone, err := sessionGone(ctx, v, s)
 	if err != nil {
@@ -2272,12 +2501,8 @@ func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[str
 // $since for refsCmd to a day before the launch, as the two clocks can differ.
 func worktreeCmd(s *session.Session) string {
 	q := remote.Path(wipIndexPath(s))
-	// The EXIT trap removes the scratch index and the <idx>.lock git leaves on
-	// failure, so a failed cp/add/write-tree leaks neither; the success path also
-	// removes them. The path reaches the trap via $WIP_IDX, never spliced into the
-	// trap string: q is quoted (and may be "$HOME"/'...'), so nesting it breaks the
-	// quoting, at worst executing path content when the trap fires. Only bash runs an EXIT
-	// trap for both signals of a lost connection, SIGPIPE and SIGHUP, so the second trap makes them an exit.
+	// EXIT trap cleans scratch index + .lock (via $WIP_IDX to avoid nested-quote
+	// breakage); HUP/PIPE/TERM trap ensures non-bash shells run EXIT on drop.
 	return fmt.Sprintf(`WIP_IDX=%[2]s && cd %[1]s && trap 'rm -f "$WIP_IDX" "$WIP_IDX.lock"' EXIT && trap 'exit 1' HUP PIPE TERM && rm -f %[2]s %[2]s.lock && { cp "$(git rev-parse --git-dir)/index" %[2]s 2>/dev/null; true; } && `+
 		`GIT_INDEX_FILE=%[2]s git add -A && t=$(GIT_INDEX_FILE=%[2]s git write-tree) && rm -f %[2]s %[2]s.lock && since=%[3]d`, remote.Path(s.Workdir), q, s.Created.AddDate(0, 0, -1).Unix())
 }
@@ -2303,11 +2528,38 @@ type resumer interface {
 	Resume(context.Context, *session.Session) (bool, error)
 }
 
+// wakeEvery is how often an interactive attach/ssh pokes a --no-hold Grok VM without a turn.
+var wakeEvery = 4 * time.Minute
+
 // resumeWhile starts the background agent-hold loop for interactive attach and
 // ssh and returns the join func (defer it): every resumeEvery it asks a resumable
-// backend's agent to keep holding its VM while the interactive session goes.
+// backend's agent to keep holding its VM while the interactive session goes, or
+// for --no-hold Grok sessions wakes the VM via file read every wakeEvery.
 // Other backends get no loop; the join is still safe.
 func (a *App) resumeWhile(ctx context.Context, s *session.Session) func() {
+	if s.NoHold && canWake(s) {
+		b, err := wakeBackendFor(s)
+		if err != nil {
+			return func() {}
+		}
+		w, ok := b.(waker)
+		if !ok {
+			return func() {}
+		}
+		actx, stop := context.WithCancel(ctx)
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			for a.sleep(actx, wakeEvery) == nil {
+				pctx, cancel := context.WithTimeout(actx, probeTimeout)
+				_ = w.Wake(pctx, s)
+				cancel()
+			}
+		})
+		return func() {
+			stop()
+			wg.Wait()
+		}
+	}
 	if !canResume(s) {
 		return func() {}
 	}
@@ -2326,6 +2578,9 @@ func (a *App) resumeWhile(ctx context.Context, s *session.Session) func() {
 
 // canResume reports whether s's backend has agents resumeAgent can re-open.
 func canResume(s *session.Session) bool {
+	if s.NoHold {
+		return false
+	}
 	b, err := backendFor(s)
 	if err != nil {
 		return false

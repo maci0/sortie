@@ -202,10 +202,10 @@ func TestSchemaRequiredArgs(t *testing.T) {
 		}
 	}
 	want := map[string][]string{
-		"archive": {"ACTION"}, "artifacts": {"ACTION"}, "batch": {"--label", "ACTION"}, "cache": {"ACTION"}, "cache-save": {"ID"},
+		"archive": {"ACTION"}, "artifacts": {"ACTION"}, "agent": {"ACTION"}, "batch": {"--label", "ACTION"}, "cache": {"ACTION"}, "cache-save": {"ID"},
 		"completion": {"SHELL_OR_SOURCE"}, "compose": {"ACTION"}, "context": {"ACTION"}, "cp": {"SOURCE", "DEST"}, "drain": {"ID"},
 		"exec": {"COMMAND"}, "export": {"ID", "DEST"}, "job": {"ACTION"}, "keepalive": {"ID"}, "lock": {"PROFILE"}, "node": {"ACTION"},
-		"nomad": {"ACTION"}, "port": {"LOCAL:REMOTE"}, "rename": {"ID", "NAME"}, "screenshot": {"FILE"}, "run": {"PROFILE"}, "session": {"ACTION", "ID_OR_FILE"},
+		"nomad": {"ACTION"}, "mux": {"ACTION"}, "port": {"LOCAL:REMOTE"}, "rename": {"ID", "NAME"}, "screenshot": {"FILE"}, "run": {"PROFILE"}, "session": {"ACTION", "ID_OR_FILE"},
 		"skill": {"ACTION"}, "supervisor": {"ACTION"}, "sync": {"ID", "LOCAL", "REMOTE"}, "system": {"ACTION"},
 	}
 	for _, c := range schemaCommands {

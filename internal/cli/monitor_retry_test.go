@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -318,10 +319,6 @@ func TestForegroundDeadlinePassesDuringSleep(t *testing.T) {
 	old := monitorExe
 	t.Cleanup(func() { monitorExe = old })
 	monitorExe = func() (string, error) { return exec.LookPath("true") }
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Fatal(err)
-	}
 	for name, tc := range map[string]struct {
 		flags   runFlags
 		ends    bool // the workload ends during the sleep
@@ -336,12 +333,16 @@ func TestForegroundDeadlinePassesDuringSleep(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := keptWorkload(t)
 			// The connection from before the sleep is lost, so the first poll after it fails.
-			bin, lost := t.TempDir(), filepath.Join(t.TempDir(), "lost")
-			stub := "#!/bin/sh\nif [ -e '" + lost + "' ]; then rm '" + lost + "'; exit 255; fi\nexec " + bash + " \"$@\"\n"
-			if err := os.WriteFile(filepath.Join(bin, "bash"), []byte(stub), 0o700); err != nil {
+			clients := relayTestServer(t, f.s)
+			host, port, _ := net.SplitHostPort(f.s.Addr)
+			khPath := filepath.Join(os.Getenv("HOME"), ".ssh", "known_hosts")
+			if err := os.WriteFile(khPath, []byte("["+host+"]:"+port+" "+f.s.HostKey+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			f.s.HostKey = ""
+			if err := f.app.Store.Save(f.s); err != nil {
+				t.Fatal(err)
+			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			var slept time.Duration
@@ -350,9 +351,7 @@ func TestForegroundDeadlinePassesDuringSleep(t *testing.T) {
 			f.app.Sleep = func(ctx context.Context, _ time.Duration) error {
 				if polls++; polls == 1 {
 					slept = 8 * time.Hour
-					if err := os.WriteFile(lost, nil, 0o600); err != nil {
-						t.Error(err)
-					}
+					(<-clients).Close()
 					if tc.ends {
 						if err := os.WriteFile(filepath.Join(f.remoteD, "exit-code"), []byte("0\n"), 0o600); err != nil {
 							t.Error(err)

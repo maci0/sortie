@@ -36,6 +36,59 @@ var errWorkloadStopped = errors.New("workload was stopped")
 // stoppedStatus is the exit status of a retry that found a stop.
 const stoppedStatus = 75
 
+type waker interface {
+	Wake(context.Context, *session.Session) error
+}
+
+func canWake(s *session.Session) bool {
+	b, err := backendFor(s)
+	if err != nil {
+		return false
+	}
+	_, ok := b.(waker)
+	return ok && s.Agent != ""
+}
+
+var wakeBackendFor = backendFor
+
+func (a *App) withWake(ctx context.Context, s *session.Session, raw bool) context.Context {
+	b, err := wakeBackendFor(s)
+	if err != nil || s.Agent == "" {
+		return ctx
+	}
+	w, ok := b.(waker)
+	if !ok {
+		return ctx
+	}
+	lead, nl := "", "\n"
+	if raw {
+		lead, nl = "\r\n", "\r\n"
+	}
+	var mu sync.Mutex
+	var last time.Time
+	return vm.WithWake(ctx, func(wctx context.Context) error {
+		now := a.now()
+		mu.Lock()
+		if !last.IsZero() && now.Sub(last) < 30*time.Second {
+			mu.Unlock()
+			return errors.New("wake cooldown active")
+		}
+		last = now
+		mu.Unlock()
+		pctx, cancel := context.WithTimeout(wctx, probeTimeout)
+		defer cancel()
+		if err := w.Wake(pctx, s); err != nil {
+			return err
+		}
+		a.writeErrLocked(fmt.Sprintf("%s==> woke Grok VM %s without starting an agent turn; retrying SSH%s", lead, s.ID, nl))
+		return nil
+	})
+}
+
+func (a *App) dialVM(ctx context.Context, s *session.Session) (*vm.VM, error) {
+	return vm.Dial(a.withWake(ctx, s, false), connOf(s))
+}
+
 func (a *App) control(ctx context.Context, s *session.Session, op string) error {
 	if op == "resume" {
 		b, err := backendFor(s)
@@ -48,6 +101,17 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 		}
 		_, err = r.Resume(ctx, s)
 		return err
+	}
+	if op == "wake" {
+		b, err := backendFor(s)
+		if err != nil {
+			return err
+		}
+		w, ok := b.(waker)
+		if !ok {
+			return errors.New("this backend cannot wake a VM without an agent turn")
+		}
+		return w.Wake(ctx, s)
 	}
 	if !s.Runs() {
 		return usageErrf("shell sessions have no workload")
@@ -87,7 +151,7 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 			return fmt.Errorf("session %s changed; inspect its state before retrying", s.ID)
 		}
 	}
-	v, err := vm.Dial(ctx, connOf(s))
+	v, err := a.dialVM(ctx, s)
 	if err != nil {
 		return err
 	}
@@ -140,10 +204,20 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 
 func (a *App) keepalive(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("keepalive", flag.ContinueOnError)
-	every := durationFlag(fs, "interval", 10*time.Minute, "poll interval")
+	every := durationFlag(fs, "interval", 10*time.Minute, "poll interval (default 5m with --no-turn)")
+	noTurn := fs.Bool("no-turn", false, "keep Grok VMs awake via machine reads without starting agent turns")
 	ids, help, err := a.parseMixed(fs, args)
 	if help || err != nil {
 		return err
+	}
+	intervalSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "interval" {
+			intervalSet = true
+		}
+	})
+	if *noTurn && !intervalSet {
+		*every = 5 * time.Minute
 	}
 	if err := checkInterval(*every); err != nil {
 		return err
@@ -161,26 +235,46 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 	}
 	var targets []*session.Session
 	seen := make(map[string]bool)
+	allWake := true
 	for _, id := range ids {
 		s, err := a.resolve(ctx, id)
 		if err != nil {
 			return err
 		}
-		if !canResume(s) {
-			return fmt.Errorf("session %s does not support keepalive", s.ID)
+		if *noTurn || s.NoHold {
+			if !canWake(s) {
+				return fmt.Errorf("session %s does not support keepalive --no-turn", s.ID)
+			}
+		} else {
+			allWake = false
+			if !canResume(s) {
+				return fmt.Errorf("session %s does not support keepalive", s.ID)
+			}
 		}
 		if !seen[s.ID] {
 			targets = append(targets, s)
 			seen[s.ID] = true
 		}
 	}
+	if allWake && !intervalSet {
+		*every = 5 * time.Minute
+	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	ended := followEndedTurns(ctx, targets)
+	var ended *endedTurns
+	if !allWake {
+		ended = followEndedTurns(ctx, targets)
+	}
 	due := slices.Clone(targets)
 	next := time.Time{}
 	for {
-		errs := a.pollKeepalive(ctx, due, a.control)
+		errs := a.pollKeepalive(ctx, due, func(ctx context.Context, s *session.Session, _ string) error {
+			op := "resume"
+			if *noTurn || s.NoHold {
+				op = "wake"
+			}
+			return a.control(ctx, s, op)
+		})
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -198,6 +292,13 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 		}
 		if next.IsZero() {
 			next = a.now().Add(*every)
+		}
+		if allWake {
+			if err := a.sleep(ctx, next.Sub(a.now())); err != nil {
+				return err
+			}
+			due, next = slices.Clone(targets), time.Time{}
+			continue
 		}
 		for due = nil; len(due) == 0; {
 			woken, err := a.sleepOr(ctx, next.Sub(a.now()), ended.wake)
@@ -239,7 +340,7 @@ func followEndedTurns(ctx context.Context, targets []*session.Session) *endedTur
 	e := &endedTurns{wake: make(chan struct{}, 1), agents: map[string]bool{}, taken: map[string]time.Time{}}
 	followed := map[string]bool{}
 	for _, s := range targets {
-		if s.Backend == "grok" && s.Agent != "" {
+		if s.Backend == "grok" && s.Agent != "" && !s.NoHold {
 			followed[s.Agent] = true
 		}
 	}
@@ -362,7 +463,7 @@ func (a *App) finishRun(ctx context.Context, s *session.Session, f runFlags) err
 		return err
 	}
 	if len(f.downloads) > 0 {
-		v, err := vm.Dial(ctx, connOf(s))
+		v, err := a.dialVM(ctx, s)
 		if err != nil {
 			return err
 		}
@@ -487,7 +588,7 @@ func (a *App) workFiles(ctx context.Context, op string, args []string) error {
 		if !s.Runs() {
 			return errors.New("shell sessions have no artifacts")
 		}
-		v, err := vm.Dial(ctx, connOf(s))
+		v, err := a.dialVM(ctx, s)
 		if err != nil {
 			return err
 		}

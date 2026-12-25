@@ -144,3 +144,34 @@ func TestStatsFrameBounds(t *testing.T) {
 		t.Fatalf("clipped frame: %q", frame)
 	}
 }
+
+func TestStatsWatchReusesConnectionAndChannel(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux /proc telemetry")
+	}
+	f := newFixture(t)
+	out := &bytes.Buffer{}
+	f.app.Out = out
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	rounds := 0
+	f.app.Sleep = func(ctx context.Context, _ time.Duration) error {
+		rounds++
+		if rounds == 2 {
+			cancel()
+		}
+		return ctx.Err()
+	}
+	beforeConns := f.srv.Conns()
+	beforeCmds := len(f.srv.Commands())
+	err := f.app.watchStats(ctx, f.app.Store.List, func() (int, int, error) { return 120, 5, nil })
+	if !errors.Is(err, context.Canceled) || strings.Count(out.String(), "CPU ") != 2 {
+		t.Fatalf("watchStats: %q, %v", out, err)
+	}
+	if got := f.srv.Conns() - beforeConns; got != 1 {
+		t.Errorf("connections = %d, want 1", got)
+	}
+	if got := len(f.srv.Commands()) - beforeCmds; got != 1 {
+		t.Errorf("commands = %d, want 1", got)
+	}
+}

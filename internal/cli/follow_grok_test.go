@@ -5,17 +5,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/maci0/sortie/internal/backend"
+	"github.com/maci0/sortie/internal/retry"
 	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 // stubFeed stands in for the update stream.
@@ -182,6 +186,212 @@ func TestKeepaliveFollowsGrok(t *testing.T) {
 	}
 	if want := []time.Duration{10 * time.Minute, endedGrace, 10*time.Minute - 10*time.Second, endedGrace, 10*time.Minute - 20*time.Second, 10 * time.Minute}; !slices.Equal(pauses, want) {
 		t.Errorf("paused %v, want %v", pauses, want)
+	}
+}
+
+func TestKeepaliveNoTurn(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	stop := errors.New("enough")
+	feed := &stubFeed{}
+	swapFeed(t, feed)
+	errb := &bytes.Buffer{}
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	a := &App{Store: session.Store{Dir: t.TempDir()}, Out: &bytes.Buffer{}, Err: errb, Now: func() time.Time { return now }}
+	const id = "20261225-120000"
+	if err := a.Store.Save(&session.Session{ID: id, Backend: "grok", Profile: "shell", Agent: "bc-0"}); err != nil {
+		t.Fatal(err)
+	}
+	var pauses []time.Duration
+	a.Sleep = func(_ context.Context, d time.Duration) error {
+		pauses = append(pauses, d)
+		return stop
+	}
+	if err := a.keepalive(t.Context(), []string{"--no-turn", id}); !errors.Is(err, stop) {
+		t.Fatal(err)
+	}
+	if feed.started != 0 {
+		t.Errorf("started %d update streams for --no-turn, want 0", feed.started)
+	}
+	if !strings.Contains(errb.String(), "wake agent bc-0") {
+		t.Errorf("expected wake call error, got %q", errb.String())
+	}
+	if !slices.Equal(pauses, []time.Duration{5 * time.Minute}) {
+		t.Errorf("default --no-turn interval = %v, want [5m0s]", pauses)
+	}
+	pauses = nil
+	if err := a.keepalive(t.Context(), []string{"--no-turn", "--interval", "2m", id}); !errors.Is(err, stop) {
+		t.Fatal(err)
+	}
+	if !slices.Equal(pauses, []time.Duration{2 * time.Minute}) {
+		t.Errorf("explicit --no-turn interval = %v, want [2m0s]", pauses)
+	}
+}
+
+type fakeWakeBackend struct {
+	failingBackend
+	wake func(context.Context, *session.Session) error
+}
+
+func (f fakeWakeBackend) Wake(ctx context.Context, s *session.Session) error {
+	return f.wake(ctx, s)
+}
+
+func TestDialVMAutoWakesGrokSession(t *testing.T) {
+	f := newFixture(t)
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var online atomic.Bool
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			if !online.Load() {
+				_ = c.Close()
+				continue
+			}
+			go func(client net.Conn) {
+				defer client.Close()
+				up, err := net.DialTimeout("tcp4", f.srv.Addr, time.Second)
+				if err != nil {
+					return
+				}
+				defer up.Close()
+				var wg sync.WaitGroup
+				wg.Go(func() {
+					buf := make([]byte, 32<<10)
+					for {
+						n, err := client.Read(buf)
+						if n > 0 {
+							_, _ = up.Write(buf[:n])
+						}
+						if err != nil {
+							_ = up.Close()
+							return
+						}
+					}
+				})
+				buf := make([]byte, 32<<10)
+				for {
+					n, err := up.Read(buf)
+					if n > 0 {
+						_, _ = client.Write(buf[:n])
+					}
+					if err != nil {
+						_ = client.Close()
+						break
+					}
+				}
+				wg.Wait()
+			}(c)
+		}
+	}()
+	oldRetry := vm.DialRetry
+	vm.DialRetry = retry.Policy{Attempts: 1, Base: time.Millisecond, Max: time.Millisecond}
+	t.Cleanup(func() { vm.DialRetry = oldRetry })
+
+	var wakes atomic.Int32
+	oldWake := wakeBackendFor
+	wakeBackendFor = func(s *session.Session) (backend.Backend, error) {
+		if s.Backend == "grok" {
+			return fakeWakeBackend{wake: func(context.Context, *session.Session) error {
+				wakes.Add(1)
+				online.Store(true)
+				return nil
+			}}, nil
+		}
+		return oldWake(s)
+	}
+	t.Cleanup(func() { wakeBackendFor = oldWake })
+
+	f.s.Addr = ln.Addr().String()
+	host, port, err := net.SplitHostPort(f.s.Addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kh := filepath.Join(os.Getenv("HOME"), ".ssh", "known_hosts")
+	khData, err := os.ReadFile(kh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, keyData, _ := strings.Cut(strings.TrimSpace(string(khData)), " ")
+	if err := os.WriteFile(kh, []byte("["+host+"]:"+port+" "+keyData+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.s.HostKey = ""
+	f.s.Backend = "grok"
+	f.s.Agent = "bc-wake"
+	var errb bytes.Buffer
+	f.app.Err = &errb
+	v, err := f.app.dialVM(t.Context(), f.s)
+	if err != nil {
+		t.Fatalf("dialVM grok with auto-wake: %v", err)
+	}
+	v.Close()
+	if got := wakes.Load(); got != 1 {
+		t.Fatalf("wake calls = %d, want 1", got)
+	}
+	if !strings.Contains(errb.String(), "woke Grok VM "+f.s.ID) {
+		t.Fatalf("expected wake log message, got %q", errb.String())
+	}
+
+	// Non-grok ssh sessions never invoke Wake.
+	online.Store(false)
+	wakes.Store(0)
+	f.s.Backend = "ssh"
+	f.s.Agent = ""
+	if _, err := f.app.dialVM(t.Context(), f.s); err == nil {
+		t.Fatal("expected offline ssh session dial to fail")
+	}
+	if got := wakes.Load(); got != 0 {
+		t.Fatalf("ssh session invoked Wake %d times, want 0", got)
+	}
+}
+
+func TestRunNoHoldValidationAndLifecycle(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var usage usageError
+	if _, err := parseRunFlags([]string{"--backend=ssh", "--host=127.0.0.1:22", "--no-hold", "shell"}); !errors.As(err, &usage) {
+		t.Fatalf("--no-hold on ssh = %v, want usageError", err)
+	}
+	store := session.Store{Dir: t.TempDir()}
+	if err := store.Save(&session.Session{ID: "20261225-130000", Backend: "ssh", Profile: "shell", NoHold: true}); err == nil {
+		t.Fatal("expected Save to reject no_hold on non-grok backend")
+	}
+	noHold := &session.Session{ID: "20261225-130001", Backend: "grok", Profile: "shell", Agent: "bc-nh", NoHold: true}
+	if err := store.Save(noHold); err != nil {
+		t.Fatal(err)
+	}
+	if canResume(noHold) {
+		t.Fatal("canResume(noHold) = true, want false")
+	}
+
+	stop := errors.New("enough")
+	feed := &stubFeed{}
+	swapFeed(t, feed)
+	now := time.Date(2026, 12, 25, 13, 0, 0, 0, time.UTC)
+	var errb bytes.Buffer
+	a := &App{Store: store, Out: &bytes.Buffer{}, Err: &errb, Now: func() time.Time { return now }}
+	var pauses []time.Duration
+	a.Sleep = func(_ context.Context, d time.Duration) error {
+		pauses = append(pauses, d)
+		return stop
+	}
+	if err := a.keepalive(t.Context(), []string{noHold.ID}); !errors.Is(err, stop) {
+		t.Fatal(err)
+	}
+	if feed.started != 0 {
+		t.Fatalf("started %d update streams for no-hold keepalive, want 0", feed.started)
+	}
+	if !strings.Contains(errb.String(), "wake agent bc-nh") {
+		t.Fatalf("expected wake call error for no-hold session, got %q", errb.String())
+	}
+	if !slices.Equal(pauses, []time.Duration{5 * time.Minute}) {
+		t.Fatalf("default no-hold keepalive interval = %v, want [5m0s]", pauses)
 	}
 }
 

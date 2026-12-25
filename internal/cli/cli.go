@@ -88,6 +88,7 @@ FILES AND GIT
 
 MACHINES
   sortie port [ID] LOCAL:REMOTE        forward a loopback port through SSH
+  sortie mux start|status|stop         run or inspect the local SSH connection multiplexer
   sortie libvirt                       show sessions in virt-manager, with console and VNC
   sortie screenshot [ID] FILE          save the current VNC frame as a PNG file
   sortie rename ID NAME                change a local session name
@@ -121,6 +122,8 @@ SETUP AND LOCAL STATE
   sortie system df|orphans|prune|prune-boot
                                        inspect state, prune release caches or remove boot rendezvous
   sortie info                          show local capabilities and session count
+  sortie agent status|events|metrics|stop [ID]
+                                       inspect or control the opt-in resident sortie-agent daemon
   sortie update [--check]              replace this binary with the latest checksum-verified release
   sortie skill install [DIRECTORY]     install the bundled agent guide
   sortie completion SHELL              print a shell completion script
@@ -151,6 +154,13 @@ ENVIRONMENT
   SORTIE_SSH_KEY       SSH private key (default ~/.ssh/id_ed25519); cloud backends need it
                        unencrypted (its public half is derived from it); ssh and provider also
                        accept an ssh-agent key (SSH_AUTH_SOCK)
+  SORTIE_MUX           local SSH mux socket path, absolute only (default under $XDG_RUNTIME_DIR
+                       or session store); set off or 0 to bypass
+  SORTIE_AGENT         opt-in guest helper (disabled by default): set 1/true to locate
+                       sortie-agent for the remote OS/arch, or an absolute binary path;
+                       0/false/off disables
+  SORTIE_AGENT_DAEMON  with SORTIE_AGENT enabled, set 1/true to run the resident sortie-agent
+                       daemon (offline supervision, metric/event ring buffers); disabled by default
   SSH_AUTH_SOCK        ssh-agent socket for the ssh and provider backends; ignored for cloud
                        backends (a relative value is an error: absolute path only)
   MICROAGENT_CONFIG    microagent config to copy to the machine (default ~/.microagent/config.toml)
@@ -246,6 +256,8 @@ These limits end at readiness and do not limit the workload or attached session.
                        accepted for docker run compatibility; a foreground run attaches a terminal
   --keep               keep a cloud VM alive after the profile exits; --timeout, --publish, --download and
                        --restart=on-failure do the same, unless --ttl or --rm removes the session
+  --no-hold            Grok only: end the agent turn once SSH is up (zero hold tokens; keep alive
+                       with keepalive or auto-wake on SSH dial)
   --message=TEXT       extra instructions for a cloud agent, carried out after it installs the
                        repository's dependencies and before the profile starts (no secrets: the
                        provider receives it in the agent's prompt)
@@ -386,14 +398,8 @@ type App struct {
 	Err     io.Writer
 	// json is set by -o json: data commands print JSON and Main reports errors as a JSON envelope.
 	json bool
-	// writeMu serializes concurrent Out/Err writes through errWriter, including
-	// injected bytes.Buffer sinks in tests/simulators. Production Out (OnceWriter)
-	// has its own mutex; os.Stderr writes atomically per Write on regular files/pipes.
-	// SSH RunCtx copies stdout/stderr in separate goroutines to a.Err during setup
-	// and rollback. resumeWhile writes Err while Interactive/vm.Attach use the terminal.
-	// step/reconnecting/Log also lock: soleLaunch (Provision via Env.PrepareGrok)
-	// and backend Env.Log may write during a step, and reconnect notices overlap
-	// resumeWhile's loop. Single-goroutine Fprintf(a.Out/a.Err) needs no lock.
+	// writeMu serializes concurrent Out/Err writes (SSH stdout/stderr during
+	// setup/rollback, resumeWhile vs Interactive/Attach, Env.Log, test buffers).
 	writeMu sync.Mutex
 	// declined holds the agents resumeAgent has reported as declined.
 	declined sync.Map
@@ -417,12 +423,8 @@ type App struct {
 	// backend.Env). A simulator seeds it so the topic (and the cloud prompt's topic
 	// URL) reproduces; never seeded in production.
 	TopicReader io.Reader
-	// Sleep waits between `wait` polls; nil uses a real timer; ctx cancellation wins
-	// either way. A simulator sets it to advance virtual time. Wired through
-	// dispatch/prepare/rm/update, it also drives every retry.Do backoff: GitHub API
-	// and release downloads (github.Client.WithSleep), SSH dial (vm.DialSleep) and
-	// the grok Connect RPC (backend.SetRPCSleep), so a seeded run's whole attempt
-	// sequence replays on virtual time.
+	// Sleep overrides `wait` and all retry.Do backoffs (GitHub, SSH dial, grok RPC)
+	// for virtual-time replay; nil uses real timers. ctx cancellation always wins.
 	Sleep func(ctx context.Context, d time.Duration) error
 }
 
@@ -508,8 +510,14 @@ func Main(version string, args []string) int {
 	if os.Args[0] == supervisor {
 		return superviseNomad(ctx, args)
 	}
+	if os.Args[0] == muxProcessName {
+		return muxMain(ctx, args)
+	}
 	outW := textbound.NewOnceWriter(os.Stdout)
 	a := &App{Version: version, Out: outW, Err: os.Stderr, Store: session.DefaultStore(), storeFromEnv: true, realOut: true}
+	if err := configureMuxFromEnv(); err != nil {
+		return a.exit(ctx, err, outW.Err())
+	}
 	return a.exit(ctx, a.dispatch(ctx, args), outW.Err())
 }
 
@@ -619,11 +627,8 @@ func (a *App) dispatch(ctx context.Context, args []string) (err error) {
 			return usageErrf("%s is a global flag; put it before the command (sortie -o json %s)", tok, cmd)
 		}
 	}
-	// A relative XDG_STATE_HOME names no state dir: fail every store-backed
-	// command at startup (like cacheDir's relative rule) instead of silently using
-	// the home fallback store. Help/version/update need no store (update's cache
-	// dir fails on its own); doctor must run to report this. run is checked in
-	// App.run after parseRunFlags, so a usage error (exit 2) or --help wins.
+	// Reject relative XDG_STATE_HOME for store-backed commands (help/version/
+	// update/doctor exempt; `run` checks after parseRunFlags so usage/--help wins).
 	localConfig := cmd == "config" && (len(rest) == 1 && (rest[0] == "validate" || rest[0] == "view") || len(rest) == 2 && rest[0] == "--" && (rest[1] == "validate" || rest[1] == "view"))
 	localSystem := cmd == "system" && len(rest) > 0 && (rest[0] == "prune" || rest[0] == "prune-boot")
 	// Only cmd's own help token skips the check: one that is data, as in exec ID df -h, does not.
@@ -1164,7 +1169,7 @@ type runFlags struct {
 	providerOpts               map[string][]string // parsed --provider-opt KEY=VALUE pairs
 	message                    string              // extra instructions for a cloud agent's prompt
 	rendezvous                 string              // as given; "" is tailcat
-	detach, keep, help         bool
+	detach, keep, noHold, help bool
 	profile                    string // session.Profile: "" is gauntlet
 	profileLock                string
 	profileFile                string   // local script for the custom profile
@@ -1465,6 +1470,8 @@ func parseRunOptions(args []string) (runFlags, error) {
 			}
 		case "keep":
 			err = boolean(&f.keep)
+		case "no-hold":
+			err = boolean(&f.noHold)
 		case "interactive", "tty":
 			err = boolean(new(bool)) // accepted like -i and -t
 		default:
@@ -1558,6 +1565,9 @@ func parseRunOptions(args []string) (runFlags, error) {
 	if f.host != "" && f.backend != "ssh" {
 		return f, usageErrf("--host is for the ssh backend only")
 	}
+	if f.noHold && f.backend != "grok" {
+		return f, usageErrf("--no-hold is for the grok backend only")
+	}
 	if f.provider != "" && f.backend != "provider" {
 		return f, usageErrf("--provider is for the provider backend only")
 	}
@@ -1603,11 +1613,8 @@ func (f runFlags) workloadOption() string {
 	return ""
 }
 
-// foldBackendName canonicalizes a backend name (env or flag) for the closed ASCII
-// set backend registers: NFC + full case folding. strings.ToLower alone misses
-// fold-equal spellings: cases.Fold maps long-s to s, sharp-s to ss, Kelvin sign to
-// k; NFC collapses NFD spellings. No NFKC: fullwidth forms are a different token,
-// not a case variant, and stay unknown.
+// foldBackendName canonicalizes backend names via NFC + cases.Fold (no NFKC,
+// so fullwidth tokens stay unknown).
 func foldBackendName(s string) string {
 	// ASCII fast path, identical to the general path (on ASCII, NFC is identity
 	// and Fold lower-cases): skips Fold's per-call caser allocation.

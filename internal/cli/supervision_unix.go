@@ -17,8 +17,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/maci0/sortie/internal/agent"
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 const monitorSupported = true
@@ -144,6 +146,11 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 	} else {
 		wait, cancel = context.WithDeadline(ctx, p.Deadline)
 	}
+	var shared *sharedVM
+	if len(tunnels) > 0 {
+		shared = &sharedVM{}
+		defer shared.close()
+	}
 	var forwarding sync.WaitGroup
 	defer func() {
 		cancel()
@@ -186,6 +193,75 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 			_ = a.sleep(wait, d)
 		}
 	}
+	var probeConn vm.Conn
+	var probeLease *vmLease
+	var v *vm.VM
+	var st *vm.Stream
+	var ag *agent.Client
+	closeProbe := func(broken bool) {
+		if ag != nil {
+			ag.Close()
+			ag = nil
+		}
+		if st != nil {
+			st.Close()
+			st = nil
+		}
+		if probeLease != nil {
+			shared.release(probeLease, broken)
+			probeLease = nil
+			v = nil
+		} else if v != nil {
+			v.Close()
+			v = nil
+		}
+	}
+	defer func() { closeProbe(false) }()
+	readState := func(ctx context.Context, s *session.Session) (string, error) {
+		if !s.Runs() {
+			return "disabled", nil
+		}
+		conn := connOf(s)
+		if v != nil && probeConn != conn {
+			closeProbe(false)
+		}
+		pctx, stop := context.WithTimeout(ctx, probeTimeout)
+		defer stop()
+		var err error
+		if v == nil {
+			if shared != nil {
+				probeLease, err = shared.acquire(pctx, conn)
+				if err == nil {
+					v = probeLease.v
+				}
+			} else {
+				v, err = vm.Probe(pctx, conn)
+			}
+			if err == nil && agentEnabled() {
+				ag, err = a.openAgent(pctx, v)
+			}
+			if err == nil && ag == nil {
+				st, err = v.OpenStream(pctx, runStateSetup(s), runStateBody)
+			}
+			if err != nil {
+				closeProbe(true)
+				return "", err
+			}
+			probeConn = conn
+		}
+		var state string
+		if ag != nil {
+			var rs agent.RunStateResult
+			err = ag.Call(pctx, "run_state", agent.RunStateParams{Dir: sessionDirPath(s), Target: "=sortie-" + s.ID + ":"}, &rs)
+			state = rs.State
+		} else {
+			state, err = st.Call(pctx, "")
+		}
+		if err != nil {
+			closeProbe(true)
+		}
+		return state, err
+	}
 	for ctx.Err() == nil && matches() {
 		s, err := a.Store.Load(id)
 		var missing session.NotFoundError
@@ -196,6 +272,7 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 			return 1
 		}
 		if wait.Err() != nil {
+			closeProbe(false)
 			if ctx.Err() != nil {
 				return 1
 			}
@@ -223,10 +300,10 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 		} else {
 			until := wait // wait may be replaced while the tunnels run
 			for _, t := range tunnels {
-				forwarding.Go(func() { _ = a.forwardPort(until, s, t[0], t[1], true) })
+				forwarding.Go(func() { _ = a.forwardPortOn(until, shared, s, t[0], t[1], true) })
 			}
 			tunnels = nil // started once
-			state, err := runState(wait, s)
+			state, err := readState(wait, s)
 			code, codeErr := strconv.Atoi(strings.TrimPrefix(state, "exited "))
 			if err != nil || !strings.HasPrefix(state, "exited ") || codeErr != nil || code < 0 || code > 255 {
 				pause(2 * time.Second)
@@ -253,7 +330,7 @@ func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, mat
 					return 1
 				}
 				// Recheck after backoff so a manual restart can take precedence.
-				if current, err := runState(wait, s); err != nil || current != state {
+				if current, err := readState(wait, s); err != nil || current != state {
 					op.unlock()
 					continue
 				}

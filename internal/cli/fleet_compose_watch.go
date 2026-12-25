@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
 	"github.com/maci0/sortie/internal/vm"
+	"golang.org/x/crypto/ssh"
 )
 
 func (a *App) composeWatch(ctx context.Context, args []string) error {
@@ -63,6 +65,13 @@ func (a *App) composeWatch(ctx context.Context, args []string) error {
 	if _, err := os.Lstat(local); err != nil {
 		return textbound.RedactFSErr(err)
 	}
+	conns := make(map[string]*watchConn)
+	defer func() {
+		for id, c := range conns {
+			c.v.Close()
+			delete(conns, id)
+		}
+	}()
 	for {
 		targets, err := a.composeWatchTargets(cfg, name)
 		if err != nil {
@@ -71,10 +80,11 @@ func (a *App) composeWatch(ctx context.Context, args []string) error {
 		if len(targets) == 0 {
 			return fmt.Errorf("no active sessions for Compose service %s", name)
 		}
+		pruneWatchConns(conns, targets)
 		results := make([]outcome, 0, len(targets))
 		for _, s := range targets {
 			r := outcome{Target: s.Name, ID: s.ID}
-			n, err := syncWatchSession(ctx, s, local, path.Clean(dst))
+			n, err := syncWatchSession(ctx, conns, s, local, path.Clean(dst))
 			if err != nil {
 				r.Code = 1
 				r.Output = textbound.SingleLine(textbound.RedactHome(err.Error()))
@@ -129,11 +139,60 @@ func (a *App) composeWatchTargets(cfg composeSpec, name string) ([]*session.Sess
 	return targets, nil
 }
 
-func syncWatchSession(ctx context.Context, s *session.Session, local, dst string) (int, error) {
-	v, err := vm.Dial(ctx, connOf(s))
-	if err != nil {
-		return 0, err
+type watchConn struct {
+	conn vm.Conn
+	v    *vm.VM
+}
+
+func pruneWatchConns(conns map[string]*watchConn, targets []*session.Session) {
+	keep := make(map[string]vm.Conn, len(targets))
+	for _, s := range targets {
+		keep[s.ID] = connOf(s)
 	}
-	defer v.Close()
-	return syncTree(ctx, v, local, dst)
+	for id, c := range conns {
+		if conn, ok := keep[id]; !ok || conn != c.conn {
+			c.v.Close()
+			delete(conns, id)
+		}
+	}
+}
+
+func syncWatchSession(ctx context.Context, conns map[string]*watchConn, s *session.Session, local, dst string) (int, error) {
+	conn := connOf(s)
+	c := conns[s.ID]
+	reused := c != nil
+	if c == nil {
+		v, err := vm.Dial(ctx, conn)
+		if err != nil {
+			return 0, err
+		}
+		c = &watchConn{conn: conn, v: v}
+		conns[s.ID] = c
+	}
+	n, err := syncTree(ctx, c.v, local, dst)
+	if err == nil {
+		return n, nil
+	}
+	var usage usageError
+	var exit *ssh.ExitError
+	transportErr := !errors.As(err, &usage) && !errors.As(err, &exit)
+	if transportErr {
+		c.v.Close()
+		delete(conns, s.ID)
+	}
+	if !reused || !transportErr || ctx.Err() != nil {
+		return n, err
+	}
+	v, derr := vm.Dial(ctx, conn)
+	if derr != nil {
+		return 0, derr
+	}
+	c = &watchConn{conn: conn, v: v}
+	conns[s.ID] = c
+	n, err = syncTree(ctx, c.v, local, dst)
+	if err != nil && !errors.As(err, &usage) && !errors.As(err, &exit) {
+		c.v.Close()
+		delete(conns, s.ID)
+	}
+	return n, err
 }

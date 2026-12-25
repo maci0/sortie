@@ -30,12 +30,13 @@ const (
 )
 
 type tunnel struct {
-	addr    string
-	cut     atomic.Int32
-	cuts    atomic.Int64
-	offline atomic.Bool
-	active  atomic.Int64
-	peak    atomic.Int64
+	addr     string
+	cut      atomic.Int32
+	cuts     atomic.Int64
+	offline  atomic.Bool
+	accepted atomic.Int64
+	active   atomic.Int64
+	peak     atomic.Int64
 }
 
 func loopback(t *testing.T, upstream string) *tunnel {
@@ -69,6 +70,7 @@ func (p *tunnel) relay(client net.Conn, upstream string) {
 		return
 	}
 	defer server.Close()
+	p.accepted.Add(1)
 	active := p.active.Add(1)
 	defer p.active.Add(-1)
 	for peak := p.peak.Load(); active > peak && !p.peak.CompareAndSwap(peak, active); peak = p.peak.Load() {

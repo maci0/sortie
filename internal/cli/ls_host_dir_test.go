@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -28,5 +31,36 @@ func TestLsJSONHostAndDir(t *testing.T) {
 	}
 	if h := sshHost(&session.Session{Transport: session.TransportTailcat, Addr: "tcpSECRET"}); h != nil {
 		t.Errorf("tailcat session host %q, want nil", *h)
+	}
+}
+
+func TestListWatchSSHReusesConnectionAndChannel(t *testing.T) {
+	f := newFixture(t)
+	f.s.Profile = "shell"
+	f.s.Base, f.s.Workdir, f.s.Repo, f.s.Branch, f.s.Dir = "", "", "", "", ""
+	if err := f.app.Store.Save(f.s); err != nil {
+		t.Fatal(err)
+	}
+	f.app.Out = &bytes.Buffer{}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	passes := 0
+	f.app.Sleep = func(ctx context.Context, _ time.Duration) error {
+		passes++
+		if passes == 2 {
+			cancel()
+		}
+		return ctx.Err()
+	}
+	beforeConns := f.srv.Conns()
+	beforeCmds := len(f.srv.Commands())
+	if err := f.app.list(ctx, "ls", "--watch"); !errors.Is(err, context.Canceled) || passes != 2 {
+		t.Fatalf("ls --watch = %v after %d passes", err, passes)
+	}
+	if got := f.srv.Conns() - beforeConns; got != 1 {
+		t.Errorf("connections = %d, want 1", got)
+	}
+	if got := len(f.srv.Commands()) - beforeCmds; got != 1 {
+		t.Errorf("commands = %d, want 1", got)
 	}
 }

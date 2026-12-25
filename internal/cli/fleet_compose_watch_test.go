@@ -58,7 +58,10 @@ func TestComposeInitPrompts(t *testing.T) {
 
 func TestComposeWatchIncremental(t *testing.T) {
 	requireSyncTools(t)
-	a, s, out := streamCmdFixture(t)
+	f := newFixture(t)
+	a, s := f.app, f.s
+	out := &bytes.Buffer{}
+	a.Out = out
 	dir := t.TempDir()
 	file := filepath.Join(dir, "sortie.yaml")
 	if err := os.WriteFile(file, []byte("services:\n  worker:\n    profile: shell\n"), 0600); err != nil {
@@ -103,8 +106,12 @@ func TestComposeWatchIncremental(t *testing.T) {
 		return ctx.Err()
 	}
 	args := []string{"--interval", "1s", "worker", local, "~/watched"}
+	before := f.srv.Conns()
 	if err := a.composeWatch(ctx, append([]string{"--file", file}, args...)); !errors.Is(err, context.Canceled) {
 		t.Fatalf("watch = %v, output = %q", err, out)
+	}
+	if conns := f.srv.Conns() - before; conns != 1 {
+		t.Errorf("watch used %d connections across 3 passes, want 1", conns)
 	}
 	if passes != 3 || strings.Count(out.String(), "uploaded") != 2 ||
 		!strings.Contains(out.String(), "uploaded 2 files") || !strings.Contains(out.String(), "uploaded 1 files") {
