@@ -673,10 +673,14 @@ func dialSSH(ctx context.Context, s Conn, am ssh.AuthMethod, hk ssh.HostKeyCallb
 func dialTailcat(ctx context.Context, addr string, am ssh.AuthMethod) (*VM, error) {
 	c := tailcat.NewClient(tailcat.Addr(addr))
 	c.Logf = func(string, ...any) {} // the tunnel's debug log is noise here
+	c.DERPMapCache = &relays
 	dctx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
 	conn, err := c.DialTCPPort(dctx, 22)
 	if err != nil {
+		if ctx.Err() == nil {
+			relays.failed()
+		}
 		_ = c.Close()
 		return nil, err
 	}
@@ -1385,30 +1389,68 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 	}
 }
 
-// Terminal runs cmd on a remote 80 by 24 PTY wired to in and out. Like RunCtx it closes the connection when
-// ctx ends. It does not wait for a Read of in, which may outlive it.
-func (v *VM) Terminal(ctx context.Context, cmd string, in io.Reader, out io.Writer) error {
-	s, err := v.openSession(ctx)
+// Session runs one command, wired to in, unless that is nil, and out. The end of ctx ends the session and leaves
+// the connection to others. The command does not wait for a Read of in, which may outlive it.
+type Session func(ctx context.Context, cmd string, in io.Reader, out io.Writer) error
+
+// OpenTerminal opens a session with an 80 by 24 PTY, whose error output goes to out too. The PTY is requested
+// without waiting for the answer, which saves a round trip, so the command has to check for one.
+func (v *VM) OpenTerminal(ctx context.Context) (Session, error) { return v.openShared(ctx, true) }
+
+// OpenSession opens a session without a PTY, whose error output is dropped.
+func (v *VM) OpenSession(ctx context.Context) (Session, error) { return v.openShared(ctx, false) }
+
+// openShared fails at once if the machine allows no other session on the connection. The end of ctx closes the
+// connection, but only until openShared returns.
+func (v *VM) openShared(ctx context.Context, terminal bool) (Session, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	stop := context.AfterFunc(ctx, func() { v.Close() })
+	s, err := v.ssh.NewSession()
+	stop()
 	if err != nil {
-		return err
+		return nil, errors.Join(err, ctx.Err())
 	}
-	defer v.sessions.Add(-1)
-	defer s.Close()
-	defer context.AfterFunc(ctx, func() { v.Close() })()
-	if err := s.RequestPty("xterm-256color", 24, 80, ssh.TerminalModes{ssh.ECHO: 1}); err != nil {
-		return errors.Join(err, ctx.Err())
-	}
-	stdin, err := s.StdinPipe() // Wait would wait for s.Stdin
-	if err != nil {
-		return err
-	}
-	gate := &writeGate{failed: make(chan struct{})} // the two copies must not write out at once
-	s.Stdout, s.Stderr = gate.wrap(out), gate.wrap(out)
-	go func() {
-		_, _ = io.Copy(stdin, in)
-		_ = stdin.Close()
-	}()
-	return errors.Join(runSession(s, cmd), ctx.Err())
+	v.sessions.Add(1)
+	return func(ctx context.Context, cmd string, in io.Reader, out io.Writer) error {
+		defer v.sessions.Add(-1)
+		defer s.Close()
+		gate := &writeGate{failed: make(chan struct{})} // the two copies must not write out at once
+		s.Stdout = gate.wrap(out)
+		if terminal {
+			s.Stderr = s.Stdout
+			pty := struct { // RFC 4254, 6.2
+				Term                string
+				Cols, Rows          uint32
+				WidthPix, HeightPix uint32
+				Modes               string
+			}{Term: "xterm-256color", Cols: 80, Rows: 24, Modes: "\x00"}
+			if _, err := s.SendRequest("pty-req", false, ssh.Marshal(pty)); err != nil {
+				return err
+			}
+		}
+		if in != nil {
+			stdin, err := s.StdinPipe() // Wait would wait for s.Stdin
+			if err != nil {
+				return err
+			}
+			go func() {
+				_, _ = io.Copy(stdin, in)
+				_ = stdin.Close()
+			}()
+		}
+		done := make(chan error, 1)
+		go func() { done <- runSession(s, cmd) }()
+		select {
+		case err := <-done:
+			return err
+		case <-gate.failed: // the copy stopped, which leaves the command waiting
+			return gate.err
+		case <-ctx.Done(): // a command that ignores the hangup would keep Wait from returning
+			return ctx.Err()
+		}
+	}, nil
 }
 
 // attachWait pauses one second between reconnect attempts, on DialSleep

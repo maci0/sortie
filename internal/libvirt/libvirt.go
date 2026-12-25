@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"slices"
 	"sync"
@@ -39,26 +40,43 @@ type Domain struct {
 	Title       string
 	Description string
 	State       State
-	Arch        string // uname -m; empty when unknown
-	CPUs        uint32
-	MemoryKiB   uint64
-	VNC         uint16 // port of the VNC server on the machine; 0 without one
+	Hardware
+	DiskUsedKiB uint64 // used space on the root filesystem
 	Sample      Sample
 }
 
-// Sample holds readings taken at one time. CPUTime, RxBytes and TxBytes are cumulative.
+// Hardware is what a domain's XML says about the machine. A zero field is unknown.
+type Hardware struct {
+	Arch       string // uname -m
+	CPUs       uint32
+	CPUModel   string
+	MemoryKiB  uint64
+	OS         string // libosinfo ID
+	DiskKiB    uint64 // size of the root filesystem; without it the machine has no disk and its storage pool is inactive
+	DiskDevice string // what the root filesystem is mounted from, such as /dev/vda1
+	DiskFormat string
+	NIC        string // interface of the default route
+	MAC        string // lower case; without it the machine has no interface and its network is inactive
+	IPv4, IPv6 netip.Prefix
+	VNC        uint16 // port of the VNC server
+}
+
+// Sample holds readings taken at one time. All but UsedKiB are cumulative.
 type Sample struct {
-	At      time.Time
-	UsedKiB uint64
-	CPUTime time.Duration
-	RxBytes uint64
-	TxBytes uint64
+	At         time.Time
+	UsedKiB    uint64
+	CPUTime    time.Duration
+	RxBytes    uint64
+	TxBytes    uint64
+	ReadBytes  uint64 // from disks
+	WriteBytes uint64
 }
 
 type domain struct {
 	Domain
-	id   int32
-	prev Sample
+	id       int32
+	prev     Sample
+	toldUsed uint64 // DiskUsedKiB of the last pool event
 }
 
 // at spreads the counters' last increase over the interval that follows it. Clients divide increases by
@@ -66,7 +84,8 @@ type domain struct {
 func (d *domain) at(now time.Time) Sample {
 	s, p := d.Sample, d.prev
 	span := s.At.Sub(p.At)
-	if p.At.IsZero() || span <= 0 || s.CPUTime < p.CPUTime || s.RxBytes < p.RxBytes || s.TxBytes < p.TxBytes {
+	if p.At.IsZero() || span <= 0 || s.CPUTime < p.CPUTime || s.RxBytes < p.RxBytes || s.TxBytes < p.TxBytes ||
+		s.ReadBytes < p.ReadBytes || s.WriteBytes < p.WriteBytes {
 		return s
 	}
 	part := min(max(float64(now.Sub(s.At))/float64(span), 0), 1)
@@ -74,6 +93,8 @@ func (d *domain) at(now time.Time) Sample {
 	s.CPUTime = time.Duration(between(uint64(p.CPUTime), uint64(s.CPUTime)))
 	s.RxBytes = between(p.RxBytes, s.RxBytes)
 	s.TxBytes = between(p.TxBytes, s.TxBytes)
+	s.ReadBytes = between(p.ReadBytes, s.ReadBytes)
+	s.WriteBytes = between(p.WriteBytes, s.WriteBytes)
 	return s
 }
 
@@ -94,9 +115,9 @@ type Server struct {
 	Connected func()
 	// Console runs a terminal on a machine until it ends or ctx does.
 	Console func(ctx context.Context, id UUID, in io.Reader, out io.Writer) error
-	// Graphics connects to a machine's VNC server. The function it returns relays one connection, then
-	// releases the machine; it is called exactly once.
-	Graphics func(ctx context.Context, id UUID) (func(net.Conn), error)
+	// Graphics connects a viewer to a machine's VNC server until one of them or ctx ends. The viewer is
+	// already waiting, so a failure reaches it as the end of the connection only.
+	Graphics func(ctx context.Context, id UUID, viewer net.Conn)
 	// Now reads the clock for counters; nil uses time.Now.
 	Now func() time.Time
 
@@ -104,7 +125,19 @@ type Server struct {
 	domains []*domain
 	lastID  int32
 	clients map[*client]struct{}
+	events  []event       // not sent yet
+	queued  chan struct{} // tells deliver about the first of them
 }
+
+type event struct {
+	proc   int32
+	d      *domain
+	values []int32
+}
+
+// eventPause separates the events of two domains. For each one virt-manager calls back several times in its
+// user interface, which freezes when the events of many machines arrive together.
+const eventPause = 20 * time.Millisecond
 
 // Clients counts the open connections.
 func (s *Server) Clients() int {
@@ -112,6 +145,9 @@ func (s *Server) Clients() int {
 	defer s.mu.Unlock()
 	return len(s.clients)
 }
+
+// toldStep is how far a disk's use moves before clients read it again. They show hundredths of a GiB.
+const toldStep = 10 << 10
 
 // Update replaces the domains and tells clients what changed. UUIDs and names must be unique.
 func (s *Server) Update(domains []Domain) {
@@ -122,51 +158,134 @@ func (s *Server) Update(domains []Domain) {
 		old[d.UUID] = d
 	}
 	next := make([]*domain, 0, len(domains))
-	type event struct {
-		d            *domain
-		kind, detail int32
-	}
-	var added []event
+	var gone, changed []event // sent once s.domains is current
 	for _, d := range domains {
-		n := &domain{Domain: d}
+		n := &domain{Domain: d, toldUsed: d.DiskUsedKiB}
 		o := old[d.UUID]
 		if o == nil {
 			s.lastID++
 			n.id = s.lastID
 		} else {
-			n.id, n.prev = o.id, o.prev
-			if !d.Sample.At.Equal(o.Sample.At) {
-				n.prev = o.Sample
-			}
+			n.id = o.id
+			n.sampled(o.Sample, o.prev, d.Sample)
 		}
 		next = append(next, n)
-		// Clients track domains by name, so a rename is a removal and an addition.
-		if o == nil || o.Name != d.Name {
-			added = append(added, event{n, eventDefined, 0})
+		if o != nil && o.Name != d.Name { // clients track everything by name, so a rename is a removal and an addition
+			o = nil
+		}
+		if o == nil {
+			for _, proc := range [...]int32{procEventLifecycle, procEventPoolLifecycle, procEventNetworkLifecycle} {
+				changed = append(changed, event{proc, n, []int32{eventDefined, 0}})
+			}
 			continue
 		}
 		delete(old, d.UUID)
-		if o.State != d.State {
-			added = append(added, event{n, eventFor(o.State, d.State), 0})
+		if o.State != d.State { // clients read the XML again after any event
+			changed = append(changed, event{procEventLifecycle, n, []int32{eventFor(o.State, d.State), 0}})
+		} else if o.Title != d.Title || o.Description != d.Description || o.Hardware != d.Hardware {
+			changed = append(changed, event{procEventLifecycle, n, []int32{eventDefined, detailUpdated}})
 		}
-		if o.Title != d.Title || o.Description != d.Description || o.Arch != d.Arch || o.CPUs != d.CPUs ||
-			o.MemoryKiB != d.MemoryKiB || o.VNC != d.VNC {
-			added = append(added, event{n, eventDefined, detailUpdated}) // clients read the XML again
+		if was, is := o.poolActive(), d.poolActive(); was != is {
+			changed = append(changed, event{procEventPoolLifecycle, n, []int32{eventActive(is), 0}})
+		}
+		moved := max(o.toldUsed, d.DiskUsedKiB) - min(o.toldUsed, d.DiskUsedKiB)
+		if d.poolActive() && (o.DiskKiB != d.DiskKiB || o.DiskDevice != d.DiskDevice || o.DiskFormat != d.DiskFormat || moved >= toldStep) {
+			changed = append(changed, event{procEventPoolRefresh, n, nil})
+		} else {
+			n.toldUsed = o.toldUsed
+		}
+		switch was, is := o.networkActive(), d.networkActive(); {
+		case was != is:
+			changed = append(changed, event{procEventNetworkLifecycle, n, []int32{eventActive(is), 0}})
+		case is && (o.NIC != d.NIC || o.MAC != d.MAC || o.IPv4 != d.IPv4 || o.IPv6 != d.IPv6):
+			changed = append(changed, event{procEventNetworkLifecycle, n, []int32{eventDefined, 0}})
 		}
 	}
-	gone := s.domains
+	for _, d := range s.domains {
+		if old[d.UUID] != d {
+			continue
+		}
+		for _, proc := range [...]int32{procEventLifecycle, procEventPoolLifecycle, procEventNetworkLifecycle} {
+			gone = append(gone, event{proc, d, []int32{eventUndefined, 0}})
+		}
+	}
 	s.domains = next
-	for _, d := range gone {
-		if old[d.UUID] == d {
-			s.broadcast(d, eventUndefined, 0)
+	if len(s.clients) == 0 {
+		return
+	}
+	for _, e := range append(gone, changed...) {
+		if !s.repeats(e) {
+			s.events = append(s.events, e)
 		}
 	}
-	for _, e := range added {
-		s.broadcast(e.d, e.kind, e.detail)
+	select {
+	case s.queued <- struct{}{}:
+	default:
 	}
 }
 
-// virDomainEventType values.
+// SetSample updates the counters of one domain, about which clients get no event.
+func (s *Server) SetSample(id UUID, sample Sample) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if d, err := s.find(func(d *domain) bool { return d.UUID == id }); err == nil {
+		d.sampled(d.Sample, d.prev, sample)
+	}
+}
+
+// sampled continues from the last two samples, unless next is older.
+func (d *domain) sampled(last, prev, next Sample) {
+	switch {
+	case next.At.Equal(last.At), next.At.Before(last.At) && !next.At.IsZero():
+		d.Sample, d.prev = last, prev
+	default:
+		d.Sample, d.prev = next, last
+	}
+}
+
+// repeats tells whether the last queued event about the same object is the same, so that a client which has
+// not read the object yet needs no other.
+func (s *Server) repeats(e event) bool {
+	for _, q := range slices.Backward(s.events) {
+		if q.proc == e.proc && q.d.UUID == e.d.UUID {
+			return q.d.Name == e.d.Name && slices.Equal(q.values, e.values)
+		}
+	}
+	return false
+}
+
+// deliver sends the queued events and the due reminders until ctx ends.
+func (s *Server) deliver(ctx context.Context) {
+	for {
+		s.mu.Lock()
+		n := 0
+		for n < len(s.events) && s.events[n].d.UUID == s.events[0].d.UUID {
+			s.emit(s.events[n])
+			n++
+		}
+		s.events = slices.Delete(s.events, 0, n)
+		if n == 0 && s.remind(time.Now()) {
+			n = 1
+		}
+		s.mu.Unlock()
+		if n == 0 {
+			select {
+			case <-s.queued:
+			case <-time.After(reminderFirst):
+			case <-ctx.Done():
+				return
+			}
+			continue
+		}
+		select {
+		case <-time.After(eventPause):
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// virDomainEventType values. The first three are also those of pool and network events, whose stop is 3.
 const (
 	eventDefined   = 0
 	eventUndefined = 1
@@ -178,6 +297,14 @@ const (
 
 	detailUpdated = 1 // VIR_DOMAIN_EVENT_DEFINED_UPDATED
 )
+
+// eventActive is the event of a pool or network that became active or inactive.
+func eventActive(active bool) int32 {
+	if active {
+		return eventStarted
+	}
+	return 3
+}
 
 func eventFor(from, to State) int32 {
 	switch {
@@ -193,18 +320,103 @@ func eventFor(from, to State) int32 {
 	return eventStopped
 }
 
-func (s *Server) broadcast(d *domain, kind, detail int32) {
+// emit sends one event to the callbacks registered for it.
+func (s *Server) emit(ev event) {
 	for c := range s.clients {
-		for _, cb := range c.lifecycle {
-			var e encoder
-			e.i32(cb)
-			e.domain(d)
-			e.i32(kind)
-			e.i32(detail)
-			h := header{prog: program, vers: 1, proc: procEventLifecycle, kind: kindMessage}
-			c.send(item{msg: h.message(e.b)})
+		if !c.event(ev) {
+			continue
+		}
+		switch o := (object{describes[ev.proc], ev.d.UUID}); {
+		case ev.proc != procEventPoolRefresh && ev.values[0] == eventUndefined:
+			delete(c.knows, o)
+			delete(c.unread, o)
+		case c.knows[o]:
+			c.unread[o] = &reminder{event: ev, at: time.Now().Add(reminderFirst), wait: reminderFirst}
 		}
 	}
+}
+
+// virt-manager drops an event about an object whose description it has read but not registered yet. It then lists
+// all objects, reads the description for a second copy of the object and drops that too. So a client that read a
+// description and does not do so after an event, or only after listing all, gets the event again, first after
+// reminderFirst and then at doubling intervals until reminderLast has passed.
+const (
+	reminderFirst = 250 * time.Millisecond
+	reminderLast  = 16 * time.Second
+)
+
+// object is a domain, pool or network, by the procedure that reads its description.
+type object struct {
+	proc int32
+	id   UUID
+}
+
+// describes has that procedure for each event.
+var describes = map[int32]int32{
+	procEventLifecycle:        procDomainGetXMLDesc,
+	procEventPoolLifecycle:    procStoragePoolGetXMLDesc,
+	procEventPoolRefresh:      procStoragePoolGetXMLDesc,
+	procEventNetworkLifecycle: procNetworkGetXMLDesc,
+}
+
+type reminder struct {
+	event
+	at     time.Time
+	wait   time.Duration
+	listed bool // the client listed all since the event
+}
+
+// remind repeats one event that is due, and tells whether there was one.
+func (s *Server) remind(now time.Time) bool {
+	for c := range s.clients {
+		for o, r := range c.unread {
+			if now.Before(r.at) {
+				continue
+			}
+			c.event(r.event)
+			if r.wait *= 2; r.wait > reminderLast {
+				delete(c.unread, o)
+			}
+			r.at, r.listed = now.Add(r.wait), false
+			return true
+		}
+	}
+	return false
+}
+
+// described notes that the client has the current description of an object.
+func (c *client) described(proc int32, id UUID) {
+	o := object{proc, id}
+	c.knows[o] = true
+	if r := c.unread[o]; r != nil && !r.listed {
+		delete(c.unread, o)
+	}
+}
+
+// listing notes that the client lists all objects whose description proc reads.
+func (c *client) listing(proc int32) {
+	for o, r := range c.unread {
+		r.listed = r.listed || o.proc == proc
+	}
+}
+
+// event sends ev to the callbacks registered for it, and tells whether there are any.
+func (c *client) event(ev event) bool {
+	for _, cb := range c.callbacks[ev.proc] {
+		var e encoder
+		e.i32(cb)
+		if ev.proc == procEventLifecycle {
+			e.domain(ev.d)
+		} else {
+			e.object(ev.d)
+		}
+		for _, v := range ev.values {
+			e.i32(v)
+		}
+		h := header{prog: program, vers: 1, proc: ev.proc, kind: kindMessage}
+		c.send(item{msg: h.message(e.b)})
+	}
+	return len(c.callbacks[ev.proc]) > 0
 }
 
 // Serve accepts clients on l until ctx ends, then closes l and every connection.
@@ -215,6 +427,10 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	defer cancel()
 	defer context.AfterFunc(ctx, func() { l.Close() })()
 	defer l.Close()
+	s.mu.Lock()
+	s.queued = make(chan struct{}, 1)
+	s.mu.Unlock()
+	wg.Go(func() { s.deliver(ctx) })
 	for {
 		conn, err := l.Accept()
 		if err != nil {
@@ -223,7 +439,7 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 			}
 			return err
 		}
-		c := &client{s: s, conn: conn, out: make(chan item, maxQueued), output: make(chan struct{}, maxOutput), streams: map[uint32]*stream{}}
+		c := newClient(s, conn)
 		c.ctx, c.cancel = context.WithCancel(ctx)
 		if !s.add(c) {
 			c.cancel()
@@ -278,13 +494,20 @@ type client struct {
 	conn      net.Conn
 	ctx       context.Context // ends with the connection
 	cancel    context.CancelFunc
-	out       chan item          // guarded by s.mu for sends
-	output    chan struct{}      // slots for console output in out
-	jobs      sync.WaitGroup     // consoles and displays
-	streams   map[uint32]*stream // by serial, guarded by s.mu
-	displays  int                // guarded by s.mu
-	nextCB    int32              // guarded by s.mu
-	lifecycle []int32            // callback IDs of lifecycle events, guarded by s.mu
+	out       chan item            // guarded by s.mu for sends
+	output    chan struct{}        // slots for console output in out
+	jobs      sync.WaitGroup       // consoles and displays
+	streams   map[uint32]*stream   // by serial, guarded by s.mu
+	displays  int                  // guarded by s.mu
+	nextCB    int32                // guarded by s.mu
+	callbacks map[int32][]int32    // IDs by the procedure of their event, guarded by s.mu
+	knows     map[object]bool      // whose description it has read, guarded by s.mu
+	unread    map[object]*reminder // of them, those with an event since, guarded by s.mu
+}
+
+func newClient(s *Server, conn net.Conn) *client {
+	return &client{s: s, conn: conn, out: make(chan item, maxQueued), output: make(chan struct{}, maxOutput), streams: map[uint32]*stream{},
+		callbacks: map[int32][]int32{}, knows: map[object]bool{}, unread: map[object]*reminder{}}
 }
 
 func (c *client) run() {
@@ -331,12 +554,6 @@ func (c *client) send(m item) {
 	if m.chunk {
 		<-c.output
 	}
-}
-
-func (c *client) lockedSend(m item) {
-	c.s.mu.Lock()
-	defer c.s.mu.Unlock()
-	c.send(m)
 }
 
 func (c *client) read() error {

@@ -32,6 +32,19 @@ scripts/e2e/rendezvous.sh
 
 Runs bootstrap and boot-terminal scripts locally on Linux as a VM would, reporting over public tailcat relays and logging in over SSH (no cloud VM; needs outbound HTTPS to `tailcat.dev`/relays and downloads pinned tailcat).
 
+## virt-manager latency
+
+```sh
+go build -o .scratch/sortie-new ./cmd/sortie
+scripts/e2e/virt_manager.py .scratch/sortie-old .scratch/sortie-new
+```
+
+Clicks through the real virt-manager on a hidden display, types into its console and changes the desktop,
+against machines simulated by a local sshd and VNC server with a delay, and compares the given binaries in
+alternating runs. `--machines`, `--rtt` and `--runs` set the scale, `--saved` starts with the readings that an
+earlier run saved, and `--shots DIR` saves each page. It needs Linux, virt-manager 5, sshd, Xvnc, Xvfb
+and `dbus-run-session`, and an otherwise idle computer. See the [results](../labs/virt-manager-latency.md).
+
 ## Live matrix
 
 Run `scripts/e2e/live.py` on Linux (Python 3.10+, built Sortie binary) with a JSON case array. Default dry-runs the plan without running Sortie or creating state.

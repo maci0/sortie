@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 )
 
@@ -24,11 +25,14 @@ const (
 	statusContinue = 2
 
 	// virErrorNumber
-	errNoSupport   = 3
-	errRPC         = 39
-	errNoDomain    = 42
-	errInvalid     = 55 // the domain is in the wrong state for the call
-	errUnsupported = 84
+	errNoSupport     = 3
+	errRPC           = 39
+	errNoDomain      = 42
+	errNoNetwork     = 43
+	errInvalid       = 55 // the domain is in the wrong state for the call
+	errUnsupported   = 84
+	errNoStoragePool = 49
+	errNoStorageVol  = 50
 
 	fromRemote = 13 // VIR_FROM_REMOTE
 	levelError = 2  // VIR_ERR_ERROR
@@ -37,68 +41,100 @@ const (
 
 	featureFDPassing     = 8  // VIR_DRV_FEATURE_FD_PASSING
 	featureEventCallback = 14 // VIR_DRV_FEATURE_REMOTE_EVENT_CALLBACK: events carry callback IDs
-	eventIDLifecycle     = 0  // VIR_DOMAIN_EVENT_ID_LIFECYCLE
+	eventIDLifecycle     = 0  // the same for domains, networks and pools
+	eventIDPoolRefresh   = 1  // VIR_STORAGE_POOL_EVENT_ID_REFRESH
 )
 
 // remote_procedure values.
 const (
-	procOpen                   = 1
-	procClose                  = 2
-	procGetType                = 3
-	procGetVersion             = 4
-	procGetMaxVcpus            = 5
-	procNodeGetInfo            = 6
-	procGetCapabilities        = 7
-	procDomainCreate           = 9
-	procDomainDestroy          = 12
-	procDomainGetXMLDesc       = 14
-	procDomainGetAutostart     = 15
-	procDomainGetInfo          = 16
-	procDomainGetMaxMemory     = 17
-	procDomainGetMaxVcpus      = 18
-	procDomainGetOSType        = 19
-	procListDefinedDomains     = 21
-	procLookupByID             = 22
-	procLookupByName           = 23
-	procLookupByUUID           = 24
-	procNumOfDefinedDomains    = 25
-	procDomainShutdown         = 33
-	procListDomains            = 37
-	procNumOfDomains           = 51
-	procGetHostname            = 59
-	procSupportsFeature        = 60
-	procAuthList               = 66
-	procGetURI                 = 110
-	procIsSecure               = 149
-	procDomainIsActive         = 150
-	procDomainIsPersistent     = 151
-	procGetLibVersion          = 157
-	procHasManagedSave         = 183
-	procSnapshotNum            = 187
-	procDomainIsUpdated        = 202
-	procDomainOpenConsole      = 201
-	procDomainGetState         = 212
-	procDomainUndefineFlags    = 231
-	procDomainDestroyFlags     = 234
-	procListAllDomains         = 273
-	procListAllSnapshots       = 274
-	procListAllPools           = 281
-	procListAllNetworks        = 283
-	procListAllInterfaces      = 284
-	procListAllNodeDevices     = 285
-	procListAllNWFilters       = 286
-	procListAllSecrets         = 287
-	procNetworkEventRegister   = 313
-	procNetworkEventDeregister = 314
-	procDomainEventRegister    = 316
-	procDomainEventDeregister  = 317
-	procEventLifecycle         = 318
-	procDomainOpenGraphicsFD   = 343
-	procGetAllDomainStats      = 344
-	procPoolEventRegister      = 368
-	procPoolEventDeregister    = 369
-	procNodeDevEventRegister   = 374
-	procNodeDevEventDeregister = 375
+	procOpen                      = 1
+	procClose                     = 2
+	procGetType                   = 3
+	procGetVersion                = 4
+	procGetMaxVcpus               = 5
+	procNodeGetInfo               = 6
+	procGetCapabilities           = 7
+	procDomainCreate              = 9
+	procDomainDestroy             = 12
+	procDomainGetXMLDesc          = 14
+	procDomainGetAutostart        = 15
+	procDomainGetInfo             = 16
+	procDomainGetMaxMemory        = 17
+	procDomainGetMaxVcpus         = 18
+	procDomainGetOSType           = 19
+	procListDefinedDomains        = 21
+	procLookupByID                = 22
+	procLookupByName              = 23
+	procLookupByUUID              = 24
+	procNumOfDefinedDomains       = 25
+	procDomainShutdown            = 33
+	procListDomains               = 37
+	procNumOfDomains              = 51
+	procGetHostname               = 59
+	procSupportsFeature           = 60
+	procAuthList                  = 66
+	procGetURI                    = 110
+	procIsSecure                  = 149
+	procDomainIsActive            = 150
+	procDomainIsPersistent        = 151
+	procGetLibVersion             = 157
+	procHasManagedSave            = 183
+	procSnapshotNum               = 187
+	procDomainIsUpdated           = 202
+	procDomainOpenConsole         = 201
+	procDomainGetState            = 212
+	procDomainUndefineFlags       = 231
+	procDomainDestroyFlags        = 234
+	procListAllDomains            = 273
+	procListAllSnapshots          = 274
+	procStoragePoolRefresh        = 83
+	procStoragePoolLookupByName   = 84
+	procStoragePoolLookupByUUID   = 85
+	procStoragePoolLookupByVolume = 86
+	procStoragePoolGetInfo        = 87
+	procStoragePoolGetXMLDesc     = 88
+	procStoragePoolGetAutostart   = 89
+	procStoragePoolNumOfVolumes   = 91
+	procStoragePoolListVolumes    = 92
+	procStorageVolLookupByName    = 95
+	procStorageVolLookupByKey     = 96
+	procStorageVolLookupByPath    = 97
+	procStorageVolGetInfo         = 98
+	procStorageVolGetXMLDesc      = 99
+	procStorageVolGetPath         = 100
+	procStoragePoolIsActive       = 154
+	procStoragePoolIsPersistent   = 155
+	procListAllPools              = 281
+	procStoragePoolListAllVolumes = 282
+	procListAllNetworks           = 283
+	procListAllInterfaces         = 284
+	procListAllNodeDevices        = 285
+	procListAllNWFilters          = 286
+	procListAllSecrets            = 287
+	procListNetworks              = 38
+	procNumOfNetworks             = 52
+	procNetworkGetXMLDesc         = 43
+	procNetworkGetAutostart       = 44
+	procNetworkGetBridgeName      = 45
+	procNetworkLookupByName       = 46
+	procNetworkLookupByUUID       = 47
+	procNetworkIsActive           = 152
+	procNetworkIsPersistent       = 153
+	procNetworkEventRegister      = 313
+	procNetworkEventDeregister    = 314
+	procEventNetworkLifecycle     = 315
+	procDomainEventRegister       = 316
+	procDomainEventDeregister     = 317
+	procEventLifecycle            = 318
+	procDomainOpenGraphicsFD      = 343
+	procGetAllDomainStats         = 344
+	procDomainInterfaceAddresses  = 353
+	procPoolEventRegister         = 368
+	procPoolEventDeregister       = 369
+	procEventPoolLifecycle        = 370
+	procEventPoolRefresh          = 373
+	procNodeDevEventRegister      = 374
+	procNodeDevEventDeregister    = 375
 )
 
 type header struct {
@@ -234,6 +270,7 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 		cpus, _ := s.totals()
 		e.i32(cpus)
 	case procListAllDomains:
+		c.listing(procDomainGetXMLDesc)
 		need, flags := d.i32() != 0, d.u32()
 		var found []*domain
 		for _, dom := range s.domains {
@@ -274,10 +311,193 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 				e.str(dom.Name)
 			}
 		}
-	case procListAllPools, procListAllNetworks, procListAllInterfaces, procListAllNodeDevices,
-		procListAllNWFilters, procListAllSecrets:
+	case procListAllInterfaces, procListAllNodeDevices, procListAllNWFilters, procListAllSecrets:
 		e.count(0)
 		e.count(0)
+	case procListAllNetworks, procListAllPools:
+		need, flags, active := d.i32() != 0, d.u32(), Domain.poolActive
+		c.listing(map[int32]int32{procListAllNetworks: procNetworkGetXMLDesc, procListAllPools: procStoragePoolGetXMLDesc}[proc])
+		if proc == procListAllNetworks {
+			active = Domain.networkActive
+		}
+		var found []*domain
+		for _, dom := range s.domains {
+			has := uint32(1) // the bit for inactive ones, then the one for active ones
+			if active(dom.Domain) {
+				has = 2
+			}
+			if f := flags & 3; f == 0 || f&has != 0 {
+				found = append(found, dom)
+			}
+		}
+		if need {
+			e.count(len(found))
+			for _, dom := range found {
+				e.object(dom)
+			}
+		} else {
+			e.count(0)
+		}
+		e.count(len(found))
+	case procNumOfNetworks: // virt-manager takes a failure of this and the next for a server without networks
+		n := 0
+		for _, dom := range s.domains {
+			if dom.networkActive() {
+				n++
+			}
+		}
+		e.count(n)
+	case procListNetworks:
+		limit := int(max(d.i32(), 0))
+		var names []string
+		for _, dom := range s.domains {
+			if len(names) < limit && dom.networkActive() {
+				names = append(names, dom.Name)
+			}
+		}
+		e.count(len(names))
+		for _, name := range names {
+			e.str(name)
+		}
+	case procNetworkLookupByName:
+		name := d.str()
+		return e.foundObject(s.object(errNoNetwork, func(x *domain) bool { return x.Name == name }))
+	case procNetworkLookupByUUID:
+		id := d.uuid()
+		return e.foundObject(s.object(errNoNetwork, func(x *domain) bool { return x.UUID == id }))
+	case procNetworkGetXMLDesc, procNetworkGetAutostart, procNetworkGetBridgeName, procNetworkIsActive, procNetworkIsPersistent:
+		n, err := s.objectArg(errNoNetwork, d)
+		if err != nil {
+			return err
+		}
+		switch proc {
+		case procNetworkGetXMLDesc:
+			d.u32() // flags
+			desc, err := networkDesc(n.Domain)
+			if err != nil {
+				return err
+			}
+			c.described(proc, n.UUID)
+			e.str(desc)
+		case procNetworkGetBridgeName:
+			e.str(n.NIC)
+		case procNetworkIsActive:
+			e.flag(n.networkActive())
+		default:
+			e.flag(proc == procNetworkIsPersistent)
+		}
+	case procStoragePoolLookupByName:
+		name := d.str()
+		return e.foundObject(s.object(errNoStoragePool, func(x *domain) bool { return x.Name == name }))
+	case procStoragePoolLookupByUUID:
+		id := d.uuid()
+		return e.foundObject(s.object(errNoStoragePool, func(x *domain) bool { return x.UUID == id }))
+	case procStoragePoolGetInfo:
+		p, err := s.poolArg(d)
+		if err != nil {
+			return err
+		}
+		cap, used := p.DiskKiB*1024, p.DiskUsedKiB*1024
+		if p.poolActive() {
+			e.u32(2) // VIR_STORAGE_POOL_RUNNING
+		} else {
+			e.u32(0) // VIR_STORAGE_POOL_INACTIVE
+		}
+		e.u64(cap)
+		e.u64(used)
+		e.u64(cap - used)
+	case procStoragePoolGetXMLDesc:
+		p, err := s.poolArg(d)
+		if err != nil {
+			return err
+		}
+		d.u32() // flags
+		c.described(proc, p.UUID)
+		e.str(poolDesc(p.Domain))
+	case procStoragePoolIsActive, procStoragePoolIsPersistent:
+		p, err := s.poolArg(d)
+		if err != nil {
+			return err
+		}
+		e.flag(proc == procStoragePoolIsPersistent || p.poolActive())
+	case procStoragePoolGetAutostart:
+		if _, err := s.poolArg(d); err != nil {
+			return err
+		}
+		e.i32(0)
+	case procStoragePoolRefresh:
+		if _, err := s.activePoolArg(d); err != nil {
+			return err
+		}
+		d.u32() // flags
+	case procStoragePoolNumOfVolumes:
+		if _, err := s.activePoolArg(d); err != nil {
+			return err
+		}
+		e.i32(1)
+	case procStoragePoolListVolumes:
+		p, err := s.activePoolArg(d)
+		if err != nil {
+			return err
+		}
+		if d.i32() < 1 { // maxnames
+			e.count(0)
+			break
+		}
+		e.count(1)
+		e.str(p.volume())
+	case procStoragePoolListAllVolumes:
+		p, err := s.activePoolArg(d)
+		if err != nil {
+			return err
+		}
+		need := d.i32() != 0
+		d.u32() // flags
+		if need {
+			e.count(1)
+			e.vol(p)
+		} else {
+			e.count(0)
+		}
+		e.count(1)
+	case procStoragePoolLookupByVolume:
+		return e.foundObject(s.volArg(d))
+	case procStorageVolLookupByName:
+		p, err := s.activePoolArg(d)
+		if err != nil {
+			return err
+		}
+		if d.str() != p.volume() {
+			return &rpcError{errNoStorageVol, noObject[errNoStorageVol]}
+		}
+		e.vol(p)
+	case procStorageVolLookupByKey, procStorageVolLookupByPath:
+		p, err := s.volume(d.str())
+		if err != nil {
+			return err
+		}
+		e.vol(p)
+	case procStorageVolGetInfo:
+		p, err := s.volArg(d)
+		if err != nil {
+			return err
+		}
+		e.i32(1) // VIR_STORAGE_VOL_BLOCK
+		e.u64(p.DiskKiB * 1024)
+		e.u64(p.DiskUsedKiB * 1024)
+	case procStorageVolGetXMLDesc:
+		p, err := s.volArg(d)
+		if err != nil {
+			return err
+		}
+		d.u32() // flags
+		e.str(volDesc(p.Domain))
+	case procStorageVolGetPath:
+		p, err := s.volArg(d)
+		if err != nil {
+			return err
+		}
+		e.str(p.volumePath())
 	case procLookupByName:
 		name := d.str()
 		return e.found(s.find(func(x *domain) bool { return x.Name == name }))
@@ -287,19 +507,24 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 	case procLookupByID:
 		id := d.i32()
 		return e.found(s.find(func(x *domain) bool { return x.id == id && x.State.active() }))
-	case procDomainEventRegister:
+	case procDomainEventRegister, procNetworkEventRegister, procPoolEventRegister, procNodeDevEventRegister:
+		// Any other event never fires. Registering stops the client from polling.
 		c.nextCB++
-		if d.i32() == eventIDLifecycle {
-			c.lifecycle = append(c.lifecycle, c.nextCB)
+		events := map[[2]int32]int32{
+			{procDomainEventRegister, eventIDLifecycle}:  procEventLifecycle,
+			{procNetworkEventRegister, eventIDLifecycle}: procEventNetworkLifecycle,
+			{procPoolEventRegister, eventIDLifecycle}:    procEventPoolLifecycle,
+			{procPoolEventRegister, eventIDPoolRefresh}:  procEventPoolRefresh,
 		}
-		e.i32(c.nextCB)
-	case procNetworkEventRegister, procPoolEventRegister, procNodeDevEventRegister:
-		// These lists stay empty, so the events never fire. Registering stops the client from polling.
-		c.nextCB++
+		if event, ok := events[[2]int32{proc, d.i32()}]; ok && d.err == nil {
+			c.callbacks[event] = append(c.callbacks[event], c.nextCB)
+		}
 		e.i32(c.nextCB)
 	case procDomainEventDeregister, procNetworkEventDeregister, procPoolEventDeregister, procNodeDevEventDeregister:
 		id := d.i32()
-		c.lifecycle = slices.DeleteFunc(c.lifecycle, func(cb int32) bool { return cb == id })
+		for event, list := range c.callbacks {
+			c.callbacks[event] = slices.DeleteFunc(list, func(cb int32) bool { return cb == id })
+		}
 	case procGetAllDomainStats:
 		return s.allStats(d, e)
 	default:
@@ -311,6 +536,82 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 func (e *encoder) found(d *domain, err error) error {
 	if err == nil {
 		e.domain(d)
+	}
+	return err
+}
+
+// poolActive tells whether the size of the root filesystem is known. Each domain is also a storage pool, so
+// the client's Storage tab reports the machine's disk use. Its one volume is the source of the domain's disk,
+// which is where clients look up the size of that disk.
+func (d Domain) poolActive() bool { return d.DiskKiB > 0 }
+
+// networkActive tells whether the interface is known. Each domain is also the network it is in.
+func (d Domain) networkActive() bool { return d.MAC != "" }
+
+var noObject = map[int32]string{errNoNetwork: "network not found", errNoStoragePool: "storage pool not found", errNoStorageVol: "storage volume not found"}
+
+// object finds the domain that a network or a storage pool stands for.
+func (s *Server) object(missing int32, match func(*domain) bool) (*domain, error) {
+	d, err := s.find(match)
+	if err != nil {
+		return nil, &rpcError{missing, noObject[missing]}
+	}
+	return d, nil
+}
+
+// objectArg reads a remote_nonnull_network or remote_nonnull_storage_pool and finds it by UUID, as arg does
+// for a domain.
+func (s *Server) objectArg(missing int32, d *decoder) (*domain, error) {
+	d.str()
+	id := d.uuid()
+	if d.err != nil {
+		return nil, d.err
+	}
+	return s.object(missing, func(x *domain) bool { return x.UUID == id })
+}
+
+func (s *Server) poolArg(d *decoder) (*domain, error) { return s.objectArg(errNoStoragePool, d) }
+
+// activePoolArg refuses a pool whose volume is not known.
+func (s *Server) activePoolArg(d *decoder) (*domain, error) {
+	p, err := s.poolArg(d)
+	if err == nil && !p.poolActive() {
+		return nil, &rpcError{errInvalid, "storage pool is not active"}
+	}
+	return p, err
+}
+
+// volume finds the domain whose volume has a path, which is also its key.
+func (s *Server) volume(path string) (*domain, error) {
+	return s.object(errNoStorageVol, func(x *domain) bool { return x.poolActive() && x.volumePath() == path })
+}
+
+// volArg reads a remote_nonnull_storage_vol and finds it by key.
+func (s *Server) volArg(d *decoder) (*domain, error) {
+	d.str() // pool
+	d.str() // name
+	key := d.str()
+	if d.err != nil {
+		return nil, d.err
+	}
+	return s.volume(key)
+}
+
+func (e *encoder) vol(d *domain) {
+	e.str(d.Name)
+	e.str(d.volume())
+	e.str(d.volumePath())
+}
+
+// object encodes a remote_nonnull_network or remote_nonnull_storage_pool.
+func (e *encoder) object(d *domain) {
+	e.str(d.Name)
+	e.b = append(e.b, d.UUID[:]...)
+}
+
+func (e *encoder) foundObject(d *domain, err error) error {
+	if err == nil {
+		e.object(d)
 	}
 	return err
 }
@@ -342,7 +643,7 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 	case procDomainGetXMLDesc, procDomainGetAutostart, procDomainGetInfo, procDomainGetMaxMemory,
 		procDomainGetMaxVcpus, procDomainGetOSType, procDomainIsActive, procDomainIsPersistent,
 		procHasManagedSave, procSnapshotNum, procDomainIsUpdated, procDomainGetState, procListAllSnapshots,
-		procDomainOpenConsole, procDomainOpenGraphicsFD:
+		procDomainOpenConsole, procDomainOpenGraphicsFD, procDomainInterfaceAddresses:
 	default:
 		return &rpcError{errNoSupport, fmt.Sprintf("sortie does not support this function (procedure %d)", proc)}
 	}
@@ -366,6 +667,7 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 		if err != nil {
 			return err
 		}
+		c.described(proc, dom.UUID)
 		e.str(desc)
 	case procDomainGetInfo:
 		e.i32(int32(dom.State)) // XDR widens the char and the short to four bytes
@@ -389,6 +691,28 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 	case procListAllSnapshots:
 		e.count(0)
 		e.count(0)
+	case procDomainInterfaceAddresses:
+		d.u32() // source
+		d.u32() // flags
+		if dom.MAC == "" {
+			e.count(0)
+			break
+		}
+		e.count(1)
+		e.str(dom.NIC)
+		e.optStr(dom.MAC)
+		var known []netip.Prefix
+		for _, p := range [...]netip.Prefix{dom.IPv4, dom.IPv6} {
+			if p.IsValid() {
+				known = append(known, p)
+			}
+		}
+		e.count(len(known))
+		for _, p := range known {
+			e.flag(p.Addr().Is6()) // virIPAddrType
+			e.str(p.Addr().String())
+			e.count(p.Bits())
+		}
 	default: // autostart, managed save, snapshot count, updated
 		e.i32(0)
 	}
@@ -397,13 +721,15 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 
 func (s *Server) totals() (cpus int32, memoryKiB uint64) {
 	for _, d := range s.domains {
-		cpus += int32(min(d.CPUs, 1<<16))
-		memoryKiB += d.MemoryKiB
+		if d.State.active() {
+			cpus += int32(min(d.CPUs, 1<<16))
+			memoryKiB += d.MemoryKiB
+		}
 	}
 	return max(cpus, 1), max(memoryKiB, 1024) // clients divide by the CPUs and the MiB
 }
 
-// nodeInfo describes a host with the CPUs and memory of all domains, so that the client's host totals
+// nodeInfo describes a host with the CPUs and memory of all active domains, so that the client's host totals
 // are those of the fleet.
 func (s *Server) nodeInfo(e *encoder) {
 	cpus, memory := s.totals()
@@ -478,6 +804,12 @@ func (s *Server) allStats(d *decoder, e *encoder) error {
 			p.str("all")
 			num("net.0.rx.bytes", sample.RxBytes)
 			num("net.0.tx.bytes", sample.TxBytes)
+			add("block.count", paramUint)
+			p.u32(1)
+			add("block.0.name", paramString)
+			p.str("all")
+			num("block.0.rd.bytes", sample.ReadBytes)
+			num("block.0.wr.bytes", sample.WriteBytes)
 		}
 		records.count(params)
 		records.b = append(records.b, p.b...)

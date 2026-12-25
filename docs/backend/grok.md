@@ -32,7 +32,7 @@ sortie keepalive --interval 10m desk
 
 It follows Grok's update stream and reopens ended turns within ~10s (at most once/minute per agent), while still polling every session each interval if the stream drops.
 
-`sortie keepalive --no-turn desk` keeps the VM awake without agent turns, by reading `/proc/uptime` through Grok's API every 5 minutes. In [one test](../labs/grok-sidebar-api.md#idle-vm) this held an idle VM for 40 minutes, the longest tried. It too needs a host that stays online: without reads, Grok suspends the VM of an idle agent after about 15 minutes, and what runs on it stops until something wakes it. While the agent runs its wait command, the VM stays up without any process of yours.
+`sortie keepalive --no-turn desk` keeps the VM awake without agent turns, by reading `/proc/uptime` through Grok's API every 5 minutes. In [testing](../labs/grok-sidebar-api.md#idle-vm) both 5- and 10-minute reads held working and idle VMs for 4 hours, the longest tried. It too needs a host that stays online: without reads, Grok suspends the VM of an idle agent after about 15 minutes (or ~10 minutes after the last read), and what runs on it stops until something wakes it. While the agent runs its wait command, the VM stays up without any process of yours.
 
 Use `sortie inspect desk` to check without resuming, `sortie status desk` to allow resuming, or `sortie resume desk` explicitly. `--keep` controls release on workload exit; it cannot keep a sleeping host connected. A polling script is also included:
 

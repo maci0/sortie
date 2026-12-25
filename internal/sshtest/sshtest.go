@@ -183,11 +183,13 @@ func Forward(nc ssh.NewChannel) {
 	_, _ = io.Copy(ch, service)
 }
 
-// session handles exec requests. It accepts a PTY request but runs the command on pipes.
+// session handles exec requests. It accepts a PTY request but runs the command on pipes, with SSH_TTY set.
 func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan struct{}) {
 	defer ch.Close()
+	env := []string{"HOME=" + s.Home, "PATH=" + os.Getenv("PATH"), "SHELL=/bin/bash"}
 	for req := range reqs {
 		if req.Type == "pty-req" {
+			env = append(env, "SSH_TTY=none")
 			_ = req.Reply(true, nil)
 			continue
 		}
@@ -202,8 +204,9 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan
 		_ = req.Reply(true, nil)
 		cmd := exec.Command("bash", "-c", cmdline)
 		cmd.Dir = s.Home
-		cmd.Env = []string{"HOME=" + s.Home, "PATH=" + os.Getenv("PATH"), "SHELL=/bin/bash"}
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = ch, ch, ch.Stderr()
+		cmd.Env = env
+		cmd.Stdout, cmd.Stderr = ch, ch.Stderr()
+		stdin, err := cmd.StdinPipe() // Wait would wait for the end of cmd.Stdin, unlike sshd
 		setPgid(cmd)
 		// Kill child's process group on hangup (reaps grandchildren holding stdout/stderr);
 		// killMu serializes kill against cmd.Wait to prevent PID-reuse kills.
@@ -220,8 +223,14 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan
 			}
 		}
 		status := uint32(0)
-		err := cmd.Start()
 		if err == nil {
+			err = cmd.Start()
+		}
+		if err == nil {
+			go func() {
+				_, _ = io.Copy(stdin, ch)
+				_ = stdin.Close()
+			}()
 			done := make(chan struct{})
 			var wg sync.WaitGroup
 			wg.Go(func() {

@@ -14,15 +14,15 @@ Deferred generating the VM's tailcat key locally to know its address before boot
 
 ## Keep a Grok VM awake without an agent turn
 
-Implemented via `grok.Wake` (`ReadMachineTextFile` on `/proc/uptime`): `sortie keepalive --no-turn` polls on a 5m default interval, and explicit SSH dials auto-wake suspended Grok VMs once on transient failure (`vm.WithWake`). A file read every 5 minutes kept an idle VM awake for 40 minutes, while `GetMachine` alone did not. Untested: how long Grok retains an idle-agent VM beyond that. [Sidebar and machine API lab](../labs/grok-sidebar-api.md#idle-vm)
+Implemented via `grok.Wake` (`ReadMachineTextFile` on `/proc/uptime`): `sortie keepalive --no-turn` polls on a 5m default interval, and explicit SSH dials auto-wake suspended Grok VMs once on transient failure (`vm.WithWake`). Both 5- and 10-minute reads held working and idle VMs awake for 4 hours, while `GetMachine` alone did not. Untested: beyond 4 hours and intervals over 10 minutes. [Sidebar and machine API lab](../labs/grok-sidebar-api.md#idle-vm)
 
 ## Hold a Grok VM without its agent
 
-Implemented strictly opt-in via `sortie run --backend=grok --no-hold`: ends the agent turn once SSH is up (and pauses `--rendezvous=boot` agents with `PauseBackgroundComposer` when no `--message` is given), avoiding the wait's 1.6 model steps an hour and hold refusals. Requires an online host (`keepalive` defaults to 5m `/proc/uptime` reads without turns, and explicit SSH dials auto-wake once). Open: hours instead of 40 minutes, a running workload, and longer intervals. [Idle VM](../labs/grok-sidebar-api.md#idle-vm)
+Implemented strictly opt-in via `sortie run --backend=grok --no-hold`: ends the agent turn once SSH is up (and pauses `--rendezvous=boot` agents with `PauseBackgroundComposer` when no `--message` is given), avoiding the wait's 1.6 model steps an hour and hold refusals. Requires an online host (`keepalive` defaults to 5m `/proc/uptime` reads without turns, and explicit SSH dials auto-wake once). 5- and 10-minute reads held working and idle VMs for 4 hours. Open: beyond 4 hours and intervals over 10 minutes. [Idle VM](../labs/grok-sidebar-api.md#idle-vm)
 
 ## Keep a Grok VM awake from inside, without its agent
 
-Not built. Grok's API needs the Grok login, which must not be on a VM. Open: whether a running workload, its network traffic or a background command left by the agent counts as activity. [Idle VM](../labs/grok-sidebar-api.md#idle-vm)
+Not built. Grok's API needs the Grok login, which must not be on a VM. Tested: local work, outbound `curl`, and reading `/proc/uptime` on the VM did not keep it awake (`work-none` paused 14.9 min after start), while a background `wait.sh` started by the agent held the VM for 4 hours (`bg`). [Idle VM](../labs/grok-sidebar-api.md#idle-vm)
 
 ## Grok environment for one launch
 

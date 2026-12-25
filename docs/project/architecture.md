@@ -27,7 +27,9 @@ Sortie ships one Go binary. Backends establish SSH access. Upload, setup, attach
 | `internal/textbound` | rune-safe untrusted error truncation, `DisplayPath`, `RedactFSErr`, `HomeDir`, `SyncDir` (shared durable-publish fsync), `HasControl` (control/invisible-format rule for shell-bound fields) + `HasVariationSelector` (blocks emoji selectors for login/agent/provider handle), `ReadCappedFile` |
 | `internal/sshtest` | in-process test SSH server |
 | `internal/libvirt` | hand-written libvirt RPC subset for `virt-manager`/`virsh` (list, describe, graphs, console, VNC; Go client libs lack server side); fed by `internal/cli/libvirt.go`, session-unaware |
-| `internal/vnc` | VNC accelerator proxy for `internal/cli/libvirt.go`: negotiates JPEG, continuous updates, fences with distant server and hides them from local viewer; delimits messages without decoding pixels |
+| `internal/vnc` | speeds up a VNC display between a local viewer and a distant server: asks for JPEG, continuous updates and fences, which the viewer does not, decodes Tight, ZRLE and raw areas into a screen, and gives the viewer plain pixels of what changed. The screen exists without a viewer, too, before the first and between two. `internal/cli/libvirt.go` uses it |
+| `internal/echo` | shows the keys typed into a distant console before the machine echoes them, where the echo is certain, and corrects the line if the machine answers differently. `internal/cli/libvirt_ready.go` uses it |
+| `internal/held` | keeps the output of a shell that waits for its user |
 | `internal/deadnet` | stalled HTTP connection test helper |
 | `internal/tools` | `tools`-tagged pin for `govulncheck` (`golang.org/x/vuln`) in `go.mod` so `make vuln` runs a `go.sum`-verified binary; never compiled into shipped binaries |
 

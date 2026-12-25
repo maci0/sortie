@@ -8,7 +8,7 @@ Studied 2026-12-25 with grok CLI 2.0.25. The sidebar of the grok TUI lists cloud
 - **Files without SSH.** `ReadMachineTextFile`, `ListMachineDirectory` and `WriteMachineTextFile` work on a running VM with the login Sortie already uses. They answered before tailcat was up.
 - **The SSH address is one of those files.** Reading `/tmp/tc.log` gave the address 4.3 s before Sortie's own report arrived.
 - **Paging works.** Page tokens reach past the 1,000 agents of one request.
-- **File reads keep a VM awake.** Grok suspends the VM of an idle agent after about 15 minutes. A file read every 5 minutes prevented that for 40 minutes without an agent turn, and one read wakes a suspended VM ([idle VM](#idle-vm)).
+- **File reads keep a VM awake.** Grok suspends the VM of an idle agent after about 15 minutes. File reads every 5 or 10 minutes prevented that for 4 hours without an agent turn, and one read wakes a suspended VM ([idle VM](#idle-vm)).
 
 ## Method
 
@@ -130,9 +130,24 @@ Four disposable agents, 2026-12-25, answered `OK` and ended their turn. From the
 | `ReadMachineTextFile` every 60 s | 2,443 s | 2,442 s | no |
 | `ReadMachineTextFile` every 300 s | 2,410 s | 2,410 s | no |
 
-File reads keep an idle VM awake and `GetMachine` does not. A file read also woke the two suspended VMs, in 1.8 and 1.9 s, the first without any `GetMachine` call. No agent started a turn. One VM per variant. Not measured: intervals over 300 s, a VM with a running workload, and how long Grok keeps such a VM beyond 40 min.
+File reads keep an idle VM awake and `GetMachine` does not. A file read also woke the two suspended VMs, in 1.8 and 1.9 s, the first without any `GetMachine` call. No agent started a turn. One VM per variant.
 
-**From inside the VM.** The read counts because it is a call to Grok's API. A process on the VM that reads `/proc/uptime` makes no such call, so it is not expected to help, but this was not tested. The API needs the Grok login, which must not be on a VM: any process there could read it, and it covers the whole account. The tokens Grok itself puts on the VM [are refused](grok-token-usage.md) by the API. What works from inside today is the agent's [wait command](grok-hold-prompt.md#holding-the-vm), for 1.6 model steps an hour.
+A 4-hour run later on 2026-12-25 (`run-251312`, 8 disposable shell VMs, all removed) tested 5- and 10-minute reads, a running workload (`go clean -cache && go build ./... && go test` plus a `curl` check every 60 s), an offline gap, and no reads. Each VM logged wall clock and `/proc/uptime` locally every 5 s.
+
+| VM | Keepalive | Uptime at end | Gaps > 10 s | Work cycles | Result |
+|---|---|---:|---|---:|---|
+| `work-5m-a` | read every 5 min | 14,448 s | none (2,883 lines) | 46 | awake 4 h |
+| `work-5m-b` | read every 5 min | 14,448 s | none (2,883 lines) | 47 | awake 4 h |
+| `idle-5m` | read every 5 min (idle) | 14,443 s | none (2,883 lines) | 0 | awake 4 h |
+| `work-10m` | read every 10 min | 14,450 s | none (2,883 lines) | 46 | awake 4 h |
+| `hold` | agent foreground hold | 14,464 s | none (2,881 lines) | 46 | awake 4 h |
+| `bg` | agent background `wait.sh` | 14,497 s | none (2,893 lines) | 47 | awake 4 h |
+| `offline` | reads paused at 90.9 min, resumed at 151.0 min | 11,461 s | 2,991 s at 6,051 s uptime | 37 | paused ~10 min after last read; resumed with state intact (`dmono` 5.1 s) |
+| `work-none` | none (local work + `/proc/uptime` read every 5 s) | 925 s | 13,526 s at 915 s uptime | 3 | paused 14.9 min after start; resumed on final read (`dmono` 5.2 s) |
+
+First read after pause succeeded on attempt 1: `offline` returned `200` in 3.3 s (SSH back in 7.3 s), and `work-none` in 3.0 s (SSH back in 11.2 s). Every working VM logged `rc=1` from an unrelated `internal/remote` test failure (`profile_k0s_stop_test.go:142`) while `net=0` succeeded. Not measured: runs over 4 hours and intervals over 10 minutes.
+
+**From inside the VM.** The read counts because it is a call to Grok's API. Local work, outbound `curl`, and reading `/proc/uptime` on the VM make no such call; `work-none` paused 14.9 min after start. The API needs the Grok login, which must not be on a VM: any process there could read it, and it covers the whole account. The tokens Grok itself puts on the VM [are refused](grok-token-usage.md) by the API. What works from inside today is the agent's [wait command](grok-hold-prompt.md#holding-the-vm) (for 1.6 model steps an hour) or a background `wait.sh` left running by the agent (`bg`, awake 4 h).
 
 ## Other calls
 
