@@ -45,10 +45,6 @@ func (a *App) health(ctx context.Context, args []string) error {
 	})
 }
 
-func probeHealth(ctx context.Context, s *session.Session) (healthResult, error) {
-	return probeHealthWith(ctx, s, nil)
-}
-
 func probeHealthWith(ctx context.Context, s *session.Session, openAgent func(context.Context, *vm.VM) (*agent.Client, error)) (healthResult, error) {
 	result := healthResult{ID: s.ID, Profile: s.ProfileName(), Status: "unknown", Check: "ssh"}
 	pctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)

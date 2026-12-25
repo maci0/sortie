@@ -197,10 +197,28 @@ func (a *App) history(ctx context.Context, args []string, follow bool) error {
 	if sinceSet {
 		cutoff = a.now().Add(-*since)
 	}
+	const eventsFallbackScan = 30 * time.Second
+	var lastMod, lastScan time.Time
 	seen := map[string]bool{}
 	items := []event{}
 	shown := 0
 	for {
+		now := a.now()
+		curMod := lastMod
+		if follow && !lastScan.IsZero() && now.Sub(lastScan) < eventsFallbackScan {
+			if fi, err := os.Stat(dir); err == nil {
+				curMod = fi.ModTime()
+			}
+			if curMod.Equal(lastMod) {
+				if err := a.sleep(ctx, 2*time.Second); err != nil {
+					return err
+				}
+				continue
+			}
+		} else if fi, err := os.Stat(dir); err == nil {
+			curMod = fi.ModTime()
+		}
+		lastMod, lastScan = curMod, now
 		files, err := os.ReadDir(dir)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err

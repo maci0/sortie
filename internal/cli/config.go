@@ -269,22 +269,8 @@ func saveCurrentContext(path string, data []byte, name string) error {
 	if err := enc.Encode(&doc); err != nil {
 		return fmt.Errorf("encode config.yaml: %w", err)
 	}
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".config-*.yaml")
-	if err != nil {
-		return textbound.RedactFSErr(err)
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(buf.Bytes())
-	if err == nil {
-		err = tmp.Sync()
-	}
-	err = errors.Join(err, tmp.Close())
-	if err == nil {
-		err = os.Rename(tmp.Name(), path)
-	}
-	if err == nil {
-		err = textbound.SyncDir(dir)
-	}
-	return textbound.RedactFSErr(err)
+	return textbound.RedactFSErr(textbound.WriteFileAtomic(path, buf.Bytes(), textbound.AtomicWriteOptions{
+		Pattern: ".config-*.yaml",
+		SyncDir: true,
+	}))
 }

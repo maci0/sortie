@@ -53,7 +53,11 @@ func TestJobRunParsesThenRegistersHCL(t *testing.T) {
 					return "", nil
 				}
 			})}
-			id, eval, err := registerNomadJob(t.Context(), client, path)
+			hcl, err := readNomadJobspec(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, eval, err := registerNomadJobBytes(t.Context(), client, hcl)
 			if namespace == "default" {
 				if err != nil || id != "gpu-test" || eval != "eval" || strings.Join(paths, ",") != "/v1/jobs/parse,/v1/jobs" {
 					t.Fatalf("id=%q eval=%q paths=%v err=%v", id, eval, paths, err)

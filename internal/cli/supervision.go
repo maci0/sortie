@@ -148,23 +148,15 @@ func restartRetries() (int, error) {
 }
 
 func writeMonitorJSON(path string, value any) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(dir, ".plan-")
+	data, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
-	err = json.NewEncoder(file).Encode(value)
-	if err = errors.Join(err, file.Sync(), file.Close()); err != nil {
-		return err
-	}
-	if err = os.Rename(file.Name(), path); err != nil {
-		return err
-	}
-	return textbound.SyncDir(dir)
+	return textbound.WriteFileAtomic(path, append(data, '\n'), textbound.AtomicWriteOptions{
+		Pattern: ".plan-",
+		DirPerm: 0o700,
+		SyncDir: true,
+	})
 }
 
 func (a *App) supervision(ctx context.Context, args []string) error {

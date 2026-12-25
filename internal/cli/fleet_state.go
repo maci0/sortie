@@ -198,23 +198,11 @@ func (a *App) lockFleet(cfg composeSpec) (func(), error) {
 }
 
 func publishFleetFile(p string, b []byte, exclusive bool) error {
-	dir := filepath.Dir(p)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".compose-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(b)
-	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
-		return err
-	}
-	if exclusive {
-		return os.Link(f.Name(), p)
-	}
-	return os.Rename(f.Name(), p)
+	return textbound.WriteFileAtomic(p, b, textbound.AtomicWriteOptions{
+		Pattern:   ".compose-*",
+		DirPerm:   0o700,
+		Exclusive: exclusive,
+	})
 }
 
 func (st *fleetState) rememberRetirement(j job, head *session.Session, all []*session.Session) {

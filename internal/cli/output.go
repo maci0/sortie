@@ -60,18 +60,14 @@ func withKind(kind string, err error) error { return kindError{kind, err} }
 
 // errorKindOf classifies an error Main reports and returns its kind and exit code.
 func errorKindOf(err error) (string, int) {
-	var kerr kindError
-	var uerr usageError
-	var nerr session.NotFoundError
 	kind := kindInternal
-	switch {
-	case errors.As(err, &uerr):
+	if _, ok := errors.AsType[usageError](err); ok {
 		kind = kindUsage
-	case errors.Is(err, context.Canceled):
+	} else if errors.Is(err, context.Canceled) {
 		kind = kindInterrupted
-	case errors.As(err, &kerr):
+	} else if kerr, ok := errors.AsType[kindError](err); ok {
 		kind = kerr.kind
-	case errors.As(err, &nerr):
+	} else if _, ok := errors.AsType[session.NotFoundError](err); ok {
 		kind = kindNotFound
 	}
 	for _, k := range errorKinds {

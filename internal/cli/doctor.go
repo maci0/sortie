@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -447,12 +448,7 @@ func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(s
 		}
 	}
 	if f.backend != "provider" {
-		if f.provider == "" {
-			f.provider = foldBackendName(textbound.TrimEnvToken(os.Getenv("SORTIE_PROVIDER")))
-		}
-		if f.provider == "" {
-			f.provider = defaults.Provider
-		}
+		f.provider = cmp.Or(f.provider, foldBackendName(textbound.TrimEnvToken(os.Getenv("SORTIE_PROVIDER"))), defaults.Provider)
 		_, err := backend.New("provider", f.options())
 		if err == nil {
 			err = onPath(backend.ProviderBinary(f.provider))
@@ -460,12 +456,7 @@ func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(s
 		warning("External provider executable", err)
 	}
 	if f.backend != "ssh" {
-		if f.host == "" {
-			f.host = textbound.TrimEnvToken(os.Getenv("SORTIE_HOST"))
-		}
-		if f.host == "" {
-			f.host = defaults.Host
-		}
+		f.host = cmp.Or(f.host, textbound.TrimEnvToken(os.Getenv("SORTIE_HOST")), defaults.Host)
 		ssh, err := backend.New("ssh", f.options())
 		if err != nil {
 			warning("Direct SSH server", err)

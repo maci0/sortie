@@ -388,7 +388,7 @@ func configRead(dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	label := "git " + strings.Join(args, " ") + " in " + textbound.DisplayPath(dir)
-	cmd := execctx.Command(ctx, "git", append(append([]string{"-C", dir}, safeGitConfig...), args...)...)
+	cmd := execctx.Command(ctx, "git", slices.Concat([]string{"-C", dir}, safeGitConfig, args)...)
 	cmd.Env = sanitizedGitEnv()
 	// Not cmd.Output: it would buffer an unbounded value before the deadline.
 	var out bytes.Buffer

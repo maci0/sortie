@@ -131,6 +131,16 @@ func (s *spare[T]) offer(v *T) {
 	s.wake = nil
 }
 
+// nudge wakes a resting keep loop without offering a value.
+func (s *spare[T]) nudge() {
+	s.mu.Lock()
+	wake := s.wake
+	s.mu.Unlock()
+	if wake != nil {
+		wake()
+	}
+}
+
 // rest waits for the time d, or until offer, and returns its value.
 func (s *spare[T]) rest(ctx context.Context, sleep func(context.Context, time.Duration) error, d time.Duration) (v *T) {
 	ctx, stop := context.WithCancel(ctx)
@@ -255,7 +265,10 @@ func (w *libvirtWatch) prepare(ctx context.Context, s *session.Session, l *link)
 	})
 	l.ready.picture.keep(ctx, w.a.sleep, func() (*vnc.Server, time.Duration) {
 		port := w.xvnc(s.ID)
-		if port == 0 || !vnc.Room() {
+		if port == 0 {
+			return nil, libvirtRetry
+		}
+		if !vnc.Room() {
 			return nil, libvirtRefresh
 		}
 		p, err := dialDisplay(ctx, l.v, port)
@@ -279,10 +292,12 @@ func (w *libvirtWatch) prepare(ctx context.Context, s *session.Session, l *link)
 		}
 		go func() {
 			defer func() { <-w.loading }()
+			t := time.NewTimer(displayTimeout) // without holding up the other machines
+			defer t.Stop()
 			select {
 			case <-p.Fetched():
 			case <-p.Ended():
-			case <-time.After(displayTimeout): // without holding up the other machines
+			case <-t.C:
 			}
 		}()
 		return p, 0

@@ -162,25 +162,10 @@ func readStartupFile(path string) ([]byte, error) {
 }
 
 func writeStartupFile(path, body string, replace bool) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".sortie-startup-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = io.WriteString(f, body)
-	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
-		return err
-	}
-	publish := os.Link // fails if another enable has created path
-	if replace {
-		publish = os.Rename
-	}
-	if err := publish(f.Name(), path); err != nil {
-		return err
-	}
-	return textbound.SyncDir(dir)
+	return textbound.WriteFileAtomic(path, []byte(body), textbound.AtomicWriteOptions{
+		Pattern:   ".sortie-startup-",
+		DirPerm:   0o700,
+		SyncDir:   true,
+		Exclusive: !replace,
+	})
 }

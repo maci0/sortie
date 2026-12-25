@@ -49,13 +49,13 @@ func TestReconcileTracksReplacementWithoutRemovingPredecessor(t *testing.T) {
 	}
 	next := replacement(j, old)
 	out.Reset()
-	if err := a.reconcilePass(t.Context(), cfg, newFleetState(), []job{j}, 1, true); err != nil || !strings.Contains(out.String(), "replace with "+next.run.name+" (exited 7)") {
+	if err := a.reconcilePassWith(t.Context(), cfg, newFleetState(), []job{j}, 1, true, nil); err != nil || !strings.Contains(out.String(), "replace with "+next.run.name+" (exited 7)") {
 		t.Fatalf("replacement preview: %v %q", err, out.String())
 	}
 	st := newFleetState()
 	st.Attempts[j.run.name] = 3
 	out.Reset()
-	if err := a.reconcilePass(t.Context(), cfg, st, []job{j}, 1, true); err != nil || !strings.Contains(out.String(), "held: replacement limit") {
+	if err := a.reconcilePassWith(t.Context(), cfg, st, []job{j}, 1, true, nil); err != nil || !strings.Contains(out.String(), "held: replacement limit") {
 		t.Fatalf("replacement budget: %v %q", err, out.String())
 	}
 
@@ -64,7 +64,7 @@ func TestReconcileTracksReplacementWithoutRemovingPredecessor(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if err := a.reconcilePass(t.Context(), cfg, newFleetState(), []job{j}, 1, true); err != nil || !strings.Contains(out.String(), "held: worker state unconfirmed") || strings.Contains(out.String(), "replace") {
+	if err := a.reconcilePassWith(t.Context(), cfg, newFleetState(), []job{j}, 1, true, nil); err != nil || !strings.Contains(out.String(), "held: worker state unconfirmed") || strings.Contains(out.String(), "replace") {
 		t.Fatalf("in-flight preview: %v %q", err, out.String())
 	}
 	if !a.Store.Exists(old.ID) {
@@ -107,7 +107,7 @@ func TestReplacementRetiresOlderGenerations(t *testing.T) {
 	a, cfg, j, chain, out := chainFixture(t, 2)
 	st := newFleetState()
 	// The launch fails on this host, after the pass has recorded what it replaces.
-	if err := a.reconcilePass(t.Context(), cfg, st, []job{j}, 1, false); err == nil {
+	if err := a.reconcilePassWith(t.Context(), cfg, st, []job{j}, 1, false, nil); err == nil {
 		t.Fatalf("launch without a profile script host: %s", out)
 	}
 	saved, err := a.readFleetState(cfg)
@@ -149,7 +149,7 @@ func TestRollingUpdateLeavesReplacementBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if err := a.reconcilePass(t.Context(), cfg, newFleetState(), []job{j}, 1, true); err != nil || !strings.Contains(out.String(), "replace with") {
+	if err := a.reconcilePassWith(t.Context(), cfg, newFleetState(), []job{j}, 1, true, nil); err != nil || !strings.Contains(out.String(), "replace with") {
 		t.Fatalf("rolled worker with an unused budget: %v, %s", err, out)
 	}
 }

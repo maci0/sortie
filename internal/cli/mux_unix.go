@@ -98,13 +98,15 @@ func (a *App) muxStart(ctx context.Context, idle time.Duration, foreground bool)
 	}
 	go cmd.Wait()
 	deadline := time.Now().Add(5 * time.Second)
+	delay := 25 * time.Millisecond
 	for time.Now().Before(deadline) {
 		if conns, err := vm.MuxStatus(ctx, sock); err == nil {
 			return a.printMuxOutput(muxOutput{Running: true, Socket: sock, Connections: conns})
 		}
-		if err := a.sleep(ctx, 25*time.Millisecond); err != nil {
+		if err := a.sleep(ctx, delay); err != nil {
 			return err
 		}
+		delay = min(delay*2, 250*time.Millisecond)
 	}
 	return fmt.Errorf("SSH mux daemon did not start on %s", textbound.DisplayPath(sock))
 }

@@ -2,6 +2,14 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Changed
+
+- `internal/vnc/screen.go` reuses `zlib.Reader` instances via `zlib.Resetter`, pre-grows `z.packed` up to `1 MiB`, reuses Tight row/above/palette/JPEG buffers, and reads small headers into stack buffers (`BenchmarkPaint/text` `-96.1%` B/op, `-15` allocs/op, `-15.4%` latency; `photo` `-31.9%` B/op vs 0.37.0).
+- `internal/cli` migrates 7 remaining atomic temp-file writes to `textbound.WriteFileAtomic` (`cmds.go`, `supervision.go`, `supervision_startup.go`, `fleet_state.go`, `fleet.go`, `config.go`, `nomad_security.go`), extracts `walkGitObjects`, `runEvery`, `(*sharedVM).reuse`, `flockNonBlocking`, and a shared `probe_pool` `finish` closure, removes dead test-only wrappers (`probeHealth`, `reconcileStates`, `reconcilePass`, `registerNomadJob`, and production `manifest`), applies `cmp.Or`/`errors.AsType` cleanups, gates `events/` `--follow` scans on directory `ModTime` with a 30 s fallback, backs off `libvirt` display prep when `port == 0` with `spare.nudge()` wakeup, adds bounded backoff on budget/install/mux/pull locks and eases `monitorPause`, and uses incremental byte offsets in `screenshot.go` (`-84` net production LoC).
+- `internal/session/session.go` adds bounded exponential backoff (`10 ms -> 200 ms`, clamped to remaining deadline) in `Store.lock()`, and `internal/gitrepo/gitrepo.go` uses `slices.Concat` in `configRead`.
+
 ## 0.37.1
 
 ### Changed

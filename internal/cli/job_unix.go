@@ -157,14 +157,6 @@ func (a *App) printJobResult(result jobResult) error {
 	return nil
 }
 
-func registerNomadJob(ctx context.Context, client *http.Client, path string) (string, string, error) {
-	hcl, err := readNomadJobspec(path)
-	if err != nil {
-		return "", "", err
-	}
-	return registerNomadJobBytes(ctx, client, hcl)
-}
-
 func registerNomadJobBytes(ctx context.Context, client *http.Client, hcl []byte) (string, string, error) {
 	parse, err := json.Marshal(struct {
 		JobHCL       string

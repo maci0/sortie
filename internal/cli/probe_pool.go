@@ -115,27 +115,31 @@ func (p *probePool) call(ctx context.Context, s *session.Session, refresh func(*
 		pctx, cancel = context.WithTimeout(ctx, p.spec.timeout)
 		defer cancel()
 	}
-	keepErr := func(fn func(error) bool, err error) bool {
-		return err == nil || fn != nil && fn(err)
-	}
-	conn := connOf(s)
-	if c := p.take(s.ID, conn); c != nil {
-		var out string
-		var err error
-		var keep bool
-		if c.ag != nil {
-			out, err = p.spec.agentCall(pctx, c.ag, s)
-			keep = keepErr(p.spec.agentKeepErr, err)
-		} else {
-			out, err = c.st.Call(pctx, "")
-			keep = keepErr(p.spec.streamKeepErr, err)
-		}
-		if keep {
+	finish := func(c *probeConn, out string, err error, keepFn func(error) bool) (string, error) {
+		if err == nil || keepFn != nil && keepFn(err) {
 			if err == nil && refresh != nil {
 				refresh(c.v)
 			}
 			p.put(s.ID, c)
 			return out, err
+		}
+		c.close()
+		return "", err
+	}
+	conn := connOf(s)
+	if c := p.take(s.ID, conn); c != nil {
+		var out string
+		var err error
+		var keepFn func(error) bool
+		if c.ag != nil {
+			out, err = p.spec.agentCall(pctx, c.ag, s)
+			keepFn = p.spec.agentKeepErr
+		} else {
+			out, err = c.st.Call(pctx, "")
+			keepFn = p.spec.streamKeepErr
+		}
+		if err == nil || keepFn != nil && keepFn(err) {
+			return finish(c, out, err, keepFn)
 		}
 		c.close()
 		if pctx.Err() != nil {
@@ -153,24 +157,12 @@ func (p *probePool) call(ctx context.Context, s *session.Session, refresh func(*
 			return "", aerr
 		}
 		if ag != nil {
+			c := &probeConn{conn: conn, v: v, ag: ag}
 			if !p.spec.callOnOpen {
-				if refresh != nil {
-					refresh(v)
-				}
-				p.put(s.ID, &probeConn{conn: conn, v: v, ag: ag})
-				return "", nil
+				return finish(c, "", nil, nil)
 			}
 			out, err := p.spec.agentCall(pctx, ag, s)
-			if keepErr(p.spec.agentKeepErr, err) {
-				if err == nil && refresh != nil {
-					refresh(v)
-				}
-				p.put(s.ID, &probeConn{conn: conn, v: v, ag: ag})
-				return out, err
-			}
-			ag.Close()
-			v.Close()
-			return "", err
+			return finish(c, out, err, p.spec.agentKeepErr)
 		}
 	}
 	st, err := v.OpenStream(pctx, p.spec.streamSetup(s), p.spec.streamBody)
@@ -179,16 +171,7 @@ func (p *probePool) call(ctx context.Context, s *session.Session, refresh func(*
 		return "", err
 	}
 	out, err := st.Call(pctx, "")
-	if keepErr(p.spec.streamKeepErr, err) {
-		if err == nil && refresh != nil {
-			refresh(v)
-		}
-		p.put(s.ID, &probeConn{conn: conn, v: v, st: st})
-		return out, err
-	}
-	st.Close()
-	v.Close()
-	return "", err
+	return finish(&probeConn{conn: conn, v: v, st: st}, out, err, p.spec.streamKeepErr)
 }
 
 func callRunStateAgent(ctx context.Context, ag *agent.Client, s *session.Session) (string, error) {

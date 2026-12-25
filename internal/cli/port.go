@@ -80,33 +80,28 @@ type sharedVM struct {
 	closed  bool
 }
 
-func (s *sharedVM) acquire(ctx context.Context, conn vm.Conn) (*vmLease, error) {
+func (s *sharedVM) reuse(conn vm.Conn) (*vmLease, error) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.closed {
-		s.mu.Unlock()
 		return nil, errors.New("shared SSH connection closed")
 	}
 	if l := s.current; l != nil && !l.drop && s.conn == conn {
 		l.refs++
-		s.mu.Unlock()
 		return l, nil
 	}
-	s.mu.Unlock()
+	return nil, nil
+}
 
+func (s *sharedVM) acquire(ctx context.Context, conn vm.Conn) (*vmLease, error) {
+	if l, err := s.reuse(conn); l != nil || err != nil {
+		return l, err
+	}
 	s.dialMu.Lock()
 	defer s.dialMu.Unlock()
-
-	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
-		return nil, errors.New("shared SSH connection closed")
+	if l, err := s.reuse(conn); l != nil || err != nil {
+		return l, err
 	}
-	if l := s.current; l != nil && !l.drop && s.conn == conn {
-		l.refs++
-		s.mu.Unlock()
-		return l, nil
-	}
-	s.mu.Unlock()
 
 	dial, stop := context.WithTimeout(ctx, 15*time.Second)
 	v, err := vm.Probe(dial, conn)

@@ -277,12 +277,8 @@ type workerState struct {
 	reason  string
 }
 
-// reconcileStates probes the head of every slot, listProbes at a time: one unreachable machine
+// reconcileStatesWith probes the head of every slot, listProbes at a time: one unreachable machine
 // can take minutes.
-func (a *App) reconcileStates(ctx context.Context, jobs []job, current []*session.Session) map[string]workerState {
-	return a.reconcileStatesWith(ctx, jobs, current, nil)
-}
-
 func (a *App) reconcileStatesWith(ctx context.Context, jobs []job, current []*session.Session, pool *runStatePool) map[string]workerState {
 	heads := make([]*session.Session, 0, len(jobs))
 	for _, j := range jobs {
@@ -326,10 +322,6 @@ type workerObservation struct {
 	replace   bool
 	ambiguous bool
 	reason    string
-}
-
-func (a *App) reconcilePass(ctx context.Context, cfg composeSpec, st fleetState, jobs []job, parallel int, preview bool) error {
-	return a.reconcilePassWith(ctx, cfg, st, jobs, parallel, preview, nil)
 }
 
 func (a *App) reconcilePassWith(ctx context.Context, cfg composeSpec, st fleetState, jobs []job, parallel int, preview bool, pool *runStatePool) error {

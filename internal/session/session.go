@@ -585,13 +585,24 @@ var errStoreBusy = errors.New("locked by another sortie process")
 // storeLockWait bounds the wait for another writer, which holds the lock for a few fsyncs.
 var storeLockWait = 30 * time.Second
 
+const (
+	storeLockPoll    = 10 * time.Millisecond
+	storeLockPollMax = 200 * time.Millisecond
+)
+
 // lock makes this process the store's only writer. Every write first reads the stored record or the
 // other sessions' names, so a second writer in between would lose its change.
 func (st Store) lock() (unlock func(), err error) {
-	for deadline := time.Now().Add(storeLockWait); ; time.Sleep(10 * time.Millisecond) {
+	poll := storeLockPoll
+	deadline := time.Now().Add(storeLockWait)
+	for {
 		unlock, err := tryLockStore(st.Dir)
-		if errors.Is(err, errStoreBusy) && time.Now().Before(deadline) {
-			continue
+		if errors.Is(err, errStoreBusy) {
+			if rem := time.Until(deadline); rem > 0 {
+				time.Sleep(min(poll, rem))
+				poll = min(poll*2, storeLockPollMax)
+				continue
+			}
 		}
 		if err != nil {
 			return nil, storeDirErr(st.Dir, err)

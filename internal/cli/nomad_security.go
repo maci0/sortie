@@ -88,22 +88,14 @@ func (s nomadSecurity) save(dir string) error {
 	if err != nil || s == previous {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".security-*.json")
+	data, err := json.Marshal(s)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
-	err = json.NewEncoder(tmp).Encode(s)
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if err := errors.Join(err, tmp.Close()); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp.Name(), filepath.Join(dir, "security.json")); err != nil {
-		return err
-	}
-	return textbound.SyncDir(dir)
+	return textbound.WriteFileAtomic(filepath.Join(dir, "security.json"), append(data, '\n'), textbound.AtomicWriteOptions{
+		Pattern: ".security-*.json",
+		SyncDir: true,
+	})
 }
 
 func (s nomadSecurity) address() string {

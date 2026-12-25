@@ -213,9 +213,12 @@ func syncWatchSession(ctx context.Context, conns map[string]*watchConn, s *sessi
 	if err == nil {
 		return n, nil
 	}
-	var usage usageError
-	var exit *ssh.ExitError
-	transportErr := !errors.As(err, &usage) && !errors.As(err, &exit)
+	isTransport := func(err error) bool {
+		_, usage := errors.AsType[usageError](err)
+		_, exit := errors.AsType[*ssh.ExitError](err)
+		return err != nil && !usage && !exit
+	}
+	transportErr := isTransport(err)
 	if transportErr {
 		c.v.Close()
 		delete(conns, s.ID)
@@ -230,7 +233,7 @@ func syncWatchSession(ctx context.Context, conns map[string]*watchConn, s *sessi
 	c = &watchConn{conn: conn, v: v}
 	conns[s.ID] = c
 	n, err = syncCollectedWith(ctx, c.v, dst, dirs, files, nil)
-	if err != nil && !errors.As(err, &usage) && !errors.As(err, &exit) {
+	if isTransport(err) {
 		c.v.Close()
 		delete(conns, s.ID)
 	}

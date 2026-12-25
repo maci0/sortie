@@ -22,7 +22,11 @@ func lockJournalFile(path string) (func(), error) {
 		}
 		return nil, errors.New("operation lock must be a regular file")
 	}
-	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	return flockNonBlocking(f)
+}
+
+func flockNonBlocking(f *os.File) (func(), error) {
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return nil, errOperationBusy

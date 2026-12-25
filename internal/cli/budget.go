@@ -176,16 +176,29 @@ func (a *App) closeBudget(ctx context.Context, s *session.Session) error {
 func lockBudget(ctx context.Context, dir string) (func(), error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	delay := 10 * time.Millisecond
+	var timer *time.Timer
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
 	for {
 		unlock, err := tryLockBudget(dir)
 		if !errors.Is(err, errOperationBusy) {
 			return unlock, err
 		}
+		if timer == nil {
+			timer = time.NewTimer(delay)
+		} else {
+			timer.Reset(delay)
+		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(10 * time.Millisecond):
+		case <-timer.C:
 		}
+		delay = min(delay*2, 200*time.Millisecond)
 	}
 }
 

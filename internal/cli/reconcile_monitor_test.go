@@ -31,7 +31,9 @@ func TestReconcileLeavesFailureToLiveMonitor(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	state := func() workerState { return a.reconcileStates(t.Context(), []job{j}, []*session.Session{s})[s.ID] }
+	state := func() workerState {
+		return a.reconcileStatesWith(t.Context(), []job{j}, []*session.Session{s}, nil)[s.ID]
+	}
 	if got := state(); got != (workerState{true, "exited 7"}) {
 		t.Fatalf("monitor stopped: %+v", got)
 	}

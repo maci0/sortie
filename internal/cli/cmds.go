@@ -863,6 +863,7 @@ func (a *App) lockPull(ctx context.Context, id string) (func(), error) {
 	if err := ensureLogDir(a.journalDir()); err != nil {
 		return nil, fmt.Errorf("journal directory: %w", textbound.RedactFSErr(err))
 	}
+	delay := 200 * time.Millisecond
 	for told := false; ; told = true {
 		unlock, err := lockJournalFile(filepath.Join(a.journalDir(), id+".pull.lock"))
 		if err == nil {
@@ -874,9 +875,10 @@ func (a *App) lockPull(ctx context.Context, id string) (func(), error) {
 		if !told {
 			fmt.Fprintf(a.Err, "==> waiting for another pull of %s\n", id)
 		}
-		if err := a.sleep(ctx, 200*time.Millisecond); err != nil {
+		if err := a.sleep(ctx, delay); err != nil {
 			return nil, err
 		}
+		delay = min(delay*2, time.Second)
 	}
 }
 
@@ -894,23 +896,17 @@ type objectStamp struct {
 	mtime time.Time
 }
 
-// snapshotGitObjects records size and modification time for existing pack and
-// loose object files so a following pull syncs only newly written or changed objects.
-func snapshotGitObjects(gitDir string) map[string]objectStamp {
-	out := map[string]objectStamp{}
-	record := func(p string, e os.DirEntry) {
-		if e.IsDir() || strings.HasPrefix(e.Name(), "tmp_") {
-			return
-		}
-		if fi, err := e.Info(); err == nil {
-			out[p] = objectStamp{size: fi.Size(), mtime: fi.ModTime()}
-		}
-	}
+// walkGitObjects visits non-staging files in objects/pack and objects/??/.
+func walkGitObjects(gitDir string, fn func(p string, e os.DirEntry, pack bool)) error {
 	packDir := filepath.Join(gitDir, "objects", "pack")
 	if ents, err := os.ReadDir(packDir); err == nil {
 		for _, e := range ents {
-			record(filepath.Join(packDir, e.Name()), e)
+			if !e.IsDir() && !strings.HasPrefix(e.Name(), "tmp_") {
+				fn(filepath.Join(packDir, e.Name()), e, true)
+			}
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return textbound.RedactFSErr(err)
 	}
 	objDir := filepath.Join(gitDir, "objects")
 	if ents, err := os.ReadDir(objDir); err == nil {
@@ -921,11 +917,29 @@ func snapshotGitObjects(gitDir string) map[string]objectStamp {
 			sub := filepath.Join(objDir, e.Name())
 			if fents, ferr := os.ReadDir(sub); ferr == nil {
 				for _, fe := range fents {
-					record(filepath.Join(sub, fe.Name()), fe)
+					if !fe.IsDir() && !strings.HasPrefix(fe.Name(), "tmp_") {
+						fn(filepath.Join(sub, fe.Name()), fe, false)
+					}
 				}
+			} else if !errors.Is(ferr, os.ErrNotExist) {
+				return textbound.RedactFSErr(ferr)
 			}
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return textbound.RedactFSErr(err)
 	}
+	return nil
+}
+
+// snapshotGitObjects records size and modification time for existing pack and
+// loose object files so a following pull syncs only newly written or changed objects.
+func snapshotGitObjects(gitDir string) map[string]objectStamp {
+	out := map[string]objectStamp{}
+	_ = walkGitObjects(gitDir, func(p string, e os.DirEntry, _ bool) {
+		if fi, err := e.Info(); err == nil {
+			out[p] = objectStamp{size: fi.Size(), mtime: fi.ModTime()}
+		}
+	})
 	return out
 }
 
@@ -964,50 +978,18 @@ func syncFetchedRefsWith(gitDir, ns string, pre map[string]objectStamp, syncFn f
 		filepath.Join(gitDir, "refs"): true, gitDir: true,
 	}
 	seen := map[string]bool{}
-	if ents, err := os.ReadDir(packDir); err == nil {
-		for _, e := range ents {
-			// tmp_* is a pack still staging (renamed to pack-*.pack on
-			// completion): never ack it; the re-walk below covers the result.
-			if e.IsDir() || strings.HasPrefix(e.Name(), "tmp_") {
-				continue
-			}
-			p := filepath.Join(packDir, e.Name())
+	// Loose objects: a bundle fetch normally writes a pack, but a small fetch can
+	// land loose, so walk objects/??/*. Unchanged pre-existing objects are skipped
+	// when a pre-fetch snapshot is provided.
+	if err := walkGitObjects(gitDir, func(p string, e os.DirEntry, pack bool) {
+		if pack {
 			seen[p] = true
-			if objectUnchanged(pre, p, e) {
-				continue
-			}
+		}
+		if !objectUnchanged(pre, p, e) {
 			files = append(files, p)
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return textbound.RedactFSErr(err)
-	}
-	// Loose objects: a bundle fetch normally writes a pack, but a small fetch can
-	// land loose (transfer.fsckObjects / fetch.negotiationAlgorithm variants, a
-	// future git), so walk objects/??/*. Unchanged pre-existing objects are skipped
-	// when a pre-fetch snapshot is provided.
-	if ents, err := os.ReadDir(objDir); err == nil {
-		for _, e := range ents {
-			if !e.IsDir() || len(e.Name()) != 2 {
-				continue
-			}
-			sub := filepath.Join(objDir, e.Name())
-			if fents, ferr := os.ReadDir(sub); ferr == nil {
-				for _, fe := range fents {
-					if fe.IsDir() || strings.HasPrefix(fe.Name(), "tmp_") {
-						continue
-					}
-					p := filepath.Join(sub, fe.Name())
-					if objectUnchanged(pre, p, fe) {
-						continue
-					}
-					files = append(files, p)
-				}
-			} else if !errors.Is(ferr, os.ErrNotExist) {
-				return textbound.RedactFSErr(ferr)
-			}
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return textbound.RedactFSErr(err)
+	}); err != nil {
+		return err
 	}
 	refDir := filepath.Join(gitDir, filepath.FromSlash(ns))
 	// The first pull creates refs/remotes/ and refs/remotes/sortie-ID/: sync every
@@ -2317,34 +2299,11 @@ func addDroppedWork(logDir, id, record string, now time.Time) error {
 func writeDroppedWorkAt(logDir, id, unsaved string, now time.Time) error {
 	path := filepath.Join(logDir, id+".dropped")
 	textbound.PruneStaleTempsAt(logDir, id+".*.tmp", textbound.StaleTempMaxAge, now)
-	tmp, err := os.CreateTemp(logDir, id+".*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath) // no-op after the rename
-	if err := tmp.Chmod(0o600); err != nil {
-		cerr := tmp.Close()
-		return fmt.Errorf("chmod temp dropped-work evidence for %s: %w", id, errors.Join(err, cerr))
-	}
-	if _, err := tmp.WriteString(unsaved + "\n"); err != nil {
-		cerr := tmp.Close()
-		return fmt.Errorf("write dropped-work evidence for %s: %w", id, errors.Join(err, cerr))
-	}
-	if err := tmp.Sync(); err != nil {
-		cerr := tmp.Close()
-		return fmt.Errorf("sync dropped-work evidence for %s: %w", id, errors.Join(err, cerr))
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return err
-	}
-	if err := textbound.SyncDir(logDir); err != nil {
-		return fmt.Errorf("sync log dir %s: %w", textbound.DisplayPath(logDir), textbound.RedactFSErr(err))
-	}
-	return nil
+	return textbound.WriteFileAtomic(path, []byte(unsaved+"\n"), textbound.AtomicWriteOptions{
+		Pattern: id + ".*.tmp",
+		Perm:    0o600,
+		SyncDir: true,
+	})
 }
 
 // notLocalCtx drops the lines ("<sha> <what>") whose object the local repo already has: commits, and the
@@ -2449,6 +2408,20 @@ var wakeEvery = 4 * time.Minute
 // backend's agent to keep holding its VM while the interactive session goes, or
 // for --no-hold Grok sessions wakes the VM via file read every wakeEvery.
 // Other backends get no loop; the join is still safe.
+func (a *App) runEvery(ctx context.Context, every time.Duration, fn func(context.Context)) func() {
+	actx, stop := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for a.sleep(actx, every) == nil {
+			fn(actx)
+		}
+	})
+	return func() {
+		stop()
+		wg.Wait()
+	}
+}
+
 func (a *App) resumeWhile(ctx context.Context, s *session.Session) func() {
 	if s.NoHold && canWake(s) {
 		b, err := wakeBackendFor(s)
@@ -2459,34 +2432,18 @@ func (a *App) resumeWhile(ctx context.Context, s *session.Session) func() {
 		if !ok {
 			return func() {}
 		}
-		actx, stop := context.WithCancel(ctx)
-		var wg sync.WaitGroup
-		wg.Go(func() {
-			for a.sleep(actx, wakeEvery) == nil {
-				pctx, cancel := context.WithTimeout(actx, probeTimeout)
-				_ = w.Wake(pctx, s)
-				cancel()
-			}
+		return a.runEvery(ctx, wakeEvery, func(actx context.Context) {
+			pctx, cancel := context.WithTimeout(actx, probeTimeout)
+			_ = w.Wake(pctx, s)
+			cancel()
 		})
-		return func() {
-			stop()
-			wg.Wait()
-		}
 	}
 	if !canResume(s) {
 		return func() {}
 	}
-	actx, stop := context.WithCancel(ctx)
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		for a.sleep(actx, resumeEvery) == nil {
-			a.resumeAgent(actx, s, true)
-		}
+	return a.runEvery(ctx, resumeEvery, func(actx context.Context) {
+		a.resumeAgent(actx, s, true)
 	})
-	return func() {
-		stop()
-		wg.Wait()
-	}
 }
 
 // canResume reports whether s's backend has agents resumeAgent can re-open.

@@ -24,7 +24,7 @@ import (
 const monitorSupported = true
 
 // monitorPause is a test seam: the wait of a start that met a probe.
-var monitorPause = func() { time.Sleep(time.Millisecond) }
+var monitorPause = func() { time.Sleep(5 * time.Millisecond) }
 
 // The child inherits the locked plan to prevent duplicate cleanup on concurrent starts.
 func startMonitor(path string, start bool) (bool, error) {

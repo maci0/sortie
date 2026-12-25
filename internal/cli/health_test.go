@@ -69,7 +69,7 @@ func TestHealthFindsPane(t *testing.T) {
 	if err := a.streamCmd(t.Context(), s, "mkdir -p "+qSessionDir(s)+" && echo "+strings.TrimSpace(string(pane))+" > "+qSessionDir(s)+"/profile.pid"); err != nil {
 		t.Fatal(err)
 	}
-	if h, err := probeHealth(t.Context(), s); err != nil || h.Status != "ready" || h.Check != "process" {
+	if h, err := probeHealthWith(t.Context(), s, nil); err != nil || h.Status != "ready" || h.Check != "process" {
 		t.Errorf("running profile: %+v, %v", h, err)
 	}
 }

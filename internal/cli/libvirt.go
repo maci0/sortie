@@ -468,14 +468,23 @@ func (w *libvirtWatch) uuidLocked(id string) libvirt.UUID {
 }
 
 func (w *libvirtWatch) set(ctx context.Context, id string, m machine) {
+	var wakePicture *spare[vnc.Server]
 	w.mu.Lock()
 	old := w.seen[id]
 	if ctx.Err() == nil {
 		w.unsaved = w.unsaved || m.facts() != old.facts()
 		w.seen[id] = m
+		if m.xvnc != 0 && old.xvnc == 0 {
+			if l := w.links[id]; l != nil {
+				wakePicture = l.ready.picture
+			}
+		}
 	}
 	u := w.uuidLocked(id)
 	w.mu.Unlock()
+	if wakePicture != nil {
+		wakePicture.nudge()
+	}
 	if m.state == old.state && m.diskUsed == old.diskUsed && m.facts() == old.facts() {
 		w.srv.SetSample(u, m.sample) // most readings, which come every second from every machine
 		return

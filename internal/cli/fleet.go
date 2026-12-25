@@ -229,14 +229,6 @@ func (s service) replicas() int {
 	return 1
 }
 
-func manifest(file string) ([]job, error) {
-	cfg, err := readCompose(file)
-	if err != nil {
-		return nil, err
-	}
-	return cfg.jobs(fleetState{})
-}
-
 // jobs plans every known slot for a launch.
 func (cfg composeSpec) jobs(state fleetState) ([]job, error) { return cfg.plan(state, true) }
 
@@ -619,17 +611,7 @@ func (a *App) confirmCollection(ctx context.Context, s *session.Session, transfe
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(a.Store.Dir, ".collected-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err = f.WriteString(sum); err != nil {
-		f.Close()
-		return err
-	}
-	if err = errors.Join(f.Sync(), f.Close()); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), a.collectionFile(s))
+	return textbound.WriteFileAtomic(a.collectionFile(s), []byte(sum), textbound.AtomicWriteOptions{
+		Pattern: ".collected-",
+	})
 }

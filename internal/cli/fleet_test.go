@@ -137,6 +137,14 @@ func TestRefuseArchiveEscape(t *testing.T) {
 	}
 }
 
+func manifest(file string) ([]job, error) {
+	cfg, err := readCompose(file)
+	if err != nil {
+		return nil, err
+	}
+	return cfg.jobs(fleetState{})
+}
+
 func TestComposePlan(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "sortie.yaml")
 	if err := os.WriteFile(p, []byte("services:\n  render:\n    profile: bench\n    replicas: 2\n    timeout: 2h\n    download: [/tmp/result:./out]\n"), 0600); err != nil {

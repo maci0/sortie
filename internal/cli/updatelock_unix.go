@@ -20,13 +20,15 @@ func lockInstallDir(ctx context.Context, dir string) (unlock func(), err error) 
 		return nil, err
 	}
 	// Polled: a blocking flock would ignore ctx, and with it Ctrl-C.
+	delay := 20 * time.Millisecond
 	for {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
 			break
 		}
 		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EINTR) {
-			err = retry.Sleep(ctx, 20*time.Millisecond)
+			err = retry.Sleep(ctx, delay)
+			delay = min(delay*2, 200*time.Millisecond)
 		}
 		if err != nil {
 			return nil, errors.Join(err, f.Close())

@@ -24,12 +24,16 @@ const (
 
 // screen is the display that the messages of a server paint, in plainFormat.
 type screen struct {
-	tight   [4]zstream
-	zrle    zstream
-	zr      *bufio.Reader
-	zrleBuf [4 * 64 * 64]byte
-	line    []byte // of a rectangle
-	batch   []byte // row batch for reduced lock churn
+	tight      [4]zstream
+	zrle       zstream
+	zr         *bufio.Reader
+	zrleBuf    [4 * 64 * 64]byte
+	paletteBuf [3 * 256]byte
+	tightRow   []byte
+	tightAbove []byte
+	jpegBuf    []byte
+	line       []byte // of a rectangle
+	batch      []byte // row batch for reduced lock churn
 
 	mu            sync.Mutex // guards what follows, which only the goroutine that calls rect changes, except viewer
 	width, height int
@@ -91,15 +95,17 @@ func take(r io.Reader, n int64) ([]byte, error) {
 
 // rect paints one rectangle and returns where. last tells whether it ends the update.
 func (s *screen) rect(r *bufio.Reader) (last bool, area image.Rectangle, err error) {
-	head, err := take(r, 12)
-	if err != nil {
+	var head [12]byte
+	if _, err := io.ReadFull(r, head[:]); err != nil {
 		return false, area, err
 	}
 	at := func(i int) int { return int(binary.BigEndian.Uint16(head[i:])) }
 	x, y, w, h := at(0), at(2), at(4), at(6)
 	encoding := int32(binary.BigEndian.Uint32(head[8:]))
 	if encoding < 0 {
-		return encoding == encLastRect, area, s.mark(r, head, encoding, w, h)
+		hcopy := make([]byte, len(head))
+		copy(hcopy, head[:])
+		return encoding == encLastRect, area, s.mark(r, hcopy, encoding, w, h)
 	}
 	area = image.Rect(x, y, x+w, y+h)
 	if area.Max.X > s.width || area.Max.Y > s.height {
@@ -213,11 +219,11 @@ func (s *screen) mark(r *bufio.Reader, head []byte, encoding int32, w, h int) er
 }
 
 func (s *screen) move(r *bufio.Reader, area image.Rectangle) error {
-	b, err := take(r, 4)
-	if err != nil {
+	var b [4]byte
+	if _, err := io.ReadFull(r, b[:]); err != nil {
 		return err
 	}
-	from := area.Sub(area.Min).Add(image.Pt(int(binary.BigEndian.Uint16(b)), int(binary.BigEndian.Uint16(b[2:]))))
+	from := area.Sub(area.Min).Add(image.Pt(int(binary.BigEndian.Uint16(b[:])), int(binary.BigEndian.Uint16(b[2:]))))
 	if from.Max.X > s.width || from.Max.Y > s.height {
 		return errRect
 	}
@@ -236,6 +242,7 @@ func (s *screen) move(r *bufio.Reader, area image.Rectangle) error {
 type zstream struct {
 	packed bytes.Buffer
 	plain  io.Reader // nil before the first use
+	fresh  bool      // true after reset; next more() calls Reset instead of allocating a new reader
 }
 
 // shrink releases oversized backing memory once a rectangle has drained z.packed.
@@ -253,16 +260,21 @@ func (z *zstream) shrink() {
 }
 
 func (z *zstream) close() {
-	if closer, ok := z.plain.(io.Closer); ok {
-		_ = closer.Close()
+	if z.packed.Cap() > maxRetainedPacked {
+		z.packed = bytes.Buffer{}
+	} else {
+		z.packed.Reset()
 	}
-	*z = zstream{}
+	z.fresh = true
 }
 
 // more returns the stream with the next n bytes of r.
 func (z *zstream) more(r *bufio.Reader, n int64) (io.Reader, error) {
 	if z.packed.Len() > 1<<10 || n > maxPacked { // only the end of a block can be left
 		return nil, errRect
+	}
+	if n > 0 {
+		z.packed.Grow(int(min(n, maxRetainedPacked)))
 	}
 	if _, err := io.CopyN(&z.packed, r, n); err != nil {
 		return nil, err
@@ -273,6 +285,12 @@ func (z *zstream) more(r *bufio.Reader, n int64) (io.Reader, error) {
 			return nil, err
 		}
 		z.plain = plain
+		z.fresh = false
+	} else if z.fresh {
+		if err := z.plain.(zlib.Resetter).Reset(&z.packed, nil); err != nil {
+			return nil, err
+		}
+		z.fresh = false
 	}
 	return z.plain, nil
 }
@@ -295,6 +313,18 @@ func compact(r *bufio.Reader) (n int64, err error) {
 	return n, nil
 }
 
+func (s *screen) takeJPEG(r io.Reader, n int64) ([]byte, error) {
+	if n <= maxRetainedPacked {
+		if cap(s.jpegBuf) < int(n) {
+			s.jpegBuf = make([]byte, n)
+		}
+		b := s.jpegBuf[:n]
+		_, err := io.ReadFull(r, b)
+		return b, err
+	}
+	return take(r, n)
+}
+
 func (s *screen) paintTight(r *bufio.Reader, area image.Rectangle) error {
 	control, err := r.ReadByte()
 	if err != nil {
@@ -308,8 +338,8 @@ func (s *screen) paintTight(r *bufio.Reader, area image.Rectangle) error {
 	w, h := area.Dx(), area.Dy()
 	switch kind := control >> 4; {
 	case kind == 8: // one color
-		c, err := take(r, 3)
-		if err != nil {
+		var c [3]byte
+		if _, err := io.ReadFull(r, c[:]); err != nil {
 			return err
 		}
 		b0, g0, r0 := c[2], c[1], c[0]
@@ -328,7 +358,7 @@ func (s *screen) paintTight(r *bufio.Reader, area image.Rectangle) error {
 		if err != nil {
 			return err
 		}
-		b, err := take(r, n)
+		b, err := s.takeJPEG(r, n)
 		if err != nil {
 			return err
 		}
@@ -352,7 +382,8 @@ func (s *screen) paintTight(r *bufio.Reader, area image.Rectangle) error {
 		if err != nil {
 			return err
 		}
-		if palette, err = take(r, 3*(int64(n)+1)); err != nil {
+		palette = s.paletteBuf[:3*(int(n)+1)]
+		if _, err := io.ReadFull(r, palette); err != nil {
 			return err
 		}
 		if size = w; n == 1 {
@@ -382,7 +413,14 @@ func (s *screen) paintTight(r *bufio.Reader, area image.Rectangle) error {
 	if len(s.batch) < need {
 		s.batch = make([]byte, need)
 	}
-	row, above := make([]byte, size), make([]byte, size)
+	if cap(s.tightRow) < size {
+		s.tightRow = make([]byte, size)
+		s.tightAbove = make([]byte, size)
+	}
+	row, above := s.tightRow[:size], s.tightAbove[:size]
+	if filter == gradient {
+		clear(above)
+	}
 	for y := 0; y < h; y += batchRows {
 		n := min(batchRows, h-y)
 		for dy := range n {
@@ -444,7 +482,9 @@ func (s *screen) paintJPEG(b []byte, area image.Rectangle) error {
 	if w != area.Dx() || h != area.Dy() {
 		return errRect
 	}
-	img, err := jpeg.Decode(bytes.NewReader(b))
+	var br bytes.Reader
+	br.Reset(b)
+	img, err := jpeg.Decode(&br)
 	if err != nil {
 		return err
 	}
@@ -502,12 +542,12 @@ func baseline(b []byte) (w, h int, err error) {
 }
 
 func (s *screen) paintZRLE(r *bufio.Reader, area image.Rectangle) error {
-	n, err := take(r, 4)
-	if err != nil {
+	var n [4]byte
+	if _, err := io.ReadFull(r, n[:]); err != nil {
 		return err
 	}
 	defer s.zrle.shrink()
-	data, err := s.zrle.more(r, int64(binary.BigEndian.Uint32(n)))
+	data, err := s.zrle.more(r, int64(binary.BigEndian.Uint32(n[:])))
 	if err != nil {
 		return err
 	}

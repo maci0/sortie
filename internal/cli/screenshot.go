@@ -255,9 +255,9 @@ type frame struct {
 	tiles  *bufio.Reader
 }
 
-// set stores a pixel sent as B, G, R and returns 1 if it arrived for the first time.
-func (f *frame) set(x, y int, bgr []byte) int {
-	pix := f.img.Pix[f.img.PixOffset(x, y):][:4]
+// setAt stores a pixel sent as B, G, R at byte offset off and returns 1 if it arrived for the first time.
+func (f *frame) setAt(off int, bgr []byte) int {
+	pix := f.img.Pix[off : off+4]
 	first := 0
 	if pix[3] == 0 {
 		first = 1
@@ -342,13 +342,17 @@ func (f *frame) readRaw(r io.Reader, x, y, w, h int) (int, error) {
 		return 0, nil
 	}
 	arrived := 0
-	for line := y; line < y+h; line++ {
+	rowOff := f.img.PixOffset(x, y)
+	for range h {
 		if _, err := io.ReadFull(r, f.row[:4*w]); err != nil {
 			return 0, err
 		}
+		off := rowOff
 		for i := range w {
-			arrived += f.set(x+i, line, f.row[4*i:])
+			arrived += f.setAt(off, f.row[4*i:])
+			off += 4
 		}
+		rowOff += f.img.Stride
 	}
 	return arrived, nil
 }
@@ -404,6 +408,7 @@ func (f *frame) readTile(x, y, w, h int) (int, error) {
 		return 0, err
 	}
 	arrived := 0
+	baseOff := f.img.PixOffset(x, y)
 	if !runs {
 		bits := 0 // per index
 		switch {
@@ -415,10 +420,12 @@ func (f *frame) readTile(x, y, w, h int) (int, error) {
 			bits = 1
 		}
 		var pixel [3]byte
-		for line := y; line < y+h; line++ {
+		rowOff := baseOff
+		for range h {
 			var packed byte
 			left := 0
-			for col := x; col < x+w; col++ {
+			off := rowOff
+			for range w {
 				bgr := palette[:3]
 				if colors == 0 {
 					if _, err := io.ReadFull(f.tiles, pixel[:]); err != nil {
@@ -440,11 +447,14 @@ func (f *frame) readTile(x, y, w, h int) (int, error) {
 					}
 					bgr = palette[3*index:]
 				}
-				arrived += f.set(col, line, bgr)
+				arrived += f.setAt(off, bgr)
+				off += 4
 			}
+			rowOff += f.img.Stride
 		}
 		return arrived, nil
 	}
+	col, rowOff := 0, baseOff
 	for at := 0; at < w*h; {
 		var bgr [3]byte
 		more := true
@@ -476,8 +486,13 @@ func (f *frame) readTile(x, y, w, h int) (int, error) {
 			}
 		}
 		for ; run > 0; run-- {
-			arrived += f.set(x+at%w, y+at/w, bgr[:])
+			arrived += f.setAt(rowOff+col*4, bgr[:])
 			at++
+			col++
+			if col == w {
+				col = 0
+				rowOff += f.img.Stride
+			}
 		}
 	}
 	return arrived, nil
