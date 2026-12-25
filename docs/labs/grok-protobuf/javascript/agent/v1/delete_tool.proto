@@ -1,0 +1,12 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+import "agent/v1/delete_exec.proto";
+
+
+message DeleteToolCall {
+  .agent.v1.DeleteArgs args = 1;
+  .agent.v1.DeleteResult result = 2;
+}

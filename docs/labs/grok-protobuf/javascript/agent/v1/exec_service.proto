@@ -1,0 +1,44 @@
+// Reconstructed from generated descriptors. File name guessed.
+syntax = "proto3";
+
+package agent.v1;
+
+import "agent/v1/exec.proto";
+
+service ExecService {
+  rpc Exec(.agent.v1.ExecServerMessage) returns (stream .agent.v1.ExecStreamElement);  // from worker
+  rpc ReadFile(.agent.v1.ReadFileRequest) returns (stream .agent.v1.ReadFileResponse);  // from worker
+}
+
+
+message ExecStreamElement {
+  oneof element {
+    .agent.v1.ExecClientMessage exec_client_message = 1;
+    .agent.v1.ExecClientControlMessage exec_client_control_message = 2;
+  }
+}
+
+message ReadFileComplete {
+  uint64 size = 1;
+  bytes sha256 = 2;
+}
+
+message ReadFileHeader {
+  uint64 size = 1;
+  string real_path = 2;
+}
+
+message ReadFileRequest {
+  string path = 1;
+  uint64 max_bytes = 2;
+  uint64 offset = 3;
+  uint64 length = 4;
+}
+
+message ReadFileResponse {
+  oneof payload {
+    .agent.v1.ReadFileHeader header = 1;
+    bytes chunk = 2;
+    .agent.v1.ReadFileComplete complete = 3;
+  }
+}

@@ -1,0 +1,152 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+
+message AgentHostAgentStoreApplySubagentMountsArgs {
+  string parent_conversation_id = 1;
+  string child_conversation_id = 2;
+  optional bool register_local_shell_mounts = 3;
+}
+
+message AgentHostAgentStoreApplySubagentMountsResult {
+  bool applied = 1;
+  repeated string inherited_source_ids = 2 [packed = false];
+}
+
+message AgentHostAgentStoreClearSubagentMountsArgs {
+  string child_conversation_id = 1;
+}
+
+message AgentHostAgentStoreClearSubagentMountsResult {
+}
+
+message AgentHostAgentStoreConflictNoticeAckArgs {
+  repeated string event_ids = 1 [packed = false];
+  optional string conversation_id = 2;
+}
+
+message AgentHostAgentStoreConflictNoticeCompleted {
+  repeated .agent.v1.AgentHostAgentStoreConflictNoticeEvent events = 1;
+  optional string reminder = 2;
+  optional bool gap = 3;
+}
+
+message AgentHostAgentStoreConflictNoticeCount {
+  uint32 count = 1;
+}
+
+message AgentHostAgentStoreConflictNoticeEmpty {
+}
+
+message AgentHostAgentStoreConflictNoticeEvent {
+  uint32 v = 1;
+  string event_id = 2;
+  string journal_epoch = 3;
+  uint64 seq = 4;
+  uint64 ts_ms = 5;
+  string kind = 6;
+  optional string store_id = 7;
+  optional string original_rel_path = 8;
+  optional string conflict_rel_path = 9;
+  optional string original_abs_path = 10;
+  optional string conflict_abs_path = 11;
+  optional uint64 preserved_bytes = 12;
+  optional string scope_kind = 13;
+  optional uint64 limit_bytes = 14;
+  optional uint64 usage_bytes = 15;
+  optional string source = 16;
+  optional bool remote_only = 17;
+}
+
+message AgentHostAgentStoreConflictNoticeFailed {
+  string error = 1;
+}
+
+message AgentHostAgentStoreConflictNoticeNoteDeferredArgs {
+  optional string conversation_id = 1;
+  repeated string written_paths = 2 [packed = false];
+}
+
+message AgentHostAgentStoreConflictNoticePeekArgs {
+  optional string conversation_id = 1;
+}
+
+message AgentHostAgentStoreConflictNoticeReleaseArgs {
+  repeated string event_ids = 1 [packed = false];
+  optional string conversation_id = 2;
+}
+
+message AgentHostAgentStoreConflictNoticeResult {
+  oneof result {
+    .agent.v1.AgentHostAgentStoreConflictNoticeCompleted completed = 1;
+    .agent.v1.AgentHostAgentStoreConflictNoticeEmpty not_applicable = 2;
+    .agent.v1.AgentHostAgentStoreConflictNoticeEmpty mount_passive = 3;
+    .agent.v1.AgentHostAgentStoreConflictNoticeTimedOut timed_out = 4;
+    .agent.v1.AgentHostAgentStoreConflictNoticeFailed failed = 5;
+    .agent.v1.AgentHostAgentStoreConflictNoticeCount acked = 6;
+    .agent.v1.AgentHostAgentStoreConflictNoticeCount released = 7;
+    .agent.v1.AgentHostAgentStoreConflictNoticeCount noted = 8;
+  }
+}
+
+message AgentHostAgentStoreConflictNoticeSyncAndPeekArgs {
+  optional string conversation_id = 1;
+  repeated string written_paths = 2 [packed = false];
+  optional uint32 timeout_ms = 3;
+  optional bool eager = 4;
+}
+
+message AgentHostAgentStoreConflictNoticeTimedOut {
+  repeated .agent.v1.AgentHostAgentStoreConflictNoticeEvent events = 1;
+  optional string reminder = 2;
+}
+
+message AgentHostAgentStoreExtraEnvArgs {
+  string session_id = 1;
+  optional string conversation_id = 2;
+}
+
+message AgentHostAgentStoreExtraEnvResult {
+  map<string, string> env = 1;
+}
+
+message AgentHostAgentStoreFlushSubagentArgs {
+  repeated string agent_ids = 1 [packed = false];
+}
+
+message AgentHostAgentStoreFlushSubagentResult {
+}
+
+message AgentHostAgentStoreScopeDescriptor {
+  string scope = 1;
+  string path = 2;
+  string root_link_policy = 3;
+}
+
+message AgentHostAgentStoreScopePathsArgs {
+  string agent_id = 1;
+  optional string mount = 2;
+  optional string sync_agent_path = 3;
+  optional bool is_project_store = 4;
+}
+
+message AgentHostAgentStoreScopePathsResult {
+  repeated .agent.v1.AgentHostAgentStoreScopeDescriptor scopes = 1;
+  repeated .agent.v1.AgentHostAgentStoreScopeUnavailable unavailable_scopes = 2;
+}
+
+message AgentHostAgentStoreScopeUnavailable {
+  string scope = 1;
+  string reason = 2;
+}
+
+message AgentHostAgentStoreSkillRootsArgs {
+}
+
+message AgentHostAgentStoreSkillRootsResult {
+  repeated string skill_dirs = 1 [packed = false];
+  string user_home_directory = 2;
+}

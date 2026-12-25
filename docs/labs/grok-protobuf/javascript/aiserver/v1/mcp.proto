@@ -1,0 +1,128 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+
+
+message McpConnectorStatus {
+  enum NextStep {
+    NEXT_STEP_UNSPECIFIED = 0;
+    NEXT_STEP_NONE = 1;
+    NEXT_STEP_SIGN_IN = 2;
+    NEXT_STEP_SIGN_IN_AGAIN = 3;
+    NEXT_STEP_FINISH_SETUP = 4;
+    NEXT_STEP_ASK_ADMIN = 5;
+    NEXT_STEP_OPEN_CURSOR_APP = 6;
+    NEXT_STEP_WAIT = 7;
+    NEXT_STEP_SHOW_DETAILS = 8;
+    NEXT_STEP_MOVE_TO_CLOUD = 9;
+    NEXT_STEP_TURN_ON = 10;
+    NEXT_STEP_ALLOW = 11;
+    NEXT_STEP_SIGN_IN_ON_COMPUTER = 12;
+  }
+  enum Owner {
+    OWNER_UNSPECIFIED = 0;
+    OWNER_YOU = 1;
+    OWNER_TEAM = 2;
+    OWNER_PLUGIN = 3;
+    OWNER_THIS_COMPUTER = 4;
+    OWNER_THIS_PROJECT = 5;
+  }
+  message Placement {
+    enum ChosenBy {
+      CHOSEN_BY_UNSPECIFIED = 0;
+      CHOSEN_BY_CURSOR = 1;
+      CHOSEN_BY_YOU = 2;
+      CHOSEN_BY_TEAM_ADMIN = 3;
+      CHOSEN_BY_TEAM_SETTING = 4;
+      CHOSEN_BY_CONFIG_FILE = 5;
+      CHOSEN_BY_UNREACHABLE = 6;
+    }
+    enum RunsOn {
+      RUNS_ON_UNSPECIFIED = 0;
+      RUNS_ON_SERVERS = 1;
+      RUNS_ON_YOUR_COMPUTER = 2;
+    }
+    .aiserver.v1.McpConnectorStatus.Placement.RunsOn runs_on = 1;
+    .aiserver.v1.McpConnectorStatus.Placement.ChosenBy chosen_by = 2;
+    bool viewer_may_change = 3;
+  }
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    REASON_SIGN_OUT_EXPIRED = 1;
+    REASON_SIGN_OUT_REVOKED = 2;
+    REASON_SIGN_OUT_ORGANIZATION_POLICY = 3;
+    REASON_SIGN_OUT_MFA_REQUIRED = 4;
+    REASON_SIGN_OUT_ADMIN_BLOCKED = 5;
+    REASON_SIGN_OUT_ACCOUNT_DISABLED = 6;
+    REASON_SIGN_OUT_CLIENT_INVALID = 7;
+    REASON_SIGN_OUT_ACCOUNT_RESTRICTED = 8;
+    REASON_SIGN_OUT_PROVIDER_UNAVAILABLE = 9;
+    REASON_SIGN_OUT_PROVIDER_ERROR = 10;
+    REASON_BLOCKED_MCP_SERVERS_OFF = 20;
+    REASON_BLOCKED_MCP_ALLOWLIST = 21;
+    REASON_BLOCKED_CLOUD_AGENT_ALLOWLIST = 22;
+    REASON_BLOCKED_DENYLIST = 23;
+    REASON_BLOCKED_APPLIES_TO = 24;
+    REASON_BLOCKED_NETWORK_ALLOWLIST = 25;
+    REASON_SETUP_FIELDS = 30;
+    REASON_SETUP_OAUTH_CLIENT = 31;
+    REASON_SETUP_CREDENTIAL = 32;
+    REASON_SETUP_INVALID_CONFIG = 33;
+    REASON_SETUP_PROVIDER_ACCESS_OFF = 34;
+    REASON_SETUP_TAILNET_APPROVAL = 35;
+    REASON_SETUP_TAILNET_LOCK = 36;
+    REASON_SETUP_PRIVATE_LINK = 37;
+    REASON_RUNS_ON_YOUR_COMPUTER = 40;
+    REASON_COMMAND = 41;
+    REASON_SERVERS_BLOCKED = 42;
+    REASON_SERVERS_SIGN_IN_REFUSED = 43;
+    REASON_RATE_LIMITED = 50;
+    REASON_SIGN_IN_RENEWAL = 51;
+    REASON_UNREACHABLE = 52;
+    REASON_SIGN_IN_DISCOVERY = 53;
+    REASON_COMPUTER_UNREACHABLE = 54;
+    REASON_NOT_FOUND = 60;
+    REASON_TOOLS_LOAD_ON_REQUEST = 70;
+    REASON_SIGN_IN_ON_COMPUTER = 80;
+  }
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_CONNECTED = 1;
+    STATE_NEEDS_SIGN_IN = 2;
+    STATE_SIGN_IN_ENDED = 3;
+    STATE_NEEDS_SETUP = 4;
+    STATE_BLOCKED = 5;
+    STATE_OFF = 6;
+    STATE_UNAVAILABLE = 7;
+    STATE_NOT_ON_THIS_SURFACE = 8;
+    STATE_CHECKING = 9;
+    STATE_ERROR = 10;
+    STATE_NEEDS_GRANT = 11;
+  }
+  .aiserver.v1.McpConnectorStatus.State state = 1;
+  .aiserver.v1.McpConnectorStatus.Reason reason = 2;
+  .aiserver.v1.McpConnectorStatus.NextStep next_step = 3;
+  int32 retry_after_seconds = 4;
+  repeated string missing_setup_fields = 5 [packed = false];
+  .aiserver.v1.McpConnectorStatus.Owner owner = 6;
+  .aiserver.v1.McpConnectorStatus.Placement placement = 7;  // only in worker
+}
+
+message McpOAuthStoredClientInfo {
+  string client_id = 1;
+  optional string client_secret = 2;
+  repeated string redirect_uris = 3 [packed = false];
+  optional int64 client_secret_expires_at = 4;
+  optional int64 client_id_issued_at = 5;
+  optional string token_endpoint = 6;
+}
+
+message McpOAuthStoredData {
+  optional string refresh_token = 1;
+  string client_id = 2;
+  optional string client_secret = 3;
+  repeated string redirect_uris = 4 [packed = false];
+  optional string access_token = 5;
+}

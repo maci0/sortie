@@ -1,0 +1,102 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+enum ReadCanvasFailReason {
+  READ_CANVAS_FAIL_REASON_UNSPECIFIED = 0;
+  READ_CANVAS_FAIL_REASON_NOT_FOUND = 1;
+  READ_CANVAS_FAIL_REASON_UNAVAILABLE = 2;
+  READ_CANVAS_FAIL_REASON_REFUSED = 3;
+  READ_CANVAS_FAIL_REASON_INVALID_REFERENCE = 4;
+}
+
+enum WriteCanvasFailReason {
+  WRITE_CANVAS_FAIL_REASON_UNSPECIFIED = 0;
+  WRITE_CANVAS_FAIL_REASON_TYPECHECK_FAILED = 1;
+  WRITE_CANVAS_FAIL_REASON_COMPILE_FAILED = 2;
+  WRITE_CANVAS_FAIL_REASON_TOO_LARGE = 3;
+  WRITE_CANVAS_FAIL_REASON_UNAVAILABLE = 4;
+  WRITE_CANVAS_FAIL_REASON_NOT_FOUND = 5;
+  WRITE_CANVAS_FAIL_REASON_REFUSED = 6;
+}
+
+message CloudCanvasToolDiagnostic {
+  string message = 1;
+  optional string code = 2;
+  optional int32 severity = 3;
+  optional .agent.v1.CloudCanvasToolDiagnosticRange range = 4;
+}
+
+message CloudCanvasToolDiagnosticPosition {
+  int32 line = 1;
+  int32 character = 2;
+}
+
+message CloudCanvasToolDiagnosticRange {
+  .agent.v1.CloudCanvasToolDiagnosticPosition start = 1;
+  .agent.v1.CloudCanvasToolDiagnosticPosition end = 2;
+}
+
+message ReadCanvasArgs {
+  optional string canvas_id = 1;
+  optional string url = 2;
+}
+
+message ReadCanvasFailure {
+  .agent.v1.ReadCanvasFailReason reason = 1;
+  optional string detail = 2;
+}
+
+message ReadCanvasResult {
+  oneof result {
+    .agent.v1.ReadCanvasSuccess success = 1;
+    .agent.v1.ReadCanvasFailure failure = 2;
+  }
+}
+
+message ReadCanvasSuccess {
+  string canvas_id = 1;
+  optional string title = 2;
+  string url = 3;
+  string source = 4;
+}
+
+message ReadCanvasToolCall {
+  .agent.v1.ReadCanvasArgs args = 1;
+  .agent.v1.ReadCanvasResult result = 2;
+}
+
+message WriteCanvasArgs {
+  string contents = 1;
+  optional string canvas_id = 2;
+  optional string title = 3;
+}
+
+message WriteCanvasFailure {
+  .agent.v1.WriteCanvasFailReason reason = 1;
+  repeated .agent.v1.CloudCanvasToolDiagnostic diagnostics = 2;
+  optional string detail = 3;
+}
+
+message WriteCanvasResult {
+  oneof result {
+    .agent.v1.WriteCanvasSuccess success = 1;
+    .agent.v1.WriteCanvasFailure failure = 2;
+  }
+}
+
+message WriteCanvasSuccess {
+  string canvas_id = 1;
+  optional string title = 2;
+  string url = 3;
+  optional string page_url = 4;
+  optional string audience_notice = 5;
+  optional string read_warning = 6;
+}
+
+message WriteCanvasToolCall {
+  .agent.v1.WriteCanvasArgs args = 1;
+  .agent.v1.WriteCanvasResult result = 2;
+}

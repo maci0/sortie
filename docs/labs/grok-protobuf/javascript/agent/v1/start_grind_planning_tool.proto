@@ -1,0 +1,30 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+
+message StartGrindPlanningArgs {
+  optional string explanation = 1;
+  string tool_call_id = 2;
+}
+
+message StartGrindPlanningError {
+  string error = 1;
+}
+
+message StartGrindPlanningResult {
+  oneof result {
+    .agent.v1.StartGrindPlanningSuccess success = 1;
+    .agent.v1.StartGrindPlanningError error = 2;
+  }
+}
+
+message StartGrindPlanningSuccess {
+}
+
+message StartGrindPlanningToolCall {
+  .agent.v1.StartGrindPlanningArgs args = 1;
+  .agent.v1.StartGrindPlanningResult result = 2;
+}

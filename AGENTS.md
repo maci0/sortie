@@ -1,20 +1,20 @@
 # sortie
 
-This Go CLI runs profiles on borrowed machines via Grok or Antigravity cloud VMs, an external `sortie-provider-<NAME>` executable on `PATH`, or SSH. Profiles include gauntlet, shell, k0s, nomad, bench, geekbench, blender, ghrunner, paseo, docker, buildkit, devcontainer, code-server, jupyter, ollama, playwright, postgres, ray, redis, vllm and custom scripts. See the [profile reference](docs/profiles/README.md), [architecture](docs/project/architecture.md), [provenance](docs/provenance.md) and [setup and PR gate](CONTRIBUTING.md). `CLAUDE.md` symlinks here. Edit `AGENTS.md` only.
+Go CLI running profiles on borrowed machines via Grok or Antigravity cloud VMs, external `sortie-provider-<NAME>` executables on `PATH`, or SSH. Profiles: gauntlet, shell, k0s, nomad, bench, geekbench, blender, ghrunner, paseo, docker, buildkit, devcontainer, code-server, jupyter, ollama, playwright, postgres, ray, redis, vllm, and custom scripts. See [profiles](docs/profiles/README.md), [architecture](docs/project/architecture.md), [provenance](docs/provenance.md), and [contributing](CONTRIBUTING.md). `CLAUDE.md` symlinks here — edit `AGENTS.md` only.
 
 ## Gates
 
-Run `make check` before each push. The gate requires `shellcheck`, `python3` ≥3.10 and `git` and names each missing tool. It runs:
+Run `make check` before each push (requires `shellcheck`, `python3` ≥3.10, `git`; names missing tools). It runs:
 
-- `gofmt -s -l cmd internal`, host vet, `go fix -diff` and `go mod tidy -diff`.
-- ShellCheck with `--norc -S style` and the Makefile’s `--enable` list on `internal/remote/*.sh` and `scripts/*.sh`. Only `scripts/*.sh` gets the extra `check-unassigned-uppercase,require-double-brackets` pass. Workflow-shell (`scripts/check_workflow_shell.py`) checks `.github/workflows/*.yml` `run:` blocks and asserts its flags match the Makefile.
-- Python compilation, tests with `TMPDIR` outside the tree, and `scripts/check_test_collection.py`. Every declared Test/Fuzz/Benchmark/Example must appear in a gated linux/darwin/windows build’s collected set or have a reasoned `ALLOWLIST` entry. `check_test_collection_test.py` tests the guard.
-- The SBOM LF test, `scripts/makefile_pins_test.py` and `scripts/check_changelog.py` on the latest `## X.Y.Z`.
+- `gofmt -s -l cmd internal`, host vet, `go fix -diff`, `go mod tidy -diff`.
+- ShellCheck (`--norc -S style` + Makefile `--enable` list) on `internal/remote/*.sh` and `scripts/*.sh`; `scripts/*.sh` also runs `check-unassigned-uppercase,require-double-brackets`. `scripts/check_workflow_shell.py` checks `.github/workflows/*.yml` `run:` blocks and verifies flag parity with the Makefile.
+- Python compile, tests with `TMPDIR` outside the tree, and `scripts/check_test_collection.py` (every declared Test/Fuzz/Benchmark/Example must appear in a gated linux/darwin/windows build or have a reasoned `ALLOWLIST` entry; tested by `check_test_collection_test.py`).
+- SBOM LF test, `scripts/makefile_pins_test.py`, and `scripts/check_changelog.py` on the latest `## X.Y.Z`.
 
-After GOOS-specific edits, run `make cross` (vet, fix-diff and build for release targets and windows/amd64). Nightly CI runs `make race` (C compiler) and `make vuln` (network). `make release` also runs race. Skipping both on push avoids roughly tripling the cost. Prompt-review rechecks these gates and the release contract below against the Makefile, `release.yml` and `update` code.
+After GOOS-specific edits, run `make cross` (vet, fix-diff, build for release targets + windows/amd64). Nightly CI runs `make race` (C compiler) and `make vuln` (network); `make release` also runs race (skipped on push to avoid ~3× cost). Prompt-review rechecks these gates and the release contract below against the Makefile, `release.yml`, and `update`.
 
 - Single test: `make test-one PKG=./internal/ntfy RUN=TestWaitAddress`.
-- `internal/remote/*.sh` edits need no rebuild step: `//go:embed` (`internal/remote/remote.go`) picks them up on any build/test.
+- `internal/remote/*.sh` edits need no rebuild step (`//go:embed` in `internal/remote/remote.go`).
 
 ## Rules
 
@@ -22,28 +22,27 @@ Fix failing code. Never weaken `make check`.
 
 ### Documentation
 
-Touching any Markdown file, comment or docstring means reviewing the whole file against these rules:
+Before completing any task that adds or modifies Markdown, comments, or docstrings, evaluate the affected content and relevant dependencies (never triggering unrelated repository-wide reviews) against these rules:
 
-- Fewest clear words with the same meaning, precision and intent. Cut redundancy, qualifiers and verbose phrasing. Merge overlapping statements only if meaning, scope and precedence stay intact.
-- Keep every constraint, invariant, requirement, prohibition, exception, verification step, path, command, reference, status and decision. Add no assumptions, weaken no requirement, drop no actionable fact.
-- Leave behavior, code and machine-read text unchanged: `//go:`, `// Output:`, `# shellcheck`, shebangs, strings, heredocs and Markdown code blocks. Rename a heading only with every link to its anchor.
-- Never edit generated `docs/cli.md` (`make reference`), released `## X.Y.Z` CHANGELOG sections or existing `docs/provenance.md` rows (append-only); new rows follow these rules.
+- Minimize wording while preserving exact meaning, intent, precision, and normative distinctions (MUST/SHOULD/MAY). Cut redundancy, filler, unnecessary qualifiers, and verbose phrasing; consolidate overlaps without altering scope, applicability, or precedence.
+- Keep every constraint, invariant, requirement, prohibition, exception, condition, ordering, dependency, verification step, path, command, reference, status, and decision. Prioritize semantic accuracy, completeness, and clarity over brevity; leave content unchanged if already concise or semantic equivalence is uncertain.
+- Leave functional code and machine-read/tooling-sensitive text unchanged: `//go:`, `// Output:`, `# shellcheck`, shebangs, strings, heredocs, and Markdown code blocks. Rename headings only with every link to their anchor.
+- Never edit generated `docs/cli.md` (`make reference`), released `## X.Y.Z` CHANGELOG sections, or existing `docs/provenance.md` rows (append-only; new rows follow these rules).
 
 ### Commands and profiles
 
-Update help, README usage and schema in the same change as each new command or flag.
+Update help, README usage, and schema in the same change as each new command or flag:
 
-- In `internal/cli/cli.go`, give each top-level command one summary line in `usage`. Only per-command `fs.Usage` and `cmdUsage` describe flags.
-- Use the `setUsage` FlagSet for `logs`, `wait`, `rm` and `update` (`internal/cli/cmds.go`, `internal/cli/update.go`) and for the `compose` subcommands that own flags. For hand-parsed `run` and `doctor` (no FlagSet) and flagless commands, and for commands registered with `addCommand` (such as `stats`), use `cmdUsage[cmd]` in `internal/cli/cli.go`.
-- Route `help CMD` through `cmdUsage` or the `logs`/`wait`/`rm`/`update` switch for FlagSet owners.
-- In `schemaCommands` (`internal/cli/schema.go`), include args, `output_fields` matching `-o json`, error kinds and effects. `TestSchemaEntries` and `TestJSONOutputMatchesSchema` check both directions. Register new error kinds in `errorKinds` (`internal/cli/output.go`).
-- Add `profile_NAME.sh` or `.py` in `internal/remote`. `remote.Profiles` exposes them in `--profile` and `run --help`. Add a README Profiles row. Register keys whose absence causes script exit 2 in `profileEnvs` and argument rules in `profileArgs` (`internal/cli/profile.go`) to fail before provisioning.
+- `internal/cli/cli.go`: one summary line per top-level command in `usage`; flags belong only in per-command `fs.Usage` or `cmdUsage`.
+- FlagSet owners (`logs`, `wait`, `rm`, `update` in `internal/cli/cmds.go`, `internal/cli/update.go`, and flag-owning `compose` subcommands) use `setUsage`; hand-parsed `run`/`doctor`, flagless commands, and `addCommand` commands (e.g. `stats`) use `cmdUsage[cmd]` in `internal/cli/cli.go`. Route `help CMD` via `cmdUsage` or the FlagSet switch.
+- `schemaCommands` (`internal/cli/schema.go`): include args, `output_fields` matching `-o json`, error kinds, and effects (`TestSchemaEntries`, `TestJSONOutputMatchesSchema`). Register new error kinds in `errorKinds` (`internal/cli/output.go`).
+- New profiles: add `profile_NAME.sh`/`.py` in `internal/remote` (`remote.Profiles` exposes them in `--profile` and `run --help`), add a README Profiles row, and register exit-2 required env keys in `profileEnvs` and arg rules in `profileArgs` (`internal/cli/profile.go`) to fail before provisioning.
 
 ### Secrets and remote commands
 
-- Secrets (microagent config, deploy key, `--env-file`): SSH upload only (`install`, `internal/cli/run.go`; `launchProfile`, `internal/cli/profile.go`); never in a cloud prompt, sortie's argv, or a log line. GitHub token (`internal/github/github.go` `TokenCtx`: `GH_TOKEN`/`GITHUB_TOKEN`, else `gh`) only for `api.github.com` API calls; never sent to a machine, never on release downloads (no `Authorization` header, so it cannot follow a redirect off-host). SSH private key: never leaves the machine; a cloud backend authorizes the public half derived via `vm.FileKeyPubAndErr` (never the sibling `.pub`), an external provider receives `vm.UsablePubKey` (that half, else the first ssh-agent key's that is no certificate).
-- Remote commands run in the user's login shell (bash/zsh): quote values it expands (leading `=`) with `remote.Quote`/`remote.Path` (`internal/remote/remote.go`), e.g. `tmuxTarget` (`internal/cli/cli.go`).
+- Secrets (microagent config, deploy key, `--env-file`): SSH upload only (`install`, `internal/cli/run.go`; `launchProfile`, `internal/cli/profile.go`); never in cloud prompts, sortie argv, or logs. GitHub token (`internal/github/github.go` `TokenCtx`: `GH_TOKEN`/`GITHUB_TOKEN`, else `gh`) only for `api.github.com` API calls; never sent to a machine or on release downloads (no `Authorization` header, blocking off-host redirect leaks). SSH private keys never leave the host: cloud backends authorize the public half derived via `vm.FileKeyPubAndErr` (never sibling `.pub`); external providers receive `vm.UsablePubKey` (that half, else first non-certificate ssh-agent key).
+- Remote commands run in the user's login shell (bash/zsh): quote expanded values (e.g. leading `=`) with `remote.Quote`/`remote.Path` (`internal/remote/remote.go`), e.g. `tmuxTarget` (`internal/cli/cli.go`).
 
 ## Releases
 
-Changes land under `## Unreleased`, which the release commit renames to `## X.Y.Z` on main first, then tag `vX.Y.Z` (exact semver, no suffix; workflow strips `v` for `make release VERSION` and `## X.Y.Z` lookup; section non-empty, one section per version). `.github/workflows/release.yml` fails without it, runs `make release`, publishes `sortie_X.Y.Z_<os>_<arch>`, `checksums.txt`, `LICENSE`, `THIRD-PARTY-LICENSES.txt`, `sortie_X.Y.Z.cdx.json` (both from `scripts/make-sbom.py`: union of `go list -deps` over release targets + `go.sum` hashes), plus SLSA provenance for every asset (slsa-framework generator); `update` verifies checksums, not provenance. First two names are what `update` expects (`internal/github/github.go` `Self`).
+Land changes under `## Unreleased`; the release commit renames it to `## X.Y.Z` on main first, then tags `vX.Y.Z` (exact semver, no suffix; workflow strips `v` for `make release VERSION` and `## X.Y.Z` lookup; non-empty, unique per version). `.github/workflows/release.yml` fails without it, runs `make release`, and publishes `sortie_X.Y.Z_<os>_<arch>`, `checksums.txt` (first two expected by `update`, `internal/github/github.go` `Self`), `LICENSE`, `THIRD-PARTY-LICENSES.txt`, `sortie_X.Y.Z.cdx.json` (last two from `scripts/make-sbom.py`: union of `go list -deps` across release targets + `go.sum` hashes), and SLSA provenance per asset (`slsa-framework` generator; `update` checks checksums, not provenance).

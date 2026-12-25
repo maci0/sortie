@@ -12,51 +12,27 @@ import (
 	"github.com/maci0/sortie/internal/textbound"
 )
 
-// trustLock serializes trust-file read-modify-write across concurrent
-// launches (double-launched sortie). Without it both racers read "not
-// trusted yet" and append/rename: grok gets duplicate TOML sections, agy
-// settings lose one racer's entry (last rename wins).
-//
-// The lock is an O_EXCL file beside the target (target+".lock"), removed
-// on release. Acquisition retries for up to lockTimeout; a lock observed
-// unchanged for staleAfter is broken (its holder crashed, and the caller
-// re-reads state inside the lock before writing, so breaking is safe).
+// trustLock serializes trust-file read-modify-write via an O_EXCL sidecar
+// (target+".lock"), retrying up to lockTimeout and breaking a lock unchanged
+// for staleAfter (safe because callers re-read inside the lock).
 type trustLock struct {
 	path string
 	f    *os.File
-	// once makes release idempotent: once our file is gone, a second
-	// release could not tell a successor's re-created lock from ours.
-	once sync.Once
-	// key (identity+version at acquire) tells this holder's file from a
-	// successor's under the same path after a stale-break. Inode numbers
-	// recycle after unlink, so mtime+size ride along (stable: the lock
-	// file is never written after creation).
-	key fileKey
+	once sync.Once // prevents removing a successor's re-created lock
+	key  fileKey   // identity+version at acquire (guards against recycled inodes)
 }
 
-// Test seams (like AddressTimeout): a test that must wait out lockTimeout
-// shrinks it instead of burning real seconds (staleAfter stays far above
-// the shrunk timeout, so a stale-break still cannot fire first).
+// Test seams for shrinking timeouts or driving virtual time.
 var (
-	// lockTimeout must exceed staleAfter, else acquire times out before a
-	// crashed holder can be observed stale and it blocks every later
-	// launch forever; a live holder releases inside staleAfter (bound).
+	// lockTimeout must exceed staleAfter so crashed locks are broken before timeout;
+	// live holders finish inside staleAfter via bound.
 	lockTimeout = 45 * time.Second
 	staleAfter  = 30 * time.Second
-	// lockNow is the monotonic clock for deadline/stale observation; nil
-	// is time.Now. A simulator/test sets it to advance on virtual time;
-	// it must be monotonic-consistent (Sub/Before only).
-	lockNow func() time.Time
-	// lockSleep waits lockPoll between tries; nil is time.Sleep. A
-	// simulator sets it to step virtual time per poll.
-	lockSleep func(time.Duration)
+	lockNow     func() time.Time // monotonic clock; nil = time.Now
+	lockSleep   func(time.Duration)
 )
 
-// lockMu guards lockNow/lockSleep: cli.dispatch rewires both per run
-// (SetLockClock) while an acquire poll loop may read them (same shape as
-// vm.DialSleep). Reads (lockNowTime/lockSleepFor) snapshot, then call
-// outside the lock so a slow fake never stalls a rewire; tests assign the
-// vars before any concurrent reader.
+// lockMu guards lockNow/lockSleep; readers snapshot and invoke outside the lock.
 var lockMu sync.Mutex
 
 func lockNowTime() time.Time {
@@ -80,11 +56,8 @@ func lockSleepFor(d time.Duration) {
 	time.Sleep(d)
 }
 
-// SetLockClock mirrors cli.App.Now into lockNow and cli.App.Sleep into
-// lockSleep; nil keeps the real clock/timer. acquireTrustLock runs on paths
-// with no Env/App, so cli.dispatch calls this once per run (like
-// SetRPCSleep/SetRPCNow). Sleep must advance the clock Now reads: a fixed
-// Now that never advances spins the poll loop forever.
+// SetLockClock wires now/sleep (nil = wall clock/time.Sleep). Sleep must
+// advance Now or the acquire loop spins forever.
 func SetLockClock(now func() time.Time, sleep func(ctx context.Context, d time.Duration) error) {
 	lockMu.Lock()
 	lockNow = now
@@ -138,14 +111,9 @@ func acquireTrustLock(ctx context.Context, target string) (*trustLock, error) {
 		if !errors.Is(err, os.ErrExist) {
 			return nil, fmt.Errorf("trust lock %s: %w", disp, textbound.RedactFSErr(err))
 		}
-		// Break only when one unchanged lock file (full key, so a
-		// successor reusing the inode resets the window) has been observed
-		// for staleAfter of monotonic time, with or without identity. mtime
-		// is a version token, never an age: a wall-clock step or
-		// future-dated mtime would make a crashed lock look fresh or break
-		// a live one under its holder.
-		// A live holder ends inside staleAfter: a file read-modify-write is
-		// short, and network work under the lock runs under bound.
+		// Break only after one unchanged lock (full key; mtime is a version
+		// token, never an age, to stay immune to wall-clock steps) persists
+		// for staleAfter of monotonic time. Live holders finish inside bound.
 		broken := false
 		if fi, serr := os.Stat(lockPath); serr == nil {
 			key := lockFileKey(fi)
@@ -154,10 +122,8 @@ func acquireTrustLock(ctx context.Context, target string) (*trustLock, error) {
 				firstSeenKey = key
 			} else if lockNowTime().Sub(firstSeen) > staleAfter {
 				firstSeen = time.Time{}
-				// Remove only under the break claim, and re-stat under it:
-				// two waiters that saw one stale key could otherwise both
-				// stat it, and one's Remove could land after the other had
-				// created its fresh lock, leaving two holders.
+				// Re-stat and unlink under the break claim so two waiters
+				// cannot race and delete a successor's fresh lock.
 				if release, ok := claimBreak(lockPath); ok {
 					if st, serr := os.Stat(lockPath); serr == nil && lockFileKey(st) == key {
 						_ = os.Remove(lockPath) // crashed holder; retry the create
@@ -180,13 +146,9 @@ func acquireTrustLock(ctx context.Context, target string) (*trustLock, error) {
 	}
 }
 
-// claimBreak takes the break claim beside lockPath, or reports false when
-// another waiter holds it. Only the claim holder removes a stale lock, so
-// two waiters cannot remove in turn and leave a successor's fresh lock gone.
-// The claim is an OS file lock held until release: the kernel drops it if the
-// breaker dies, so no stale claim has to be reclaimed by racing waiters.
-// The claim file itself stays (empty, 0600): removing it while another waiter
-// holds it open would let a third acquire a fresh inode alongside.
+// claimBreak takes a kernel-released OS file lock beside lockPath so only one
+// waiter unlinks a stale lock. The 0600 .break file is kept on disk so
+// unlinking it cannot split waiters across two inodes.
 func claimBreak(lockPath string) (release func(), ok bool) {
 	claim := strings.TrimSuffix(lockPath, ".lock") + ".break"
 	f, ok := openBreakClaim(claim)

@@ -1,0 +1,3998 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+import "agent/v1/agent.proto";
+import "agent/v1/agent_service.proto";
+import "agent/v1/exec.proto";
+import "agent/v1/requested_model.proto";
+import "agent/v1/smart_mode_classifier_exec.proto";
+import "aiserver/v1/bidi.proto";
+import "aiserver/v1/bugbot.proto";
+import "aiserver/v1/chat.proto";
+import "aiserver/v1/cloud_agent_scope.proto";
+import "aiserver/v1/cmdk.proto";
+import "aiserver/v1/context.proto";
+import "aiserver/v1/context_ast.proto";
+import "aiserver/v1/cpp.proto";
+import "aiserver/v1/docs.proto";
+import "aiserver/v1/fastapply.proto";
+import "aiserver/v1/fastpreviews.proto";
+import "aiserver/v1/filesyncserver.proto";
+import "aiserver/v1/inline_gpt4.proto";
+import "aiserver/v1/interface_agent.proto";
+import "aiserver/v1/lint.proto";
+import "aiserver/v1/lsp_subgraph.proto";
+import "aiserver/v1/repository.proto";
+import "aiserver/v1/symbolic_context.proto";
+import "aiserver/v1/telemetry.proto";
+import "aiserver/v1/tools.proto";
+import "aiserver/v1/usage.proto";
+import "aiserver/v1/utils.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+
+service AiService {
+  rpc ServerTime(.aiserver.v1.ServerTimeRequest) returns (.aiserver.v1.ServerTimeResponse);
+  rpc HealthCheck(.aiserver.v1.HealthCheckRequest) returns (.aiserver.v1.HealthCheckResponse);
+  rpc PrivacyCheck(.aiserver.v1.PrivacyCheckRequest) returns (.aiserver.v1.PrivacyCheckResponse);
+  rpc TimeLeftHealthCheck(.aiserver.v1.HealthCheckRequest) returns (.aiserver.v1.TimeLeftHealthCheckResponse);
+  rpc ThrowErrorCheck(.aiserver.v1.ThrowErrorCheckRequest) returns (.aiserver.v1.ThrowErrorCheckResponse);
+  rpc AvailableModels(.aiserver.v1.AvailableModelsRequest) returns (.aiserver.v1.AvailableModelsResponse);
+  rpc StreamChatTryReallyHard(.aiserver.v1.GetChatRequest) returns (stream .aiserver.v1.StreamChatResponse);
+  rpc RerankDocuments(.aiserver.v1.RerankDocumentsRequest) returns (.aiserver.v1.RerankDocumentsResponse);
+  rpc StreamComposer(.aiserver.v1.GetComposerChatRequest) returns (stream .aiserver.v1.StreamChatResponse);
+  rpc StreamComposerContext(.aiserver.v1.StreamChatContextRequest) returns (stream .aiserver.v1.StreamChatContextResponse);
+  rpc WarmComposerCache(.aiserver.v1.GetComposerChatRequest) returns (.aiserver.v1.WarmComposerCacheResponse);
+  rpc KeepComposerCacheWarm(.aiserver.v1.KeepComposerCacheWarmRequest) returns (.aiserver.v1.KeepComposerCacheWarmResponse);
+  rpc CountTokens(.aiserver.v1.CountTokensRequest) returns (.aiserver.v1.CountTokensResponse);
+  rpc StreamPotentialLocs(.aiserver.v1.PotentialLocsRequest) returns (stream .aiserver.v1.PotentialLocsResponse);
+  rpc StreamPotentialLocsUnderneath(.aiserver.v1.PotentialLocsUnderneathRequest) returns (stream .aiserver.v1.PotentialLocsUnderneathResponse);
+  rpc StreamPotentialLocsInitialQueries(.aiserver.v1.PotentialLocsInitialQueriesRequest) returns (stream .aiserver.v1.PotentialLocsInitialQueriesResponse);
+  rpc GetChatTitle(.aiserver.v1.GetChatTitleRequest) returns (.aiserver.v1.GetChatTitleResponse);
+  rpc GetCompletion(.aiserver.v1.GetCompletionRequest) returns (.aiserver.v1.GetCompletionResponse);
+  rpc IsolatedTreesitter(.aiserver.v1.IsolatedTreesitterRequest) returns (.aiserver.v1.IsolatedTreesitterResponse);
+  rpc GetSimplePrompt(.aiserver.v1.GetSimplePromptRequest) returns (.aiserver.v1.GetSimplePromptResponse);
+  rpc GetPassthroughPrompt(.aiserver.v1.GetPassthroughPromptRequest) returns (.aiserver.v1.GetPassthroughPromptResponse);
+  rpc SuggestQuickActions(.aiserver.v1.SuggestQuickActionsRequest) returns (.aiserver.v1.SuggestQuickActionsResponse);
+  rpc CheckLongFilesFit(.aiserver.v1.GetChatRequest) returns (.aiserver.v1.CheckLongFilesFitResponse);
+  rpc GetEvaluationPrompt(.aiserver.v1.GetEvaluationPromptRequest) returns (.aiserver.v1.GetEvaluationPromptResponse);
+  rpc GetUserInfo(.aiserver.v1.GetUserInfoRequest) returns (.aiserver.v1.GetUserInfoResponse);
+  rpc StreamChat(.aiserver.v1.GetChatRequest) returns (stream .aiserver.v1.StreamChatResponse);
+  rpc StreamChatWeb(.aiserver.v1.GetChatRequest) returns (stream .aiserver.v1.StreamChatResponse);
+  rpc WarmChatCache(.aiserver.v1.WarmChatCacheRequest) returns (.aiserver.v1.WarmChatCacheResponse);
+  rpc StreamEdit(.aiserver.v1.StreamEditRequest) returns (stream .aiserver.v1.StreamChatResponse);
+  rpc PreloadEdit(.aiserver.v1.PreloadEditRequest) returns (.aiserver.v1.PreloadEditResponse);
+  rpc StreamFastEdit(.aiserver.v1.StreamFastEditRequest) returns (stream .aiserver.v1.StreamFastEditResponse);
+  rpc StreamGenerate(.aiserver.v1.StreamGenerateRequest) returns (stream .aiserver.v1.StreamChatResponse);
+  rpc StreamInlineLongCompletion(.aiserver.v1.StreamInlineLongCompletionRequest) returns (stream .aiserver.v1.StreamChatResponse);
+  rpc SlashEdit(.aiserver.v1.SlashEditRequest) returns (stream .aiserver.v1.SlashEditResponse);
+  rpc SlashEditFollowUpWithPreviousEdits(.aiserver.v1.SlashEditFollowUpWithPreviousEditsRequest) returns (stream .aiserver.v1.StreamSlashEditFollowUpWithPreviousEditsResponse);
+  rpc StreamAiPreviews(.aiserver.v1.StreamAiPreviewsRequest) returns (stream .aiserver.v1.StreamAiPreviewsResponse);
+  rpc ShouldTurnOnCppOnboarding(.aiserver.v1.ShouldTurnOnCppOnboardingRequest) returns (.aiserver.v1.ShouldTurnOnCppOnboardingResponse);
+  rpc GetComposerAutocomplete(.aiserver.v1.GetComposerAutocompleteRequest) returns (.aiserver.v1.GetComposerAutocompleteResponse);
+  rpc StreamReview(.aiserver.v1.ReviewRequest) returns (stream .aiserver.v1.ReviewResponse);
+  rpc StreamReviewChat(.aiserver.v1.ReviewChatRequest) returns (stream .aiserver.v1.ReviewChatResponse);
+  rpc CheckQueuePosition(.aiserver.v1.CheckQueuePositionRequest) returns (.aiserver.v1.CheckQueuePositionResponse);
+  rpc CheckUsageBasedPrice(.aiserver.v1.CheckUsageBasedPriceRequest) returns (.aiserver.v1.CheckUsageBasedPriceResponse);
+  rpc DoThisForMeCheck(.aiserver.v1.DoThisForMeCheckRequest) returns (.aiserver.v1.DoThisForMeCheckResponse);
+  rpc StreamDoThisForMe(.aiserver.v1.DoThisForMeRequest) returns (stream .aiserver.v1.DoThisForMeResponseWrapped);
+  rpc StreamChatToolformer(.aiserver.v1.GetChatRequest) returns (stream .aiserver.v1.StreamChatToolformerResponse);
+  rpc StreamChatToolformerContinue(.aiserver.v1.StreamChatToolformerContinueRequest) returns (stream .aiserver.v1.StreamChatToolformerResponse);
+  rpc PushAiThought(.aiserver.v1.PushAiThoughtRequest) returns (.aiserver.v1.PushAiThoughtResponse);
+  rpc CheckDoableAsTask(.aiserver.v1.CheckDoableAsTaskRequest) returns (.aiserver.v1.CheckDoableAsTaskResponse);
+  rpc ReportGroundTruthCandidate(.aiserver.v1.ReportGroundTruthCandidateRequest) returns (.aiserver.v1.ReportGroundTruthCandidateResponse);
+  rpc ReportCmdKFate(.aiserver.v1.ReportCmdKFateRequest) returns (.aiserver.v1.ReportCmdKFateResponse);
+  rpc ShowWelcomeScreen(.aiserver.v1.ShowWelcomeScreenRequest) returns (.aiserver.v1.ShowWelcomeScreenResponse);
+  rpc InterfaceAgentInit(.aiserver.v1.InterfaceAgentInitRequest) returns (.aiserver.v1.InterfaceAgentInitResponse);
+  rpc StreamInterfaceAgentStatus(.aiserver.v1.StreamInterfaceAgentStatusRequest) returns (stream .aiserver.v1.StreamInterfaceAgentStatusResponse);
+  rpc TaskGetInterfaceAgentStatus(.aiserver.v1.TaskGetInterfaceAgentStatusRequest) returns (stream .aiserver.v1.TaskGetInterfaceAgentStatusResponseWrapped);
+  rpc UpdateVscodeProfile(.aiserver.v1.UpdateVscodeProfileRequest) returns (.aiserver.v1.UpdateVscodeProfileResponse);
+  rpc TaskInit(.aiserver.v1.TaskInitRequest) returns (.aiserver.v1.TaskInitResponse);
+  rpc TaskPause(.aiserver.v1.TaskPauseRequest) returns (.aiserver.v1.TaskPauseResponse);
+  rpc TaskInfo(.aiserver.v1.TaskInfoRequest) returns (.aiserver.v1.TaskInfoResponse);
+  rpc TaskStreamLog(.aiserver.v1.TaskStreamLogRequest) returns (stream .aiserver.v1.TaskStreamLogResponse);
+  rpc TaskSendMessage(.aiserver.v1.TaskSendMessageRequest) returns (.aiserver.v1.TaskSendMessageResponse);
+  rpc TaskProvideResult(.aiserver.v1.TaskProvideResultRequest) returns (.aiserver.v1.TaskProvideResultResponse);
+  rpc CreateExperimentalIndex(.aiserver.v1.CreateExperimentalIndexRequest) returns (.aiserver.v1.CreateExperimentalIndexResponse);
+  rpc ListExperimentalIndexFiles(.aiserver.v1.ListExperimentalIndexFilesRequest) returns (.aiserver.v1.ListExperimentalIndexFilesResponse);
+  rpc ListenExperimentalIndex(.aiserver.v1.ListenExperimentalIndexRequest) returns (stream .aiserver.v1.ListenExperimentalIndexResponse);
+  rpc RegisterFileToIndex(.aiserver.v1.RegisterFileToIndexRequest) returns (.aiserver.v1.RequestReceivedResponse);
+  rpc SetupIndexDependencies(.aiserver.v1.SetupIndexDependenciesRequest) returns (.aiserver.v1.SetupIndexDependenciesResponse);
+  rpc ComputeIndexTopoSort(.aiserver.v1.ComputeIndexTopoSortRequest) returns (.aiserver.v1.ComputeIndexTopoSortResponse);
+  rpc StreamChatDeepContext(.aiserver.v1.StreamChatDeepContextRequest) returns (stream .aiserver.v1.StreamChatDeepContextResponse);
+  rpc ChooseCodeReferences(.aiserver.v1.ChooseCodeReferencesRequest) returns (.aiserver.v1.RequestReceivedResponse);
+  rpc RegisterCodeReferences(.aiserver.v1.RegisterCodeReferencesRequest) returns (.aiserver.v1.RegisterCodeReferencesResponse);
+  rpc ExtractPaths(.aiserver.v1.ExtractPathsRequest) returns (.aiserver.v1.ExtractPathsResponse);
+  rpc SummarizeWithReferences(.aiserver.v1.SummarizeWithReferencesRequest) returns (.aiserver.v1.RequestReceivedResponse);
+  rpc AvailableDocs(.aiserver.v1.AvailableDocsRequest) returns (.aiserver.v1.AvailableDocsResponse);
+  rpc RunWebSearch(.aiserver.v1.RunWebSearchRequest) returns (.aiserver.v1.RunWebSearchResponse);
+  rpc RunFalconWebSearch(.aiserver.v1.RunWebSearchRequest) returns (.aiserver.v1.RunWebSearchResponse);
+  rpc RunWebFetch(.aiserver.v1.RunWebFetchRequest) returns (.aiserver.v1.RunWebFetchResponse);
+  rpc RunGenerateImage(.aiserver.v1.RunGenerateImageRequest) returns (.aiserver.v1.RunGenerateImageResponse);
+  rpc RunGenerateVideo(.aiserver.v1.RunGenerateVideoRequest) returns (.aiserver.v1.RunGenerateVideoResponse);
+  rpc RunXSearch(.aiserver.v1.RunXSearchRequest) returns (.aiserver.v1.RunXSearchResponse);
+  rpc ClassifyAgentAutoReview(.aiserver.v1.ClassifyAgentAutoReviewRequest) returns (.aiserver.v1.ClassifyAgentAutoReviewResponse);
+  rpc RunDescribeImage(.aiserver.v1.RunDescribeImageRequest) returns (.aiserver.v1.RunDescribeImageResponse);
+  rpc DetectShellHang(.aiserver.v1.DetectShellHangRequest) returns (.aiserver.v1.DetectShellHangResponse);
+  rpc ReportFeedback(.aiserver.v1.ReportFeedbackRequest) returns (.aiserver.v1.ReportFeedbackResponse);
+  rpc ReportBug(.aiserver.v1.ReportBugRequest) returns (.aiserver.v1.ReportBugResponse);
+  rpc StreamChatContext(.aiserver.v1.StreamChatContextRequest) returns (stream .aiserver.v1.StreamChatContextResponse);
+  rpc GenerateTldr(.aiserver.v1.GenerateTldrRequest) returns (.aiserver.v1.GenerateTldrResponse);
+  rpc TaskStreamChatContext(.aiserver.v1.TaskStreamChatContextRequest) returns (stream .aiserver.v1.TaskStreamChatContextResponseWrapped);
+  rpc RerankResults(.aiserver.v1.RerankerRequest) returns (.aiserver.v1.RerankerResponse);
+  rpc ModelQuery(.aiserver.v1.ModelQueryRequest) returns (.aiserver.v1.ModelQueryResponse);
+  rpc ModelQueryV2(.aiserver.v1.ModelQueryRequest) returns (stream .aiserver.v1.ModelQueryResponseV2);
+  rpc IntentPrediction(.aiserver.v1.IntentPredictionRequest) returns (.aiserver.v1.IntentPredictionResponse);
+  rpc GetChatSuggestions(.aiserver.v1.GetChatSuggestionsRequest) returns (.aiserver.v1.GetChatSuggestionsResponse);
+  rpc GetUserInstructions(.aiserver.v1.GetUserInstructionsRequest) returns (.aiserver.v1.GetUserInstructionsResponse);
+  rpc StreamCursorTutor(.aiserver.v1.StreamCursorTutorRequest) returns (stream .aiserver.v1.StreamCursorTutorResponse);
+  rpc CheckFeatureStatus(.aiserver.v1.CheckFeatureStatusRequest) returns (.aiserver.v1.CheckFeatureStatusResponse);
+  rpc CheckFeaturesStatus(.aiserver.v1.CheckFeaturesStatusRequest) returns (.aiserver.v1.CheckFeaturesStatusResponse);
+  rpc CheckFeatureStatusUnauthenticated(.aiserver.v1.CheckFeatureStatusRequest) returns (.aiserver.v1.CheckFeatureStatusResponse);
+  rpc GetEffectiveTokenLimit(.aiserver.v1.GetEffectiveTokenLimitRequest) returns (.aiserver.v1.GetEffectiveTokenLimitResponse);
+  rpc GetContextScores(.aiserver.v1.ContextScoresRequest) returns (.aiserver.v1.ContextScoresResponse);
+  rpc StreamCpp(.aiserver.v1.StreamCppRequest) returns (stream .aiserver.v1.StreamCppResponse);
+  rpc CppConfig(.aiserver.v1.CppConfigRequest) returns (.aiserver.v1.CppConfigResponse);
+  rpc CppEditHistoryStatus(.aiserver.v1.CppEditHistoryStatusRequest) returns (.aiserver.v1.CppEditHistoryStatusResponse);
+  rpc CppAppend(.aiserver.v1.CppAppendRequest) returns (.aiserver.v1.CppAppendResponse);
+  rpc RefreshTabContext(.aiserver.v1.RefreshTabContextRequest) returns (.aiserver.v1.RefreshTabContextResponse);
+  rpc CheckNumberConfig(.aiserver.v1.CheckNumberConfigRequest) returns (.aiserver.v1.CheckNumberConfigResponse);
+  rpc CheckNumberConfigUnauthenticated(.aiserver.v1.CheckNumberConfigRequest) returns (.aiserver.v1.CheckNumberConfigResponse);
+  rpc CheckNumberConfigs(.aiserver.v1.CheckNumberConfigsRequest) returns (.aiserver.v1.CheckNumberConfigsResponse);
+  rpc StreamTerminalAutocomplete(.aiserver.v1.StreamTerminalAutocompleteRequest) returns (stream .aiserver.v1.StreamTerminalAutocompleteResponse);
+  rpc StreamPseudocodeGenerator(.aiserver.v1.StreamPseudocodeGeneratorRequest) returns (stream .aiserver.v1.StreamPseudocodeGeneratorResponse);
+  rpc StreamPseudocodeMapper(.aiserver.v1.StreamPseudocodeMapperRequest) returns (stream .aiserver.v1.StreamPseudocodeMapperResponse);
+  rpc AcknowledgeGracePeriodDisclaimer(.aiserver.v1.AcknowledgeGracePeriodDisclaimerRequest) returns (.aiserver.v1.AcknowledgeGracePeriodDisclaimerResponse);
+  rpc StreamAiLintBug(.aiserver.v1.StreamAiLintBugRequest) returns (stream .aiserver.v1.StreamAiLintBugResponse);
+  rpc StreamAiCursorHelp(.aiserver.v1.StreamAiCursorHelpRequest) returns (stream .aiserver.v1.StreamAiCursorHelpResponse);
+  rpc LogUserLintReply(.aiserver.v1.LogUserLintReplyRequest) returns (.aiserver.v1.LogUserLintReplyResponse);
+  rpc LogLinterExplicitUserFeedback(.aiserver.v1.LogLinterExplicitUserFeedbackRequest) returns (.aiserver.v1.LogLinterExplicitUserFeedbackResponse);
+  rpc StreamFixMarkers(.aiserver.v1.FixMarkersRequest) returns (stream .aiserver.v1.FixMarkersResponse);
+  rpc ReportInlineAction(.aiserver.v1.ReportInlineActionRequest) returns (.aiserver.v1.ReportInlineActionResponse);
+  rpc StreamPriomptPrompt(.aiserver.v1.StreamPriomptPromptRequest) returns (stream .aiserver.v1.StreamPriomptPromptResponse);
+  rpc StreamLint(.aiserver.v1.StreamLintRequest) returns (stream .aiserver.v1.StreamChatResponse);
+  rpc StreamNewLintRule(.aiserver.v1.StreamNewRuleRequest) returns (stream .aiserver.v1.StreamChatResponse);
+  rpc AiProject(.aiserver.v1.AiProjectRequest) returns (stream .aiserver.v1.AiProjectResponse);
+  rpc ToCamelCase(.aiserver.v1.ToCamelCaseRequest) returns (.aiserver.v1.ToCamelCaseResponse);
+  rpc ReportGenerationFeedback(.aiserver.v1.ReportGenerationFeedbackRequest) returns (.aiserver.v1.ReportGenerationFeedbackResponse);
+  rpc ReportAgentFeedback(.aiserver.v1.ReportAgentFeedbackRequest) returns (.aiserver.v1.ReportAgentFeedbackResponse);
+  rpc ReportAgentMessageFeedback(.aiserver.v1.ReportAgentMessageFeedbackRequest) returns (.aiserver.v1.ReportAgentMessageFeedbackResponse);
+  rpc ReportAutoRoutingResultFeedback(.aiserver.v1.ReportAutoRoutingResultFeedbackRequest) returns (.aiserver.v1.ReportAutoRoutingResultFeedbackResponse);
+  rpc GetThoughtAnnotation(.aiserver.v1.GetThoughtAnnotationRequest) returns (.aiserver.v1.GetThoughtAnnotationResponse);
+  rpc StreamWebCmdKV1(.aiserver.v1.StreamWebCmdKV1Request) returns (stream .aiserver.v1.StreamWebCmdKV1Response);
+  rpc StreamNextCursorPrediction(.aiserver.v1.StreamNextCursorPredictionRequest) returns (stream .aiserver.v1.StreamNextCursorPredictionResponse);
+  rpc IsCursorPredictionEnabled(.aiserver.v1.IsCursorPredictionEnabledRequest) returns (.aiserver.v1.IsCursorPredictionEnabledResponse);
+  rpc GetCppEditClassification(.aiserver.v1.GetCppEditClassificationRequest) returns (.aiserver.v1.GetCppEditClassificationResponse);
+  rpc GetTerminalCompletion(.aiserver.v1.GetTerminalCompletionRequest) returns (.aiserver.v1.GetTerminalCompletionResponse);
+  rpc TakeNotesOnCommitDiff(.aiserver.v1.TakeNotesOnCommitDiffRequest) returns (.aiserver.v1.TakeNotesOnCommitDiffResponse);
+  rpc BulkEmbed(.aiserver.v1.BulkEmbedRequest) returns (.aiserver.v1.BulkEmbedResponse);
+  rpc BackgroundCmdKEval(.aiserver.v1.BackgroundCmdKEvalRequest) returns (stream .aiserver.v1.BackgroundCmdKEvalResponse);
+  rpc BackgroundCmdK(.aiserver.v1.BackgroundCmdKRequest) returns (stream .aiserver.v1.BackgroundCmdKResponse);
+  rpc CalculateAutoSelection(.aiserver.v1.CalculateAutoSelectionRequest) returns (.aiserver.v1.CalculateAutoSelectionResponse);
+  rpc GetAtSymbolSuggestions(.aiserver.v1.GetAtSymbolSuggestionsRequest) returns (.aiserver.v1.GetAtSymbolSuggestionsResponse);
+  rpc GetCodebaseQuestions(.aiserver.v1.GetChatRequest) returns (.aiserver.v1.GetCodebaseQuestionsResponse);
+  rpc CppEditHistoryAppend(.aiserver.v1.EditHistoryAppendChangesRequest) returns (.aiserver.v1.EditHistoryAppendChangesResponse);
+  rpc DevOnlyGetPastRequestIds(.aiserver.v1.DevOnlyGetPastRequestIdsRequest) returns (.aiserver.v1.DevOnlyGetPastRequestIdsResponse);
+  rpc GetFilesForComposer(.aiserver.v1.GetFilesForComposerRequest) returns (.aiserver.v1.GetFilesForComposerResponse);
+  rpc TryParseTypeScriptTreeSitter(.aiserver.v1.TryParseTypeScriptTreeSitterRequest) returns (.aiserver.v1.TryParseTypeScriptTreeSitterResponse);
+  rpc NameTab(.aiserver.v1.NameTabRequest) returns (.aiserver.v1.NameTabResponse);
+  rpc KeepTaskList(.aiserver.v1.KeepTaskListRequest) returns (.aiserver.v1.KeepTaskListResponse);
+  rpc IsTerminalFinishedV2(.aiserver.v1.IsTerminalFinishedRequest) returns (.aiserver.v1.IsTerminalFinishedResponseV2);
+  rpc TestModelStatus(.aiserver.v1.TestModelStatusRequest) returns (.aiserver.v1.TestModelStatusResponse);
+  rpc FindBugs(.aiserver.v1.FindBugsRequest) returns (.aiserver.v1.FindBugsResponse);
+  rpc ContextReranking(.aiserver.v1.ContextRerankingRequest) returns (.aiserver.v1.ContextRerankingResponse);
+  rpc AutoContext(.aiserver.v1.AutoContextRequest) returns (.aiserver.v1.AutoContextResponse);
+  rpc WriteGitCommitMessage(.aiserver.v1.WriteGitCommitMessageRequest) returns (.aiserver.v1.WriteGitCommitMessageResponse);
+  rpc WriteGitBranchName(.aiserver.v1.WriteGitBranchNameRequest) returns (.aiserver.v1.WriteGitBranchNameResponse);
+  rpc StreamBugBot(.aiserver.v1.StreamBugBotRequest) returns (stream .aiserver.v1.StreamBugBotResponse);
+  rpc StreamBugBotAgentic(stream .aiserver.v1.StreamBugBotAgenticClientMessage) returns (stream .aiserver.v1.StreamBugBotAgenticServerMessage);
+  rpc StreamBugBotAgenticSSE(.aiserver.v1.BidiRequestId) returns (stream .aiserver.v1.StreamBugBotAgenticServerMessage);
+  rpc StreamBugBotAgenticPoll(.aiserver.v1.BidiPollRequest) returns (stream .aiserver.v1.BidiPollResponse);
+  rpc StreamUiBestOfNJudge(stream .aiserver.v1.StreamUiBestOfNJudgeClientMessage) returns (stream .aiserver.v1.StreamUiBestOfNJudgeServerMessage);
+  rpc StreamUiBestOfNJudgeSSE(.aiserver.v1.BidiRequestId) returns (stream .aiserver.v1.StreamUiBestOfNJudgeServerMessage);
+  rpc StreamUiBestOfNJudgePoll(.aiserver.v1.BidiPollRequest) returns (stream .aiserver.v1.BidiPollResponse);
+  rpc CheckBugBotPrice(.aiserver.v1.CheckBugBotPriceRequest) returns (.aiserver.v1.CheckBugBotPriceResponse);
+  rpc CheckBugBotTelemetryHealthy(.aiserver.v1.CheckBugBotTelemetryHealthyRequest) returns (.aiserver.v1.CheckBugBotTelemetryHealthyResponse);
+  rpc RecordIdeBugReaction(.aiserver.v1.RecordIdeBugReactionRequest) returns (.aiserver.v1.RecordIdeBugReactionResponse);
+  rpc GetSuggestedBugBotIterations(.aiserver.v1.GetSuggestedBugBotIterationsRequest) returns (.aiserver.v1.GetSuggestedBugBotIterationsResponse);
+  rpc GetEditorBugbotAutoRunStatus(.aiserver.v1.GetEditorBugbotAutoRunStatusRequest) returns (.aiserver.v1.GetEditorBugbotAutoRunStatusResponse);
+  rpc TestBidi(stream .aiserver.v1.TestBidiRequest) returns (stream .aiserver.v1.TestBidiResponse);
+  rpc StreamDiffReview(.aiserver.v1.GetDiffReviewRequest) returns (stream .aiserver.v1.StreamDiffReviewResponse);
+  rpc StreamDiffReviewByFile(.aiserver.v1.GetDiffReviewRequest) returns (stream .aiserver.v1.StreamDiffReviewByFileResponse);
+  rpc GetModelLabels(.aiserver.v1.GetModelLabelsRequest) returns (.aiserver.v1.GetModelLabelsResponse);
+  rpc GetLastDefaultModelNudge(.aiserver.v1.GetLastDefaultModelNudgeRequest) returns (.aiserver.v1.GetLastDefaultModelNudgeResponse);
+  rpc GetDefaultModelNudgeData(.aiserver.v1.GetDefaultModelNudgeDataRequest) returns (.aiserver.v1.GetDefaultModelNudgeDataResponse);
+  rpc GetDefaultModel(.aiserver.v1.GetDefaultModelRequest) returns (.aiserver.v1.GetDefaultModelResponse);
+  rpc ReportCommitAiAnalytics(.aiserver.v1.ReportCommitAiAnalyticsRequest) returns (.aiserver.v1.ReportCommitAiAnalyticsResponse);
+  rpc TestBedrockCredentials(.aiserver.v1.TestBedrockCredentialsRequest) returns (.aiserver.v1.TestBedrockCredentialsResponse);
+  rpc ReportAiCodeChangeMetrics(.aiserver.v1.ReportAiCodeChangeMetricsRequest) returns (.aiserver.v1.ReportAiCodeChangeMetricsResponse);
+  rpc ReportProcessMetrics(.aiserver.v1.ReportProcessMetricsRequest) returns (.aiserver.v1.ReportProcessMetricsResponse);
+  rpc ReportProcessMetricsV2(.aiserver.v1.ReportProcessMetricsV2Request) returns (.aiserver.v1.ReportProcessMetricsV2Response);
+  rpc ReportSandProcessMetrics(.aiserver.v1.ReportSandProcessMetricsRequest) returns (.aiserver.v1.ReportSandProcessMetricsResponse);
+  rpc ReportClientNumericMetrics(.aiserver.v1.ReportClientNumericMetricsRequest) returns (.aiserver.v1.ReportClientNumericMetricsResponse);
+  rpc PotentiallyGenerateMemory(.aiserver.v1.PotentiallyGenerateMemoryRequest) returns (.aiserver.v1.PotentiallyGenerateMemoryResponse);
+  rpc KnowledgeBaseAdd(.aiserver.v1.KnowledgeBaseAddRequest) returns (.aiserver.v1.KnowledgeBaseAddResponse);
+  rpc KnowledgeBaseList(.aiserver.v1.KnowledgeBaseListRequest) returns (.aiserver.v1.KnowledgeBaseListResponse);
+  rpc KnowledgeBaseRemove(.aiserver.v1.KnowledgeBaseRemoveRequest) returns (.aiserver.v1.KnowledgeBaseRemoveResponse);
+  rpc KnowledgeBaseUpdate(.aiserver.v1.KnowledgeBaseUpdateRequest) returns (.aiserver.v1.KnowledgeBaseUpdateResponse);
+  rpc FetchRelevantKnowledgeForConversation(.aiserver.v1.FetchRelevantKnowledgeForConversationRequest) returns (.aiserver.v1.FetchRelevantKnowledgeForConversationResponse);
+  rpc InferBackgroundComposerScripts(.aiserver.v1.InferBackgroundComposerScriptsRequest) returns (.aiserver.v1.InferBackgroundComposerScriptsResponse);
+  rpc GetBackgroundComposerFeedbackLink(.aiserver.v1.GetBackgroundComposerFeedbackLinkRequest) returns (.aiserver.v1.GetBackgroundComposerFeedbackLinkResponse);
+  rpc GetUsableModels(.agent.v1.GetUsableModelsRequest) returns (.agent.v1.GetUsableModelsResponse);
+  rpc GetDefaultModelForCli(.agent.v1.GetDefaultModelForCliRequest) returns (.agent.v1.GetDefaultModelForCliResponse);
+  rpc StreamComposerEnhancer(stream .aiserver.v1.ComposerEnhancerClientMessage) returns (stream .aiserver.v1.ComposerEnhancerServerMessage);
+  rpc StreamComposerEnhancerSSE(.aiserver.v1.BidiRequestId) returns (stream .aiserver.v1.ComposerEnhancerServerMessage);
+  rpc StreamComposerEnhancerPoll(.aiserver.v1.BidiPollRequest) returns (stream .aiserver.v1.BidiPollResponse);
+  rpc StreamStt(stream .aiserver.v1.SttClientMessage) returns (stream .aiserver.v1.SttServerMessage);
+  rpc StreamSttSSE(.aiserver.v1.BidiRequestId) returns (stream .aiserver.v1.SttServerMessage);
+  rpc StreamSttPoll(.aiserver.v1.BidiPollRequest) returns (stream .aiserver.v1.BidiPollResponse);
+  rpc TranscribeAudio(.aiserver.v1.TranscribeAudioRequest) returns (.aiserver.v1.TranscribeAudioResponse);
+  rpc LlmGatewayConnectionTester(.aiserver.v1.LlmGatewayConnectionTesterRequest) returns (.aiserver.v1.LlmGatewayConnectionTesterResponse);
+  rpc TestTeamInferenceHookConnection(.aiserver.v1.TestTeamInferenceHookConnectionRequest) returns (.aiserver.v1.TestTeamInferenceHookConnectionResponse);
+  rpc TestTeamInferenceHookDecisionRules(.aiserver.v1.TestTeamInferenceHookDecisionRulesRequest) returns (.aiserver.v1.TestTeamInferenceHookDecisionRulesResponse);
+  rpc TextToSpeech(.aiserver.v1.TextToSpeechRequest) returns (.aiserver.v1.TextToSpeechResponse);
+  rpc MintRealtimeVoiceSecret(.aiserver.v1.MintRealtimeVoiceSecretRequest) returns (.aiserver.v1.MintRealtimeVoiceSecretResponse);
+  rpc SetRealtimeVoice(.aiserver.v1.SetRealtimeVoiceRequest) returns (.aiserver.v1.SetRealtimeVoiceResponse);
+  rpc GetRealtimeVoice(.aiserver.v1.GetRealtimeVoiceRequest) returns (.aiserver.v1.GetRealtimeVoiceResponse);
+  rpc SetVoiceChatEnabled(.aiserver.v1.SetVoiceChatEnabledRequest) returns (.aiserver.v1.SetVoiceChatEnabledResponse);
+  rpc ReportRealtimeVoiceFeedback(.aiserver.v1.ReportRealtimeVoiceFeedbackRequest) returns (.aiserver.v1.ReportRealtimeVoiceFeedbackResponse);
+  rpc NameAgent(.agent.v1.NameAgentRequest) returns (.agent.v1.NameAgentResponse);
+  rpc EvaluatePromptHook(.aiserver.v1.EvaluatePromptHookRequest) returns (.aiserver.v1.EvaluatePromptHookResponse);
+  rpc GetCloudSetupBlockers(.aiserver.v1.GetCloudSetupBlockersRequest) returns (.aiserver.v1.GetCloudSetupBlockersResponse);
+}
+
+enum AvailableModelsScope {
+  AVAILABLE_MODELS_SCOPE_UNSPECIFIED = 0;
+  AVAILABLE_MODELS_SCOPE_USER_AVAILABLE = 1;
+  AVAILABLE_MODELS_SCOPE_AUTOMATIONS = 2;
+  AVAILABLE_MODELS_SCOPE_ADMIN_SETTINGS_ALL_APPLICATION_MODELS = 3;
+}
+
+enum CloudAgentEffortMode {
+  CLOUD_AGENT_EFFORT_MODE_UNSPECIFIED = 0;
+  CLOUD_AGENT_EFFORT_MODE_STANDARD = 1;
+  CLOUD_AGENT_EFFORT_MODE_GRIND = 2;
+}
+
+enum InferenceHookTestOutcome {
+  INFERENCE_HOOK_TEST_OUTCOME_UNSPECIFIED = 0;
+  INFERENCE_HOOK_TEST_OUTCOME_ALLOW = 1;
+  INFERENCE_HOOK_TEST_OUTCOME_DENY = 2;
+  INFERENCE_HOOK_TEST_OUTCOME_URL_REJECTED = 3;
+  INFERENCE_HOOK_TEST_OUTCOME_PRIVATE_OR_INTERNAL_IP = 4;
+  INFERENCE_HOOK_TEST_OUTCOME_TIMEOUT = 5;
+  INFERENCE_HOOK_TEST_OUTCOME_TRANSPORT_ERROR = 6;
+  INFERENCE_HOOK_TEST_OUTCOME_NON_200_STATUS = 7;
+  INFERENCE_HOOK_TEST_OUTCOME_UNPARSEABLE_RESPONSE = 8;
+  INFERENCE_HOOK_TEST_OUTCOME_SIGNING_SECRET_REQUIRED = 9;
+}
+
+enum TaskListItemState {
+  TASK_LIST_ITEM_STATE_UNSPECIFIED = 0;
+  TASK_LIST_ITEM_STATE_ACTIVE = 1;
+  TASK_LIST_ITEM_STATE_PAUSED = 2;
+  TASK_LIST_ITEM_STATE_NEEDS_INPUT = 3;
+  TASK_LIST_ITEM_STATE_DONE = 4;
+}
+
+enum TaskStatus {
+  TASK_STATUS_UNSPECIFIED = 0;
+  TASK_STATUS_RUNNING = 1;
+  TASK_STATUS_PAUSED = 2;
+  TASK_STATUS_DONE = 3;
+  TASK_STATUS_NOT_STARTED = 4;
+}
+
+enum VoiceChatState {
+  VOICE_CHAT_STATE_UNSPECIFIED = 0;
+  VOICE_CHAT_STATE_ON = 1;
+  VOICE_CHAT_STATE_OFF_BY_USER = 2;
+  VOICE_CHAT_STATE_OFF_BY_ADMIN = 3;
+}
+
+message AcknowledgeGracePeriodDisclaimerRequest {
+}
+
+message AcknowledgeGracePeriodDisclaimerResponse {
+}
+
+message AdvancedCodebaseContextOptions {
+  int32 num_results_per_search = 1;
+  optional string include_pattern = 2;
+  optional string exclude_pattern = 3;
+  .aiserver.v1.RerankerAlgorithm reranker = 4;
+  optional string index_id = 5;
+  bool reasoning_step = 6;
+  optional .aiserver.v1.RechunkerChoice rechunker = 7;
+}
+
+message AiCodeChange {
+  string change_id = 1;
+  string source = 2;
+  repeated .aiserver.v1.ScoredAiCodeMetadata metadata = 3;
+  optional string model = 4;
+  int32 total_lines_added = 5;
+  int32 total_lines_deleted = 6;
+}
+
+message AiProjectRequest {
+  string description = 1;
+  .aiserver.v1.ModelDetails model_details = 2;
+}
+
+message AiProjectResponse {
+  string text = 1;
+}
+
+message AiThoughtAnnotation {
+  string request_id = 1;
+  string auth_id = 2;
+  .aiserver.v1.CmdKDebugInfo debug_info = 3;
+  string thought = 4;
+}
+
+message ApiDetails {
+  string api_key = 1;
+  optional bool enable_ghost_mode = 2;
+}
+
+message AtSymbolDependencyInformation {
+  string name = 1;
+  string from_file = 2;
+}
+
+message AtSymbolOption {
+  int32 index = 1;
+  string text = 2;
+  string type = 3;
+}
+
+message AutoContextFile {
+  string relative_workspace_path = 1;
+  string file_content = 2;
+}
+
+message AutoContextRankedFile {
+  string relative_workspace_path = 1;
+  float reranking_score = 2;
+}
+
+message AutoContextRequest {
+  string text = 1;
+  repeated .aiserver.v1.AutoContextFile candidate_files = 2;
+  .aiserver.v1.ModelDetails model_details = 3;
+}
+
+message AutoContextResponse {
+  repeated .aiserver.v1.AutoContextRankedFile ranked_files = 1;
+}
+
+message AutoSelectionInstructions {
+  string text = 1;
+  int32 start_line = 2;
+  int32 end_line = 3;
+}
+
+message AutoSelectionResult {
+  int32 start_line = 1;
+  int32 end_line = 2;
+  repeated .aiserver.v1.AutoSelectionInstructions instructions = 3;
+}
+
+message AvailableDocsRequest {
+  oneof partial_doc {
+    string partial_url = 1;
+    string partial_doc_name = 2;
+    bool get_all = 3;
+  }
+  repeated string additional_doc_identifiers = 4 [packed = false];
+}
+
+message AvailableDocsResponse {
+  repeated .aiserver.v1.DocumentationInfo docs = 1;
+}
+
+message AvailableModelsRequest {
+  bool is_nightly = 1;
+  bool include_long_context_models = 2;
+  bool exclude_max_named_models = 3;
+  repeated string additional_model_names = 4 [packed = false];
+  optional bool use_model_parameters = 5;
+  optional bool include_hidden_models = 6;
+  optional bool do_not_use_markdown = 7;
+  optional bool variants_will_be_shown_in_exploded_list = 8;
+  optional bool for_automations = 9;
+  optional .aiserver.v1.AvailableModelsScope scope = 10;
+  optional bool use_react_model_picker = 11;
+  optional bool use_cloud_agent_effort_modes = 12;
+  optional string admin_settings_group_public_id = 13;
+  optional bool use_parameterized_automations_models = 15;
+  .aiserver.v1.CloudAgentRequestScope expected_scope = 16;
+  optional .agent.v1.ClientLlmGatewayCredential client_llm_gateway_credential = 17;
+  optional bool refresh_llm_gateway_models = 18;
+  optional bool include_cloud_agent_default_model = 19;
+}
+
+message AvailableModelsResponse {
+  message AvailableModel {
+    string name = 1;
+    bool default_on = 2;
+    optional bool is_long_context_only = 3;
+    optional bool is_chat_only = 4;
+    optional bool supports_agent = 5;
+    optional .aiserver.v1.AvailableModelsResponse.DegradationStatus degradation_status = 6;
+    optional double price = 7;
+    optional .aiserver.v1.AvailableModelsResponse.TooltipData tooltip_data = 8;
+    optional bool supports_thinking = 9;
+    optional bool supports_images = 10;
+    optional bool supports_auto_context = 11;
+    optional int32 auto_context_max_tokens = 12;
+    optional int32 auto_context_extended_max_tokens = 13;
+    optional bool supports_max_mode = 14;
+    optional int32 context_token_limit = 15;
+    optional int32 context_token_limit_for_max_mode = 16;
+    optional string client_display_name = 17;
+    optional string server_model_name = 18;
+    optional bool supports_non_max_mode = 19;
+    optional .aiserver.v1.AvailableModelsResponse.TooltipData tooltip_data_for_max_mode = 20;
+    optional bool is_recommended_for_background_composer = 21;
+    optional bool supports_plan_mode = 22;
+    optional bool is_user_added = 23;
+    optional string inputbox_short_model_name = 24;
+    optional bool supports_sandboxing = 25;
+    optional bool supports_cmd_k = 26;
+    optional bool only_supports_cmd_k = 27;
+    optional int32 background_composer_sort_order = 28;
+    repeated .aiserver.v1.ModelParameterDefinition parameter_definitions = 29;
+    repeated .aiserver.v1.AvailableModelsResponse.ModelVariantConfig variants = 30;
+    optional .aiserver.v1.CloudAgentEffortMode cloud_agent_effort_mode = 32;
+    optional string cloud_migrate_to_model = 33;
+    optional string upgrade_model_id = 34;
+    optional bool is_hidden = 35;
+    repeated string legacy_slugs = 36 [packed = false];
+    repeated string id_aliases = 37 [packed = false];
+    optional int32 named_model_section_index = 38;
+    optional string tagline = 39;
+    optional bool visible_in_routed_model_view = 40;
+    optional string vendor_name = 41;
+    optional .aiserver.v1.AvailableModelsResponse.ModelVendor vendor = 42;
+    optional bool default_disabled_in_admin_allowlist = 43;
+    repeated .aiserver.v1.CloudAgentEffortMode cloud_agent_effort_modes = 44;
+    optional bool supports_smart_mode_classifier = 45;
+    optional bool requires_data_retention = 46;
+    optional string reason_for_zdr_consent_block = 47;
+    repeated .aiserver.v1.AvailableModelsResponse.ModelPickerBadge model_picker_badges = 48;
+    optional string gateway_published_model_id = 49;
+    optional bool is_early_access = 50;
+    optional bool is_dev_only = 51;
+  }
+  message ConfirmationDialogue {
+    enum Presentation {
+      PRESENTATION_UNSPECIFIED = 0;
+      PRESENTATION_POST_PICKER_WARNING = 1;
+    }
+    string title = 1;
+    string body = 2;
+    string key = 3;
+    bool blocks_submission = 4;
+    optional .aiserver.v1.AvailableModelsResponse.ConfirmationDialogue.Presentation presentation = 5;
+  }
+  enum DegradationStatus {
+    DEGRADATION_STATUS_UNSPECIFIED = 0;
+    DEGRADATION_STATUS_DEGRADED = 1;
+    DEGRADATION_STATUS_DISABLED = 2;
+  }
+  message FeatureModelConfig {
+    string default_model = 1;
+    repeated string fallback_models = 2 [packed = false];
+    repeated string best_of_n_default_models = 3 [packed = false];
+  }
+  message LlmGatewayStatus {
+    enum FailureKind {
+      FAILURE_KIND_UNSPECIFIED = 0;
+      FAILURE_KIND_HTTP_ERROR = 1;
+      FAILURE_KIND_INVALID_RESPONSE = 2;
+      FAILURE_KIND_TIMEOUT = 3;
+      FAILURE_KIND_UNREACHABLE = 4;
+    }
+    enum InventoryState {
+      INVENTORY_STATE_UNSPECIFIED = 0;
+      INVENTORY_STATE_OK = 1;
+      INVENTORY_STATE_UNAVAILABLE = 2;
+      INVENTORY_STATE_NOT_LISTED = 3;
+    }
+    string display_name = 1;
+    .aiserver.v1.AvailableModelsResponse.LlmGatewayStatus.InventoryState inventory_state = 2;
+    int32 model_count = 3;
+    bool uses_client_credential = 4;
+    .aiserver.v1.AvailableModelsResponse.LlmGatewayStatus.FailureKind failure_kind = 5;
+    int32 gateway_http_status = 6;
+    string gateway_request_id = 7;
+  }
+  message ModelPickerBadge {
+    enum Variant {
+      VARIANT_UNSPECIFIED = 0;
+      VARIANT_ACCENT = 1;
+      VARIANT_NEUTRAL = 2;
+      VARIANT_SUCCESS = 3;
+      VARIANT_WARN = 4;
+      VARIANT_DANGER = 5;
+    }
+    string label = 1;
+    .aiserver.v1.AvailableModelsResponse.ModelPickerBadge.Variant variant = 2;
+    bool dismiss_on_selection = 3;
+  }
+  message ModelPickerDisplayConfiguration {
+    message LockedSelection {
+      string model_id = 1;
+      repeated .agent.v1.RequestedModel.ModelParameterValue parameters = 2;
+      string display_name = 3;
+    }
+    message NamedModelsViewConfig {
+      message NamedViewToRoutedModelViewButton {
+        string markdown = 1;
+      }
+      message NamedViewToRoutedModelViewNoButton {
+      }
+      message NamedViewToRoutedModelViewToggle {
+        string markdown = 1;
+      }
+      optional .aiserver.v1.AvailableModelsResponse.ModelPickerDisplayConfiguration.NamedModelsViewConfig.NamedViewToRoutedModelViewToggle named_view_to_routed_model_view_toggle = 2;
+      optional .aiserver.v1.AvailableModelsResponse.ModelPickerDisplayConfiguration.NamedModelsViewConfig.NamedViewToRoutedModelViewNoButton named_view_to_routed_model_view_no_button = 3;
+      optional .aiserver.v1.AvailableModelsResponse.ModelPickerDisplayConfiguration.NamedModelsViewConfig.NamedViewToRoutedModelViewButton named_view_to_routed_model_view_button = 4;
+    }
+    message RoutedModelViewConfig {
+      message RoutedModelViewToNamedViewButton {
+        string markdown = 1;
+      }
+      message RoutedModelViewToNamedViewToggle {
+        string title_markdown = 1;
+        optional string subtitle = 2;
+        optional bool set_to_last_named_model = 3;
+      }
+      optional string title = 1;
+      optional .aiserver.v1.AvailableModelsResponse.ModelPickerDisplayConfiguration.RoutedModelViewConfig.RoutedModelViewToNamedViewToggle routed_model_view_to_named_view_toggle = 2;
+      optional .aiserver.v1.AvailableModelsResponse.ModelPickerDisplayConfiguration.RoutedModelViewConfig.RoutedModelViewToNamedViewButton routed_model_view_to_named_view_button = 3;
+      optional bool hide_search_bar = 4;
+      optional bool hide_routed_model_view = 5;
+    }
+    .aiserver.v1.AvailableModelsResponse.ModelPickerDisplayConfiguration.RoutedModelViewConfig routed_model_view_config = 1;
+    .aiserver.v1.AvailableModelsResponse.ModelPickerDisplayConfiguration.NamedModelsViewConfig named_models_view_config = 2;
+    optional bool hide_search_bar = 3;
+    optional bool hide_add_models = 4;
+    optional string model_selection_restriction_message = 5;
+    optional .aiserver.v1.AvailableModelsResponse.ModelPickerDisplayConfiguration.LockedSelection locked_selection = 6;
+  }
+  message ModelVariantConfig {
+    repeated .agent.v1.RequestedModel.ModelParameterValue parameter_values = 1;
+    string display_name = 2;
+    bool is_max_mode = 3;
+    optional bool is_default_max_config = 4;
+    optional bool is_default_non_max_config = 5;
+    optional .aiserver.v1.AvailableModelsResponse.TooltipData tooltip_data = 6;
+    optional string tagline = 7;
+    optional string display_name_outside_picker = 8;
+    optional string variant_string_representation = 9;
+    optional .aiserver.v1.AvailableModelsResponse.ConfirmationDialogue confirmation_dialogue = 10;
+    optional string legacy_slug = 11;
+  }
+  message ModelVendor {
+    .aiserver.v1.AvailableModelsResponse.ModelVendorId id = 1;
+    string display_name = 2;
+  }
+  enum ModelVendorId {
+    MODEL_VENDOR_ID_UNSPECIFIED = 0;
+    MODEL_VENDOR_ID_ANTHROPIC = 1;
+    MODEL_VENDOR_ID_OPENAI = 2;
+    MODEL_VENDOR_ID_GOOGLE = 3;
+    MODEL_VENDOR_ID_XAI = 4;
+    MODEL_VENDOR_ID_MOONSHOT = 5;
+    MODEL_VENDOR_ID_CURSOR = 6;
+    MODEL_VENDOR_ID_NVIDIA = 7;
+    MODEL_VENDOR_ID_ZAI = 8;
+    MODEL_VENDOR_ID_META = 9;
+    MODEL_VENDOR_ID_DEEPSEEK = 10;
+    MODEL_VENDOR_ID_ALIBABA = 11;
+    MODEL_VENDOR_ID_MISTRAL = 12;
+  }
+  message TooltipData {
+    string primary_text = 1;
+    string secondary_text = 2;
+    bool secondary_warning_text = 3;
+    string icon = 4;
+    string tertiary_text = 5;
+    string tertiary_text_url = 6;
+    optional string markdown_content = 7;
+  }
+  repeated string model_names = 1 [packed = false];
+  repeated .aiserver.v1.AvailableModelsResponse.AvailableModel models = 2;
+  optional .aiserver.v1.AvailableModelsResponse.FeatureModelConfig composer_model_config = 4;
+  optional .aiserver.v1.AvailableModelsResponse.FeatureModelConfig cmd_k_model_config = 5;
+  optional .aiserver.v1.AvailableModelsResponse.FeatureModelConfig background_composer_model_config = 6;
+  optional .aiserver.v1.AvailableModelsResponse.FeatureModelConfig plan_execution_model_config = 7;
+  optional .aiserver.v1.AvailableModelsResponse.FeatureModelConfig spec_model_config = 8;
+  optional .aiserver.v1.AvailableModelsResponse.FeatureModelConfig deep_search_model_config = 9;
+  optional .aiserver.v1.AvailableModelsResponse.FeatureModelConfig quick_agent_model_config = 10;
+  bool use_model_parameters = 11;
+  optional int32 disable_unused_models_after_n_hours = 12;
+  optional int32 upgrade_unchanged_models_after_n_hours = 13;
+  .aiserver.v1.AvailableModelsResponse.ModelPickerDisplayConfiguration display_configuration = 15;
+  map<string, .aiserver.v1.AvailableModelsResponse.FeatureModelConfig> subagent_model_configs = 16;
+  optional string experimental_model_id = 19;
+  optional string experimental_model_display_name = 20;
+  optional string nudge_new_chats_to_auto_optimize_for = 21;
+  optional .aiserver.v1.CloudAgentModelSelection cloud_agent_default_model_selection = 22;
+  optional .aiserver.v1.AvailableModelsResponse.LlmGatewayStatus llm_gateway_status = 23;
+}
+
+message BackgroundCmdKEvalRequest {
+  enum Experiment {
+    EXPERIMENT_UNSPECIFIED = 0;
+    EXPERIMENT_REFLECT = 1;
+    EXPERIMENT_CMD_K_ORIGINAL_RADIUS = 2;
+    EXPERIMENT_LOOP_ON_LINTS = 3;
+    EXPERIMENT_CHAT_AND_APPLY = 4;
+    EXPERIMENT_COMMIT_NOTES = 5;
+    EXPERIMENT_COALESCE_GENERATIONS = 6;
+    EXPERIMENT_REWORD_INSTRUCTIONS = 7;
+    EXPERIMENT_CODEBASE_CHUNKS = 8;
+    EXPERIMENT_SPEC_AND_APPLY = 9;
+    EXPERIMENT_ASK_CODEBASE = 10;
+  }
+  message Lint {
+    message QuickFix {
+      message Edit {
+        string relative_workspace_path = 1;
+        string text = 2;
+        int32 start_line_number_one_indexed = 3;
+        int32 start_column_one_indexed = 4;
+        int32 end_line_number_inclusive_one_indexed = 5;
+        int32 end_column_one_indexed = 6;
+      }
+      string message = 1;
+      string kind = 2;
+      bool is_preferred = 3;
+      repeated .aiserver.v1.BackgroundCmdKEvalRequest.Lint.QuickFix.Edit edits = 4;
+    }
+    string message = 1;
+    string severity = 2;
+    string relative_workspace_path = 3;
+    int32 start_line_number_one_indexed = 4;
+    int32 start_column_one_indexed = 5;
+    int32 end_line_number_inclusive_one_indexed = 6;
+    int32 end_column_one_indexed = 7;
+    repeated .aiserver.v1.BackgroundCmdKEvalRequest.Lint.QuickFix quick_fixes = 9;
+  }
+  message ProposedChange {
+    string change = 1;
+    repeated .aiserver.v1.BackgroundCmdKEvalRequest.Lint linter_errors = 2;
+  }
+  string instruction = 1;
+  .aiserver.v1.CurrentFileInfo current_file = 2;
+  .aiserver.v1.SimpleRange selection_range = 3;
+  string ground_truth = 4;
+  .aiserver.v1.BackgroundCmdKEvalRequest.Experiment experiment = 5;
+  bool run_automated_eval = 6;
+  repeated .aiserver.v1.BackgroundCmdKEvalRequest.ProposedChange proposed_change_history = 7;
+  repeated .aiserver.v1.CommitNote commit_notes = 8;
+  repeated .aiserver.v1.CodeBlock related_code_blocks = 9;
+}
+
+message BackgroundCmdKEvalResponse {
+  string proposed_change = 1;
+}
+
+message BackgroundCmdKRequest {
+  message Diff {
+    string relative_workspace_path = 1;
+    string diff = 2;
+  }
+  message Lint {
+    message QuickFix {
+      message Edit {
+        string relative_workspace_path = 1;
+        string text = 2;
+        int32 start_line_number_one_indexed = 3;
+        int32 start_column_one_indexed = 4;
+        int32 end_line_number_inclusive_one_indexed = 5;
+        int32 end_column_one_indexed = 6;
+      }
+      string message = 1;
+      string kind = 2;
+      bool is_preferred = 3;
+      repeated .aiserver.v1.BackgroundCmdKRequest.Lint.QuickFix.Edit edits = 4;
+    }
+    string message = 1;
+    string severity = 2;
+    string relative_workspace_path = 3;
+    int32 start_line_number_one_indexed = 4;
+    int32 start_column_one_indexed = 5;
+    int32 end_line_number_inclusive_one_indexed = 6;
+    int32 end_column_one_indexed = 7;
+    repeated .aiserver.v1.BackgroundCmdKRequest.Lint.QuickFix quick_fixes = 9;
+  }
+  message ProposedChange {
+    string change = 1;
+    repeated .aiserver.v1.BackgroundCmdKRequest.Lint linter_errors = 2;
+  }
+  message RecentlyViewedFile {
+    message VisibleRange {
+      int32 start_line_number_inclusive = 1;
+      int32 end_line_number_exclusive = 2;
+      optional int32 viewed_at = 3;
+      optional int32 global_order_descending = 4;
+    }
+    string relative_workspace_path = 1;
+    string contents = 2;
+    repeated .aiserver.v1.BackgroundCmdKRequest.RecentlyViewedFile.VisibleRange visible_ranges = 3;
+  }
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    TYPE_REFLECT = 1;
+    TYPE_LOOP_ON_LINTS = 2;
+    TYPE_CHAT_AND_APPLY = 3;
+    TYPE_COALESCE_GENERATIONS = 4;
+    TYPE_CODEBASE_CHUNKS = 5;
+    TYPE_SPEC_AND_APPLY = 6;
+    TYPE_ASK_CODEBASE = 7;
+    TYPE_FINETUNED_INSTRUCTIONS = 8;
+    TYPE_USEFUL_TYPES = 9;
+    TYPE_CHAT_AND_APPLY_UNDERSPECIFIED = 10;
+  }
+  message UsefulType {
+    string relative_workspace_path = 1;
+    int32 start_line = 2;
+    string text = 3;
+    optional double score = 4;
+  }
+  string instruction = 1;
+  .aiserver.v1.CurrentFileInfo current_file = 2;
+  .aiserver.v1.SimpleRange selection_range = 3;
+  .aiserver.v1.BackgroundCmdKRequest.Type type = 4;
+  repeated .aiserver.v1.BackgroundCmdKRequest.ProposedChange proposed_change_history = 5;
+  repeated .aiserver.v1.CodeBlock related_code_blocks = 6;
+  repeated .aiserver.v1.CppFileDiffHistory diff_history = 7;
+  repeated .aiserver.v1.BackgroundCmdKRequest.Lint linter_errors = 8;
+  repeated .aiserver.v1.BackgroundCmdKRequest.UsefulType useful_types = 9;
+  repeated .aiserver.v1.BackgroundCmdKRequest.RecentlyViewedFile recently_viewed_files = 10;
+  repeated .aiserver.v1.BackgroundCmdKRequest.Diff recent_diffs = 11;
+  optional bool multiple_completions = 12;
+}
+
+message BackgroundCmdKResponse {
+  string proposed_change = 1;
+}
+
+message BugBotStatus {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_IN_PROGRESS = 1;
+    STATUS_IN_PROGRESS_ITERATIONS = 2;
+    STATUS_DONE = 3;
+    STATUS_ERROR = 4;
+  }
+  .aiserver.v1.BugBotStatus.Status status = 1;
+  string message = 2;
+  optional int32 iterations_completed = 3;
+  optional int32 total_iterations = 4;
+  optional int32 total_tokens = 5;
+  optional int32 processed_tokens = 6;
+  optional float processed_cost = 7;
+  optional int32 thinking_tokens = 8;
+  optional float thinking_cost = 9;
+}
+
+message BugContext {
+  repeated string screenshots = 1 [packed = false];
+  .aiserver.v1.CurrentFileInfo current_file = 2;
+  repeated .aiserver.v1.ConversationMessage conversation = 3;
+  repeated .aiserver.v1.LogFile logs = 4;
+  string console_logs = 5;
+  string cursor_version = 6;
+  string os = 7;
+  string proto_url = 8;
+  string failing_requst_id = 9;
+  string connection_error_raw = 10;
+  .aiserver.v1.CmdKDebugInfo debug_info = 12;
+  optional int32 connect_error_code = 13;
+  optional .aiserver.v1.ErrorDetails.Error error_detail_code = 14;
+  optional string error_detail_title = 15;
+  optional string error_detail_detail = 16;
+  repeated .aiserver.v1.BugReportScreenshot binary_screenshots = 17;
+  .aiserver.v1.BugReportAgentHostModule agent_host_module = 18;
+}
+
+message BugReportAgentHostModule {
+  .aiserver.v1.BugReportAgentHostModuleServe current = 1;
+  bool host_lost = 2;
+  repeated .aiserver.v1.BugReportAgentHostModuleServe history = 3;
+}
+
+message BugReportAgentHostModuleServe {
+  string generation = 1;
+  string source = 2;
+  string channel = 3;
+  optional string commit = 4;
+  optional string built = 5;
+  string cause = 6;
+  double since_unix_ms = 7;
+}
+
+message BugReportScreenshot {
+  bytes data = 1;
+  string mime_type = 2;
+}
+
+message BugbotTrialNotification {
+  bool show = 1;
+  optional string message = 2;
+  optional string learn_more_url = 3;
+}
+
+message BulkEmbedRequest {
+  repeated string texts = 1 [packed = false];
+}
+
+message BulkEmbedResponse {
+  repeated .aiserver.v1.EmbeddingResponse embeddings = 1;
+}
+
+message CachedFileContext {
+  string relative_path = 1;
+  string language = 2;
+  string full_content = 3;
+  int64 last_viewed_timestamp = 4;
+}
+
+message CalculateAutoSelectionRequest {
+  .aiserver.v1.CurrentFileInfo current_file_info = 1;
+  .aiserver.v1.CursorPosition cursor_position = 2;
+  .aiserver.v1.SimpleRange selection_range = 3;
+  .aiserver.v1.ModelDetails model_details = 4;
+  repeated .aiserver.v1.HeuristicsSelection heuristics_selections = 5;
+}
+
+message CalculateAutoSelectionResponse {
+  repeated .aiserver.v1.AutoSelectionResult results = 1;
+}
+
+message ChatSuggestionItem {
+  string text = 1;
+  string reason = 2;
+  string type = 3;
+  string category = 4;
+}
+
+message CheckBugBotPriceRequest {
+  int32 diff_char_len = 1;
+  int32 iterations = 2;
+  .aiserver.v1.ModelDetails model_details = 3;
+  optional string session_id = 4;
+}
+
+message CheckBugBotPriceResponse {
+  double cost = 1;
+  string price_id = 2;
+}
+
+message CheckBugBotTelemetryHealthyRequest {
+  string session_id = 1;
+}
+
+message CheckBugBotTelemetryHealthyResponse {
+  bool is_healthy = 1;
+}
+
+message CheckDoableAsTaskRequest {
+  string model_output = 1;
+  .aiserver.v1.ModelDetails model_details = 2;
+}
+
+message CheckDoableAsTaskResponse {
+  bool doable_as_task = 1;
+}
+
+message CheckFeatureStatusRequest {
+  string feature_name = 1;
+}
+
+message CheckFeatureStatusResponse {
+  bool enabled = 1;
+}
+
+message CheckFeaturesStatusRequest {
+  repeated string feature_names = 1 [packed = false];
+}
+
+message CheckFeaturesStatusResponse {
+  message FeatureStatus {
+    string feature_name = 1;
+    bool enabled = 2;
+  }
+  repeated .aiserver.v1.CheckFeaturesStatusResponse.FeatureStatus feature_statuses = 1;
+}
+
+message CheckLongFilesFitResponse {
+  bool did_fit = 1;
+}
+
+message CheckNumberConfigRequest {
+  string key = 1;
+}
+
+message CheckNumberConfigResponse {
+  int32 value = 1;
+}
+
+message CheckNumberConfigsRequest {
+  repeated string config_names = 1 [packed = false];
+}
+
+message CheckNumberConfigsResponse {
+  message Config {
+    string config_name = 1;
+    int32 value = 2;
+  }
+  repeated .aiserver.v1.CheckNumberConfigsResponse.Config configs = 1;
+}
+
+message CheckQueuePositionRequest {
+  string orig_request_id = 1;
+  .aiserver.v1.ModelDetails model_details = 2;
+  string usage_uuid = 3;
+}
+
+message CheckQueuePositionResponse {
+  message CustomLink {
+    string address = 1;
+    string message = 2;
+  }
+  message ModelForSlowPoolNudgeData {
+    string model = 1;
+    string message = 2;
+  }
+  int32 position = 1;
+  optional int32 seconds_left_to_wait = 2;
+  bool hit_hard_limit = 3;
+  bool could_enable_usage_based_pricing_to_skip = 4;
+  .aiserver.v1.UsageEventDetails usage_event_details = 5;
+  .aiserver.v1.CheckQueuePositionResponse.CustomLink custom_link = 6;
+  optional int32 new_queue_position = 7;
+  optional .aiserver.v1.CheckQueuePositionResponse.ModelForSlowPoolNudgeData model_for_slow_pool_nudge_data = 8;
+}
+
+message CheckUsageBasedPriceRequest {
+  .aiserver.v1.UsageEventDetails usage_event_details = 1;
+}
+
+message CheckUsageBasedPriceResponse {
+  string markdown_response = 1;
+  int32 cents = 2;
+  string price_id = 3;
+}
+
+message ClassifyAgentAutoReviewRequest {
+  .agent.v1.SmartModeClassifierArgs args = 1;
+  optional uint32 attempt_index = 2;
+  optional string mode = 3;
+  repeated string workspace_paths = 4 [packed = false];
+  optional bool caller_records_classifier_call = 5;
+}
+
+message ClassifyAgentAutoReviewResponse {
+  .agent.v1.SmartModeClassifierResult result = 1;
+  optional uint32 server_duration_ms = 2;
+}
+
+message ClientNumericMetric {
+  string metric = 1;
+  double value = 2;
+  optional string session_id = 3;
+  optional string ff_hash = 4;
+  int64 timestamp_ms = 5;
+  optional string client_version = 6;
+  optional string os = 7;
+  optional string enabled_extensions_hash = 8;
+  optional string ff_resolved = 9;
+  optional string extensions_resolved = 10;
+  optional string window_type = 11;
+  optional string module_version = 12;
+  optional string module_channel = 13;
+  optional string serving = 14;
+}
+
+message CloudSetupBlocker {
+  string id = 1;
+  string icon = 2;
+  .aiserver.v1.CloudSetupBlockerAction action = 3;
+  string cta_label = 4;
+  string checklist_title = 7;
+  string checklist_description = 8;
+}
+
+message CloudSetupBlockerAction {
+  oneof action {
+    string url = 1;
+    .google.protobuf.Empty open_privacy_settings = 2;
+    .google.protobuf.Empty open_github_connect = 3;
+    .google.protobuf.Empty open_repo_picker = 4;
+  }
+}
+
+message CodeSearchResult {
+  repeated .aiserver.v1.CodeResult results = 1;
+  repeated .aiserver.v1.File all_files = 2;
+}
+
+message CommitLineRange {
+  int32 start = 1;
+  int32 end = 2;
+  optional int32 absolute_start = 3;
+  optional int32 absolute_end = 4;
+}
+
+message ComposerAutocompleteContext {
+  optional .aiserver.v1.CurrentFileContext current_file = 1;
+  repeated .aiserver.v1.CachedFileContext cached_files = 2;
+  repeated .aiserver.v1.ConversationMessage conversation_messages = 3;
+  optional string visible_viewport_text = 4;
+  repeated string first_user_messages = 5 [packed = false];
+}
+
+message ComposerEnhancerClientMessage {
+  oneof message {
+    .aiserver.v1.ComposerEnhancerRequest request = 1;
+    .aiserver.v1.ComposerEnhancerToolResult tool_result = 2;
+  }
+}
+
+message ComposerEnhancerRequest {
+  string input_text = 1;
+  optional string composer_id = 2;
+}
+
+message ComposerEnhancerResponse {
+  string improved_text = 1;
+  bool is_final = 2;
+}
+
+message ComposerEnhancerServerMessage {
+  oneof message {
+    .aiserver.v1.ComposerEnhancerResponse response = 1;
+    .aiserver.v1.ComposerEnhancerToolCall tool_call = 2;
+  }
+}
+
+message ComposerEnhancerToolCall {
+  string tool_call_id = 1;
+  string tool_name = 2;
+  string tool_args = 3;
+  int32 tool_index = 4;
+}
+
+message ComposerEnhancerToolResult {
+  string tool_call_id = 1;
+  string result = 2;
+  bool is_error = 3;
+}
+
+message ContextItemTokenDetail {
+  string relative_workspace_path = 1;
+  int32 count = 2;
+  int32 line_count = 3;
+}
+
+message ContextOptions {
+  message AllDocumentation {
+    message Documentation {
+      string name = 1;
+      string url = 2;
+      string identifier = 3;
+    }
+    repeated .aiserver.v1.ContextOptions.AllDocumentation.Documentation available_docs = 1;
+  }
+  message CurrentFileContents {
+    string relative_workspace_path = 1;
+    string contents = 2;
+    .aiserver.v1.CursorPosition cursor_position = 3;
+    repeated .aiserver.v1.DataframeInfo dataframes = 4;
+    string language_id = 5;
+    .aiserver.v1.CursorRange selection = 6;
+  }
+  message GlobalContext {
+  }
+  message LinterDiagnostics {
+    message Diagnostic {
+      string message = 1;
+      string source = 2;
+      .aiserver.v1.CursorRange range = 3;
+      string relative_workspace_path = 4;
+    }
+    string relative_workspace_path = 1;
+    string contents = 2;
+    repeated .aiserver.v1.ContextOptions.LinterDiagnostics.Diagnostic diagnostics = 3;
+  }
+  .aiserver.v1.ContextOptions.AllDocumentation all_documentation = 1;
+  .aiserver.v1.ContextOptions.CurrentFileContents current_file_contents = 2;
+  .aiserver.v1.ContextOptions.LinterDiagnostics linter_diagnostics = 3;
+  .aiserver.v1.ContextOptions.GlobalContext global_context = 4;
+}
+
+message ContextRerankingRequest {
+  optional .aiserver.v1.CurrentFileInfo current_file = 1;
+  repeated .aiserver.v1.ConversationMessage chat_conversation_history = 2;
+  repeated .aiserver.v1.CppFileDiffHistory cpp_diff_trajectories = 3;
+  repeated .aiserver.v1.ContextRerankingCandidateFile candidate_files = 4;
+}
+
+message ContextRerankingResponse {
+  repeated float reranking_scores = 1;
+}
+
+message ContextScoresRequest {
+  string source_range = 1;
+  repeated string method_signatures = 2 [packed = false];
+}
+
+message ContextScoresResponse {
+  repeated float scores = 1;
+}
+
+message CountTokensRequest {
+  repeated .aiserver.v1.ContextItem context_items = 1;
+  string model_name = 2;
+}
+
+message CountTokensResponse {
+  int32 count = 1;
+  repeated .aiserver.v1.ContextItemTokenDetail token_details = 2;
+}
+
+message CurrentFileContext {
+  string relative_path = 1;
+  string language = 2;
+  int32 cursor_line = 3;
+  string full_content = 4;
+}
+
+message CurrentFolderFileOrFolder {
+  string name = 1;
+  bool is_folder = 2;
+}
+
+message CursorHelpConversationMessage {
+  string id = 1;
+  string role = 2;
+  string content = 3;
+}
+
+message DebugInfo {
+  message Breakpoint {
+    string relative_workspace_path = 1;
+    int32 line_number = 2;
+    repeated string lines_before_breakpoint = 3 [packed = false];
+    repeated string lines_after_breakpoint = 4 [packed = false];
+    optional string exception_info = 5;
+  }
+  message CallStackFrame {
+    string relative_workspace_path = 1;
+    int32 line_number = 2;
+    string function_name = 3;
+    repeated .aiserver.v1.DebugInfo.Scope scopes = 4;
+  }
+  message Scope {
+    string name = 1;
+    repeated .aiserver.v1.DebugInfo.Variable variables = 2;
+  }
+  message Variable {
+    string name = 1;
+    string value = 2;
+    optional string type = 3;
+  }
+  .aiserver.v1.DebugInfo.Breakpoint breakpoint = 1;
+  repeated .aiserver.v1.DebugInfo.CallStackFrame call_stack = 2;
+  repeated .aiserver.v1.CodeBlock history = 3;
+}
+
+message DetectShellHangRequest {
+  string command = 1;
+  string output = 2;
+}
+
+message DetectShellHangResponse {
+  bool hanging = 1;
+}
+
+message DevOnlyGetPastRequestIdsRequest {
+  optional int32 count = 1;
+  optional int32 page = 2;
+}
+
+message DevOnlyGetPastRequestIdsResponse {
+  repeated .aiserver.v1.DevOnlyPastRequest past_requests = 1;
+  int32 total_count = 10;
+  bool has_more = 11;
+}
+
+message DevOnlyPastRequest {
+  string request_id = 1;
+  string date_time = 2;
+  string model_name = 3;
+  string feature_name = 4;
+  string s3_uri = 5;
+  string status = 6;
+  int32 num_prompt_tokens = 7;
+  int32 num_completion_tokens = 8;
+  string api_call_method = 9;
+}
+
+message DoThisForMeCheckRequest {
+  string generation_uuid = 1;
+  string completion = 2;
+}
+
+message DoThisForMeCheckResponse {
+  message CreateAction {
+    string relative_workspace_path = 1;
+  }
+  message EditAction {
+    string relative_workspace_path = 1;
+  }
+  message RunAction {
+    string command = 1;
+  }
+  message SkipAction {
+  }
+  oneof action {
+    .aiserver.v1.DoThisForMeCheckResponse.SkipAction skip_action = 1;
+    .aiserver.v1.DoThisForMeCheckResponse.EditAction edit_action = 2;
+    .aiserver.v1.DoThisForMeCheckResponse.CreateAction create_action = 3;
+    .aiserver.v1.DoThisForMeCheckResponse.RunAction run_action = 4;
+  }
+  string reasoning = 5;
+}
+
+message DoThisForMeRequest {
+  string generation_uuid = 1;
+  string completion = 2;
+  .aiserver.v1.DoThisForMeCheckResponse action = 3;
+}
+
+message DoThisForMeResponse {
+  message UpdateStatus {
+    string status = 1;
+  }
+  oneof event {
+    .aiserver.v1.DoThisForMeResponse.UpdateStatus update_status = 1;
+  }
+}
+
+message DoThisForMeResponseWrapped {
+  oneof response {
+    .aiserver.v1.DoThisForMeResponse real_response = 1;
+    string background_task_uuid = 2;
+  }
+}
+
+message DocumentationInfo {
+  string doc_identifier = 1;
+  .aiserver.v1.DocumentationMetadata metadata = 2;
+}
+
+message EmbeddingResponse {
+  repeated double embedding = 1;
+}
+
+message EvaluatePromptHookRequest {
+  string prompt = 1;
+  .google.protobuf.Value hook_input_json = 2;
+  optional string model_name = 3;
+}
+
+message EvaluatePromptHookResponse {
+  bool ok = 1;
+  optional string reason = 2;
+}
+
+message FetchRelevantKnowledgeForConversationRequest {
+  string request_id = 1;
+  repeated .aiserver.v1.ConversationMessage conversation = 2;
+  optional string git_origin = 3;
+  optional int32 limit = 4;
+  repeated string tagged_filenames = 5 [packed = false];
+}
+
+message FetchRelevantKnowledgeForConversationResponse {
+  repeated .aiserver.v1.ConversationMessage.KnowledgeItem knowledge_items = 1;
+}
+
+message FileRangeAnnotations {
+  string file_path = 1;
+  repeated .aiserver.v1.RangeGroup groups = 2;
+}
+
+message FindBugsRequest {
+  .aiserver.v1.CurrentFileInfo current_file = 1;
+  .aiserver.v1.ModelDetails model_details = 2;
+}
+
+message FindBugsResponse {
+  message Bug {
+    string description = 1;
+    int32 line_number = 2;
+    float confidence = 3;
+  }
+  optional .aiserver.v1.FindBugsResponse.Bug bug = 1;
+}
+
+message FixMarkersRequest {
+  message Marker {
+    message AncestorTypeDefinition {
+      string name = 1;
+      string relative_workspace_path = 2;
+      int32 start_line = 3;
+      repeated string lines = 4 [packed = false];
+    }
+    message ClassInformation {
+      message Constructor {
+        int32 start_line = 1;
+        int32 end_line_inclusive = 2;
+      }
+      string class_name = 1;
+      int32 start_line = 2;
+      repeated int32 top_level_lines = 3;
+      repeated string lines = 4 [packed = false];
+      repeated .aiserver.v1.FixMarkersRequest.Marker.ClassInformation.Constructor constructors = 5;
+      string detail = 6;
+    }
+    message ContextRange {
+      int32 start_line = 1;
+      int32 end_line_inclusive = 2;
+    }
+    message FunctionSignature {
+      message FunctionParameter {
+        string label = 1;
+        string documentation = 2;
+      }
+      string label = 1;
+      string documentation = 2;
+      repeated .aiserver.v1.FixMarkersRequest.Marker.FunctionSignature.FunctionParameter parameters = 3;
+    }
+    message InsertedSymbolType {
+      string symbol_name = 1;
+      string symbol_type = 2;
+      string relative_workspace_path = 3;
+      int32 symbol_line = 4;
+    }
+    message QuickFix {
+      message Edit {
+        string relative_workspace_path = 1;
+        int32 start_line = 2;
+        int32 end_line_inclusive = 3;
+        repeated string deleted_lines = 4 [packed = false];
+        repeated string add_lines = 5 [packed = false];
+        int32 snapshot = 6;
+      }
+      string message = 1;
+      string kind = 2;
+      bool is_preferred = 3;
+      repeated .aiserver.v1.FixMarkersRequest.Marker.QuickFix.Edit edits = 4;
+    }
+    message RelatedInformation {
+      string message = 1;
+      string relative_workspace_path = 2;
+      repeated string relevant_lines = 3 [packed = false];
+      int32 start_line = 4;
+    }
+    repeated string lines = 1 [packed = false];
+    int32 start_line = 2;
+    int32 end_line_inclusive = 3;
+    string message = 4;
+    string relative_workspace_path = 5;
+    repeated .aiserver.v1.FixMarkersRequest.Marker.RelatedInformation related_information = 6;
+    repeated .aiserver.v1.FixMarkersRequest.Marker.ContextRange context_ranges = 7;
+    repeated .aiserver.v1.FixMarkersRequest.Marker.AncestorTypeDefinition ancestor_type_definitions = 8;
+    repeated .aiserver.v1.FixMarkersRequest.Marker.InsertedSymbolType inserted_symbol_types = 9;
+    repeated .aiserver.v1.FixMarkersRequest.Marker.QuickFix quick_fixes = 10;
+    int32 start_column = 11;
+    int32 end_column_inclusive = 12;
+    repeated .aiserver.v1.FixMarkersRequest.Marker.ClassInformation class_information = 13;
+    repeated .aiserver.v1.FixMarkersRequest.Marker.FunctionSignature function_signatures = 14;
+    int32 snapshot = 15;
+  }
+  repeated .aiserver.v1.FixMarkersRequest.Marker markers = 1;
+  .aiserver.v1.ModelDetails model_details = 2;
+  int32 iteration_number = 3;
+  string sequence_id = 4;
+  string user_instruction = 5;
+}
+
+message FixMarkersResponse {
+  message Change {
+    int32 start_line = 1;
+    int32 end_line_exclusive = 2;
+    repeated string deleted_lines = 3 [packed = false];
+    repeated string add_lines = 4 [packed = false];
+  }
+  string relative_workspace_path = 1;
+  repeated .aiserver.v1.FixMarkersResponse.Change changes = 2;
+  bool success = 3;
+  int32 iteration_number = 4;
+}
+
+message FullFileSearchResult {
+  repeated .aiserver.v1.FileResult results = 1;
+}
+
+message GenerateImageReferenceImage {
+  string data = 1;
+  string mime_type = 2;
+}
+
+message GenerateTldrRequest {
+  string text = 1;
+}
+
+message GenerateTldrResponse {
+  string summary = 1;
+  string all = 2;
+}
+
+message GetAtSymbolSuggestionsRequest {
+  .aiserver.v1.CurrentFileInfo current_file_info = 1;
+  repeated .aiserver.v1.AtSymbolDependencyInformation at_symbol_dependencies = 2;
+  repeated .aiserver.v1.AtSymbolOption at_symbol_options = 3;
+  string user_query = 4;
+  .aiserver.v1.ModelDetails model_details = 5;
+}
+
+message GetAtSymbolSuggestionsResponse {
+  repeated int32 indices = 1;
+  string explanation = 2;
+}
+
+message GetBackgroundComposerFeedbackLinkRequest {
+}
+
+message GetBackgroundComposerFeedbackLinkResponse {
+  string url = 1;
+}
+
+message GetChatRequest {
+  .aiserver.v1.CurrentFileInfo current_file = 1;
+  repeated .aiserver.v1.ConversationMessage conversation = 2;
+  repeated .aiserver.v1.RepositoryInfo repositories = 3;
+  .aiserver.v1.ExplicitContext explicit_context = 4;
+  optional string workspace_root_path = 5;
+  repeated .aiserver.v1.CodeBlock code_blocks = 6;
+  .aiserver.v1.ModelDetails model_details = 7;
+  repeated string documentation_identifiers = 8 [packed = false];
+  string request_id = 9;
+  .aiserver.v1.LinterErrors linter_errors = 10;
+  optional string summary = 11;
+  optional int32 summary_up_until_index = 12;
+  optional bool allow_long_file_scan = 13;
+  optional bool is_bash = 14;
+  string conversation_id = 15;
+  optional bool can_handle_filenames_after_language_ids = 16;
+  optional string use_web = 17;
+  repeated .aiserver.v1.ChatQuote quotes = 18;
+  optional .aiserver.v1.DebugInfo debug_info = 19;
+  optional string workspace_id = 20;
+  repeated .aiserver.v1.ChatExternalLink external_links = 21;
+  optional bool long_context_mode = 22;
+  repeated .aiserver.v1.CommitNote commit_notes = 23;
+  optional bool is_eval = 24;
+  .aiserver.v1.ContextAST context_ast = 25;
+  optional int32 desired_max_tokens = 26;
+  optional bool is_composer = 27;
+  optional bool runnable_code_blocks = 28;
+  optional bool should_cache = 29;
+  optional bool allow_model_fallbacks = 30;
+  optional int32 number_of_times_shown_fallback_model_warning = 31;
+}
+
+message GetChatSuggestionsRequest {
+  repeated .aiserver.v1.RecentChat recent_chats = 1;
+}
+
+message GetChatSuggestionsResponse {
+  repeated .aiserver.v1.ChatSuggestionItem suggestions = 1;
+}
+
+message GetChatTitleRequest {
+  repeated .aiserver.v1.ConversationMessage conversation = 2;
+}
+
+message GetChatTitleResponse {
+  string title = 1;
+}
+
+message GetCloudSetupBlockersRequest {
+  string selected_target_repo_url = 1;
+}
+
+message GetCloudSetupBlockersResponse {
+  repeated .aiserver.v1.CloudSetupBlocker pending = 1;
+  repeated .aiserver.v1.CloudSetupBlocker completed = 2;
+}
+
+message GetCodebaseQuestionsResponse {
+  repeated string questions = 1 [packed = false];
+}
+
+message GetCompletionRequest {
+  .aiserver.v1.UniqueFileIdentifier file_identifier = 1;
+  .aiserver.v1.CursorPosition cursor_position = 2;
+  .aiserver.v1.SurroundingLines surrounding_lines = 3;
+  .aiserver.v1.ExplicitContext explicit_context = 4;
+  repeated string suggestions_from_editor = 5 [packed = false];
+}
+
+message GetCompletionResponse {
+  string completion = 1;
+  float score = 2;
+  optional string debugging_only_completion_prompt = 3;
+}
+
+message GetComposerAutocompleteRequest {
+  string input_text = 1;
+  optional string composer_id = 2;
+  optional .aiserver.v1.ComposerAutocompleteContext context = 3;
+}
+
+message GetComposerAutocompleteResponse {
+  string suggestion = 1;
+}
+
+message GetComposerChatRequest {
+  message RecentEdits {
+    message CodeBlockInfo {
+      string relative_workspace_path = 1;
+      optional string content_before = 2;
+      optional string content_after = 3;
+      optional string generation_uuid = 4;
+      optional int32 version = 5;
+    }
+    message FileInfo {
+      string relative_workspace_path = 1;
+      string content = 2;
+    }
+    repeated .aiserver.v1.GetComposerChatRequest.RecentEdits.CodeBlockInfo code_block_info = 1;
+    repeated .aiserver.v1.GetComposerChatRequest.RecentEdits.FileInfo final_file_values = 2;
+    optional string edits_belong_to_composer_generation_uuid = 3;
+  }
+  message RedDiff {
+    string relative_workspace_path = 1;
+    repeated .aiserver.v1.SimplestRange red_ranges = 2;
+    repeated .aiserver.v1.SimplestRange red_ranges_reversed = 3;
+    string start_hash = 4;
+    string end_hash = 5;
+  }
+  repeated .aiserver.v1.ConversationMessage conversation = 1;
+  optional bool allow_long_file_scan = 2;
+  .aiserver.v1.ExplicitContext explicit_context = 3;
+  optional bool can_handle_filenames_after_language_ids = 4;
+  .aiserver.v1.ModelDetails model_details = 5;
+  .aiserver.v1.LinterErrors linter_errors = 6;
+  repeated string documentation_identifiers = 7 [packed = false];
+  optional string use_web = 8;
+  repeated .aiserver.v1.ComposerExternalLink external_links = 9;
+  optional .aiserver.v1.ConversationMessage project_context = 10;
+  repeated .aiserver.v1.GetComposerChatRequest.RedDiff diffs_for_compressing_files = 11;
+  optional bool compress_edits = 12;
+  optional bool should_cache = 13;
+  repeated .aiserver.v1.LinterErrors multi_file_linter_errors = 14;
+  .aiserver.v1.CurrentFileInfo current_file = 15;
+  optional .aiserver.v1.GetComposerChatRequest.RecentEdits recent_edits = 16;
+  optional bool use_reference_composer_diff_prompt = 17;
+  repeated .aiserver.v1.ComposerFileDiffHistory file_diff_histories = 18;
+  optional bool use_new_compression_scheme = 19;
+  repeated .aiserver.v1.RankedContext additional_ranked_context = 20;
+  repeated .aiserver.v1.ChatQuote quotes = 21;
+  optional bool willing_to_pay_extra_for_speed = 22;
+  string conversation_id = 23;
+  optional bool use_unified_chat_prompt = 24;
+  optional bool use_full_inputs_context = 25;
+  optional bool is_resume = 26;
+  optional string context_bank_session_id = 27;
+  optional int32 context_bank_version = 28;
+  .aiserver.v1.CodeSearchResult uses_codebase_results = 29;
+  optional bytes context_bank_encryption_key = 31;
+}
+
+message GetDefaultModelNudgeDataRequest {
+  enum StartupOpportunity {
+    STARTUP_OPPORTUNITY_UNSPECIFIED = 0;
+    STARTUP_OPPORTUNITY_FIRST_OPEN = 1;
+    STARTUP_OPPORTUNITY_REOPEN = 2;
+  }
+  .aiserver.v1.GetDefaultModelNudgeDataRequest.StartupOpportunity startup_opportunity = 1;
+  .agent.v1.RequestedModel current_model = 2;
+}
+
+message GetDefaultModelNudgeDataResponse {
+  message ApplicationOpenModelSwitch {
+    string nudge_id = 1;
+    string experiment_name = 2;
+    .aiserver.v1.GetDefaultModelNudgeDataResponse.InitialModel target_model = 3;
+  }
+  message InitialModel {
+    string model_id = 1;
+    repeated .agent.v1.RequestedModel.ModelParameterValue parameters = 2;
+  }
+  string nudge_date = 1;
+  bool should_default_switch_on_new_chat = 2;
+  repeated string models_with_no_default_switch = 3 [packed = false];
+  string conversion_model_override = 4;
+  .aiserver.v1.GetDefaultModelNudgeDataResponse.InitialModel initial_model = 5;
+  .aiserver.v1.GetDefaultModelNudgeDataResponse.ApplicationOpenModelSwitch application_open_model_switch = 6;
+}
+
+message GetDefaultModelRequest {
+}
+
+message GetDefaultModelResponse {
+  string model = 1;
+  string thinking_model = 2;
+  bool max_mode = 3;
+  string next_default_set_date = 4;
+}
+
+message GetDiffReviewRequest {
+  message SimpleFileDiff {
+    message Chunk {
+      repeated string old_lines = 1 [packed = false];
+      repeated string new_lines = 2 [packed = false];
+      .aiserver.v1.LineRange old_range = 3;
+      .aiserver.v1.LineRange new_range = 4;
+    }
+    string relative_workspace_path = 1;
+    repeated .aiserver.v1.GetDiffReviewRequest.SimpleFileDiff.Chunk chunks = 2;
+  }
+  repeated .aiserver.v1.GetDiffReviewRequest.SimpleFileDiff diffs = 1;
+  optional string model = 2;
+}
+
+message GetEditorBugbotAutoRunStatusRequest {
+}
+
+message GetEditorBugbotAutoRunStatusResponse {
+  bool should_auto_run = 1;
+}
+
+message GetEffectiveTokenLimitRequest {
+  .aiserver.v1.ModelDetails model_details = 1;
+}
+
+message GetEffectiveTokenLimitResponse {
+  int32 token_limit = 1;
+}
+
+message GetEvaluationPromptRequest {
+  enum EvaluationPromptType {
+    EVALUATION_PROMPT_TYPE_UNSPECIFIED = 0;
+    EVALUATION_PROMPT_TYPE_GENERATE = 1;
+    EVALUATION_PROMPT_TYPE_CHAT = 2;
+  }
+  enum RerankingStrategy {
+    RERANKING_STRATEGY_UNSPECIFIED = 0;
+    RERANKING_STRATEGY_DISTANCE_ONLY = 1;
+    RERANKING_STRATEGY_GPT4_RELEVANCE = 2;
+  }
+  .aiserver.v1.GetEvaluationPromptRequest.EvaluationPromptType prompt_type = 1;
+  .aiserver.v1.CurrentFileInfo current_file = 2;
+  string query = 3;
+  string bucket_id = 4;
+  string query_strategy = 5;
+  int32 token_limit = 6;
+  .aiserver.v1.GetEvaluationPromptRequest.RerankingStrategy reranking_strategy = 7;
+}
+
+message GetEvaluationPromptResponse {
+  string prompt = 1;
+  int32 token_count = 2;
+  int32 estimated_token_count = 3;
+}
+
+message GetFilesForComposerRequest {
+  repeated .aiserver.v1.ConversationMessage conversation = 1;
+  repeated .aiserver.v1.CurrentFileInfo files = 2;
+  optional bool rerank_results = 3;
+  oneof context_results {
+    .aiserver.v1.FullFileSearchResult file_search_results = 4;
+    .aiserver.v1.CodeSearchResult code_search_results = 5;
+  }
+  optional bool rerank_results_v2 = 6;
+  optional bool long_context_mode = 7;
+  optional bool is_eval = 8;
+  optional string request_id = 9;
+  .aiserver.v1.ModelDetails model_details = 10;
+}
+
+message GetFilesForComposerResponse {
+  repeated string relative_workspace_paths = 1 [packed = false];
+}
+
+message GetLastDefaultModelNudgeRequest {
+}
+
+message GetLastDefaultModelNudgeResponse {
+  string nudge_date = 1;
+}
+
+message GetModelLabelsRequest {
+}
+
+message GetModelLabelsResponse {
+  message ModelLabel {
+    string name = 1;
+    string label = 2;
+    optional string short_label = 3;
+    optional bool supports_agent = 4;
+  }
+  repeated .aiserver.v1.GetModelLabelsResponse.ModelLabel model_labels = 1;
+}
+
+message GetPassthroughPromptRequest {
+  string query = 1;
+  string model_name = 2;
+}
+
+message GetPassthroughPromptResponse {
+  string result = 1;
+}
+
+message GetRealtimeVoiceRequest {
+}
+
+message GetRealtimeVoiceResponse {
+  string voice_id = 1;
+  .aiserver.v1.VoiceChatState voice_chat = 2;
+}
+
+message GetSimplePromptRequest {
+  string query = 1;
+  string answer_placeholder = 2;
+}
+
+message GetSimplePromptResponse {
+  string result = 1;
+}
+
+message GetSuggestedBugBotIterationsRequest {
+  int32 diff_char_len = 1;
+  .aiserver.v1.ModelDetails model_details = 2;
+}
+
+message GetSuggestedBugBotIterationsResponse {
+  int32 iterations = 1;
+}
+
+message GetTerminalCompletionRequest {
+  string current_command = 1;
+  repeated string command_history = 2 [packed = false];
+  optional string model_name = 3;
+  repeated .aiserver.v1.CppFileDiffHistory file_diff_histories = 4;
+  optional string git_diff = 5;
+  repeated string commit_history = 6 [packed = false];
+  repeated string past_results = 7 [packed = false];
+  .aiserver.v1.ModelDetails model_details = 8;
+  string user_platform = 9;
+  string current_folder = 10;
+  repeated .aiserver.v1.CurrentFolderFileOrFolder current_folder_structure = 11;
+  repeated .aiserver.v1.File relevant_files = 12;
+}
+
+message GetTerminalCompletionResponse {
+  string command = 1;
+}
+
+message GetThoughtAnnotationRequest {
+  string request_id = 1;
+}
+
+message GetThoughtAnnotationResponse {
+  .aiserver.v1.AiThoughtAnnotation thought_annotation = 1;
+}
+
+message GetUserInfoRequest {
+}
+
+message GetUserInfoResponse {
+  string user_id = 1;
+  string jupyter_token = 2;
+  .aiserver.v1.UsageData usage = 3;
+}
+
+message GetUserInstructionsRequest {
+  repeated .aiserver.v1.RecentChatMessage chats = 1;
+  optional string existing_instructions = 2;
+}
+
+message GetUserInstructionsResponse {
+  string text = 1;
+}
+
+message HealthCheckRequest {
+}
+
+message HealthCheckResponse {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_HEALTHY = 1;
+  }
+  .aiserver.v1.HealthCheckResponse.Status status = 1;
+}
+
+message HeuristicsSelection {
+  enum HeuristicsSelectionType {
+    HEURISTICS_SELECTION_TYPE_UNSPECIFIED = 0;
+    HEURISTICS_SELECTION_TYPE_GROUP = 1;
+    HEURISTICS_SELECTION_TYPE_LINE = 2;
+    HEURISTICS_SELECTION_TYPE_FOLDING = 3;
+  }
+  .aiserver.v1.HeuristicsSelection.HeuristicsSelectionType type = 1;
+  int32 start_line = 2;
+  int32 end_line = 3;
+}
+
+message InferBackgroundComposerScriptsRequest {
+  message Command {
+    string command = 1;
+    float timestamp = 2;
+    optional string cwd = 3;
+  }
+  repeated .aiserver.v1.InferBackgroundComposerScriptsRequest.Command commands = 1;
+}
+
+message InferBackgroundComposerScriptsResponse {
+  message Terminal {
+    string name = 1;
+    string command = 2;
+  }
+  string install_script = 1;
+  string start_script = 2;
+  repeated .aiserver.v1.InferBackgroundComposerScriptsResponse.Terminal terminals = 3;
+}
+
+message InferenceHookDecisionQuestionTestScore {
+  string question_id = 1;
+  optional double probability = 2;
+}
+
+message InferenceHookDecisionRuleTestMatch {
+  string rule_id = 1;
+  bool matched = 2;
+}
+
+message InferenceHookToolCallTestResult {
+  bool ok = 1;
+  .aiserver.v1.InferenceHookTestOutcome outcome = 2;
+  optional int32 status_code = 3;
+  optional int64 latency_ms = 4;
+  string message = 5;
+  optional string deny_reason = 6;
+  optional string reference_id = 7;
+}
+
+message IntentPredictionRequest {
+  repeated .aiserver.v1.ConversationMessage messages = 1;
+  .aiserver.v1.ContextOptions context_options = 2;
+  .aiserver.v1.ModelDetails model_details = 3;
+}
+
+message IntentPredictionResponse {
+  message ChosenDocumentation {
+    repeated int32 doc_indices = 1;
+    repeated string doc_identifiers = 2 [packed = false];
+    repeated string doc_names = 3 [packed = false];
+  }
+  message ChosenFileContents {
+  }
+  message ChosenLinterDiagnostics {
+    repeated int32 diagnostic_indices = 1;
+  }
+  .aiserver.v1.IntentPredictionResponse.ChosenDocumentation chosen_documentation = 1;
+  .aiserver.v1.IntentPredictionResponse.ChosenFileContents chosen_file_contents = 2;
+  .aiserver.v1.IntentPredictionResponse.ChosenLinterDiagnostics chosen_linter_diagnostics = 3;
+  bool use_global_context = 4;
+  bool use_with_folder_context = 5;
+}
+
+message InterfaceAgentInitRequest {
+  .aiserver.v1.ModelDetails model_details = 1;
+  bool debugging_only_live_mode = 2;
+  .aiserver.v1.InterfaceAgentClientState interface_agent_client_state = 3;
+}
+
+message InterfaceAgentInitResponse {
+  string task_uuid = 1;
+  string human_readable_title = 2;
+}
+
+message IsCursorPredictionEnabledRequest {
+}
+
+message IsCursorPredictionEnabledResponse {
+  bool enabled = 1;
+}
+
+message IsTerminalFinishedRequest {
+  string terminal_content = 1;
+  bool check_for_hangs = 2;
+  optional string chat_request_id = 3;
+  optional string command = 4;
+}
+
+message IsTerminalFinishedResponseV2 {
+  bool is_finished = 1;
+  optional .aiserver.v1.RunTerminalCommandEndedReason ended_reason = 2;
+  optional int32 exit_code = 3;
+  bool is_hanging = 4;
+}
+
+message IsolatedTreesitterRequest {
+  string file_content = 1;
+  string language_id = 2;
+  string command_id = 3;
+}
+
+message IsolatedTreesitterResponse {
+  message TreeSitterPosition {
+    int32 row = 1;
+    int32 column = 2;
+  }
+  message TreesitterSymbolNameItem {
+    string symbol_name = 1;
+    optional .aiserver.v1.IsolatedTreesitterResponse.TreeSitterPosition start_position = 2;
+    optional .aiserver.v1.IsolatedTreesitterResponse.TreeSitterPosition end_position = 3;
+  }
+  repeated .aiserver.v1.IsolatedTreesitterResponse.TreesitterSymbolNameItem items = 1;
+}
+
+message KeepComposerCacheWarmRequest {
+  .aiserver.v1.GetComposerChatRequest request = 1;
+  string request_id = 2;
+  bool is_composer_visible = 3;
+}
+
+message KeepComposerCacheWarmResponse {
+  bool did_keep_warm = 1;
+}
+
+message KeepTaskListRequest {
+  repeated .aiserver.v1.TaskListItem items = 1;
+  repeated .aiserver.v1.ConversationMessage messages = 2;
+  string conversation_id = 3;
+}
+
+message KeepTaskListResponse {
+  repeated .aiserver.v1.TaskListChange changes = 1;
+}
+
+message KnowledgeBaseAddRequest {
+  string knowledge = 1;
+  string title = 2;
+  string git_origin = 3;
+  optional string composer_id = 4;
+}
+
+message KnowledgeBaseAddResponse {
+  bool success = 1;
+  string id = 2;
+}
+
+message KnowledgeBaseListRequest {
+  optional int32 limit = 1;
+  optional string git_origin = 2;
+}
+
+message KnowledgeBaseListResponse {
+  message Item {
+    string id = 1;
+    string knowledge = 2;
+    string title = 3;
+    string created_at = 4;
+    bool is_generated = 5;
+  }
+  bool success = 1;
+  repeated .aiserver.v1.KnowledgeBaseListResponse.Item all_results = 2;
+}
+
+message KnowledgeBaseRemoveRequest {
+  string id = 1;
+}
+
+message KnowledgeBaseRemoveResponse {
+  bool success = 1;
+}
+
+message KnowledgeBaseUpdateRequest {
+  string id = 1;
+  string knowledge = 2;
+  string title = 3;
+}
+
+message KnowledgeBaseUpdateResponse {
+  bool success = 1;
+}
+
+message LlmGatewayConnectionTesterRequest {
+  int32 team_id = 1;
+  string model_id = 2;
+  string prompt = 3;
+  optional string auth_token_override = 4;
+  map<string, string> header_overrides = 5;
+}
+
+message LlmGatewayConnectionTesterResponse {
+  repeated .aiserver.v1.LlmGatewayModelTestStage stages = 1;
+  .aiserver.v1.LlmGatewayModelTestInspect inspect = 2;
+  .aiserver.v1.LlmGatewayModelTestUsage usage = 3;
+}
+
+message LlmGatewayModelTestInspect {
+  optional int32 http_status = 1;
+  optional string request = 2;
+  optional string response = 3;
+  optional int32 latency_ms = 4;
+}
+
+message LlmGatewayModelTestStage {
+  string name = 1;
+  optional string status = 2;
+  optional string error_class = 3;
+}
+
+message LlmGatewayModelTestUsage {
+  bool billed = 1;
+}
+
+message LogFile {
+  string relative_path_to_cursor_folder = 1;
+  string contents = 2;
+}
+
+message LogLinterExplicitUserFeedbackRequest {
+  enum LinterUserFeedback {
+    LINTER_USER_FEEDBACK_UNSPECIFIED = 0;
+    LINTER_USER_FEEDBACK_CORRECT = 1;
+    LINTER_USER_FEEDBACK_INCORRECT = 2;
+    LINTER_USER_FEEDBACK_OTHER = 3;
+  }
+  .aiserver.v1.AiLintBug bug = 1;
+  .aiserver.v1.LogLinterExplicitUserFeedbackRequest.LinterUserFeedback user_feedback = 3;
+  string user_feedback_details = 4;
+}
+
+message LogLinterExplicitUserFeedbackResponse {
+}
+
+message LogUserLintReplyRequest {
+  string uuid = 1;
+  string user_action = 2;
+  bool debug_mode = 3;
+}
+
+message LogUserLintReplyResponse {
+}
+
+message MintRealtimeVoiceSecretRequest {
+  optional string language = 1;
+  optional string agent_id = 2;
+  optional bool skip_context = 3;
+  optional string surface = 4;
+  optional string call_id = 5;
+}
+
+message MintRealtimeVoiceSecretResponse {
+  string client_secret = 1;
+  string model = 2;
+  string websocket_url = 3;
+  .aiserver.v1.RealtimeVoiceSessionPlan session_plan = 4;
+  string voice_id = 5;
+  optional int32 idle_seconds = 6;
+  bool use_server_voice_tools = 7;
+}
+
+message ModelParameterDefinition {
+  message BooleanParameterDefinition {
+    message BooleanParameterValue {
+      string value = 1;
+      optional string display_name = 2;
+      optional bool increases_model_cost = 3;
+      optional bool default_blocked_in_admin_allowlist = 4;
+      optional bool hide_from_user_picker_when_admin_blocked = 5;
+      optional bool blocked_by_admin_allowlist = 6;
+    }
+    repeated .aiserver.v1.ModelParameterDefinition.BooleanParameterDefinition.BooleanParameterValue values = 1;
+  }
+  message EnumParameterDefinition {
+    message EnumParameterValue {
+      string value = 1;
+      optional string display_name = 2;
+      optional bool increases_model_cost = 3;
+      optional bool blocked_by_admin_allowlist = 4;
+      optional string markdown_tooltip = 5;
+      repeated .aiserver.v1.AvailableModelsResponse.ModelPickerBadge model_picker_badges = 6;
+    }
+    repeated .aiserver.v1.ModelParameterDefinition.EnumParameterDefinition.EnumParameterValue values = 1;
+  }
+  message ModelParameterType {
+    optional .aiserver.v1.ModelParameterDefinition.BooleanParameterDefinition boolean_parameter = 1;
+    optional .aiserver.v1.ModelParameterDefinition.EnumParameterDefinition enum_parameter = 2;
+  }
+  string id = 1;
+  string name = 2;
+  optional string markdown_tooltip = 3;
+  .aiserver.v1.ModelParameterDefinition.ModelParameterType parameter_type = 4;
+  optional bool is_cycleable_by_hotkey = 5;
+}
+
+message ModelQueryRequest {
+  enum QueryType {
+    QUERY_TYPE_UNSPECIFIED = 0;
+    QUERY_TYPE_KEYWORDS = 1;
+    QUERY_TYPE_EMBEDDINGS = 2;
+  }
+  .aiserver.v1.CurrentFileInfo current_file = 1;
+  repeated .aiserver.v1.ConversationMessage conversation = 2;
+  repeated .aiserver.v1.RepositoryInfo repositories = 3;
+  .aiserver.v1.ExplicitContext explicit_context = 4;
+  optional string workspace_root_path = 5;
+  repeated .aiserver.v1.CodeBlock code_blocks = 6;
+  .aiserver.v1.ModelDetails model_details = 7;
+  .aiserver.v1.ModelQueryRequest.QueryType query_type = 8;
+  .aiserver.v1.RepositoryInfo repository_info = 9;
+  bool faster_and_stupider = 10;
+  bool use_globs = 11;
+}
+
+message ModelQueryResponse {
+  message Query {
+    string query = 1;
+    bool successful_parse = 2;
+    repeated string good_file_extensions = 3 [packed = false];
+    repeated string bad_file_extensions = 4 [packed = false];
+    repeated string good_paths = 5 [packed = false];
+    repeated string bad_paths = 6 [packed = false];
+  }
+  repeated .aiserver.v1.ModelQueryResponse.Query queries = 1;
+}
+
+message ModelQueryResponseV2 {
+  message QueryItem {
+    oneof partial_query {
+      string text = 1;
+      string glob = 2;
+    }
+    int32 index = 3;
+  }
+  oneof query_or_reasoning {
+    .aiserver.v1.ModelQueryResponseV2.QueryItem query = 1;
+    string reasoning = 2;
+  }
+}
+
+message NameTabRequest {
+  repeated .aiserver.v1.ConversationMessage messages = 1;
+  bool is_project = 2;
+  oneof credentials {
+    .agent.v1.ApiKeyCredentials api_key_credentials = 3;
+    .agent.v1.AzureCredentials azure_credentials = 4;
+    .agent.v1.BedrockCredentials bedrock_credentials = 5;
+  }
+  string conversation_id = 6;
+  bool is_side_chat = 7;
+}
+
+message NameTabResponse {
+  string name = 1;
+  string reason = 2;
+  string icon = 3;
+}
+
+message PotentialLocsInitialQueriesRequest {
+  string query = 1;
+}
+
+message PotentialLocsInitialQueriesResponse {
+  string hyde_query = 1;
+}
+
+message PotentialLocsRequest {
+  string text = 1;
+}
+
+message PotentialLocsResponse {
+  string potential_loc = 1;
+}
+
+message PotentialLocsUnderneathRequest {
+  string file = 1;
+  repeated .aiserver.v1.SimplestRange ranges = 2;
+  string query = 3;
+}
+
+message PotentialLocsUnderneathResponse {
+  string text = 1;
+}
+
+message PotentiallyGenerateMemoryRequest {
+  string request_id = 1;
+  repeated .aiserver.v1.ConversationMessage conversation = 2;
+  optional string git_upstream_url = 3;
+  string composer_id = 4;
+}
+
+message PotentiallyGenerateMemoryResponse {
+  optional string saved_memory = 1;
+  optional string knowledge_id = 2;
+  optional string title = 3;
+}
+
+message PreloadEditRequest {
+  .aiserver.v1.StreamEditRequest req = 1;
+}
+
+message PreloadEditResponse {
+}
+
+message PrivacyCheckRequest {
+}
+
+message PrivacyCheckResponse {
+  bool is_on_privacy_pod = 1;
+  bool is_ghost_mode_on = 2;
+}
+
+message ProcessMetricsRowRequest {
+  int32 pid = 1;
+  int32 ppid = 2;
+  string name = 3;
+  string extension_id = 4;
+  int64 cpu_time_ms_sample = 5;
+  double sample_avg_mem_mb = 6;
+  double sample_peak_mem_mb = 7;
+  double session_peak_mem_mb = 8;
+  optional string process_name_hash = 9;
+}
+
+message ProcessMetricsV2RowRequest {
+  int32 pid = 1;
+  int32 ppid = 2;
+  string process_name = 3;
+  string extension_id = 4;
+  string process_name_hash = 5;
+  int64 sample_cpu_time_ms = 6;
+  double sample_avg_mem_mb = 7;
+  double sample_peak_mem_mb = 8;
+  double session_peak_mem_mb = 9;
+  double memory_during_sample_peak_mb = 10;
+  double cpu_during_sample_peak_pct = 11;
+  repeated string argv = 12 [packed = false];
+  string owner_agent_id = 13;
+  string request_id = 14;
+  string renderer_role = 15;
+}
+
+message PseudocodeTarget {
+  .aiserver.v1.SimpleRange range = 1;
+  string content = 2;
+}
+
+message PushAiThoughtRequest {
+  message Metadata {
+    message AcceptedHallucinatedFunctionEvent {
+      string implementation_uuid = 1;
+      string hallucinated_function_uuid = 2;
+      string implementation = 3;
+      string source = 4;
+      string implementation_reqid = 5;
+      string plan_reqid = 6;
+      string reflection_reqid = 7;
+    }
+    oneof event {
+      .aiserver.v1.PushAiThoughtRequest.Metadata.AcceptedHallucinatedFunctionEvent accepted_hallucinated_function_event = 1;
+    }
+  }
+  string thought = 1;
+  .aiserver.v1.CmdKDebugInfo cmd_k_debug_info = 2;
+  bool automated = 3;
+  optional .aiserver.v1.PushAiThoughtRequest.Metadata metadata = 4;
+}
+
+message PushAiThoughtResponse {
+}
+
+message QuickActionCandidate {
+  string id = 1;
+  string description = 2;
+}
+
+message RangeGroup {
+  optional string conversation_id = 1;
+  optional string model = 2;
+  string operation_type = 3;
+  repeated .aiserver.v1.CommitLineRange ranges = 4;
+  optional string request_id = 5;
+}
+
+message RealtimeVoiceSessionPlan {
+  message InstructionTemplate {
+    map<string, string> surface_lines = 1;
+    string language_line_template = 2;
+    string greeting_base = 3;
+    string language_anchor = 4;
+  }
+  message Option {
+    string id = 1;
+    string label = 2;
+  }
+  message Receipt {
+    string output_json = 1;
+    string instructions = 2;
+  }
+  message ReplyLines {
+    string unknown_tool_error_template = 1;
+    string agent_unreachable_answer = 2;
+    string pause_line = 3;
+    string parked_refusal = 4;
+    string stopped_line = 5;
+    string error_line = 6;
+    string no_reply_line = 7;
+    string unreadable_line = 8;
+    string tool_failed_error = 10;
+    string send_task_missing_request_error = 11;
+    string send_task_request_too_long_error = 12;
+    string earlier_updates_are_in_the_chat = 13;
+    string typed_request_frame_template = 14;
+    string ran_after_an_earlier_job_frame_template = 15;
+    string answers_request_frame_template = 16;
+  }
+  message SpeedOption {
+    double value = 1;
+    string label = 2;
+  }
+  message Timing {
+    int32 server_read_timeout_ms = 1;
+    int32 send_task_timeout_ms = 2;
+    int32 progress_poll_interval_ms = 3;
+    int32 progress_error_backoff_ms = 4;  // only in host-2.0.15
+    int32 progress_idle_hold_ms = 5;
+  }
+  string instructions = 1;
+  string tools_json = 2;
+  string greeting_instructions = 3;
+  .aiserver.v1.RealtimeVoiceSessionPlan.Receipt under_way_receipt = 4;
+  .aiserver.v1.RealtimeVoiceSessionPlan.Receipt queued_receipt = 5;
+  .aiserver.v1.RealtimeVoiceSessionPlan.ReplyLines reply_lines = 7;
+  repeated .aiserver.v1.RealtimeVoiceSessionPlan.SpeedOption speeds = 9;
+  repeated .aiserver.v1.RealtimeVoiceSessionPlan.Option languages = 10;
+  double default_speed = 12;
+  string default_language = 13;
+  repeated .aiserver.v1.RealtimeVoiceSessionPlan.Option voice_options = 14;
+  optional string situation_brief = 15;
+  optional string situation_open_ask = 16;
+  optional string recent_conversation = 17;
+  repeated string keyterms = 18 [packed = false];
+  bool progress_updates_enabled = 20;
+  .aiserver.v1.RealtimeVoiceSessionPlan.Timing timing = 21;
+  repeated string initial_seed_frames_json = 22 [packed = false];
+  bool instructions_finalized = 23;
+  .aiserver.v1.RealtimeVoiceSessionPlan.InstructionTemplate instruction_template = 24;
+}
+
+message RecentChat {
+  string title = 1;
+  optional int64 timestamp = 2;
+  optional string summary = 3;
+  repeated .aiserver.v1.RecentChatMessage messages = 4;
+  optional string todos = 5;
+}
+
+message RecentChatMessage {
+  string role = 1;
+  string text = 2;
+  string context = 3;
+}
+
+message RecordIdeBugReactionRequest {
+  string bug_id = 1;
+  string reaction = 2;
+}
+
+message RecordIdeBugReactionResponse {
+  bool success = 1;
+}
+
+message ReportAgentFeedbackRequest {
+  enum Sentiment {
+    SENTIMENT_UNSPECIFIED = 0;
+    SENTIMENT_UP = 1;
+    SENTIMENT_DOWN = 2;
+    SENTIMENT_RETRACTED = 3;
+  }
+  enum Source {
+    SOURCE_UNSPECIFIED = 0;
+    SOURCE_IDE = 1;
+    SOURCE_GLASS = 2;
+    SOURCE_SAND = 3;
+    SOURCE_WEB = 4;
+  }
+  enum Variant {
+    VARIANT_UNSPECIFIED = 0;
+    VARIANT_PROMINENT = 1;
+    VARIANT_INLINE = 2;
+  }
+  string request_id = 1;
+  .aiserver.v1.ReportAgentFeedbackRequest.Sentiment sentiment = 2;
+  repeated string categories = 3 [packed = false];
+  optional string comment = 4;
+  optional string canonical_model_name = 5;
+  optional .aiserver.v1.ReportAgentFeedbackRequest.Source source = 6;
+  optional .aiserver.v1.ReportAgentFeedbackRequest.Variant variant = 7;
+}
+
+message ReportAgentFeedbackResponse {
+}
+
+message ReportAgentMessageFeedbackRequest {
+  string request_id = 1;
+  string bubble_id = 2;
+  optional string composer_id = 3;
+  string selected_text = 4;
+  optional int32 selection_start = 5;
+  optional int32 selection_end = 6;
+  string comment = 7;
+  optional string canonical_model_name = 8;
+  optional string category = 9;
+  optional string sentiment = 10;
+}
+
+message ReportAgentMessageFeedbackResponse {
+  string s3_uri = 1;
+}
+
+message ReportAiCodeChangeMetricsRequest {
+  repeated .aiserver.v1.AiCodeChange changes = 1;
+}
+
+message ReportAiCodeChangeMetricsResponse {
+}
+
+message ReportAutoRoutingResultFeedbackRequest {
+  string request_id = 1;
+  string rating = 2;
+  string source = 3;
+  string displayed_model_label = 4;
+}
+
+message ReportAutoRoutingResultFeedbackResponse {
+}
+
+message ReportBugRequest {
+  enum BugType {
+    BUG_TYPE_UNSPECIFIED = 0;
+    BUG_TYPE_LOW = 1;
+    BUG_TYPE_MEDIUM = 2;
+    BUG_TYPE_URGENT = 3;
+    BUG_TYPE_CRASH = 4;
+    BUG_TYPE_CONNECTION_ERROR = 5;
+    BUG_TYPE_IDEA = 6;
+    BUG_TYPE_MISC_AUTOMATIC_ERROR = 7;
+  }
+  string bug = 1;
+  .aiserver.v1.ReportBugRequest.BugType bug_type = 2;
+  .aiserver.v1.BugContext context = 3;
+  string contact_email = 4;
+}
+
+message ReportBugResponse {
+}
+
+message ReportClientNumericMetricsRequest {
+  repeated .aiserver.v1.ClientNumericMetric metrics = 1;
+}
+
+message ReportClientNumericMetricsResponse {
+}
+
+message ReportCmdKFateRequest {
+  enum Fate {
+    FATE_UNSPECIFIED = 0;
+    FATE_CANCELLED = 1;
+    FATE_ACCEPTED = 2;
+    FATE_REJECTED = 3;
+    FATE_FOLLOWED_UP = 4;
+    FATE_REPROMPTED = 5;
+  }
+  string request_id = 1;
+  .aiserver.v1.ReportCmdKFateRequest.Fate fate = 2;
+}
+
+message ReportCmdKFateResponse {
+}
+
+message ReportCommitAiAnalyticsRequest {
+  string commit_hash = 1;
+  int32 total_lines_added = 2;
+  int32 total_lines_deleted = 3;
+  int32 tab_lines_added = 4;
+  int32 tab_lines_deleted = 5;
+  int32 composer_lines_added = 6;
+  int32 composer_lines_deleted = 7;
+  optional string branch_name = 8;
+  optional bool is_primary_branch = 9;
+  optional string repo_name = 10;
+  int32 non_ai_lines_added = 11;
+  int32 non_ai_lines_deleted = 12;
+  repeated string change_ids = 13 [packed = false];
+  optional string message = 14;
+  optional int64 commit_ts = 15;
+  repeated .aiserver.v1.FileRangeAnnotations range_annotations = 16;
+  optional string commit_source = 17;
+}
+
+message ReportCommitAiAnalyticsResponse {
+}
+
+message ReportFeedbackRequest {
+  enum FeedbackType {
+    FEEDBACK_TYPE_UNSPECIFIED = 0;
+    FEEDBACK_TYPE_LOW_PRIORITY = 1;
+    FEEDBACK_TYPE_HIGH_PRIORITY = 2;
+  }
+  string feedback = 1;
+  .aiserver.v1.ReportFeedbackRequest.FeedbackType feedback_type = 2;
+}
+
+message ReportFeedbackResponse {
+}
+
+message ReportGenerationFeedbackRequest {
+  enum FeedbackType {
+    FEEDBACK_TYPE_UNSPECIFIED = 0;
+    FEEDBACK_TYPE_THUMBS_UP = 1;
+    FEEDBACK_TYPE_THUMBS_DOWN = 2;
+    FEEDBACK_TYPE_NEUTRAL = 3;
+    FEEDBACK_TYPE_STARS = 4;
+  }
+  enum Source {
+    SOURCE_UNSPECIFIED = 0;
+    SOURCE_INLINE = 1;
+    SOURCE_VIBEOMETER = 2;
+  }
+  .aiserver.v1.ReportGenerationFeedbackRequest.FeedbackType feedback_type = 1;
+  string request_id = 2;
+  optional string comment = 3;
+  optional int32 stars_overall = 4;
+  optional int32 stars_speed = 6;
+  optional int32 stars_accuracy = 7;
+  optional int32 stars_style_taste = 8;
+  optional bool never_ask_again = 9;
+  optional bool did_popup = 10;
+  .aiserver.v1.ReportGenerationFeedbackRequest.Source source = 11;
+}
+
+message ReportGenerationFeedbackResponse {
+}
+
+message ReportGroundTruthCandidateRequest {
+  string request_id = 1;
+  int32 time_since_completed_action_ms = 2;
+  .aiserver.v1.FeatureType feature_type = 3;
+  string relative_workspace_path = 4;
+  string contents = 5;
+  .aiserver.v1.LineRange selection_in_question = 6;
+  int32 lines_above_and_below = 7;
+}
+
+message ReportGroundTruthCandidateResponse {
+}
+
+message ReportProcessMetricsRequest {
+  int64 sample_start = 1;
+  int64 sample_end = 2;
+  int32 num_subsamples = 3;
+  int64 window_seq = 4;
+  string session_id = 5;
+  repeated .aiserver.v1.ProcessMetricsRowRequest rows = 6;
+  optional string os = 7;
+  optional string os_version = 8;
+  optional string arch = 9;
+  optional string client_version = 10;
+  optional string client_id = 11;
+}
+
+message ReportProcessMetricsResponse {
+}
+
+message ReportProcessMetricsV2Request {
+  int64 sample_start = 1;
+  int64 sample_end = 2;
+  int32 num_subsamples = 3;
+  string session_id = 4;
+  repeated .aiserver.v1.ProcessMetricsV2RowRequest rows = 5;
+  string os = 6;
+  string arch = 7;
+  string client_version = 8;
+  string origin = 9;
+}
+
+message ReportProcessMetricsV2Response {
+}
+
+message ReportRealtimeVoiceFeedbackRequest {
+  enum Sentiment {
+    SENTIMENT_UNSPECIFIED = 0;
+    SENTIMENT_UP = 1;
+    SENTIMENT_DOWN = 2;
+  }
+  enum Surface {
+    SURFACE_UNSPECIFIED = 0;
+    SURFACE_IDE = 1;
+    SURFACE_GLASS = 2;
+    SURFACE_MOLTEN_DESKTOP = 3;
+    SURFACE_MOLTEN_WEB = 4;
+  }
+  string call_id = 1;
+  string submission_id = 2;
+  .aiserver.v1.ReportRealtimeVoiceFeedbackRequest.Sentiment sentiment = 3;
+  repeated string categories = 4 [packed = false];
+  optional string comment = 5;
+  optional string realtime_conversation_id = 6;
+  optional string agent_id = 7;
+  optional uint64 duration_ms = 8;
+  optional uint32 user_turn_count = 9;
+  optional uint32 assistant_turn_count = 10;
+  .aiserver.v1.ReportRealtimeVoiceFeedbackRequest.Surface surface = 11;
+  optional string app_version = 12;
+  optional string platform = 13;
+  optional string os_version = 14;
+}
+
+message ReportRealtimeVoiceFeedbackResponse {
+}
+
+message ReportSandProcessMetricsRequest {
+  int64 sample_start = 1;
+  int64 sample_end = 2;
+  int32 num_subsamples = 3;
+  int64 sample_seqno = 4;
+  string session_id = 5;
+  repeated .aiserver.v1.SandProcessMetricsRowRequest rows = 6;
+  string os = 7;
+  string os_version = 8;
+  string arch = 9;
+  string client_version = 10;
+  string client_id = 11;
+}
+
+message ReportSandProcessMetricsResponse {
+}
+
+message RerankerRequest {
+  repeated .aiserver.v1.CodeResult code_results = 1;
+  string query = 2;
+  int32 num_blocks = 3;
+  .aiserver.v1.CurrentFileInfo current_file = 4;
+  repeated .aiserver.v1.ConversationMessage conversation = 5;
+  .aiserver.v1.ApiDetails api_details = 6;
+  oneof context_results {
+    .aiserver.v1.FullFileSearchResult file_search_results = 7;
+    .aiserver.v1.CodeSearchResult code_search_results = 8;
+  }
+}
+
+message RerankerResponse {
+  repeated .aiserver.v1.CodeResult results = 1;
+}
+
+message ReviewBug {
+  string id = 1;
+  optional int32 start_line = 2;
+  optional int32 end_line = 3;
+  optional string description = 4;
+  optional int32 severity = 5;
+  optional string tldr = 6;
+}
+
+message ReviewChatMessage {
+  enum ReviewChatMessageType {
+    REVIEW_CHAT_MESSAGE_TYPE_UNSPECIFIED = 0;
+    REVIEW_CHAT_MESSAGE_TYPE_HUMAN = 1;
+    REVIEW_CHAT_MESSAGE_TYPE_AI = 2;
+  }
+  string text = 1;
+  .aiserver.v1.ReviewChatMessage.ReviewChatMessageType type = 2;
+}
+
+message ReviewChatRequest {
+  string chunk = 1;
+  string file_context = 2;
+  .aiserver.v1.LineRange chunk_range = 3;
+  repeated .aiserver.v1.ReviewChatMessage messages = 4;
+}
+
+message ReviewChatResponse {
+  string text = 1;
+  optional bool should_resolve = 2;
+}
+
+message ReviewRequest {
+  string chunk = 1;
+  string file_context = 2;
+  .aiserver.v1.LineRange chunk_range = 3;
+  optional string diff_string = 4;
+  optional string custom_instructions = 5;
+}
+
+message ReviewResponse {
+  string text = 1;
+  optional string prompt = 2;
+  optional string tldr = 3;
+  optional bool is_bug = 4;
+  repeated .aiserver.v1.ReviewBug bugs = 5;
+}
+
+message RunDescribeImageRequest {
+  string image_data = 1;
+  string mime_type = 2;
+  string context_text = 3;
+  string model_id = 4;
+  bool max_mode = 5;
+}
+
+message RunDescribeImageResponse {
+  bool applicable = 1;
+  optional string description = 2;
+}
+
+message RunGenerateImageError {
+  string error = 1;
+  bool model_restricted = 2;
+  optional int32 provider_status_code = 3;
+  bool content_safety_blocked = 4;
+}
+
+message RunGenerateImageRequest {
+  string description = 1;
+  repeated .aiserver.v1.GenerateImageReferenceImage reference_images = 2;
+  string model_id = 3;
+  bool max_mode = 4;
+  optional string aspect_ratio = 5;
+}
+
+message RunGenerateImageResponse {
+  oneof result {
+    .aiserver.v1.RunGenerateImageSuccess success = 1;
+    .aiserver.v1.RunGenerateImageError error = 2;
+  }
+}
+
+message RunGenerateImageSuccess {
+  string image_data = 1;
+  string mime_type = 2;
+}
+
+message RunGenerateVideoError {
+  string error = 1;
+  bool model_restricted = 2;
+  optional int32 provider_status_code = 3;
+  bool content_safety_blocked = 4;
+}
+
+message RunGenerateVideoKeyframe {
+  .aiserver.v1.GenerateImageReferenceImage image = 1;
+  double timestamp_seconds = 2;
+}
+
+message RunGenerateVideoRequest {
+  string prompt = 1;
+  .aiserver.v1.GenerateImageReferenceImage image = 2;
+  repeated .aiserver.v1.GenerateImageReferenceImage reference_images = 3;
+  string model_id = 4;
+  bool max_mode = 5;
+  optional uint32 duration_seconds = 6;
+  optional string aspect_ratio = 7;
+  optional string resolution = 8;
+  .aiserver.v1.GenerateImageReferenceImage last_frame = 9;
+  repeated .aiserver.v1.RunGenerateVideoKeyframe keyframes = 10;
+}
+
+message RunGenerateVideoResponse {
+  oneof result {
+    .aiserver.v1.RunGenerateVideoSuccess success = 1;
+    .aiserver.v1.RunGenerateVideoError error = 2;
+  }
+}
+
+message RunGenerateVideoSuccess {
+  string video_data = 1;
+  string mime_type = 2;
+  uint32 duration_seconds = 3;
+}
+
+message RunWebFetchError {
+  string error = 1;
+  bool is_timeout = 2;
+}
+
+message RunWebFetchRequest {
+  string url = 1;
+  optional string snapshot_as_of = 2;
+  optional string call_signature = 3;
+  optional string turn_token = 4;
+}
+
+message RunWebFetchResponse {
+  oneof result {
+    .aiserver.v1.RunWebFetchSuccess success = 1;
+    .aiserver.v1.RunWebFetchError error = 2;
+  }
+}
+
+message RunWebFetchSuccess {
+  string content = 1;
+}
+
+message RunWebSearchRequest {
+  string search_term = 1;
+  optional string explanation = 2;
+  string model_id = 3;
+  optional string snapshot_as_of = 4;
+  optional string call_signature = 5;
+  optional string turn_token = 6;
+}
+
+message RunWebSearchResponse {
+  optional string answer = 1;
+  repeated .aiserver.v1.WebSearchDocument documents = 2;
+}
+
+message RunXSearchCitation {
+  string url = 1;
+  string title = 2;
+}
+
+message RunXSearchError {
+  string error = 1;
+  optional int32 provider_status_code = 2;
+}
+
+message RunXSearchRequest {
+  string query = 1;
+  optional string from_date = 2;
+  optional string to_date = 3;
+  repeated string allowed_x_handles = 4 [packed = false];
+  repeated string excluded_x_handles = 5 [packed = false];
+  string model_id = 6;
+  bool max_mode = 7;
+  optional string call_signature = 8;
+}
+
+message RunXSearchResponse {
+  oneof result {
+    .aiserver.v1.RunXSearchSuccess success = 1;
+    .aiserver.v1.RunXSearchError error = 2;
+  }
+}
+
+message RunXSearchSuccess {
+  string answer = 1;
+  repeated .aiserver.v1.RunXSearchCitation citations = 2;
+}
+
+message SandProcessMetricsRowRequest {
+  int32 pid = 1;
+  int32 ppid = 2;
+  string process_name = 3;
+  string process_name_hash = 4;
+  int64 sample_cpu_time_ms = 5;
+  double sample_avg_mem_mb = 6;
+  double sample_peak_mem_mb = 7;
+  double session_peak_mem_mb = 8;
+  double memory_during_sample_peak_mb = 9;
+  double cpu_during_sample_peak_pct = 10;
+}
+
+message ScoredAiCodeMetadata {
+  string file_extension = 1;
+  int32 lines_added = 2;
+  int32 lines_deleted = 3;
+  optional string file_name = 4;
+  repeated string change_hashes = 5 [packed = false];
+}
+
+message SemanticDiffGroup {
+  string description = 1;
+  repeated .aiserver.v1.SemanticDiffReference diffs = 2;
+  string title = 3;
+}
+
+message SemanticDiffGroups {
+  repeated .aiserver.v1.SemanticDiffGroup groups = 1;
+  optional string summary = 2;
+}
+
+message SemanticDiffReference {
+  string relative_workspace_path = 1;
+  int32 chunk_index = 2;
+}
+
+message SemanticFileGroup {
+  string title = 1;
+  string description = 2;
+  repeated string files = 3 [packed = false];
+}
+
+message SemanticFileGroups {
+  repeated .aiserver.v1.SemanticFileGroup groups = 1;
+  optional string summary = 2;
+}
+
+message ServerTimeRequest {
+}
+
+message ServerTimeResponse {
+  double receive_timestamp = 1;
+  double transmit_timestamp = 2;
+}
+
+message ServerTimingInfo {
+  double server_start_time = 1;
+  double server_first_token_time = 2;
+  double server_request_sent_time = 3;
+  double server_end_time = 4;
+}
+
+message SetRealtimeVoiceRequest {
+  optional string agent_id = 1;
+  string voice_id = 2;
+}
+
+message SetRealtimeVoiceResponse {
+}
+
+message SetVoiceChatEnabledRequest {
+  bool enabled = 1;
+}
+
+message SetVoiceChatEnabledResponse {
+  .aiserver.v1.VoiceChatState voice_chat = 1;
+}
+
+message ShowWelcomeScreenRequest {
+}
+
+message ShowWelcomeScreenResponse {
+  repeated string enable_cards = 1 [packed = false];
+}
+
+message SlashEditFollowUpWithPreviousEditsRequest {
+  repeated .aiserver.v1.ConversationMessage conversation = 1;
+  .aiserver.v1.ModelDetails model_details = 2;
+  repeated .aiserver.v1.SlashEditPreviousEdit previous_edits = 3;
+}
+
+message SlashEditPreviousEdit {
+  repeated string original_lines = 1 [packed = false];
+  repeated string new_lines = 2 [packed = false];
+  string relative_workspace_path = 3;
+  .aiserver.v1.LineRange range = 4;
+}
+
+message SlashEditRequest {
+  enum FastApplyModelType {
+    FAST_APPLY_MODEL_TYPE_UNSPECIFIED = 0;
+    FAST_APPLY_MODEL_TYPE_DEFAULT = 1;
+    FAST_APPLY_MODEL_TYPE_DEEPSEEK = 2;
+    FAST_APPLY_MODEL_TYPE_SONNET = 3;
+    FAST_APPLY_MODEL_TYPE_OPUS_DIFF = 4;
+    FAST_APPLY_MODEL_TYPE_SMART_REWRITE = 5;
+    FAST_APPLY_MODEL_TYPE_GPT4 = 6;
+    FAST_APPLY_MODEL_TYPE_GPT4_NOSPEC = 7;
+    FAST_APPLY_MODEL_TYPE_SMART_REWRITE_NOSPEC = 8;
+    FAST_APPLY_MODEL_TYPE_OPUS = 9;
+    FAST_APPLY_MODEL_TYPE_HAIKU = 10;
+    FAST_APPLY_MODEL_TYPE_GPT4O_NOSPEC = 11;
+    FAST_APPLY_MODEL_TYPE_GPT4O_DIFF = 12;
+    FAST_APPLY_MODEL_TYPE_CODESTRAL_REWRITE = 13;
+    FAST_APPLY_MODEL_TYPE_DEEPSEEK_33B = 14;
+    FAST_APPLY_MODEL_TYPE_SONNET_35_DIFF = 15;
+    FAST_APPLY_MODEL_TYPE_SONNET_35_REWRITE = 16;
+    FAST_APPLY_MODEL_TYPE_PROMPTED_DEEPSEEK_V2 = 17;
+    FAST_APPLY_MODEL_TYPE_CODESTRAL_REWRITE_OLD = 18;
+    FAST_APPLY_MODEL_TYPE_CODESTRAL_REWRITE_FP16 = 19;
+    FAST_APPLY_MODEL_TYPE_DEEPSEEK_33B_V2 = 20;
+    FAST_APPLY_MODEL_TYPE_CODESTRAL_V4 = 21;
+    FAST_APPLY_MODEL_TYPE_CODESTRAL_V5 = 22;
+    FAST_APPLY_MODEL_TYPE_CODESTRAL_V6 = 23;
+    FAST_APPLY_MODEL_TYPE_CODESTRAL_V7 = 24;
+  }
+  .aiserver.v1.CurrentFileInfo current_file = 2;
+  repeated .aiserver.v1.ConversationMessage conversation = 3;
+  .aiserver.v1.ExplicitContext explicit_context = 4;
+  .aiserver.v1.ModelDetails model_details = 7;
+  bool is_cmd_i = 8;
+  optional string summary = 11;
+  optional int32 summary_up_until_index = 12;
+  optional bool should_use_turbo_debug_prompt = 13;
+  optional .aiserver.v1.LineRange edit_selection = 14;
+  repeated .aiserver.v1.CurrentFileInfo files = 15;
+  optional string clicked_code_block_contents = 16;
+  optional bool is_an_optimistic_request_for_caching_and_linting = 17;
+  optional string specific_instructions = 18;
+  bool use_fast_apply = 19;
+  .aiserver.v1.SlashEditRequest.FastApplyModelType fast_apply_model_type = 20;
+  optional bool use_chunk_speculation_for_long_files = 25;
+  optional string parent_request_id = 26;
+  optional .aiserver.v1.FastApplySource source = 27;
+  optional bool is_reapply = 28;
+  optional bool willing_to_pay_extra_for_speed = 29;
+  optional int32 attempt_number = 30;
+  optional bool should_throw_timeout_error = 31;
+}
+
+message SlashEditResponse {
+  .aiserver.v1.StreamCmdKResponse cmd_k_response = 1;
+}
+
+message StreamAiCursorHelpRequest {
+  repeated .aiserver.v1.CursorHelpConversationMessage messages = 1;
+  string user_os = 2;
+  .aiserver.v1.ModelDetails model_details = 3;
+}
+
+message StreamAiCursorHelpResponse {
+  string text = 1;
+  repeated string actions = 2 [packed = false];
+}
+
+message StreamAiLintBugRequest {
+  message CodeChunk {
+    string relative_workspace_path = 1;
+    int32 start_line_number = 2;
+    repeated string lines = 3 [packed = false];
+    repeated string context_lines_before = 4 [packed = false];
+    repeated string context_lines_after = 5 [packed = false];
+  }
+  message CodeChunkList {
+    repeated .aiserver.v1.StreamAiLintBugRequest.CodeChunk chunks = 13;
+    repeated int32 referred_start_lines = 14;
+    repeated int32 referred_end_lines = 15;
+  }
+  message DiscriminatorOptions {
+    bool specific_rules = 1;
+    bool compile_errors = 2;
+    bool change_behavior = 3;
+    bool match_code = 4;
+    bool relevance = 5;
+    bool user_awareness = 6;
+  }
+  repeated .aiserver.v1.StreamAiLintBugRequest.CodeChunk chunks_to_analyze = 1;
+  .aiserver.v1.ExplicitContext explicit_context = 4;
+  optional string workspace_root_path = 5;
+  .aiserver.v1.ModelDetails model_details = 9;
+  repeated .aiserver.v1.AiLintBug dismissed_bugs = 10;
+  repeated .aiserver.v1.AiLintBug active_bugs = 11;
+  repeated .aiserver.v1.AiLintRule lint_rules = 12;
+  repeated .aiserver.v1.StreamAiLintBugRequest.CodeChunkList clients = 14;
+  optional .aiserver.v1.StreamAiLintBugRequest.DiscriminatorOptions discriminator_options = 15;
+  bool debug_mode = 16;
+  repeated .aiserver.v1.LintDiscriminator force_enable_discriminators = 17;
+  repeated .aiserver.v1.LintDiscriminator force_disable_discriminators = 18;
+  repeated .aiserver.v1.LintGenerator force_enable_generators = 19;
+  repeated .aiserver.v1.LintGenerator force_disable_generators = 20;
+  int32 version = 21;
+}
+
+message StreamAiLintBugResponse {
+  oneof response {
+    .aiserver.v1.AiLintBug bug = 1;
+    string background_task_uuid = 2;
+  }
+}
+
+message StreamBugBotAgenticClientMessage {
+  oneof message {
+    .aiserver.v1.StreamBugBotRequest start = 1;
+    .agent.v1.ExecClientMessage exec_client_message = 2;
+    .agent.v1.ExecClientControlMessage exec_client_control_message = 3;
+  }
+}
+
+message StreamBugBotAgenticServerMessage {
+  oneof message {
+    .aiserver.v1.StreamBugBotResponse bugbot_response = 1;
+    .agent.v1.ExecServerMessage exec_server_message = 2;
+    .agent.v1.ExecServerControlMessage exec_server_control_message = 3;
+  }
+}
+
+message StreamBugBotResponse {
+  optional .aiserver.v1.BugReports bug_reports = 1;
+  .aiserver.v1.BugBotStatus status = 2;
+  optional string summary = 3;
+  optional .aiserver.v1.BugbotTrialNotification trial_notification = 4;
+  optional int32 num_turns = 5;
+}
+
+message StreamChatContextRequest {
+  message CodeContext {
+    repeated .aiserver.v1.CodeBlock chunks = 1;
+    repeated .aiserver.v1.CodeResult scored_chunks = 2;
+  }
+  .aiserver.v1.CurrentFileInfo current_file = 1;
+  repeated .aiserver.v1.ConversationMessage conversation = 2;
+  repeated .aiserver.v1.RepositoryInfo repositories = 3;
+  .aiserver.v1.ExplicitContext explicit_context = 4;
+  optional string workspace_root_path = 5;
+  repeated .aiserver.v1.CodeBlock code_blocks = 6;
+  .aiserver.v1.ModelDetails model_details = 7;
+  repeated string documentation_identifiers = 8 [packed = false];
+  string query = 9;
+  .aiserver.v1.StreamChatContextRequest.CodeContext code_context = 10;
+  bool rerank_results = 11;
+  oneof context_results {
+    .aiserver.v1.FullFileSearchResult file_search_results = 12;
+    .aiserver.v1.CodeSearchResult code_search_results = 13;
+  }
+  .aiserver.v1.LinterErrors linter_errors = 14;
+  optional bool is_bash = 15;
+  bool rerank_results_v2 = 16;
+  string conversation_id = 17;
+  bool can_handle_filenames_after_language_ids = 18;
+  bool long_context_mode = 19;
+  bool is_eval = 20;
+  string request_id = 21;
+  optional int32 desired_max_tokens = 22;
+  optional bool runnable_code_blocks = 23;
+}
+
+message StreamChatContextResponse {
+  message ChunkIdentity {
+    string file_name = 1;
+    int32 start_line = 2;
+    int32 end_line = 3;
+    string text = 4;
+    .aiserver.v1.ChunkType chunk_type = 5;
+  }
+  message CodeLink {
+    string relative_workspace_path = 1;
+    int32 start_line_number = 2;
+    int32 end_line_number = 3;
+  }
+  message UsedCode {
+    repeated .aiserver.v1.CodeResult code_results = 1;
+  }
+  string text = 1;
+  optional string debugging_only_chat_prompt = 2;
+  optional int32 debugging_only_token_count = 3;
+  .aiserver.v1.DocumentationCitation document_citation = 4;
+  optional string filled_prompt = 5;
+  .aiserver.v1.StreamChatContextResponse.UsedCode used_code = 6;
+  .aiserver.v1.StreamChatContextResponse.CodeLink code_link = 7;
+  optional .aiserver.v1.StreamChatContextResponse.ChunkIdentity chunk_identity = 8;
+  optional .aiserver.v1.DocsReference docs_reference = 9;
+  optional .aiserver.v1.SymbolLink symbol_link = 10;
+  optional .aiserver.v1.FileLink file_link = 11;
+}
+
+message StreamChatDeepContextRequest {
+  repeated .aiserver.v1.ConversationMessage conversation = 1;
+  .aiserver.v1.ExplicitContext explicit_context = 2;
+  .aiserver.v1.ModelDetails model_details = 3;
+  .aiserver.v1.SearchRepositoryDeepContextResponse context_results = 4;
+  bool rerank_results = 5;
+}
+
+message StreamChatDeepContextResponse {
+  string text = 1;
+}
+
+message StreamChatResponse {
+  message ChunkIdentity {
+    string file_name = 1;
+    int32 start_line = 2;
+    int32 end_line = 3;
+    string text = 4;
+    .aiserver.v1.ChunkType chunk_type = 5;
+  }
+  message UsedCode {
+    repeated .aiserver.v1.CodeResult code_results = 1;
+  }
+  string text = 1;
+  optional string debugging_only_chat_prompt = 2;
+  optional int32 debugging_only_token_count = 3;
+  .aiserver.v1.DocumentationCitation document_citation = 4;
+  optional string filled_prompt = 5;
+  optional bool is_big_file = 6;
+  optional string intermediate_text = 7;
+  optional .aiserver.v1.StreamChatResponse.ChunkIdentity chunk_identity = 8;
+  optional .aiserver.v1.DocsReference docs_reference = 9;
+  optional bool is_using_slow_request = 10;
+  optional .aiserver.v1.WebCitation web_citation = 11;
+  optional .aiserver.v1.StatusUpdates status_updates = 12;
+  optional .aiserver.v1.ServerTimingInfo timing_info = 13;
+  optional .aiserver.v1.SymbolLink symbol_link = 14;
+  optional .aiserver.v1.FileLink file_link = 15;
+  optional .aiserver.v1.ConversationSummary conversation_summary = 16;
+  optional .aiserver.v1.ServiceStatusUpdate service_status_update = 17;
+  optional .aiserver.v1.StreamChatResponse.UsedCode used_code = 18;
+  optional string server_bubble_id = 22;
+  optional bool stop_using_dsv3_agentic_model = 26;
+  optional string usage_uuid = 27;
+}
+
+message StreamChatToolformerContinueRequest {
+  string toolformer_session_id = 1;
+  .aiserver.v1.ToolResult tool_result = 2;
+}
+
+message StreamChatToolformerResponse {
+  message Output {
+    string text = 1;
+  }
+  message Thought {
+    string text = 1;
+  }
+  message ToolAction {
+    string user_facing_text = 1;
+    .aiserver.v1.ToolCall tool_call = 2;
+    string raw_model_output = 3;
+    bool more_to_come = 4;
+  }
+  optional string toolformer_session_id = 1;
+  oneof response_type {
+    .aiserver.v1.StreamChatToolformerResponse.Output output = 2;
+    .aiserver.v1.StreamChatToolformerResponse.ToolAction tool_action = 3;
+    .aiserver.v1.StreamChatToolformerResponse.Thought thought = 4;
+  }
+}
+
+message StreamCursorTutorRequest {
+  repeated .aiserver.v1.ConversationMessage conversation = 1;
+  .aiserver.v1.ModelDetails model_details = 2;
+}
+
+message StreamCursorTutorResponse {
+  string text = 1;
+}
+
+message StreamDiffReviewByFileResponse {
+  oneof response {
+    string text = 1;
+    .aiserver.v1.SemanticFileGroups groups = 2;
+  }
+}
+
+message StreamDiffReviewResponse {
+  oneof response {
+    string text = 1;
+    .aiserver.v1.SemanticDiffGroups groups = 2;
+  }
+}
+
+message StreamEditRequest {
+  .aiserver.v1.CurrentFileInfo current_file = 1;
+  repeated .aiserver.v1.ConversationMessage conversation = 2;
+  repeated .aiserver.v1.RepositoryInfo repositories = 3;
+  .aiserver.v1.ExplicitContext explicit_context = 4;
+  optional string workspace_root_path = 5;
+  string query = 6;
+  repeated .aiserver.v1.CodeBlock code_blocks = 7;
+  .aiserver.v1.ModelDetails model_details = 9;
+  repeated string documentation_identifiers = 10 [packed = false];
+  .aiserver.v1.LinterErrors linter_errors = 11;
+  repeated .aiserver.v1.CodeBlock prompt_code_blocks = 12;
+  .aiserver.v1.CmdKDebugInfo cmd_k_debug_info = 13;
+  string session_id = 14;
+  bool fast_mode = 15;
+  .aiserver.v1.StreamEditRequest original_request = 16;
+  repeated .aiserver.v1.ImageProto images = 17;
+  repeated .aiserver.v1.CmdKExternalLink links = 18;
+  repeated .aiserver.v1.CursorRule rules = 19;
+}
+
+message StreamFastEditRequest {
+  .aiserver.v1.CurrentFileInfo current_file = 1;
+  repeated .aiserver.v1.RepositoryInfo repositories = 3;
+  .aiserver.v1.ExplicitContext explicit_context = 4;
+  optional string workspace_root_path = 5;
+  string query = 6;
+  repeated .aiserver.v1.CodeBlock code_blocks = 7;
+  .aiserver.v1.ModelDetails model_details = 9;
+  repeated string documentation_identifiers = 10 [packed = false];
+  .aiserver.v1.LinterErrors linter_errors = 11;
+}
+
+message StreamFastEditResponse {
+  int32 line_number = 2;
+  int32 replace_num_lines = 3;
+  optional bool done = 4;
+  string edit_uuid = 5;
+  optional string new_line = 6;
+  bool reset_new_lines = 7;
+}
+
+message StreamGenerateRequest {
+  .aiserver.v1.CurrentFileInfo current_file = 1;
+  repeated .aiserver.v1.ConversationMessage conversation = 2;
+  repeated .aiserver.v1.RepositoryInfo repositories = 3;
+  .aiserver.v1.ExplicitContext explicit_context = 4;
+  optional string workspace_root_path = 5;
+  string query = 6;
+  repeated .aiserver.v1.CodeBlock code_blocks = 7;
+  .aiserver.v1.ModelDetails model_details = 9;
+  repeated string documentation_identifiers = 10 [packed = false];
+  .aiserver.v1.LinterErrors linter_errors = 11;
+  repeated .aiserver.v1.CodeBlock prompt_code_blocks = 12;
+  .aiserver.v1.CmdKDebugInfo cmd_k_debug_info = 13;
+  string session_id = 14;
+  bool fast_mode = 15;
+  .aiserver.v1.StreamGenerateRequest original_request = 16;
+}
+
+message StreamInterfaceAgentStatusRequest {
+  string task_uuid = 1;
+}
+
+message StreamInterfaceAgentStatusResponse {
+  .aiserver.v1.InterfaceAgentStatus status = 1;
+}
+
+message StreamLintRequest {
+  .aiserver.v1.CurrentFileInfo current_file = 1;
+  repeated .aiserver.v1.ConversationMessage conversation = 2;
+  repeated .aiserver.v1.RepositoryInfo repositories = 3;
+  .aiserver.v1.ExplicitContext explicit_context = 4;
+  optional string workspace_root_path = 5;
+  string query = 6;
+  repeated .aiserver.v1.CodeBlock code_blocks = 7;
+  .aiserver.v1.ModelDetails model_details = 9;
+  repeated string documentation_identifiers = 10 [packed = false];
+  repeated string bad_notifications = 11 [packed = false];
+  string lint_rules = 12;
+}
+
+message StreamNewRuleRequest {
+  string current_rules = 1;
+  string dismissed_bug = 2;
+}
+
+message StreamNextCursorPredictionRequest {
+  message FileVisibleRange {
+    string filename = 1;
+    repeated .aiserver.v1.StreamNextCursorPredictionRequest.VisibleRange visible_ranges = 2;
+  }
+  message VisibleRange {
+    int32 start_line_number_inclusive = 1;
+    int32 end_line_number_exclusive = 2;
+  }
+  .aiserver.v1.CurrentFileInfo current_file = 1;
+  repeated string diff_history = 2 [packed = false];
+  optional string model_name = 3;
+  optional .aiserver.v1.LinterErrors linter_errors = 4;
+  repeated string diff_history_keys = 5 [packed = false];
+  optional bool give_debug_output = 6;
+  repeated .aiserver.v1.CppFileDiffHistory file_diff_histories = 7;
+  repeated .aiserver.v1.CppFileDiffHistory merged_diff_histories = 8;
+  repeated .aiserver.v1.BlockDiffPatch block_diff_patches = 9;
+  optional bool is_nightly = 10;
+  optional bool is_debug = 11;
+  optional bool immediately_ack = 12;
+  repeated .aiserver.v1.CppContextItem context_items = 13;
+  repeated .aiserver.v1.CppParameterHint parameter_hints = 14;
+  repeated .aiserver.v1.LspSubgraphFullContext lsp_contexts = 15;
+  optional .aiserver.v1.CppIntentInfo cpp_intent_info = 16;
+  optional bool enable_more_context = 17;
+  optional string workspace_id = 18;
+  repeated .aiserver.v1.FilesyncUpdateWithModelVersion file_sync_updates = 19;
+  repeated .aiserver.v1.StreamNextCursorPredictionRequest.FileVisibleRange file_visible_ranges = 20;
+}
+
+message StreamNextCursorPredictionResponse {
+  oneof response {
+    string text = 1;
+    int32 line_number = 2;
+    bool is_not_in_range = 3;
+    string file_name = 4;
+  }
+}
+
+message StreamPriomptPromptRequest {
+  string prompt_props = 2;
+  string prompt_props_type_name = 3;
+  .aiserver.v1.ModelDetails model_details = 4;
+  bool skip_login_check = 5;
+}
+
+message StreamPriomptPromptResponse {
+  string text = 1;
+}
+
+message StreamPseudocodeGeneratorRequest {
+  .aiserver.v1.CurrentFileInfo current_file = 1;
+  .aiserver.v1.PseudocodeTarget target = 2;
+}
+
+message StreamPseudocodeGeneratorResponse {
+  string text = 1;
+}
+
+message StreamPseudocodeMapperRequest {
+  string pseudocode = 1;
+  .aiserver.v1.PseudocodeTarget target = 2;
+}
+
+message StreamPseudocodeMapperResponse {
+  string text = 1;
+}
+
+message StreamSlashEditFollowUpWithPreviousEditsResponse {
+  message Chat {
+    string text = 1;
+  }
+  message EditsToUpdate {
+    repeated .aiserver.v1.SlashEditPreviousEdit previous_edits = 1;
+  }
+  oneof response {
+    .aiserver.v1.StreamSlashEditFollowUpWithPreviousEditsResponse.Chat chat = 1;
+    .aiserver.v1.StreamSlashEditFollowUpWithPreviousEditsResponse.EditsToUpdate edits_to_update = 2;
+  }
+}
+
+message StreamTerminalAutocompleteRequest {
+  string current_command = 1;
+  repeated string command_history = 2 [packed = false];
+  optional string model_name = 3;
+  repeated .aiserver.v1.CppFileDiffHistory file_diff_histories = 4;
+  optional string git_diff = 5;
+  repeated string commit_history = 6 [packed = false];
+  repeated string past_results = 7 [packed = false];
+}
+
+message StreamTerminalAutocompleteResponse {
+  string text = 1;
+  optional bool done_stream = 2;
+}
+
+message StreamUiBestOfNJudgeClientMessage {
+  oneof message {
+    .aiserver.v1.StreamUiBestOfNJudgeStartRequest start = 1;
+    .agent.v1.ExecClientMessage exec_client_message = 2;
+    .agent.v1.ExecClientControlMessage exec_client_control_message = 3;
+  }
+}
+
+message StreamUiBestOfNJudgeServerMessage {
+  oneof message {
+    .aiserver.v1.UiBestOfNJudgeFinalResult final_result = 1;
+    .agent.v1.ExecServerMessage exec_server_message = 2;
+    .agent.v1.ExecServerControlMessage exec_server_control_message = 3;
+  }
+}
+
+message StreamUiBestOfNJudgeStartRequest {
+  string task = 1;
+  repeated .aiserver.v1.UiBestOfNJudgeCandidate candidates = 2;
+}
+
+message StreamWebCmdKV1Request {
+  string relative_workspace_path = 1;
+  string file_contents = 2;
+  string prompt = 3;
+  .aiserver.v1.LineRange selection_range = 4;
+  .aiserver.v1.ModelDetails model_details = 5;
+  repeated .aiserver.v1.ImageProto images = 10;
+}
+
+message StreamWebCmdKV1Response {
+  .aiserver.v1.StreamCmdKResponse cmd_k_response = 1;
+}
+
+message SttAudioChunk {
+  bytes pcm16 = 1;
+}
+
+message SttClientMessage {
+  oneof payload {
+    .aiserver.v1.SttConfig config = 1;
+    .aiserver.v1.SttAudioChunk audio = 2;
+    .aiserver.v1.SttControl control = 3;
+  }
+}
+
+message SttConfig {
+  optional string language = 1;
+  repeated string keyterms = 3 [packed = false];
+  optional uint32 sample_rate_hz = 4;
+  optional bool diarize = 5;
+}
+
+message SttControl {
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    TYPE_STOP = 1;
+    TYPE_CANCEL = 2;
+  }
+  .aiserver.v1.SttControl.Type type = 1;
+}
+
+message SttServerMessage {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_PARTIAL = 1;
+    KIND_SEGMENT = 2;
+    KIND_FINAL = 3;
+  }
+  string text = 1;
+  bool is_final = 2;
+  .aiserver.v1.SttServerMessage.Kind kind = 3;
+  repeated .aiserver.v1.SttSpeakerTurn turns = 4;
+  bool session_started = 5;
+}
+
+message SttSpeakerTurn {
+  uint32 speaker = 1;
+  string text = 2;
+}
+
+message SuggestQuickActionsRequest {
+  repeated .aiserver.v1.QuickActionCandidate candidates = 1;
+  string last_user_message = 2;
+  string last_assistant_message = 3;
+  optional int32 max_suggestions = 4;
+  repeated string recently_used_skill_ids = 5 [packed = false];
+  bool include_skills = 6;
+  bool include_text = 7;
+}
+
+message SuggestQuickActionsResponse {
+  repeated .aiserver.v1.SuggestedQuickAction suggestions = 1;
+}
+
+message SuggestedQuickAction {
+  string id = 1;
+  string label = 2;
+  string type = 3;
+}
+
+message SurroundingLines {
+  int32 start_line = 1;
+  repeated string lines = 2 [packed = false];
+}
+
+message TakeNotesOnCommitDiffRequest {
+  .aiserver.v1.CommitDiffString diff = 1;
+  string commit_hash = 2;
+}
+
+message TakeNotesOnCommitDiffResponse {
+  repeated .aiserver.v1.CommitNoteWithEmbeddings notes = 1;
+}
+
+message TaskGetInterfaceAgentStatusRequest {
+  .aiserver.v1.InterfaceAgentClientState interface_agent_client_state = 1;
+}
+
+message TaskGetInterfaceAgentStatusResponse {
+  .aiserver.v1.InterfaceAgentStatus status = 1;
+}
+
+message TaskGetInterfaceAgentStatusResponseWrapped {
+  oneof response {
+    .aiserver.v1.TaskGetInterfaceAgentStatusResponse real_response = 1;
+    string background_task_uuid = 2;
+  }
+}
+
+message TaskInfoRequest {
+  string task_uuid = 1;
+}
+
+message TaskInfoResponse {
+  string human_readable_title = 1;
+  .aiserver.v1.TaskStatus task_status = 2;
+  int32 last_log_sequence_number = 3;
+}
+
+message TaskInitRequest {
+  .aiserver.v1.TaskInstruction instruction = 1;
+  .aiserver.v1.ModelDetails model_details = 2;
+  bool debugging_only_live_mode = 3;
+  optional string engine_id = 4;
+}
+
+message TaskInitResponse {
+  string task_uuid = 1;
+  string human_readable_title = 2;
+}
+
+message TaskInstruction {
+  message CodeChunk {
+    string relative_workspace_path = 1;
+    int32 start_line_number = 2;
+    repeated string lines = 3 [packed = false];
+  }
+  string text = 1;
+  repeated .aiserver.v1.TaskInstruction.CodeChunk attached_code_chunks = 2;
+  .aiserver.v1.CurrentFileInfo current_file = 3;
+  repeated .aiserver.v1.RepositoryInfo repositories = 4;
+  .aiserver.v1.ExplicitContext explicit_context = 5;
+}
+
+message TaskListChange {
+  string id = 1;
+  string title = 2;
+  .aiserver.v1.TaskListItemState state = 3;
+  bool is_removed = 4;
+  string note = 5;
+}
+
+message TaskListItem {
+  string id = 1;
+  string title = 2;
+  .aiserver.v1.TaskListItemState state = 3;
+  string note = 4;
+}
+
+message TaskLogItem {
+  int32 sequence_number = 1;
+  bool is_not_done = 2;
+  oneof log_item {
+    .aiserver.v1.TaskLogOutput output = 3;
+    .aiserver.v1.TaskLogToolAction tool_action = 4;
+    .aiserver.v1.TaskLogThought thought = 5;
+    .aiserver.v1.TaskUserMessage user_message = 6;
+    .aiserver.v1.TaskInstruction instruction = 7;
+    .aiserver.v1.TaskLogToolResult tool_result = 8;
+  }
+}
+
+message TaskLogOutput {
+  string text = 1;
+}
+
+message TaskLogThought {
+  string text = 1;
+}
+
+message TaskLogToolAction {
+  string user_facing_text = 1;
+  .aiserver.v1.ToolCall tool_call = 2;
+  string raw_model_output = 3;
+}
+
+message TaskLogToolResult {
+  .aiserver.v1.ToolResult tool_result = 1;
+  int32 action_sequence_number = 2;
+}
+
+message TaskPauseRequest {
+  string task_uuid = 1;
+}
+
+message TaskPauseResponse {
+}
+
+message TaskProvideResultRequest {
+  string task_uuid = 1;
+  int32 action_sequence_number = 2;
+  .aiserver.v1.ToolResult tool_result = 3;
+}
+
+message TaskProvideResultResponse {
+}
+
+message TaskSendMessageRequest {
+  string task_uuid = 1;
+  .aiserver.v1.TaskUserMessage user_message = 2;
+  bool wants_attention_right_now = 3;
+}
+
+message TaskSendMessageResponse {
+}
+
+message TaskStreamChatContextRequest {
+  .aiserver.v1.CurrentFileInfo current_file = 1;
+  repeated .aiserver.v1.ConversationMessage conversation = 2;
+  repeated .aiserver.v1.RepositoryInfo repositories = 3;
+  .aiserver.v1.ExplicitContext explicit_context = 4;
+  optional string workspace_root_path = 5;
+  repeated .aiserver.v1.CodeBlock code_blocks = 6;
+  .aiserver.v1.ModelDetails model_details = 7;
+  repeated string documentation_identifiers = 8 [packed = false];
+  .aiserver.v1.LinterErrors linter_errors = 14;
+  .aiserver.v1.AdvancedCodebaseContextOptions advanced_codebase_context = 15;
+  optional bool is_eval = 16;
+  string request_id = 17;
+  optional int32 desired_token_limit = 18;
+}
+
+message TaskStreamChatContextResponse {
+  message GatheringFile {
+    string relative_workspace_path = 1;
+    .aiserver.v1.SimpleRange range = 2;
+    int32 step_index = 3;
+    float score = 4;
+  }
+  message GatheringStep {
+    string title = 1;
+    int32 index = 2;
+    string query = 3;
+  }
+  message Output {
+    string text = 1;
+  }
+  message ReasoningStep {
+    string title = 1;
+    int32 index = 2;
+  }
+  message ReasoningSubstep {
+    string markdown_explanation = 1;
+    int32 step_index = 2;
+  }
+  message RerankingFile {
+    string relative_workspace_path = 1;
+    .aiserver.v1.SimpleRange range = 2;
+    string reason = 3;
+    bool failed = 4;
+    float score = 5;
+    int32 step_index = 6;
+  }
+  message RerankingStep {
+    string title = 1;
+    int32 index = 2;
+  }
+  oneof response {
+    .aiserver.v1.TaskStreamChatContextResponse.Output output = 1;
+    .aiserver.v1.TaskStreamChatContextResponse.GatheringStep gathering_step = 2;
+    .aiserver.v1.TaskStreamChatContextResponse.GatheringFile gathering_file = 3;
+    .aiserver.v1.TaskStreamChatContextResponse.RerankingStep reranking_step = 4;
+    .aiserver.v1.TaskStreamChatContextResponse.RerankingFile reranking_file = 5;
+    .aiserver.v1.TaskStreamChatContextResponse.ReasoningStep reasoning_step = 6;
+    .aiserver.v1.TaskStreamChatContextResponse.ReasoningSubstep reasoning_substep = 7;
+  }
+}
+
+message TaskStreamChatContextResponseWrapped {
+  oneof response {
+    .aiserver.v1.TaskStreamChatContextResponse real_response = 1;
+    string background_task_uuid = 2;
+  }
+}
+
+message TaskStreamLogRequest {
+  string task_uuid = 1;
+  int32 start_sequence_number = 2;
+}
+
+message TaskStreamLogResponse {
+  message InfoUpdate {
+    optional string human_readable_title = 1;
+    optional .aiserver.v1.TaskStatus task_status = 2;
+  }
+  oneof response {
+    .aiserver.v1.TaskLogItem streamed_log_item = 1;
+    .aiserver.v1.TaskStreamLogResponse.InfoUpdate info_update = 2;
+    .aiserver.v1.TaskInfoResponse initial_task_info = 3;
+  }
+}
+
+message TaskUserMessage {
+  message CodeChunk {
+    string relative_workspace_path = 1;
+    int32 start_line_number = 2;
+    repeated string lines = 3 [packed = false];
+  }
+  string text = 1;
+  repeated .aiserver.v1.TaskUserMessage.CodeChunk attached_code_chunks = 2;
+}
+
+message TestBedrockCredentialsRequest {
+  string access_key = 1;
+  string secret_key = 2;
+  string region = 3;
+  string model_name = 4;
+}
+
+message TestBedrockCredentialsResponse {
+  bool success = 1;
+  optional string error = 2;
+}
+
+message TestBidiRequest {
+  string message = 1;
+}
+
+message TestBidiResponse {
+  string message = 1;
+}
+
+message TestModelStatusRequest {
+  string model_name = 1;
+}
+
+message TestModelStatusResponse {
+  string text = 1;
+  float latency = 2;
+  float ttft = 3;
+  float max_time_between_chunks = 4;
+  string server_timing = 5;
+}
+
+message TestTeamInferenceHookConnectionRequest {
+  message Headers {
+    map<string, string> values = 1;
+  }
+  int32 team_id = 1;
+  string endpoint_url = 2;
+  .aiserver.v1.TestTeamInferenceHookConnectionRequest.Headers headers = 3;
+  optional int32 verdict_timeout_ms = 4;
+  optional bool validate_tool_calls = 5;
+}
+
+message TestTeamInferenceHookConnectionResponse {
+  bool ok = 1;
+  .aiserver.v1.InferenceHookTestOutcome outcome = 2;
+  optional int32 status_code = 3;
+  optional int64 latency_ms = 4;
+  string message = 5;
+  optional string deny_reason = 6;
+  optional string reference_id = 7;
+  .aiserver.v1.InferenceHookToolCallTestResult tool_call = 8;
+}
+
+message TestTeamInferenceHookDecisionRulesRequest {
+  int32 team_id = 1;
+  string sample_text = 2;
+}
+
+message TestTeamInferenceHookDecisionRulesResponse {
+  bool ok = 1;
+  optional int64 latency_ms = 2;
+  string message = 3;
+  repeated .aiserver.v1.InferenceHookDecisionQuestionTestScore question_scores = 4;
+  repeated .aiserver.v1.InferenceHookDecisionRuleTestMatch rule_matches = 5;
+  optional string blocking_rule_id = 6;
+  optional string deny_reason = 7;
+}
+
+message TextToSpeechRequest {
+  string text = 1;
+  optional string voice_id = 2;
+  optional string language = 3;
+  optional float speed = 4;
+  optional bool with_timestamps = 5;
+}
+
+message TextToSpeechResponse {
+  bytes audio = 1;
+  string mime_type = 2;
+  int64 synthesis_time_ms = 3;
+  repeated int32 char_start_ms = 4;
+  repeated int32 char_end_ms = 5;
+}
+
+message ThrowErrorCheckRequest {
+  .aiserver.v1.ErrorDetails.Error error = 1;
+}
+
+message ThrowErrorCheckResponse {
+}
+
+message TimeLeftHealthCheckResponse {
+  string time_left = 1;
+}
+
+message ToCamelCaseRequest {
+  string text = 1;
+}
+
+message ToCamelCaseResponse {
+  string text = 1;
+}
+
+message TranscribeAudioRequest {
+  bytes audio = 1;
+  string mime_type = 2;
+  optional string language = 3;
+}
+
+message TranscribeAudioResponse {
+  string text = 1;
+  int64 transcription_time_ms = 2;
+}
+
+message TryParseTypeScriptTreeSitterRequest {
+  string workspace_relative_path = 1;
+  string text = 2;
+}
+
+message TryParseTypeScriptTreeSitterResponse {
+  string text = 1;
+}
+
+message UiBestOfNJudgeCandidate {
+  string composer_id = 1;
+  .aiserver.v1.GitDiff diff = 2;
+}
+
+message UiBestOfNJudgeFinalResult {
+  string winner_composer_id = 1;
+  string reasoning = 2;
+}
+
+message UniqueFileIdentifier {
+  string project_uuid = 1;
+  string relative_path = 2;
+  optional string language_id = 3;
+}
+
+message UpdateVscodeProfileRequest {
+  string machine_id = 1;
+  repeated string workspace_extensions = 2 [packed = false];
+  repeated string extensions = 3 [packed = false];
+}
+
+message UpdateVscodeProfileResponse {
+}
+
+message UsageData {
+  int32 gpt4_requests = 2;
+  int32 gpt4_max_requests = 3;
+}
+
+message WarmChatCacheRequest {
+  .aiserver.v1.GetChatRequest request = 1;
+}
+
+message WarmChatCacheResponse {
+  bool did_warm_cache = 1;
+}
+
+message WarmComposerCacheResponse {
+  bool did_warm_cache = 1;
+}
+
+message WebSearchDocument {
+  string url = 1;
+  string title = 2;
+  string text = 3;
+}
+
+message WriteGitBranchNameRequest {
+  string diffs = 1;
+  optional string context = 2;
+  optional string conversation_id = 3;
+  oneof credentials {
+    .agent.v1.ApiKeyCredentials api_key_credentials = 4;
+    .agent.v1.AzureCredentials azure_credentials = 5;
+    .agent.v1.BedrockCredentials bedrock_credentials = 6;
+  }
+}
+
+message WriteGitBranchNameResponse {
+  string branch_name = 1;
+}
+
+message WriteGitCommitMessageRequest {
+  repeated string diffs = 1 [packed = false];
+  repeated string previous_commit_messages = 2 [packed = false];
+  .aiserver.v1.ExplicitContext explicit_context = 3;
+  oneof credentials {
+    .agent.v1.ApiKeyCredentials api_key_credentials = 4;
+    .agent.v1.AzureCredentials azure_credentials = 5;
+    .agent.v1.BedrockCredentials bedrock_credentials = 6;
+  }
+}
+
+message WriteGitCommitMessageResponse {
+  string commit_message = 1;
+}

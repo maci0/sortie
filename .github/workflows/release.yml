@@ -81,13 +81,9 @@ jobs:
           if ! { test -f dist/checksums.txt && test -f dist/LICENSE && test -f dist/THIRD-PARTY-LICENSES.txt && test -f "dist/sortie_${v}.cdx.json"; }; then
             echo "dist/ misses release metadata for $v" >&2; ls dist >&2; exit 1
           fi
-          # Keep the release a draft until every asset is uploaded AND read back, so
-          # `update` never sees checksums.txt and a binary from different uploads, nor
-          # new notes over old assets. A rerun finishes the job: a missing release is
-          # created as a draft; a leftover draft is completed; a published release is
-          # first hidden back to a draft, since `upload --clobber` deletes each asset
-          # before re-uploading it. Notes are written only after the verified upload,
-          # just before undrafting.
+          # Keep release drafted until all assets upload and read back (prevents `update`
+          # from seeing mismatched checksums/binaries). Reruns create, resume, or re-draft
+          # published releases before `upload --clobber`, then set notes and publish.
           if ! is_draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>&1); then
             # After any other failure the release may be live: a draft created beside it
             # would let the upload below clobber the live assets.

@@ -1,0 +1,40 @@
+// Reconstructed from generated descriptors. File name guessed.
+syntax = "proto3";
+
+package agent.v1;
+
+import "google/protobuf/empty.proto";
+
+service PrivateWorkerApiService {
+  rpc GetWorkerId(.google.protobuf.Empty) returns (.agent.v1.GetWorkerIdResponse);  // from worker
+  rpc WatchStatus(.google.protobuf.Empty) returns (stream .agent.v1.WatchStatusResponse);  // from worker
+}
+
+enum PrivateWorkerRefusal {
+  PRIVATE_WORKER_REFUSAL_UNSPECIFIED = 0;
+  PRIVATE_WORKER_REFUSAL_WORKER_LIMIT = 1;
+  PRIVATE_WORKER_REFUSAL_RECONNECT_RATE_LIMIT = 2;
+  PRIVATE_WORKER_REFUSAL_AUTH_INVALID = 3;
+  PRIVATE_WORKER_REFUSAL_POOL_RESERVED = 4;
+}
+
+enum PrivateWorkerStatus {
+  PRIVATE_WORKER_STATUS_UNSPECIFIED = 0;
+  PRIVATE_WORKER_STATUS_DISCONNECTED = 1;
+  PRIVATE_WORKER_STATUS_READY = 2;
+  PRIVATE_WORKER_STATUS_CLAIMED = 3;
+}
+
+message GetWorkerIdResponse {
+  string worker_id = 1;
+}
+
+message WatchStatusResponse {
+  string worker_id = 1;
+  .agent.v1.PrivateWorkerStatus status = 2;
+  bool connected = 3;
+  bool claimed = 4;
+  bool reports_bridge_acceptance = 5;
+  .agent.v1.PrivateWorkerRefusal refusal = 6;
+  string refusal_detail = 7;
+}

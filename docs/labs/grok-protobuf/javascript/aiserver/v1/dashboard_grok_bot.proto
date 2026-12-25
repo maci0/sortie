@@ -1,0 +1,3372 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+import "agent/v1/mcp.proto";
+import "agent/v1/mcp_exec.proto";
+import "agent/v1/smart_mode_classifier_exec.proto";
+import "aiserver/v1/client_events.proto";
+import "aiserver/v1/dashboard.proto";
+import "aiserver/v1/grok_bot_access.proto";
+import "aiserver/v1/grok_bot_transfer.proto";
+import "aiserver/v1/unify_eligibility.proto";
+import "aiserver/v1/utils.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+enum GrokBotAgentSettingSource {
+  GROK_BOT_AGENT_SETTING_SOURCE_UNSPECIFIED = 0;
+  GROK_BOT_AGENT_SETTING_SOURCE_TEAM = 1;
+  GROK_BOT_AGENT_SETTING_SOURCE_GROUP = 2;
+  GROK_BOT_AGENT_SETTING_SOURCE_BOT = 3;
+  GROK_BOT_AGENT_SETTING_SOURCE_TEMPLATE = 4;
+  GROK_BOT_AGENT_SETTING_SOURCE_TEAM_LOCK = 5;
+  GROK_BOT_AGENT_SETTING_SOURCE_ORGANIZATION = 6;
+}
+
+enum GrokBotAttributeWallRuleEffect {
+  GROK_BOT_ATTRIBUTE_WALL_RULE_EFFECT_UNSPECIFIED = 0;
+  GROK_BOT_ATTRIBUTE_WALL_RULE_EFFECT_ALLOW = 1;
+  GROK_BOT_ATTRIBUTE_WALL_RULE_EFFECT_DENY = 2;
+}
+
+enum GrokBotBilling {
+  GROK_BOT_BILLING_UNSPECIFIED = 0;
+  GROK_BOT_BILLING_OWNER = 1;
+  GROK_BOT_BILLING_TEAM = 2;
+}
+
+enum GrokBotBillingLockReason {
+  GROK_BOT_BILLING_LOCK_REASON_UNSPECIFIED = 0;
+  GROK_BOT_BILLING_LOCK_REASON_PERSONAL_BOT = 1;
+  GROK_BOT_BILLING_LOCK_REASON_OWN_IDENTITY = 2;
+  GROK_BOT_BILLING_LOCK_REASON_VIEWER_NOT_ADMIN = 3;
+}
+
+enum GrokBotCustomerHostedComputerLivenessState {
+  GROK_BOT_CUSTOMER_HOSTED_COMPUTER_LIVENESS_STATE_UNSPECIFIED = 0;
+  GROK_BOT_CUSTOMER_HOSTED_COMPUTER_LIVENESS_STATE_CONNECTED = 1;
+  GROK_BOT_CUSTOMER_HOSTED_COMPUTER_LIVENESS_STATE_OFFLINE = 2;
+  GROK_BOT_CUSTOMER_HOSTED_COMPUTER_LIVENESS_STATE_PRESUMED_DEAD = 3;
+}
+
+enum GrokBotCustomerHostedComputerMoveOutcome {
+  GROK_BOT_CUSTOMER_HOSTED_COMPUTER_MOVE_OUTCOME_UNSPECIFIED = 0;
+  GROK_BOT_CUSTOMER_HOSTED_COMPUTER_MOVE_OUTCOME_MOVED = 1;
+  GROK_BOT_CUSTOMER_HOSTED_COMPUTER_MOVE_OUTCOME_ALREADY_MOVED = 2;
+  GROK_BOT_CUSTOMER_HOSTED_COMPUTER_MOVE_OUTCOME_NO_SPARE_AVAILABLE = 3;
+}
+
+enum GrokBotCustomerHostedComputerPresumedDeadReason {
+  GROK_BOT_CUSTOMER_HOSTED_COMPUTER_PRESUMED_DEAD_REASON_UNSPECIFIED = 0;
+  GROK_BOT_CUSTOMER_HOSTED_COMPUTER_PRESUMED_DEAD_REASON_OFFLINE_PAST_GRACE = 1;
+  GROK_BOT_CUSTOMER_HOSTED_COMPUTER_PRESUMED_DEAD_REASON_RECONNECT_REFUSED = 2;
+}
+
+enum GrokBotCustomerHostedComputerReleaseOutcome {
+  GROK_BOT_CUSTOMER_HOSTED_COMPUTER_RELEASE_OUTCOME_UNSPECIFIED = 0;
+  GROK_BOT_CUSTOMER_HOSTED_COMPUTER_RELEASE_OUTCOME_RELEASED = 1;
+  GROK_BOT_CUSTOMER_HOSTED_COMPUTER_RELEASE_OUTCOME_RELEASED_CONNECTION_OPEN = 2;
+  GROK_BOT_CUSTOMER_HOSTED_COMPUTER_RELEASE_OUTCOME_ALREADY_RELEASED = 3;
+}
+
+enum GrokBotCustomerHostedComputerSessionRevokeOutcome {
+  GROK_BOT_CUSTOMER_HOSTED_COMPUTER_SESSION_REVOKE_OUTCOME_UNSPECIFIED = 0;
+  GROK_BOT_CUSTOMER_HOSTED_COMPUTER_SESSION_REVOKE_OUTCOME_REVOKED = 1;
+  GROK_BOT_CUSTOMER_HOSTED_COMPUTER_SESSION_REVOKE_OUTCOME_REVOKED_CONNECTION_OPEN = 2;
+}
+
+enum GrokBotCustomerHostedWorkerSetupState {
+  GROK_BOT_CUSTOMER_HOSTED_WORKER_SETUP_STATE_UNSPECIFIED = 0;
+  GROK_BOT_CUSTOMER_HOSTED_WORKER_SETUP_STATE_IDLE = 1;
+  GROK_BOT_CUSTOMER_HOSTED_WORKER_SETUP_STATE_OK = 2;
+  GROK_BOT_CUSTOMER_HOSTED_WORKER_SETUP_STATE_APPLYING = 3;
+  GROK_BOT_CUSTOMER_HOSTED_WORKER_SETUP_STATE_DEGRADED = 4;
+  GROK_BOT_CUSTOMER_HOSTED_WORKER_SETUP_STATE_FAILED = 5;
+  GROK_BOT_CUSTOMER_HOSTED_WORKER_SETUP_STATE_KILLED = 6;
+  GROK_BOT_CUSTOMER_HOSTED_WORKER_SETUP_STATE_UNAVAILABLE = 7;
+}
+
+enum GrokBotCustomerHostedWorkerSetupUnavailableReason {
+  GROK_BOT_CUSTOMER_HOSTED_WORKER_SETUP_UNAVAILABLE_REASON_UNSPECIFIED = 0;
+  GROK_BOT_CUSTOMER_HOSTED_WORKER_SETUP_UNAVAILABLE_REASON_NOT_DESIGNATED = 1;
+  GROK_BOT_CUSTOMER_HOSTED_WORKER_SETUP_UNAVAILABLE_REASON_POOL_MISMATCH = 2;
+  GROK_BOT_CUSTOMER_HOSTED_WORKER_SETUP_UNAVAILABLE_REASON_POOL_PURPOSE = 3;
+  GROK_BOT_CUSTOMER_HOSTED_WORKER_SETUP_UNAVAILABLE_REASON_POOL_NOT_TRANSPORTABLE = 4;
+  GROK_BOT_CUSTOMER_HOSTED_WORKER_SETUP_UNAVAILABLE_REASON_SETUP_TOO_LARGE = 5;
+  GROK_BOT_CUSTOMER_HOSTED_WORKER_SETUP_UNAVAILABLE_REASON_SETUP_INVALID = 6;
+}
+
+enum GrokBotGroupTriState {
+  GROK_BOT_GROUP_TRI_STATE_UNSPECIFIED = 0;
+  GROK_BOT_GROUP_TRI_STATE_INHERIT = 1;
+  GROK_BOT_GROUP_TRI_STATE_ON = 2;
+  GROK_BOT_GROUP_TRI_STATE_OFF = 3;
+}
+
+enum GrokBotIdJagConnectorPolicyMode {
+  GROK_BOT_ID_JAG_CONNECTOR_POLICY_MODE_UNSPECIFIED = 0;
+  GROK_BOT_ID_JAG_CONNECTOR_POLICY_MODE_ALL = 1;
+  GROK_BOT_ID_JAG_CONNECTOR_POLICY_MODE_LISTED = 2;
+}
+
+enum GrokBotIdpClientAuthMethod {
+  GROK_BOT_IDP_CLIENT_AUTH_METHOD_UNSPECIFIED = 0;
+  GROK_BOT_IDP_CLIENT_AUTH_METHOD_CLIENT_SECRET_BASIC = 1;
+  GROK_BOT_IDP_CLIENT_AUTH_METHOD_CLIENT_SECRET_POST = 2;
+  GROK_BOT_IDP_CLIENT_AUTH_METHOD_PRIVATE_KEY_JWT = 3;
+  GROK_BOT_IDP_CLIENT_AUTH_METHOD_NONE = 4;
+}
+
+enum GrokBotInsightGroupBy {
+  GROK_BOT_INSIGHT_GROUP_BY_UNSPECIFIED = 0;
+  GROK_BOT_INSIGHT_GROUP_BY_BOT = 1;
+  GROK_BOT_INSIGHT_GROUP_BY_MEMBER = 2;
+}
+
+enum GrokBotInsightGroupSort {
+  GROK_BOT_INSIGHT_GROUP_SORT_UNSPECIFIED = 0;
+  GROK_BOT_INSIGHT_GROUP_SORT_COUNT = 1;
+  GROK_BOT_INSIGHT_GROUP_SORT_NAME = 2;
+}
+
+enum GrokBotInsightSort {
+  GROK_BOT_INSIGHT_SORT_UNSPECIFIED = 0;
+  GROK_BOT_INSIGHT_SORT_SAVINGS = 1;
+  GROK_BOT_INSIGHT_SORT_ROUTINE = 2;
+  GROK_BOT_INSIGHT_SORT_BOT = 3;
+  GROK_BOT_INSIGHT_SORT_TYPE = 4;
+  GROK_BOT_INSIGHT_SORT_OWNER = 5;
+  GROK_BOT_INSIGHT_SORT_CREATED = 6;
+}
+
+enum GrokBotPagesConnectorRuleSource {
+  GROK_BOT_PAGES_CONNECTOR_RULE_SOURCE_UNSPECIFIED = 0;
+  GROK_BOT_PAGES_CONNECTOR_RULE_SOURCE_PLUGIN = 1;
+  GROK_BOT_PAGES_CONNECTOR_RULE_SOURCE_TEAM_SERVER = 2;
+  GROK_BOT_PAGES_CONNECTOR_RULE_SOURCE_GROK = 3;
+}
+
+enum GrokBotPublishedWorkerImageFailure {
+  GROK_BOT_PUBLISHED_WORKER_IMAGE_FAILURE_UNSPECIFIED = 0;
+  GROK_BOT_PUBLISHED_WORKER_IMAGE_FAILURE_UNREACHABLE = 1;
+  GROK_BOT_PUBLISHED_WORKER_IMAGE_FAILURE_UNREADABLE = 2;
+}
+
+enum GrokBotPublishedWorkerImageState {
+  GROK_BOT_PUBLISHED_WORKER_IMAGE_STATE_UNSPECIFIED = 0;
+  GROK_BOT_PUBLISHED_WORKER_IMAGE_STATE_UNAVAILABLE = 1;
+  GROK_BOT_PUBLISHED_WORKER_IMAGE_STATE_NONE_YET = 2;
+  GROK_BOT_PUBLISHED_WORKER_IMAGE_STATE_PUBLISHED = 3;
+  GROK_BOT_PUBLISHED_WORKER_IMAGE_STATE_UNREACHABLE = 4;
+  GROK_BOT_PUBLISHED_WORKER_IMAGE_STATE_UNREADABLE = 5;
+}
+
+enum GrokBotRoiBotKindFilter {
+  GROK_BOT_ROI_BOT_KIND_FILTER_UNSPECIFIED = 0;
+  GROK_BOT_ROI_BOT_KIND_FILTER_ALL = 1;
+  GROK_BOT_ROI_BOT_KIND_FILTER_TEAM = 2;
+  GROK_BOT_ROI_BOT_KIND_FILTER_PERSONAL = 3;
+}
+
+enum GrokBotRoiPreviewSort {
+  GROK_BOT_ROI_PREVIEW_SORT_UNSPECIFIED = 0;
+  GROK_BOT_ROI_PREVIEW_SORT_OUTPUTS = 1;
+  GROK_BOT_ROI_PREVIEW_SORT_USAGE = 2;
+  GROK_BOT_ROI_PREVIEW_SORT_COST_PER_OUTPUT = 3;
+}
+
+enum GrokBotSlackWorkspaceAccessScope {
+  GROK_BOT_SLACK_WORKSPACE_ACCESS_SCOPE_UNSPECIFIED = 0;
+  GROK_BOT_SLACK_WORKSPACE_ACCESS_SCOPE_ORGANIZATION = 1;
+  GROK_BOT_SLACK_WORKSPACE_ACCESS_SCOPE_TEAM = 2;
+}
+
+enum GrokBotSpendPeriod {
+  GROK_BOT_SPEND_PERIOD_UNSPECIFIED = 0;
+  GROK_BOT_SPEND_PERIOD_LAST_30_DAYS = 1;
+  GROK_BOT_SPEND_PERIOD_MONTH_TO_DATE = 2;
+  GROK_BOT_SPEND_PERIOD_LAST_90_DAYS = 3;
+}
+
+enum GrokBotUsageSource {
+  GROK_BOT_USAGE_SOURCE_UNSPECIFIED = 0;
+  GROK_BOT_USAGE_SOURCE_USER = 1;
+  GROK_BOT_USAGE_SOURCE_AUTOMATION = 2;
+  GROK_BOT_USAGE_SOURCE_AGENT = 3;
+  GROK_BOT_USAGE_SOURCE_GROUP = 4;
+  GROK_BOT_USAGE_SOURCE_OTHER = 5;
+}
+
+enum SandBillingBrand {
+  SAND_BILLING_BRAND_UNSPECIFIED = 0;
+  SAND_BILLING_BRAND_CURSOR = 1;
+  SAND_BILLING_BRAND_GROK = 2;
+}
+
+enum SandEgressHttpHeaderOp {
+  SAND_EGRESS_HTTP_HEADER_OP_UNSPECIFIED = 0;
+  SAND_EGRESS_HTTP_HEADER_OP_SET = 1;
+  SAND_EGRESS_HTTP_HEADER_OP_APPEND = 2;
+  SAND_EGRESS_HTTP_HEADER_OP_REMOVE = 3;
+}
+
+enum SandFreeTierStanding {
+  SAND_FREE_TIER_STANDING_UNSPECIFIED = 0;
+  SAND_FREE_TIER_STANDING_COVERED = 1;
+  SAND_FREE_TIER_STANDING_TRAINING_REQUIRED = 2;
+  SAND_FREE_TIER_STANDING_ADMITTED_OTHERWISE = 3;
+}
+
+enum SandLimitScreenCtaTreatment {
+  SAND_LIMIT_SCREEN_CTA_TREATMENT_UNSPECIFIED = 0;
+  SAND_LIMIT_SCREEN_CTA_TREATMENT_CONTROL = 1;
+  SAND_LIMIT_SCREEN_CTA_TREATMENT_UPGRADE_ONLY = 2;
+}
+
+enum SandOnboardingCompletionSource {
+  SAND_ONBOARDING_COMPLETION_SOURCE_UNSPECIFIED = 0;
+  SAND_ONBOARDING_COMPLETION_SOURCE_DASHBOARD_SETTINGS = 1;
+  SAND_ONBOARDING_COMPLETION_SOURCE_PORTAL_ONBOARDING = 2;
+}
+
+enum SandPlanBillingPlace {
+  SAND_PLAN_BILLING_PLACE_UNSPECIFIED = 0;
+  SAND_PLAN_BILLING_PLACE_XAI_WEB = 1;
+  SAND_PLAN_BILLING_PLACE_APP_STORE = 2;
+  SAND_PLAN_BILLING_PLACE_GOOGLE_PLAY = 3;
+  SAND_PLAN_BILLING_PLACE_CURSOR_STRIPE = 4;
+}
+
+enum SandPlanHolder {
+  SAND_PLAN_HOLDER_UNSPECIFIED = 0;
+  SAND_PLAN_HOLDER_PERSONAL = 1;
+  SAND_PLAN_HOLDER_TEAM = 2;
+}
+
+enum SandSeatTierUpgradeRequestOrigin {
+  SAND_SEAT_TIER_UPGRADE_REQUEST_ORIGIN_UNSPECIFIED = 0;
+  SAND_SEAT_TIER_UPGRADE_REQUEST_ORIGIN_USAGE_WARNING = 1;
+  SAND_SEAT_TIER_UPGRADE_REQUEST_ORIGIN_USAGE_LIMIT = 2;
+}
+
+enum SandSetupChecklistItemState {
+  SAND_SETUP_CHECKLIST_ITEM_STATE_UNSPECIFIED = 0;
+  SAND_SETUP_CHECKLIST_ITEM_STATE_CHECKED = 1;
+  SAND_SETUP_CHECKLIST_ITEM_STATE_SKIPPED = 2;
+  SAND_SETUP_CHECKLIST_ITEM_STATE_CLEARED = 3;
+}
+
+enum TeamGrokBotAdminAgentSort {
+  TEAM_GROK_BOT_ADMIN_AGENT_SORT_UNSPECIFIED = 0;
+  TEAM_GROK_BOT_ADMIN_AGENT_SORT_NAME = 1;
+}
+
+enum TeamGrokBotRoiBotPersonRole {
+  TEAM_GROK_BOT_ROI_BOT_PERSON_ROLE_UNSPECIFIED = 0;
+  TEAM_GROK_BOT_ROI_BOT_PERSON_ROLE_OWNER = 1;
+  TEAM_GROK_BOT_ROI_BOT_PERSON_ROLE_MANAGER = 2;
+  TEAM_GROK_BOT_ROI_BOT_PERSON_ROLE_COLLABORATOR = 3;
+}
+
+enum TeamGrokBotRoiOutcomeCreditSource {
+  TEAM_GROK_BOT_ROI_OUTCOME_CREDIT_SOURCE_UNSPECIFIED = 0;
+  TEAM_GROK_BOT_ROI_OUTCOME_CREDIT_SOURCE_SHADOW_TURN = 1;
+  TEAM_GROK_BOT_ROI_OUTCOME_CREDIT_SOURCE_SHADOW_COMPLETION = 2;
+  TEAM_GROK_BOT_ROI_OUTCOME_CREDIT_SOURCE_SHADOW_MERGE = 3;
+  TEAM_GROK_BOT_ROI_OUTCOME_CREDIT_SOURCE_CLOUD_AGENT_COMPLETION = 4;
+  TEAM_GROK_BOT_ROI_OUTCOME_CREDIT_SOURCE_PR_MERGED = 5;
+}
+
+enum TeamGrokBotRoiOutcomeInitiatorKind {
+  TEAM_GROK_BOT_ROI_OUTCOME_INITIATOR_KIND_UNSPECIFIED = 0;
+  TEAM_GROK_BOT_ROI_OUTCOME_INITIATOR_KIND_HUMAN = 1;
+  TEAM_GROK_BOT_ROI_OUTCOME_INITIATOR_KIND_ROUTINE = 2;
+  TEAM_GROK_BOT_ROI_OUTCOME_INITIATOR_KIND_EVENT = 3;
+  TEAM_GROK_BOT_ROI_OUTCOME_INITIATOR_KIND_PEER = 4;
+  TEAM_GROK_BOT_ROI_OUTCOME_INITIATOR_KIND_SYSTEM = 5;
+  TEAM_GROK_BOT_ROI_OUTCOME_INITIATOR_KIND_EXTERNAL_UNLINKED = 6;
+}
+
+enum TeamGrokBotRoiOutcomeNounOrigin {
+  TEAM_GROK_BOT_ROI_OUTCOME_NOUN_ORIGIN_UNSPECIFIED = 0;
+  TEAM_GROK_BOT_ROI_OUTCOME_NOUN_ORIGIN_LIVE = 1;
+  TEAM_GROK_BOT_ROI_OUTCOME_NOUN_ORIGIN_SHADOW = 2;
+}
+
+enum TeamGrokBotRoiOutcomeProofSourceFilter {
+  TEAM_GROK_BOT_ROI_OUTCOME_PROOF_SOURCE_FILTER_UNSPECIFIED = 0;
+  TEAM_GROK_BOT_ROI_OUTCOME_PROOF_SOURCE_FILTER_ALL = 1;
+  TEAM_GROK_BOT_ROI_OUTCOME_PROOF_SOURCE_FILTER_LINKABLE_BY_YOU = 2;
+  TEAM_GROK_BOT_ROI_OUTCOME_PROOF_SOURCE_FILTER_CLOUD_AGENTS_AND_PRS = 3;
+  TEAM_GROK_BOT_ROI_OUTCOME_PROOF_SOURCE_FILTER_ORIGIN_REVIEWS = 4;
+  TEAM_GROK_BOT_ROI_OUTCOME_PROOF_SOURCE_FILTER_BOT_SESSIONS = 5;
+  TEAM_GROK_BOT_ROI_OUTCOME_PROOF_SOURCE_FILTER_EXTERNAL_CHANNELS = 6;
+}
+
+enum TeamGrokBotRoiOutcomeProofStatus {
+  TEAM_GROK_BOT_ROI_OUTCOME_PROOF_STATUS_UNSPECIFIED = 0;
+  TEAM_GROK_BOT_ROI_OUTCOME_PROOF_STATUS_NO_ARTIFACT = 1;
+  TEAM_GROK_BOT_ROI_OUTCOME_PROOF_STATUS_AVAILABLE = 2;
+  TEAM_GROK_BOT_ROI_OUTCOME_PROOF_STATUS_RESTRICTED = 3;
+}
+
+enum TeamGrokBotRoiOutcomeRestrictedReason {
+  TEAM_GROK_BOT_ROI_OUTCOME_RESTRICTED_REASON_UNSPECIFIED = 0;
+  TEAM_GROK_BOT_ROI_OUTCOME_RESTRICTED_REASON_SLACK_DM = 1;
+  TEAM_GROK_BOT_ROI_OUTCOME_RESTRICTED_REASON_SLACK_GROUP_DM = 2;
+  TEAM_GROK_BOT_ROI_OUTCOME_RESTRICTED_REASON_SLACK_THREAD = 3;
+  TEAM_GROK_BOT_ROI_OUTCOME_RESTRICTED_REASON_TEAMS_DM = 4;
+  TEAM_GROK_BOT_ROI_OUTCOME_RESTRICTED_REASON_TEAMS_THREAD = 5;
+  TEAM_GROK_BOT_ROI_OUTCOME_RESTRICTED_REASON_TEAMS_GROUP_CHAT = 6;
+  TEAM_GROK_BOT_ROI_OUTCOME_RESTRICTED_REASON_ORIGIN_REVIEW = 7;
+  TEAM_GROK_BOT_ROI_OUTCOME_RESTRICTED_REASON_TEAMMATE_DM = 8;
+  TEAM_GROK_BOT_ROI_OUTCOME_RESTRICTED_REASON_GROUP_CHAT = 9;
+  TEAM_GROK_BOT_ROI_OUTCOME_RESTRICTED_REASON_OWNER_SESSION = 10;
+  TEAM_GROK_BOT_ROI_OUTCOME_RESTRICTED_REASON_ROUTINE = 11;
+  TEAM_GROK_BOT_ROI_OUTCOME_RESTRICTED_REASON_EXTERNAL_CHANNEL = 12;
+  TEAM_GROK_BOT_ROI_OUTCOME_RESTRICTED_REASON_CLOUD_AGENT = 13;
+  TEAM_GROK_BOT_ROI_OUTCOME_RESTRICTED_REASON_PULL_REQUEST = 14;
+  TEAM_GROK_BOT_ROI_OUTCOME_RESTRICTED_REASON_MEETING_SESSION = 15;
+  TEAM_GROK_BOT_ROI_OUTCOME_RESTRICTED_REASON_MODEL_COMPARISON = 16;
+}
+
+enum TeamGrokBotRoiOutcomeSourceBucket {
+  TEAM_GROK_BOT_ROI_OUTCOME_SOURCE_BUCKET_UNSPECIFIED = 0;
+  TEAM_GROK_BOT_ROI_OUTCOME_SOURCE_BUCKET_CLOUD_AGENTS_AND_PRS = 1;
+  TEAM_GROK_BOT_ROI_OUTCOME_SOURCE_BUCKET_ORIGIN_REVIEWS = 2;
+  TEAM_GROK_BOT_ROI_OUTCOME_SOURCE_BUCKET_BOT_SESSIONS = 3;
+  TEAM_GROK_BOT_ROI_OUTCOME_SOURCE_BUCKET_TEAMMATE_DMS = 4;
+  TEAM_GROK_BOT_ROI_OUTCOME_SOURCE_BUCKET_SLACK_AND_TEAMS = 5;
+  TEAM_GROK_BOT_ROI_OUTCOME_SOURCE_BUCKET_OTHER = 6;
+}
+
+enum TeamGrokBotRoiOutputMatchTier {
+  TEAM_GROK_BOT_ROI_OUTPUT_MATCH_TIER_UNSPECIFIED = 0;
+  TEAM_GROK_BOT_ROI_OUTPUT_MATCH_TIER_EXACT_VERB = 1;
+  TEAM_GROK_BOT_ROI_OUTPUT_MATCH_TIER_SAME_VERB_FAMILY = 2;
+  TEAM_GROK_BOT_ROI_OUTPUT_MATCH_TIER_SAME_OBJECT_OTHER_VERB = 3;
+}
+
+enum TeamGrokBotRoiOverlapMatchKind {
+  TEAM_GROK_BOT_ROI_OVERLAP_MATCH_KIND_UNSPECIFIED = 0;
+  TEAM_GROK_BOT_ROI_OVERLAP_MATCH_KIND_EXACT_GROUP = 1;
+  TEAM_GROK_BOT_ROI_OVERLAP_MATCH_KIND_SAME_OBJECT_BACKOFF = 2;
+}
+
+enum TeamGrokBotRoiSimilarityTier {
+  TEAM_GROK_BOT_ROI_SIMILARITY_TIER_UNSPECIFIED = 0;
+  TEAM_GROK_BOT_ROI_SIMILARITY_TIER_STRONG = 1;
+  TEAM_GROK_BOT_ROI_SIMILARITY_TIER_RELATED = 2;
+  TEAM_GROK_BOT_ROI_SIMILARITY_TIER_LOW = 3;
+}
+
+enum TeamGrokBotScimBotPasskeySetupResult {
+  TEAM_GROK_BOT_SCIM_BOT_PASSKEY_SETUP_RESULT_UNSPECIFIED = 0;
+  TEAM_GROK_BOT_SCIM_BOT_PASSKEY_SETUP_RESULT_READY = 1;
+  TEAM_GROK_BOT_SCIM_BOT_PASSKEY_SETUP_RESULT_NOT_SET_UP = 2;
+  TEAM_GROK_BOT_SCIM_BOT_PASSKEY_SETUP_RESULT_SIGN_IN_FAILED = 3;
+  TEAM_GROK_BOT_SCIM_BOT_PASSKEY_SETUP_RESULT_SCOPE_NOT_GRANTED = 4;
+  TEAM_GROK_BOT_SCIM_BOT_PASSKEY_SETUP_RESULT_WRONG_OKTA_USER = 5;
+  TEAM_GROK_BOT_SCIM_BOT_PASSKEY_SETUP_RESULT_ACCOUNT_POLICY_NOT_MET = 6;
+  TEAM_GROK_BOT_SCIM_BOT_PASSKEY_SETUP_RESULT_LIST_REFUSED = 7;
+}
+
+enum TeamGrokBotScimOktaClientAuthMethod {
+  TEAM_GROK_BOT_SCIM_OKTA_CLIENT_AUTH_METHOD_UNSPECIFIED = 0;
+  TEAM_GROK_BOT_SCIM_OKTA_CLIENT_AUTH_METHOD_CLIENT_SECRET_BASIC = 1;
+  TEAM_GROK_BOT_SCIM_OKTA_CLIENT_AUTH_METHOD_CLIENT_SECRET_POST = 2;
+}
+
+enum TeamGrokBotScimSettingsScope {
+  TEAM_GROK_BOT_SCIM_SETTINGS_SCOPE_UNSPECIFIED = 0;
+  TEAM_GROK_BOT_SCIM_SETTINGS_SCOPE_TEAM = 1;
+  TEAM_GROK_BOT_SCIM_SETTINGS_SCOPE_TEAM_OVERRIDE = 2;
+  TEAM_GROK_BOT_SCIM_SETTINGS_SCOPE_ORGANIZATION = 3;
+}
+
+enum TeamGrokBotScimSignInGrant {
+  TEAM_GROK_BOT_SCIM_SIGN_IN_GRANT_UNSPECIFIED = 0;
+  TEAM_GROK_BOT_SCIM_SIGN_IN_GRANT_SAML_BEARER = 1;
+  TEAM_GROK_BOT_SCIM_SIGN_IN_GRANT_JWT_BEARER = 2;
+}
+
+message AddTeamGrokBotAgentAttributeRequest {
+  int32 team_id = 1;
+  string agent_id = 2;
+  string attribute_id = 3;
+}
+
+message AddTeamGrokBotAgentAttributeResponse {
+}
+
+message AttestedTrialOffer {
+  int32 amount_cents = 1;
+  int32 grant_ttl_days = 2;
+  string challenge = 3;
+  string platform = 4;
+}
+
+message CancelSandTrialRequest {
+}
+
+message CancelSandTrialResponse {
+}
+
+message CheckTeamGrokBotScimBotPasskeySetupRequest {
+  int32 team_id = 1;
+  string agent_id = 2;
+}
+
+message CheckTeamGrokBotScimBotPasskeySetupResponse {
+  .aiserver.v1.TeamGrokBotScimBotPasskeySetupResult result = 1;
+  bool read_scope_granted = 2;
+  int32 passkey_count = 3;
+  string detail = 4;
+}
+
+message ClaimSandTrialAndroidPlayIntegrity {
+  string integrity_token = 1;
+  string package_name = 2;
+  string device_id_hash = 3;
+}
+
+message ClaimSandTrialIosDeviceCheck {
+  string device_token = 1;
+  string bundle_id = 2;
+}
+
+message ClaimSandTrialWithDeviceAttestationRequest {
+  string challenge = 1;
+  oneof attestation {
+    .aiserver.v1.ClaimSandTrialIosDeviceCheck ios_device_check = 2;
+    .aiserver.v1.ClaimSandTrialAndroidPlayIntegrity android_play_integrity = 3;
+  }
+}
+
+message ClaimSandTrialWithDeviceAttestationResponse {
+  enum ClaimSandTrialOutcome {
+    CLAIM_SAND_TRIAL_OUTCOME_UNSPECIFIED = 0;
+    CLAIM_SAND_TRIAL_OUTCOME_GRANTED = 1;
+    CLAIM_SAND_TRIAL_OUTCOME_ALREADY_GRANTED = 2;
+    CLAIM_SAND_TRIAL_OUTCOME_REJECTED_DUPLICATE_DEVICE = 3;
+    CLAIM_SAND_TRIAL_OUTCOME_REJECTED_ATTESTATION = 4;
+    CLAIM_SAND_TRIAL_OUTCOME_INELIGIBLE = 5;
+    CLAIM_SAND_TRIAL_OUTCOME_RETRY_LATER = 6;
+  }
+  .aiserver.v1.ClaimSandTrialWithDeviceAttestationResponse.ClaimSandTrialOutcome outcome = 1;
+  int32 amount_cents = 2;
+  int64 grant_expires_at_ms = 3;
+  int32 retry_after_seconds = 4;
+}
+
+message ClassifySandAutoReviewRequest {
+  .agent.v1.SmartModeClassifierArgs args = 1;
+  optional uint32 attempt_index = 2;
+  optional string mode = 3;
+}
+
+message ClassifySandAutoReviewResponse {
+  .agent.v1.SmartModeClassifierResult result = 1;
+}
+
+message CreateOrganizationGrokBotScimTokenRequest {
+  string organization_id = 1;
+  optional int32 expires_in_days = 2;
+}
+
+message CreateOrganizationGrokBotScimTokenResponse {
+  .aiserver.v1.TeamGrokBotScimDirectory directory = 1;
+  .aiserver.v1.TeamGrokBotScimToken token = 2;
+  string plaintext_token = 3;
+}
+
+message CreateTeamGrokBotAttributeRequest {
+  int32 team_id = 1;
+  string name = 2;
+}
+
+message CreateTeamGrokBotAttributeResponse {
+  .aiserver.v1.GrokBotAttribute attribute = 1;
+}
+
+message CreateTeamGrokBotScimOktaBotRequest {
+  int32 team_id = 1;
+  string name = 2;
+  string manager_email = 3;
+}
+
+message CreateTeamGrokBotScimOktaBotResponse {
+  string okta_user_id = 1;
+  string login = 2;
+}
+
+message CreateTeamGrokBotScimTokenRequest {
+  int32 team_id = 1;
+  optional int32 expires_in_days = 2;
+}
+
+message CreateTeamGrokBotScimTokenResponse {
+  .aiserver.v1.TeamGrokBotScimDirectory directory = 1;
+  .aiserver.v1.TeamGrokBotScimToken token = 2;
+  string plaintext_token = 3;
+}
+
+message DeleteOrganizationGrokBotAttributeAccessRuleRequest {
+  string organization_id = 1;
+  string rule_id = 2;
+  string attribute_id = 3;
+}
+
+message DeleteOrganizationGrokBotAttributeAccessRuleResponse {
+}
+
+message DeleteOrganizationGrokBotAttributeWallRuleRequest {
+  string organization_id = 1;
+  string rule_id = 2;
+  bool confirm_reopen = 3;
+}
+
+message DeleteOrganizationGrokBotAttributeWallRuleResponse {
+}
+
+message DeleteOrganizationGrokBotScimDirectoryRequest {
+  string organization_id = 1;
+}
+
+message DeleteOrganizationGrokBotScimDirectoryResponse {
+}
+
+message DeleteOrganizationGrokBotScimIdpIdentityRequest {
+  string organization_id = 1;
+}
+
+message DeleteOrganizationGrokBotScimIdpIdentityResponse {
+}
+
+message DeleteTeamGrokBotAttributeRequest {
+  int32 team_id = 1;
+  string attribute_id = 2;
+}
+
+message DeleteTeamGrokBotAttributeResponse {
+}
+
+message DeleteTeamGrokBotIdpConnectionRequest {
+  int32 team_id = 1;
+}
+
+message DeleteTeamGrokBotIdpConnectionResponse {
+}
+
+message DeleteTeamGrokBotScimBotRequest {
+  int32 team_id = 1;
+  string agent_id = 2;
+}
+
+message DeleteTeamGrokBotScimBotResponse {
+  bool okta_user_remains = 1;
+  string okta_user_login = 2;
+}
+
+message DeleteTeamGrokBotScimIdpIdentityRequest {
+  int32 team_id = 1;
+}
+
+message DeleteTeamGrokBotScimIdpIdentityResponse {
+}
+
+message DisableTeamGrokBotScimBotPasskeyProvisioningRequest {
+  int32 team_id = 1;
+  int32 expected_config_version = 2;
+  string expected_identity_id = 3;
+}
+
+message DisableTeamGrokBotScimBotPasskeyProvisioningResponse {
+  .aiserver.v1.TeamGrokBotScimIdpIdentity identity = 1;
+}
+
+message DisableTeamGrokBotScimDirectoryRequest {
+  int32 team_id = 1;
+}
+
+message DisableTeamGrokBotScimDirectoryResponse {
+  .aiserver.v1.TeamGrokBotScimDirectory directory = 1;
+}
+
+message DisconnectTeamGrokBotScimOktaProvisioningAppRequest {
+  int32 team_id = 1;
+  int32 expected_config_version = 2;
+  string expected_identity_id = 3;
+}
+
+message DisconnectTeamGrokBotScimOktaProvisioningAppResponse {
+  .aiserver.v1.TeamGrokBotScimIdpIdentity identity = 1;
+}
+
+message DismissTeamGrokBotInsightRequest {
+  int32 team_id = 1;
+  string insight_id = 2;
+}
+
+message DismissTeamGrokBotInsightResponse {
+  enum Result {
+    RESULT_UNSPECIFIED = 0;
+    RESULT_DISMISSED = 1;
+    RESULT_ALREADY_DISMISSED = 2;
+    RESULT_NOT_FOUND = 3;
+  }
+  .aiserver.v1.DismissTeamGrokBotInsightResponse.Result result = 1;
+}
+
+message EnableOrganizationGrokBotScimDirectoryRequest {
+  string organization_id = 1;
+}
+
+message EnableOrganizationGrokBotScimDirectoryResponse {
+  .aiserver.v1.TeamGrokBotScimDirectory directory = 1;
+}
+
+message EnableTeamGrokBotScimDirectoryRequest {
+  int32 team_id = 1;
+}
+
+message EnableTeamGrokBotScimDirectoryResponse {
+  .aiserver.v1.TeamGrokBotScimDirectory directory = 1;
+}
+
+message ExecuteSandMcpToolRequest {
+  string server_identifier = 1;
+  string tool_name = 2;
+  .google.protobuf.Struct args = 3;
+  string tool_call_id = 4;
+  string agent_id = 5;
+  string turn_id = 6;
+  optional string mcp_config_json = 7;
+  optional .aiserver.v1.GrokBotPluginScope grok_bot_plugin_scope = 8;
+  int64 event_sequence = 9;
+  bool mcp_analytics_reported_by_caller = 10;
+  string model_name = 11;
+  bool refuse_shared_payment_token_arguments = 12;
+  bool bot_sign_in_only = 13;
+  bool supports_url_elicitation = 14;  // only in worker
+  string parent_tool_call_id = 15;
+  bool decision_only = 16;
+}
+
+message ExecuteSandMcpToolResponse {
+  .agent.v1.McpResult result = 1;
+  optional int32 credential_owner_user_id = 2;
+}
+
+message GenerateTeamGrokBotScimIdpSigningKeyRequest {
+  int32 team_id = 1;
+  int32 expected_config_version = 2;
+  string expected_identity_id = 3;
+}
+
+message GenerateTeamGrokBotScimIdpSigningKeyResponse {
+  .aiserver.v1.TeamGrokBotScimIdpIdentity identity = 1;
+}
+
+message GenerateTeamGrokBotXaaSetupLinkRequest {
+  int32 team_id = 1;
+}
+
+message GenerateTeamGrokBotXaaSetupLinkResponse {
+  string url = 1;
+}
+
+message GetEnterpriseGrokBotTeamTrialInternalRequest {
+  int32 team_id = 1;
+}
+
+message GetEnterpriseGrokBotTeamTrialInternalResponse {
+  bool trial_team = 1;
+  optional .google.protobuf.Timestamp eligible_at = 2;
+  optional .google.protobuf.Timestamp expires_at = 3;
+  optional .google.protobuf.Timestamp revoked_at = 4;
+  bool live = 5;
+  int32 grant_count = 6;
+}
+
+message GetGrokBotUsageBreakdownRequest {
+  optional int32 enterprise_team_id = 1;
+}
+
+message GetGrokBotUsageBreakdownResponse {
+  oneof breakdown {
+    .aiserver.v1.GrokBotUsageCentsSplits billed_cents = 1;
+    .aiserver.v1.GrokBotUsagePpmSplits weekly_limit_ppm = 2;
+    .aiserver.v1.GrokBotUsagePpmSplits billing_cycle_ppm = 3;
+  }
+}
+
+message GetOrganizationGrokBotChannelControlsRequest {
+  string organization_id = 1;
+}
+
+message GetOrganizationGrokBotChannelControlsResponse {
+  .aiserver.v1.GrokBotChannelControls controls = 1;
+  bool enabled = 2;
+}
+
+message GetOrganizationGrokBotScimDirectoryRequest {
+  string organization_id = 1;
+}
+
+message GetOrganizationGrokBotScimDirectoryResponse {
+  bool available = 1;
+  optional .aiserver.v1.TeamGrokBotScimDirectory directory = 2;
+  bool tokens_available = 3;
+  .aiserver.v1.TeamGrokBotScimSettingsScope scope = 4;
+  bool can_edit = 5;
+}
+
+message GetOrganizationGrokBotScimIdpIdentityRequest {
+  string organization_id = 1;
+}
+
+message GetOrganizationGrokBotScimIdpIdentityResponse {
+  bool available = 1;
+  optional .aiserver.v1.TeamGrokBotScimIdpIdentity identity = 2;
+}
+
+message GetOrganizationGrokBotWallSnapshotControlsRequest {
+  string organization_id = 1;
+}
+
+message GetOrganizationGrokBotWallSnapshotControlsResponse {
+  .aiserver.v1.GrokBotWallSnapshotControls controls = 1;
+}
+
+message GetSandAccessStatusRequest {
+}
+
+message GetSandAccessStatusResponse {
+  enum SandAccessBlockReason {
+    SAND_ACCESS_BLOCK_REASON_UNSPECIFIED = 0;
+    SAND_ACCESS_BLOCK_REASON_NONE = 1;
+    SAND_ACCESS_BLOCK_REASON_TEAM_PRIVACY_MODE = 2;
+    SAND_ACCESS_BLOCK_REASON_TEAM_SETUP_REQUIRED = 3;
+    SAND_ACCESS_BLOCK_REASON_TEAM_ACCESS_REQUIRED = 4;
+    SAND_ACCESS_BLOCK_REASON_NOT_OFFERED = 5;
+    SAND_ACCESS_BLOCK_REASON_FREE_TRIAL_AVAILABLE = 6;
+    SAND_ACCESS_BLOCK_REASON_PAYWALL_INDIVIDUAL = 7;
+    SAND_ACCESS_BLOCK_REASON_PAYWALL_TEAM_MEMBER = 8;
+    SAND_ACCESS_BLOCK_REASON_PAYWALL_TEAM_ADMIN = 9;
+    SAND_ACCESS_BLOCK_REASON_UNDER_MINIMUM_AGE = 10;
+    SAND_ACCESS_BLOCK_REASON_FREE_TIER_TRAINING_REQUIRED = 11;
+  }
+  enum SandAccessState {
+    SAND_ACCESS_STATE_UNSPECIFIED = 0;
+    SAND_ACCESS_STATE_GRANTED = 1;
+    SAND_ACCESS_STATE_UNAVAILABLE = 2;
+    SAND_ACCESS_STATE_PAYMENT_REQUIRED = 3;
+  }
+  enum SandPurchaseChannel {
+    SAND_PURCHASE_CHANNEL_UNSPECIFIED = 0;
+    SAND_PURCHASE_CHANNEL_IN_APP = 1;
+    SAND_PURCHASE_CHANNEL_MANAGE_IN_CURSOR = 2;
+    SAND_PURCHASE_CHANNEL_MANAGE_ON_WEB = 3;
+  }
+  .aiserver.v1.GetSandAccessStatusResponse.SandAccessState state = 1;
+  .aiserver.v1.GetSandAccessStatusResponse.SandPurchaseChannel purchase_channel = 2;
+  .aiserver.v1.GetSandAccessStatusResponse.SandAccessBlockReason block_reason = 3;
+  repeated string purchasable_tiers = 4 [packed = false];
+  optional bool is_paid_trial_plan = 6;
+  bool unpaid_admin_needs_paid_seat = 7;
+  bool privacy_disclaimer_required = 9;
+  bool can_skip_onboarding = 10;
+  bool pro_and_super_grok_plans_grant_access = 11;
+  bool is_unified = 12;
+  .aiserver.v1.SandBillingBrand billing_brand = 13;
+  .aiserver.v1.AttestedTrialOffer attested_trial_offer = 14;
+  .aiserver.v1.SandUnifiedAccessPaywall unified_access_paywall = 15;
+  .aiserver.v1.SandUnifiedTrialPlansOffer unified_trial_plans_offer = 16;
+  .aiserver.v1.SuperGrokHeavyUltraEndedNotice super_grok_heavy_ultra_ended_notice = 17;
+  bool speech_ui_hidden = 18;
+  .aiserver.v1.SandPostSignInStep post_sign_in_step = 19;
+  bool grok_connectors_only = 20;
+  .aiserver.v1.SandAccountMergePrompt account_merge_prompt = 21;
+  repeated string grok_connectors_only_allows = 22 [packed = false];
+  repeated .aiserver.v1.SandBuiltinCatalogEntry grok_connectors_only_builtin_entries = 23;
+  bool grok_connectors_only_team_plugins = 24;
+  optional .aiserver.v1.SandFreeTierStatus free_tier = 25;
+  .aiserver.v1.SandAccountMergeNotice account_merge_notice = 26;
+}
+
+message GetSandCurrentUsageEventRequest {
+}
+
+message GetSandCurrentUsageEventResponse {
+  .aiserver.v1.ClientEvent event = 1;
+}
+
+message GetSandEnterpriseSpendLimitRequest {
+  int32 team_id = 1;
+}
+
+message GetSandEnterpriseSpendLimitResponse {
+  int64 period_start_ms = 1;
+  int64 period_end_ms = 2;
+  int64 spent_cents = 3;
+  optional int64 limit_cents = 4;
+  bool on_demand_only = 5;
+}
+
+message GetSandMachineMessagesEnabledRequest {
+  string machine_id = 1;
+}
+
+message GetSandMachineMessagesEnabledResponse {
+  bool messages_enabled = 1;
+}
+
+message GetSandMarketingIdentityRequest {
+}
+
+message GetSandMarketingIdentityResponse {
+  enum SandMarketingWorkspace {
+    SAND_MARKETING_WORKSPACE_UNSPECIFIED = 0;
+    SAND_MARKETING_WORKSPACE_NONE = 1;
+    SAND_MARKETING_WORKSPACE_LEGACY = 2;
+    SAND_MARKETING_WORKSPACE_UNIFIED = 3;
+  }
+  string xai_user_id = 1;
+  .aiserver.v1.GetSandMarketingIdentityResponse.SandMarketingWorkspace workspace = 2;
+  string external_id = 3;
+}
+
+message GetSandTrialClaimStatusRequest {
+}
+
+message GetSandTrialClaimStatusResponse {
+  enum SandTrialClaimStatus {
+    SAND_TRIAL_CLAIM_STATUS_UNSPECIFIED = 0;
+    SAND_TRIAL_CLAIM_STATUS_NONE = 1;
+    SAND_TRIAL_CLAIM_STATUS_PENDING_CARD = 2;
+    SAND_TRIAL_CLAIM_STATUS_GRANTED = 3;
+    SAND_TRIAL_CLAIM_STATUS_REJECTED_DUPLICATE_CARD = 4;
+    SAND_TRIAL_CLAIM_STATUS_BLOCKED = 5;
+  }
+  .aiserver.v1.GetSandTrialClaimStatusResponse.SandTrialClaimStatus status = 1;
+}
+
+message GetSandUpgradeOfferRequest {
+}
+
+message GetSandUpgradeOfferResponse {
+  .aiserver.v1.SandUpgradeOffer offer = 1;
+  bool read_failed = 2;
+}
+
+message GetSandUsageStatusRequest {
+}
+
+message GetSandUsageStatusResponse {
+  .google.protobuf.Timestamp current_period_start = 1;
+  .google.protobuf.Timestamp next_reset_timestamp_utc = 2;
+  optional double usage_percent = 3;
+  bool included_limit_zero = 4;
+  int64 available_banked_reset_count = 5;
+  bool uses_pooled_enterprise_allowance = 6;
+  bool has_available_usage = 7;
+  bool has_non_zero_included_limit = 8;
+  optional .aiserver.v1.SandUpgradeRecommendation upgrade_recommendation = 9;
+  optional .google.protobuf.Timestamp sand_trial_expires_at = 10;
+  bool sand_trial_cancelable = 11;
+  repeated .aiserver.v1.SandUpgradeRecommendation upgrade_recommendations = 12;
+  optional .aiserver.v1.SandOnDemandSettings on_demand_settings = 13;
+  optional string included_usage_super_grok_plan = 14;
+  optional string grok_plan_label = 15;
+  bool is_team_seat = 16;
+  string cursor_plan_name = 17;
+  bool is_unified = 18;
+  .aiserver.v1.SandBillingBrand billing_brand = 19;
+  optional .aiserver.v1.SandUnifiedPlanMigrationOffer unified_plan_migration = 20;
+  optional string unified_billing_url = 21;
+  repeated .aiserver.v1.ErrorButton unified_upsell_buttons = 22;
+  optional .aiserver.v1.UnifyPendingMerge unify_pending_merge = 23;
+  bool account_merge_pausing_bots = 24;
+  bool unify_pending_merge_unread = 25;
+  optional .google.protobuf.Timestamp next_banked_reset_redeem_at = 26;
+  optional .aiserver.v1.SandUpgradeOption upgrade_option = 27;
+  optional int64 prepaid_available_cents = 28;
+  bool prepaid_balance_unknown = 29;
+  bool managed_by_team_admin = 30;
+  repeated .aiserver.v1.SandPlanUpgrade plan_upgrades = 31;
+  optional bool would_refuse_send = 32;
+  optional .aiserver.v1.SandTrialCredits sand_trial_credits = 33;
+  optional bool sends_past_limit = 34;
+  optional .aiserver.v1.SandAdditionalUsageLimit additional_usage_limit = 40;
+  bool additional_usage_limit_unknown = 41;
+  optional .aiserver.v1.SandFreeTierStatus free_tier = 42;
+  optional .aiserver.v1.SandActiveAccountMerge active_account_merge = 43;
+  optional .aiserver.v1.SandPlanStanding plan_standing = 44;
+  .aiserver.v1.SandLimitScreenCtaTreatment limit_screen_cta_treatment = 45;
+}
+
+message GetTeamGrokBotAgentNetworkSettingsRequest {
+  int32 team_id = 1;
+  string agent_id = 2;
+}
+
+message GetTeamGrokBotAgentNetworkSettingsResponse {
+  bool enabled = 1;
+  .aiserver.v1.SandNetworkControls sand_network_controls = 2;
+  .aiserver.v1.SandNetworkControls team_sand_network_controls = 3;
+  .aiserver.v1.SandNetworkControls effective_sand_network_controls = 4;
+  .aiserver.v1.GrokBotAgentNetworkSettingSources sources = 5;
+  .aiserver.v1.TeamOrganizationNetworkBlocklist organization_network_blocklist = 6;
+  bool empty_allowlist_guard_enabled = 7;
+  bool can_edit = 8;
+  .aiserver.v1.SandNetworkControls inherited_sand_network_controls = 9;
+}
+
+message GetTeamGrokBotAgentTransfersRequest {
+  int32 team_id = 1;
+  repeated string transfer_ids = 2 [packed = false];
+}
+
+message GetTeamGrokBotAgentTransfersResponse {
+  repeated .aiserver.v1.GrokBotTransferStatus transfers = 1;
+}
+
+message GetTeamGrokBotConnectorAudiencesRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamGrokBotConnectorAudiencesResponse {
+  repeated .aiserver.v1.GrokBotConnectorAudienceEntry connectors = 1;
+  bool admin_controls_available = 2;
+}
+
+message GetTeamGrokBotEligibleUserIdsRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamGrokBotEligibleUserIdsResponse {
+  repeated int32 user_ids = 1;
+}
+
+message GetTeamGrokBotIdentityBotCreatorGroupsRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamGrokBotIdentityBotCreatorGroupsResponse {
+  bool available = 1;
+  repeated .aiserver.v1.TeamGrokBotIdentityBotCreatorGroup groups = 2;
+  repeated .aiserver.v1.TeamGrokBotIdentityBotCreatorGroup candidates = 3;
+}
+
+message GetTeamGrokBotIdpConnectionRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamGrokBotIdpConnectionResponse {
+  bool available = 1;
+  .aiserver.v1.GrokBotIdpConnection connection = 2;
+  bool private_key_jwt_available = 3;
+}
+
+message GetTeamGrokBotOwnerUserIdsRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamGrokBotOwnerUserIdsResponse {
+  repeated int32 user_ids = 1;
+}
+
+message GetTeamGrokBotPagesConnectorRulesRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamGrokBotPagesConnectorRulesResponse {
+  repeated .aiserver.v1.GrokBotPagesConnectorRule connectors = 1;
+  .aiserver.v1.GrokBotPagesConnectorAccess other_connectors = 2;
+}
+
+message GetTeamGrokBotPublishedWorkerImageRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamGrokBotPublishedWorkerImageResponse {
+  .aiserver.v1.GrokBotPublishedWorkerImageState state = 1;
+  .aiserver.v1.GrokBotPublishedWorkerImage image = 2;
+}
+
+message GetTeamGrokBotRoiBotOutcomesRequest {
+  int32 team_id = 1;
+  string agent_id = 2;
+  int32 page_size = 3;
+  string page_token = 4;
+  .aiserver.v1.TeamGrokBotRoiOutcomeNounOrigin noun_origin = 5;
+  int32 noun_id = 6;
+  .aiserver.v1.TeamGrokBotRoiOutcomeProofSourceFilter proof_source_filter = 7;
+}
+
+message GetTeamGrokBotRoiBotOutcomesResponse {
+  bool enabled = 1;
+  bool team_opted_out = 2;
+  string agent_id = 3;
+  int32 window_days = 4;
+  int64 window_start_ms = 5;
+  bool shadow_paused = 6;
+  repeated .aiserver.v1.TeamGrokBotRoiOutcomeEntry entries = 7;
+  string next_page_token = 8;
+  int64 total_quantity = 9;
+  int64 total_rows = 10;
+  repeated .aiserver.v1.TeamGrokBotRoiOutcomeNounSummary active_nouns = 11;
+  optional .aiserver.v1.TeamGrokBotRoiOutcomeSourceBreakdown source_breakdown = 12;
+  bool total_rows_unknown = 13;
+}
+
+message GetTeamGrokBotRoiBotRequest {
+  int32 team_id = 1;
+  string agent_id = 2;
+  bool reuse_or_coin_shadow = 3;
+}
+
+message GetTeamGrokBotRoiBotResponse {
+  bool enabled = 1;
+  string agent_id = 2;
+  string name = 3;
+  string owner_display_name = 4;
+  string owner_user_email = 5;
+  bool is_team_agent = 6;
+  int32 window_days = 7;
+  int64 window_start_ms = 8;
+  repeated .aiserver.v1.TeamGrokBotRoiBotOutput outputs = 9;
+  string generation_status = 10;
+  optional int64 tracking_started_at_ms = 11;
+  bool outputs_failed = 12;
+  repeated .aiserver.v1.TeamGrokBotRoiBotUsageDay usage_days = 13;
+  bool people_shown = 14;
+  repeated .aiserver.v1.TeamGrokBotRoiBotPeopleWindow people = 15;
+  bool usage_failed = 16;
+  bool team_opted_out = 17;
+  bool usage_hidden = 18;
+  bool reuse_or_coin_shadow = 19;
+  bool person_spend_shown = 20;
+  repeated .aiserver.v1.TeamGrokBotRoiBotPersonSpendWindow person_spend = 21;
+  bool person_spend_failed = 22;
+  bool shadow_paused = 23;
+  optional int64 shadow_started_at_ms = 24;
+}
+
+message GetTeamGrokBotRoiOutputBotsRequest {
+  int32 team_id = 1;
+  string output_group_key = 2;
+  bool include_other_verbs = 3;
+  string source_raw_verb = 4;
+  .aiserver.v1.GrokBotRoiBotKindFilter bot_kind = 5;
+  int32 page = 6;
+  int32 page_size = 7;
+}
+
+message GetTeamGrokBotRoiOutputBotsResponse {
+  bool enabled = 1;
+  bool team_opted_out = 2;
+  int32 window_days = 3;
+  int64 window_start_ms = 4;
+  bool member_scope = 5;
+  bool bot_drilldown_enabled = 6;
+  bool shadow_paused = 7;
+  bool usage_shown = 8;
+  bool usage_failed = 9;
+  string output_group_key = 10;
+  string norm_object = 11;
+  string verb_family = 12;
+  bool broadened = 13;
+  int32 total_bot_count = 14;
+  int32 other_verb_bot_count = 15;
+  int32 page = 16;
+  int32 page_size = 17;
+  repeated .aiserver.v1.TeamGrokBotRoiOutputVariant variants = 18;
+  repeated .aiserver.v1.TeamGrokBotRoiOutputBotRow rows = 19;
+}
+
+message GetTeamGrokBotRoiPreviewRequest {
+  int32 team_id = 1;
+  int32 page = 3;
+  int32 page_size = 4;
+  bool summary_only = 5;
+  .aiserver.v1.GrokBotRoiPreviewSort sort = 6;
+  bool ascending = 7;
+  bool usage_includes_untracked = 8;
+  string search = 9;
+  bool reuse_or_coin_shadow = 10;
+  bool skip_usage = 11;
+  repeated string agent_ids = 12 [packed = false];
+  bool include_cohort_count = 13;
+}
+
+message GetTeamGrokBotRoiPreviewResponse {
+  bool enabled = 1;
+  repeated .aiserver.v1.TeamGrokBotRoiPreviewRow rows = 2;
+  int32 window_days = 3;
+  int32 roi_bot_count = 4;
+  int32 all_bot_count = 5;
+  int32 page = 6;
+  int32 page_size = 7;
+  bool inventory_truncated = 8;
+  bool usage_shown = 9;
+  bool usage_failed = 10;
+  bool member_scope = 11;
+  optional int64 tracking_started_at_ms = 12;
+  int64 window_start_ms = 13;
+  bool cohort_truncated = 14;
+  .aiserver.v1.GrokBotRoiPreviewSort applied_sort = 15;
+  bool owner_search_failed = 16;
+  bool reuse_or_coin_shadow = 17;
+  bool bot_drilldown_enabled = 18;
+  bool team_opted_out = 19;
+  bool reuse_or_coin_shadow_allowed = 20;
+  bool credit_usage_failed = 21;
+  bool shadow_paused = 22;
+  .aiserver.v1.TeamGrokBotRoiPreviewTotals totals = 23;
+  bool bot_usage_shown = 24;
+  optional int32 summary_roi_bot_count = 25;
+}
+
+message GetTeamGrokBotRoiSimilarBotsRequest {
+  int32 team_id = 1;
+  string agent_id = 2;
+  .aiserver.v1.GrokBotRoiBotKindFilter bot_kind = 3;
+  int32 limit = 4;
+}
+
+message GetTeamGrokBotRoiSimilarBotsResponse {
+  bool enabled = 1;
+  bool team_opted_out = 2;
+  int32 window_days = 3;
+  int64 window_start_ms = 4;
+  bool member_scope = 5;
+  bool bot_drilldown_enabled = 6;
+  bool shadow_paused = 7;
+  bool usage_shown = 8;
+  bool usage_failed = 9;
+  string source_agent_id = 10;
+  int32 visible_credited_bot_count = 11;
+  int32 total_match_count = 12;
+  repeated .aiserver.v1.TeamGrokBotRoiSimilarBotRow rows = 13;
+}
+
+message GetTeamGrokBotScimDirectoryRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamGrokBotScimDirectoryResponse {
+  bool available = 1;
+  optional .aiserver.v1.TeamGrokBotScimDirectory directory = 2;
+  bool tokens_available = 3;
+}
+
+message GetTeamGrokBotScimIdJagActivityRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamGrokBotScimIdJagActivityResponse {
+  bool available = 1;
+  int64 window_start_ms = 2;
+  repeated .aiserver.v1.TeamGrokBotScimIdJagConnectorStats connectors = 3;
+  repeated .aiserver.v1.TeamGrokBotScimIdJagRecentError recent_errors = 4;
+  repeated .aiserver.v1.TeamGrokBotScimIdJagRecentError bot_last_errors = 5;
+}
+
+message GetTeamGrokBotScimIdpIdentityRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamGrokBotScimIdpIdentityResponse {
+  bool available = 1;
+  optional .aiserver.v1.TeamGrokBotScimIdpIdentity identity = 2;
+  repeated .aiserver.v1.TeamGrokBotScimIdJagServer id_jag_servers = 4;
+  bool bot_passkey_available = 5;
+  bool bot_passkey_self_enroll_available = 6;  // only in worker
+  bool okta_create_bot_available = 7;
+  bool oidc_idp_available = 8;
+  string signing_root_certificate_pem = 9;
+  string signing_jwks_url = 10;
+  .aiserver.v1.TeamGrokBotScimSettingsScope scope = 11;
+  bool can_edit = 12;
+  bool can_override = 13;
+  optional .aiserver.v1.TeamGrokBotScimInheritedIdpIdentity inherited_identity = 14;
+}
+
+message GetTeamGrokBotSlackWorkspaceAccessRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamGrokBotSlackWorkspaceAccessResponse {
+  bool allowed = 1;
+  .aiserver.v1.GrokBotSlackWorkspaceAccessScope scope = 2;
+}
+
+message GetTeamGrokBotTrialRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamGrokBotTrialResponse {
+  bool active = 1;
+  .google.protobuf.Timestamp expires_at = 2;
+}
+
+message GetTeamGroupGrokBotCapabilitiesRequest {
+  int32 team_id = 1;
+  string group_public_id = 2;
+}
+
+message GetTeamGroupGrokBotCapabilitiesResponse {
+  .aiserver.v1.GrokBotGroupCapabilities capabilities = 1;
+  .aiserver.v1.GrokBotTeamCapabilities team_capabilities = 2;
+}
+
+message GetTeamGroupSandNetworkSettingsRequest {
+  int32 team_id = 1;
+  string group_public_id = 2;
+}
+
+message GetTeamGroupSandNetworkSettingsResponse {
+  .aiserver.v1.SandNetworkControls sand_network_controls = 1;
+  .aiserver.v1.SandNetworkControls team_sand_network_controls = 2;
+  .aiserver.v1.TeamOrganizationNetworkBlocklist organization_network_blocklist = 4;
+  bool empty_allowlist_guard_enabled = 5;
+}
+
+message GetTeamSandEgressHttpRulesRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamSandEgressHttpRulesResponse {
+  .aiserver.v1.SandEgressHttpRules rules = 1;
+}
+
+message GetTeamSandLocalEgressPrivateDestinationsRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamSandLocalEgressPrivateDestinationsResponse {
+  repeated .aiserver.v1.SandLocalEgressPrivateDestinationRule rules = 1;
+}
+
+message GetTeamSandNetworkSettingsRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamSandNetworkSettingsResponse {
+  .aiserver.v1.SandNetworkControls sand_network_controls = 1;
+  .aiserver.v1.TeamOrganizationNetworkBlocklist organization_network_blocklist = 3;
+  bool empty_allowlist_guard_enabled = 4;
+}
+
+message GetTeamSandShareBotExportSettingsRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamSandShareBotExportSettingsResponse {
+  .aiserver.v1.SandShareBotExportSettings settings = 1;
+  string effective_policy = 2;
+}
+
+message GetTeamSandTrustedCaCertificatesRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamSandTrustedCaCertificatesResponse {
+  repeated string certificates = 1 [packed = false];
+}
+
+message GrokBotAgentAttributeWall {
+  .aiserver.v1.GrokBotAttribute attribute = 1;
+  repeated .aiserver.v1.GrokBotAttributeWallRuleGroup allowed_groups = 2;
+  repeated .aiserver.v1.GrokBotAttributeWallRuleGroup blocked_groups = 3;
+  repeated .aiserver.v1.GrokBotAttribute allowed_attributes = 4;
+  repeated .aiserver.v1.GrokBotAttribute blocked_attributes = 5;
+}
+
+message GrokBotAgentNetworkSettingSources {
+  .aiserver.v1.GrokBotAgentSettingSource egress_mode = 1;
+  repeated .aiserver.v1.GrokBotAgentSettingSource allowlist = 2;
+  repeated .aiserver.v1.GrokBotAgentSettingSource blocked_domains = 3;
+  repeated .aiserver.v1.GrokBotAgentSettingSource apply_allowlist_to_mcp = 4;
+}
+
+message GrokBotAttribute {
+  string id = 1;
+  string name = 2;
+}
+
+message GrokBotAttributeAccessRule {
+  string id = 1;
+  string attribute_id = 2;
+  int64 group_id = 3;
+  string group_name = 4;
+  .aiserver.v1.GrokBotAccessRole role = 5;
+}
+
+message GrokBotAttributeWallRule {
+  string id = 1;
+  string attribute_id = 2;
+  string attribute_name = 3;
+  .aiserver.v1.GrokBotAttributeWallRuleEffect effect = 4;
+  oneof subject {
+    .aiserver.v1.GrokBotAttributeWallRuleGroup group = 5;
+    .aiserver.v1.GrokBotAttribute subject_attribute = 6;
+  }
+}
+
+message GrokBotAttributeWallRuleGroup {
+  int64 group_id = 1;
+  string group_name = 2;
+  bool deleted = 3;
+}
+
+message GrokBotAutoReviewRules {
+  repeated string allow_instructions = 1 [packed = false];
+  repeated string block_instructions = 2 [packed = false];
+}
+
+message GrokBotConnectorAudience {
+  message Everyone {
+  }
+  message Members {
+    repeated string emails = 1 [packed = false];
+  }
+  oneof kind {
+    .aiserver.v1.GrokBotConnectorAudience.Everyone everyone = 1;
+    .aiserver.v1.GrokBotConnectorAudience.Members members = 2;
+  }
+}
+
+message GrokBotConnectorAudienceEntry {
+  string connector_name = 1;
+  .aiserver.v1.GrokBotConnectorAudience audience = 2;
+}
+
+message GrokBotConnectorWriteTrust {
+  string server_url = 1;
+  bool trusted = 2;
+}
+
+message GrokBotCustomerHostedComputerFlags {
+  bool person_left_team = 1;
+  bool hosting_disabled = 2;
+  bool pool_changed = 3;
+}
+
+message GrokBotCustomerHostedComputerFreed {
+  string worker_id = 1;
+  double freed_at_ms = 2;
+}
+
+message GrokBotCustomerHostedComputerInUse {
+  string worker_id = 1;
+  oneof user {
+    .aiserver.v1.GrokBotCustomerHostedComputerPerson person = 2;
+    .aiserver.v1.GrokBotCustomerHostedComputerTeamBot team_bot = 3;
+  }
+  optional double connected_at_ms = 4;
+  optional .aiserver.v1.GrokBotCustomerHostedComputerLiveness liveness = 5;
+  optional .aiserver.v1.GrokBotCustomerHostedComputerFlags flags = 6;
+  optional bool computer_busy = 7;
+  optional double computer_busy_since_ms = 8;
+}
+
+message GrokBotCustomerHostedComputerLiveness {
+  .aiserver.v1.GrokBotCustomerHostedComputerLivenessState state = 1;
+  optional double last_seen_at_ms = 2;
+  optional double away_since_ms = 3;
+  optional .aiserver.v1.GrokBotCustomerHostedComputerPresumedDeadReason presumed_dead_reason = 4;
+  optional string reconnect_refusal_reason = 5;
+}
+
+message GrokBotCustomerHostedComputerPerson {
+  int32 user_id = 1;
+  bool on_team = 2;
+  string name = 3;
+  string email = 4;
+}
+
+message GrokBotCustomerHostedComputerTeamBot {
+  string agent_id = 1;
+  bool deleted = 2;
+  string name = 3;
+}
+
+message GrokBotCustomerHostedWorker {
+  string worker_id = 1;
+  string name = 2;
+  double connected_at_ms = 3;
+  optional string image_digest = 4;
+  optional string customer_version = 5;
+  optional string worker_image_tag = 6;
+  optional string worker_image_version = 7;
+  optional .aiserver.v1.GrokBotCustomerHostedWorkerSetup setup = 8;
+}
+
+message GrokBotCustomerHostedWorkerSetup {
+  .aiserver.v1.GrokBotCustomerHostedWorkerSetupState state = 1;
+  optional .aiserver.v1.GrokBotCustomerHostedWorkerSetupUnavailableReason unavailable_reason = 2;
+  repeated .aiserver.v1.GrokBotCustomerHostedWorkerSetupManifest manifests = 3;
+  int32 truncated_count = 4;
+  optional double reported_at_ms = 5;
+}
+
+message GrokBotCustomerHostedWorkerSetupManifest {
+  string manifest_id = 1;
+  string revision = 2;
+  bool ok = 3;
+}
+
+message GrokBotDesignatedBotSharers {
+  repeated int64 user_ids = 1;
+}
+
+message GrokBotGroupCapabilities {
+  .aiserver.v1.GrokBotGroupTriState cloud_agents = 1;
+  .aiserver.v1.LocalToolPermissionCeiling local_execution_ceiling = 2;
+  .aiserver.v1.GrokBotGroupTriState local_egress_allowed = 3;
+  .aiserver.v1.GrokBotGroupTriState enforce_auto_review = 4;
+  .aiserver.v1.GrokBotAutoReviewRules auto_review_rules = 5;
+  .aiserver.v1.GrokBotGroupTriState agent_email = 6;
+}
+
+message GrokBotIdJagAllowedConnector {
+  string resource = 1;
+  string authorization_server_issuer = 2;
+  string client_id = 3;
+  .aiserver.v1.GrokBotIdpClientAuthMethod client_auth_method = 4;
+  optional string client_secret = 5;
+  bool client_secret_set = 6;
+  optional int64 client_secret_updated_at_ms = 7;
+  string audience = 8;
+  string scope = 9;
+}
+
+message GrokBotIdpConnection {
+  string issuer_url = 1;
+  string client_id = 2;
+  .aiserver.v1.GrokBotIdpClientAuthMethod client_auth_method = 3;
+  bool client_secret_set = 4;
+  optional int64 client_secret_updated_at_ms = 5;
+  bool id_jag_consent_fallback_allowed = 7;
+  int64 config_version = 8;
+  int64 updated_at_ms = 9;
+  .aiserver.v1.GrokBotIdJagConnectorPolicyMode id_jag_connector_policy_mode = 10;
+  repeated .aiserver.v1.GrokBotIdJagAllowedConnector id_jag_allowed_connectors = 11;
+  string connection_id = 12;
+}
+
+message GrokBotInsight {
+  string id = 1;
+  string type = 2;
+  string target_id = 3;
+  string target_label = 4;
+  string bot_id = 5;
+  string bot_label = 6;
+  int32 bot_owner_user_id = 7;
+  string bot_owner_label = 8;
+  string bot_visibility = 9;
+  string description = 10;
+  string impact_type = 11;
+  optional int64 impact_value = 12;
+  int64 created_at_ms = 13;
+  int32 rule_version = 14;
+}
+
+message GrokBotInsightFilterOption {
+  string key = 1;
+  string label = 2;
+  int32 count = 3;
+}
+
+message GrokBotInsightGroup {
+  string key = 1;
+  string label = 2;
+  int32 owner_user_id = 3;
+  string owner_label = 4;
+  string bot_visibility = 5;
+  int32 insight_count = 6;
+  optional int64 est_monthly_savings_cents = 7;
+  int32 bot_count = 8;
+}
+
+message GrokBotInsightTypeSummary {
+  string type = 1;
+  int32 count = 2;
+  optional int64 est_monthly_savings_cents = 3;
+}
+
+message GrokBotInsightsHeadline {
+  optional int64 est_monthly_savings_cents = 1;
+  int32 open_count = 2;
+  int32 bots_affected = 3;
+  int32 resolved_count = 4;
+  optional int64 realized_monthly_savings_cents = 5;
+}
+
+message GrokBotPagesConnectorRule {
+  string connector_name = 1;
+  string display_name = 2;
+  .aiserver.v1.GrokBotPagesConnectorAccess access = 3;
+  .aiserver.v1.GrokBotPagesConnectorRuleSource source = 4;
+}
+
+message GrokBotPublishedWorkerImage {
+  int64 worker_image_version = 1;
+  string image_tag = 2;
+  string git_commit = 3;
+  bool from_last_known = 4;
+  optional int64 read_at_ms = 5;
+  .aiserver.v1.GrokBotPublishedWorkerImageFailure failure = 6;
+}
+
+message GrokBotTeamCapabilities {
+  bool cloud_agents_allowed = 1;
+  .aiserver.v1.LocalToolPermissionCeiling local_execution_ceiling = 2;
+  bool local_egress_allowed = 3;
+  bool enforce_auto_review = 4;
+  .aiserver.v1.GrokBotAutoReviewRules auto_review_rules = 5;
+  bool agent_email_allowed = 6;
+  .aiserver.v1.SandLocalEgressMode local_egress_mode = 7;
+}
+
+message GrokBotUsageBotCents {
+  int64 day_ms = 1;
+  optional string bot_id = 2;
+  int64 cents = 3;
+}
+
+message GrokBotUsageBotPpm {
+  int64 day_ms = 1;
+  optional string bot_id = 2;
+  int32 ppm = 3;
+}
+
+message GrokBotUsageCentsSplits {
+  int64 period_start_ms = 1;
+  int64 period_end_ms = 2;
+  repeated .aiserver.v1.GrokBotUsageSourceCents by_source = 3;
+  repeated .aiserver.v1.GrokBotUsageBotCents by_bot = 4;
+}
+
+message GrokBotUsagePpmSplits {
+  int64 period_start_ms = 1;
+  int64 period_end_ms = 2;
+  repeated .aiserver.v1.GrokBotUsageSourcePpm by_source = 3;
+  repeated .aiserver.v1.GrokBotUsageBotPpm by_bot = 4;
+}
+
+message GrokBotUsageSourceCents {
+  int64 day_ms = 1;
+  .aiserver.v1.GrokBotUsageSource source = 2;
+  int64 cents = 3;
+}
+
+message GrokBotUsageSourcePpm {
+  int64 day_ms = 1;
+  .aiserver.v1.GrokBotUsageSource source = 2;
+  int32 ppm = 3;
+}
+
+message IsEligibleForSandTrialRequest {
+}
+
+message IsEligibleForSandTrialResponse {
+  bool is_eligible = 1;
+}
+
+message ListOrganizationGrokBotAgentsWithAttributeRequest {
+  string organization_id = 1;
+  string attribute_id = 2;
+  int32 page_size = 3;
+  string page_token = 4;
+}
+
+message ListOrganizationGrokBotAgentsWithAttributeResponse {
+  repeated .aiserver.v1.OrganizationGrokBotAgentWithAttribute agents = 1;
+  string next_page_token = 2;
+  int32 hidden_agent_count = 3;
+}
+
+message ListOrganizationGrokBotAttributeAccessRulesRequest {
+  string organization_id = 1;
+  string attribute_id = 2;
+}
+
+message ListOrganizationGrokBotAttributeAccessRulesResponse {
+  repeated .aiserver.v1.GrokBotAttributeAccessRule rules = 1;
+  bool reconcile_running = 2;
+}
+
+message ListOrganizationGrokBotAttributeWallRulesRequest {
+  string organization_id = 1;
+  string attribute_id = 2;
+}
+
+message ListOrganizationGrokBotAttributeWallRulesResponse {
+  bool enabled = 1;
+  repeated .aiserver.v1.GrokBotAttributeWallRule rules = 2;
+  repeated .aiserver.v1.GrokBotAttributeWallRule subject_rules = 3;
+  bool enforced = 4;
+  bool viewer_can_manage = 5;
+}
+
+message ListSandBankedResetsRequest {
+}
+
+message ListSandBankedResetsResponse {
+  repeated .aiserver.v1.SandBankedReset resets = 1;
+}
+
+message ListSandMachinesRequest {
+}
+
+message ListSandMachinesResponse {
+  repeated .aiserver.v1.SandMachine machines = 1;
+  bool current_machine_removed = 2;
+}
+
+message ListSandMcpToolsRequest {
+  repeated string server_identifiers = 1 [packed = false];
+  optional string mcp_config_json = 2;
+  optional .aiserver.v1.GrokBotPluginScope grok_bot_plugin_scope = 3;
+  bool team_tailnet_rows_per_team = 4;
+}
+
+message ListSandMcpToolsResponse {
+  message Server {
+    string server_identifier = 1;
+    string status = 2;
+    repeated .agent.v1.McpToolDefinition tools = 3;
+    string account_label = 4;
+    string row_server_identifier = 5;
+    .aiserver.v1.McpServedBy served_by = 6;
+    optional string status_detail = 7;
+    optional string grok_connector_id = 8;
+    optional .aiserver.v1.McpSignOut sign_out = 9;
+    optional string status_reason = 10;
+    optional string connection_log = 11;
+  }
+  repeated .aiserver.v1.ListSandMcpToolsResponse.Server servers = 1;
+  optional .aiserver.v1.McpAllowlistInUse mcp_allowlist = 2;
+}
+
+message ListTeamGrokBotAccessTeamsRequest {
+  int32 team_id = 1;
+}
+
+message ListTeamGrokBotAccessTeamsResponse {
+  bool enabled = 1;
+  string organization_name = 2;
+  repeated .aiserver.v1.TeamGrokBotAccessTeam teams = 3;
+}
+
+message ListTeamGrokBotAgentAccessRequest {
+  int32 team_id = 1;
+  repeated string agent_ids = 2 [packed = false];
+  bool lists_cross_tier_principals = 3;
+}
+
+message ListTeamGrokBotAgentAccessResponse {
+  repeated .aiserver.v1.TeamGrokBotAgentAccess agents = 1;
+  bool enabled = 2;
+  repeated string setting_up_agent_ids = 3 [packed = false];
+}
+
+message ListTeamGrokBotAgentAttributesRequest {
+  int32 team_id = 1;
+  repeated string agent_ids = 2 [packed = false];
+}
+
+message ListTeamGrokBotAgentAttributesResponse {
+  repeated .aiserver.v1.TeamGrokBotAgentAttributes agents = 1;
+}
+
+message ListTeamGrokBotAgentsAdminRequest {
+  int32 team_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+  .aiserver.v1.TeamGrokBotAdminAgentFilter filter = 4;
+  .aiserver.v1.TeamGrokBotAdminAgentSort sort = 5;
+  bool ascending = 6;
+}
+
+message ListTeamGrokBotAgentsAdminResponse {
+  repeated .aiserver.v1.TeamGrokBotAdminAgentRow rows = 1;
+  string next_page_token = 2;
+  bool team_default_bots_enabled = 3;
+  bool ownership_transfer_enabled = 4;
+  bool billing_enabled = 5;
+}
+
+message ListTeamGrokBotAgentsWithAttributeRequest {
+  int32 team_id = 1;
+  string attribute_id = 2;
+  int32 page_size = 3;
+  string page_token = 4;
+}
+
+message ListTeamGrokBotAgentsWithAttributeResponse {
+  repeated string agent_ids = 1 [packed = false];
+  string next_page_token = 2;
+}
+
+message ListTeamGrokBotAttributesRequest {
+  int32 team_id = 1;
+}
+
+message ListTeamGrokBotAttributesResponse {
+  bool enabled = 1;
+  repeated .aiserver.v1.GrokBotAttribute attributes = 2;
+  repeated string wall_rule_attribute_ids = 3 [packed = false];
+  bool viewer_can_assign_wall_rule_attributes = 4;
+}
+
+message ListTeamGrokBotBotRoutinesRequest {
+  int32 team_id = 1;
+  string agent_id = 2;
+  int32 window_days = 3;
+  int32 offset = 4;
+  int32 page_size = 5;
+}
+
+message ListTeamGrokBotBotRoutinesResponse {
+  int64 window_start_ms = 1;
+  int64 window_end_ms = 2;
+  bool usage_shown = 3;
+  repeated .aiserver.v1.TeamGrokBotBotRoutine routines = 4;
+  int32 total_count = 5;
+  bool run_counts_failed = 6;
+}
+
+message ListTeamGrokBotCustomerHostedComputersInUseRequest {
+  int32 team_id = 1;
+}
+
+message ListTeamGrokBotCustomerHostedComputersInUseResponse {
+  repeated .aiserver.v1.GrokBotCustomerHostedComputerInUse in_use = 1;
+  repeated .aiserver.v1.GrokBotCustomerHostedComputerFreed freed = 2;
+  bool truncated = 3;
+  bool freed_truncated = 4;
+}
+
+message ListTeamGrokBotCustomerHostedWorkersRequest {
+  int32 team_id = 1;
+}
+
+message ListTeamGrokBotCustomerHostedWorkersResponse {
+  string pool_name = 1;
+  repeated .aiserver.v1.GrokBotCustomerHostedWorker workers = 2;
+}
+
+message ListTeamGrokBotDefaultAgentsRequest {
+  int32 team_id = 1;
+  optional int32 page_size = 2;
+  string page_token = 3;
+  string query = 4;
+}
+
+message ListTeamGrokBotDefaultAgentsResponse {
+  repeated .aiserver.v1.TeamGrokBotDefaultAgent agents = 1;
+  string next_page_token = 2;
+  bool enabled = 3;
+}
+
+message ListTeamGrokBotInsightGroupsRequest {
+  int32 team_id = 1;
+  .aiserver.v1.GrokBotInsightGroupBy group_by = 2;
+  string search = 3;
+  .aiserver.v1.GrokBotInsightGroupSort sort = 4;
+  int32 page = 5;
+  int32 page_size = 6;
+}
+
+message ListTeamGrokBotInsightGroupsResponse {
+  bool enabled = 1;
+  bool usage_shown = 2;
+  .aiserver.v1.GrokBotInsightsHeadline headline = 3;
+  repeated .aiserver.v1.GrokBotInsightGroup groups = 4;
+  int32 total_groups = 5;
+  bool roi_bot_link_enabled = 6;
+  bool member_scope = 7;
+}
+
+message ListTeamGrokBotInsightsRequest {
+  int32 team_id = 1;
+  string bot_id = 2;
+  int32 owner_user_id = 3;
+  int32 page = 4;
+  int32 page_size = 5;
+  string search = 6;
+  repeated string types = 7 [packed = false];
+  .aiserver.v1.GrokBotInsightSort sort = 8;
+  bool descending = 9;
+}
+
+message ListTeamGrokBotInsightsResponse {
+  bool enabled = 1;
+  bool usage_shown = 2;
+  repeated .aiserver.v1.GrokBotInsight insights = 3;
+  int32 total = 4;
+  .aiserver.v1.GrokBotInsightsHeadline headline = 5;
+  repeated .aiserver.v1.GrokBotInsightTypeSummary type_summaries = 6;
+  repeated .aiserver.v1.GrokBotInsightFilterOption bots = 7;
+  repeated .aiserver.v1.GrokBotInsightFilterOption owners = 8;
+  optional int64 matched_est_monthly_savings_cents = 9;
+  bool roi_bot_link_enabled = 10;
+  bool member_scope = 11;
+}
+
+message ListTeamGrokBotRoutineSpendRequest {
+  int32 team_id = 1;
+  .aiserver.v1.GrokBotSpendPeriod period = 2;
+}
+
+message ListTeamGrokBotRoutineSpendResponse {
+  int64 window_start_ms = 1;
+  int64 window_end_ms = 2;
+  bool usage_shown = 3;
+  repeated .aiserver.v1.TeamGrokBotRoutineSpend routines = 4;
+  int32 routine_count = 5;
+  bool run_counts_failed = 6;
+}
+
+message ListTeamGrokBotScimBotsRequest {
+  int32 team_id = 1;
+  bool active_only = 2;
+}
+
+message ListTeamGrokBotScimBotsResponse {
+  repeated .aiserver.v1.TeamGrokBotScimBot bots = 1;
+  int32 active_count = 2;
+  int32 hidden_count = 3;
+  bool truncated = 4;
+}
+
+message ListTeamGrokBotSpendByAttributeRequest {
+  int32 team_id = 1;
+  .aiserver.v1.GrokBotSpendPeriod period = 2;
+}
+
+message ListTeamGrokBotSpendByAttributeResponse {
+  bool enabled = 1;
+  int64 window_start_ms = 2;
+  int64 window_end_ms = 3;
+  bool usage_shown = 4;
+  repeated .aiserver.v1.TeamGrokBotAttributeSpend attributes = 5;
+  .aiserver.v1.TeamGrokBotAttributeSpend unassigned = 6;
+  int64 total_spend_cents = 7;
+  int64 total_tokens = 8;
+  bool bots_truncated = 9;
+}
+
+message ListTeamGrokBotTransferDestinationsRequest {
+  int32 team_id = 1;
+}
+
+message ListTeamGrokBotTransferDestinationsResponse {
+  repeated .aiserver.v1.GrokBotTransferDestination destinations = 1;
+  bool enabled = 2;
+}
+
+message MarkGrokBotTrainingOptInPromptSeenRequest {
+}
+
+message MarkGrokBotTrainingOptInPromptSeenResponse {
+}
+
+message MoveTeamGrokBotComputerOffCloudRequest {
+  int32 team_id = 1;
+  oneof target {
+    int32 user_id = 2;
+    string team_bot_agent_id = 3;
+  }
+}
+
+message MoveTeamGrokBotComputerOffCloudResponse {
+  .aiserver.v1.GrokBotCustomerHostedComputerMoveOutcome outcome = 1;
+  optional string worker_id = 2;
+}
+
+message OrganizationGrokBotAgentWithAttribute {
+  string agent_id = 1;
+  string name = 2;
+  int32 team_id = 3;
+  string team_name = 4;
+}
+
+message PreviewTeamGrokBotAgentTransferRequest {
+  int32 team_id = 1;
+  repeated string agent_ids = 2 [packed = false];
+  int32 destination_team_id = 3;
+}
+
+message PreviewTeamGrokBotAgentTransferResponse {
+  repeated .aiserver.v1.GrokBotTransferPreviewItem items = 1;
+  bool enabled = 2;
+}
+
+message ReadSandMcpResourceRequest {
+  string server_identifier = 1;
+  string uri = 2;
+  string agent_id = 3;
+  optional string mcp_config_json = 4;
+  optional .aiserver.v1.GrokBotPluginScope grok_bot_plugin_scope = 5;
+}
+
+message ReadSandMcpResourceResponse {
+  message Content {
+    string uri = 1;
+    optional string mime_type = 2;
+    oneof body {
+      string text = 3;
+      bytes blob = 4;
+    }
+    optional string meta_json = 5;
+  }
+  repeated .aiserver.v1.ReadSandMcpResourceResponse.Content contents = 1;
+  optional string error = 2;
+}
+
+message RecordSandAuditEventsRequest {
+  repeated .aiserver.v1.SandAuditEvent events = 1;
+}
+
+message RecordSandAuditEventsResponse {
+  int32 recorded_count = 1;
+}
+
+message RegisterSandMachineRequest {
+  string label = 1;
+  optional string local_tool_permission = 2;
+  optional bool messages_enabled = 3;
+  string kind = 4;
+  optional string replaced_machine_id = 5;
+}
+
+message RegisterSandMachineResponse {
+  string credential = 1;
+  int64 expires_at_ms = 2;
+  bool credential_held = 3;
+}
+
+message ReleaseTeamGrokBotCustomerHostedComputerRequest {
+  int32 team_id = 1;
+  string worker_id = 2;
+}
+
+message ReleaseTeamGrokBotCustomerHostedComputerResponse {
+  .aiserver.v1.GrokBotCustomerHostedComputerReleaseOutcome outcome = 1;
+}
+
+message RemoveOrganizationGrokBotAgentAttributeRequest {
+  string organization_id = 1;
+  string agent_id = 2;
+  string attribute_id = 3;
+}
+
+message RemoveOrganizationGrokBotAgentAttributeResponse {
+}
+
+message RemoveSandMachineRequest {
+  string machine_id = 1;
+}
+
+message RemoveSandMachineResponse {
+}
+
+message RemoveTeamGrokBotAgentAttributeRequest {
+  int32 team_id = 1;
+  string agent_id = 2;
+  string attribute_id = 3;
+}
+
+message RemoveTeamGrokBotAgentAttributeResponse {
+}
+
+message RenameTeamGrokBotAttributeRequest {
+  int32 team_id = 1;
+  string attribute_id = 2;
+  string name = 3;
+}
+
+message RenameTeamGrokBotAttributeResponse {
+  .aiserver.v1.GrokBotAttribute attribute = 1;
+}
+
+message RequestSandSeatTierUpgradeRequest {
+  .aiserver.v1.SandSeatTierUpgradeRequestOrigin origin = 1;
+}
+
+message RequestSandSeatTierUpgradeResponse {
+  bool success = 1;
+  optional string error_message = 2;
+}
+
+message RequestSandTeamAccessRequest {
+  int32 team_id = 1;
+}
+
+message RequestSandTeamAccessResponse {
+}
+
+message ResetSandTrialDeviceAttestationRequest {
+  oneof attestation {
+    .aiserver.v1.ClaimSandTrialIosDeviceCheck ios_device_check = 1;
+    .aiserver.v1.ClaimSandTrialAndroidPlayIntegrity android_play_integrity = 2;
+  }
+}
+
+message ResetSandTrialDeviceAttestationResponse {
+  enum ResetSandTrialDeviceResult {
+    RESET_SAND_TRIAL_DEVICE_RESULT_UNSPECIFIED = 0;
+    RESET_SAND_TRIAL_DEVICE_RESULT_OK = 1;
+    RESET_SAND_TRIAL_DEVICE_RESULT_REFUSED_BUNDLE = 2;
+    RESET_SAND_TRIAL_DEVICE_RESULT_REFUSED_GATE = 3;
+    RESET_SAND_TRIAL_DEVICE_RESULT_ERROR = 4;
+  }
+  .aiserver.v1.ResetSandTrialDeviceAttestationResponse.ResetSandTrialDeviceResult result = 1;
+}
+
+message RetrySandMessagesPermissionRequest {
+  string agent_id = 1;
+  string entry_id = 2;
+  bool try_again = 3;
+}
+
+message RetrySandMessagesPermissionResponse {
+  bool woken = 1;
+}
+
+message RevokeOrganizationGrokBotScimTokenRequest {
+  string organization_id = 1;
+  string token_id = 2;
+  bool rotation = 3;
+}
+
+message RevokeOrganizationGrokBotScimTokenResponse {
+  .aiserver.v1.TeamGrokBotScimDirectory directory = 1;
+}
+
+message RevokeTeamGrokBotCustomerHostedComputerSessionsRequest {
+  int32 team_id = 1;
+  string worker_id = 2;
+}
+
+message RevokeTeamGrokBotCustomerHostedComputerSessionsResponse {
+  .aiserver.v1.GrokBotCustomerHostedComputerSessionRevokeOutcome outcome = 1;
+}
+
+message RevokeTeamGrokBotScimTokenRequest {
+  int32 team_id = 1;
+  string token_id = 2;
+  bool rotation = 3;
+}
+
+message RevokeTeamGrokBotScimTokenResponse {
+  .aiserver.v1.TeamGrokBotScimDirectory directory = 1;
+}
+
+message SandAccountMergeNotice {
+  string title = 1;
+  string body = 2;
+  string action_label = 3;
+  string href = 4;
+}
+
+message SandAccountMergePrompt {
+  string title = 1;
+  string body = 2;
+  string action_label = 3;
+  string href = 4;
+}
+
+message SandActiveAccountMerge {
+  enum Phase {
+    PHASE_UNSPECIFIED = 0;
+    PHASE_MOVING_BOTS = 1;
+    PHASE_FINALIZING_BOTS = 2;
+  }
+  .aiserver.v1.SandActiveAccountMerge.Phase phase = 1;
+  .google.protobuf.Timestamp started_at = 2;
+  string progress_url = 3;
+}
+
+message SandAdditionalUsageLimit {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_NONE = 1;
+    STATE_OFF = 2;
+    STATE_LIMITED = 3;
+  }
+  .aiserver.v1.SandAdditionalUsageLimit.State state = 1;
+  optional int64 limit_cents = 2;
+  optional int64 spent_cents = 3;
+  .google.protobuf.Timestamp resets_at = 4;
+}
+
+message SandAuditEvent {
+  message AutomationRun {
+    string automation_id = 1;
+    string run_id = 2;
+    string trigger = 3;
+    string outcome = 4;
+    int64 duration_ms = 5;
+    string script_fire = 6;
+  }
+  message BrowserDownload {
+    string state = 1;
+    string url = 2;
+    optional int64 received_bytes = 3;
+    optional int64 total_bytes = 4;
+  }
+  message BrowserNavigation {
+    string url = 1;
+    string page_title = 2;
+  }
+  message ComputerUseSession {
+    string tool_call_id = 1;
+    int64 action_count = 2;
+    map<string, int64> action_counts = 3;
+    int64 duration_ms = 4;
+    int64 screenshot_count = 5;
+  }
+  message Delegation {
+    string direction = 1;
+    string target = 2;
+    string target_id = 3;
+    string outcome = 4;
+    optional int64 duration_ms = 5;
+    string kind = 6;
+  }
+  message FileTransfer {
+    string direction = 1;
+    string target = 2;
+    optional int64 byte_count = 3;
+    string outcome = 4;
+    string error_category = 5;
+    string machine_id = 6;
+  }
+  message Guardrail {
+    string kind = 1;
+    string detector = 2;
+    string action = 3;
+    int64 count = 4;
+    string target_host = 5;
+    string source = 6;
+    string tool_name = 7;
+    string resolution = 8;
+    optional int64 duration_ms = 9;
+    string decision_id = 10;
+  }
+  message McpToolCall {
+    string tool_call_id = 1;
+    string server_identifier = 2;
+    string server_name = 3;
+    string tool_name = 4;
+    string status = 5;
+    int64 duration_ms = 6;
+  }
+  message MessageDelivery {
+    string destination_type = 1;
+    string destination_id = 2;
+    string result = 3;
+    string failure_category = 4;
+    string message_id = 5;
+  }
+  message ShellCommand {
+    string command = 1;
+    string kind = 2;
+    string target = 3;
+    bool allowed = 4;
+    string blocked_reason = 5;
+    repeated string classification_reasons = 6 [packed = false];
+    optional string machine_id = 7;
+    optional int32 exit_code = 8;
+    optional int64 duration_ms = 9;
+  }
+  message SkillActivated {
+    string skill_name = 1;
+    string trigger = 2;
+    string source = 3;
+  }
+  message ToolDecision {
+    string decision_id = 1;
+    string tool_name = 2;
+    string source = 3;
+    string approval_mode = 4;
+    string outcome = 5;
+    string rule_id = 6;
+  }
+  message ToolResult {
+    string tool_name = 1;
+    string outcome = 2;
+    int64 duration_ms = 3;
+    string error_category = 4;
+    string target_host = 5;
+  }
+  string event_id = 1;
+  int64 occurred_at_ms = 2;
+  string agent_id = 3;
+  string turn_id = 4;
+  string box_id = 5;
+  oneof action {
+    .aiserver.v1.SandAuditEvent.McpToolCall mcp_tool_call = 6;
+    .aiserver.v1.SandAuditEvent.ShellCommand shell_command = 7;
+    .aiserver.v1.SandAuditEvent.BrowserNavigation browser_navigation = 8;
+    .aiserver.v1.SandAuditEvent.ComputerUseSession computer_use_session = 9;
+    .aiserver.v1.SandAuditEvent.ToolResult tool_result = 12;
+    .aiserver.v1.SandAuditEvent.ToolDecision tool_decision = 13;
+    .aiserver.v1.SandAuditEvent.AutomationRun automation_run = 14;
+    .aiserver.v1.SandAuditEvent.MessageDelivery message_delivery = 15;
+    .aiserver.v1.SandAuditEvent.Delegation delegation = 20;
+    .aiserver.v1.SandAuditEvent.FileTransfer file_transfer = 21;
+    .aiserver.v1.SandAuditEvent.Guardrail guardrail = 22;
+    .aiserver.v1.SandAuditEvent.SkillActivated skill_activated = 23;
+    .aiserver.v1.SandAuditEvent.BrowserDownload browser_download = 25;
+  }
+  int64 event_sequence = 10;
+  string tool_call_id = 11;
+  string root_turn_id = 16;
+  string subagent_id = 17;
+  string initiated_by = 19;
+  string parent_tool_call_id = 26;
+}
+
+message SandBankedReset {
+  int64 id = 1;
+  .google.protobuf.Timestamp created_at = 2;
+  optional .google.protobuf.Timestamp expires_at = 3;
+}
+
+message SandBuiltinCatalogEntry {
+  string server_identifier = 1;
+  string display_name = 2;
+  string description = 3;
+  string category_key = 4;
+  string website_url = 5;
+  repeated string supersedes_marketplace_plugin_names = 6 [packed = false];
+  string icon_url = 7;
+}
+
+message SandEgressHttpHeaderTransform {
+  .aiserver.v1.SandEgressHttpHeaderOp op = 1;
+  string name = 2;
+  string value = 3;
+}
+
+message SandEgressHttpRule {
+  string name = 1;
+  repeated string hosts = 2 [packed = false];
+  repeated .aiserver.v1.SandEgressHttpHeaderTransform transforms = 3;
+}
+
+message SandEgressHttpRules {
+  repeated .aiserver.v1.SandEgressHttpRule rules = 1;
+  repeated .aiserver.v1.SandEgressHttpHeaderTransform all_traffic_transforms = 2;
+}
+
+message SandFreeTierStatus {
+  .aiserver.v1.SandFreeTierStanding standing = 1;
+  int64 weekly_cap_cents = 2;
+  string surface = 3;
+}
+
+message SandLocalEgressPrivateDestinationRule {
+  repeated string hosts = 1 [packed = false];
+  repeated string cidrs = 2 [packed = false];
+}
+
+message SandMachine {
+  string machine_id = 1;
+  string label = 2;
+  optional string local_tool_permission = 3;
+  bool messages_enabled = 4;
+  string kind = 5;
+  bool connected = 6;
+  optional int64 last_heartbeat_at_ms = 7;
+  int64 last_registered_at_ms = 8;
+  repeated .aiserver.v1.SandMachineLocalTool mobile_local_tools = 9;
+  optional string app = 10;
+}
+
+message SandMachineLocalTool {
+  string tool_id = 1;
+  string state = 2;
+}
+
+message SandOnDemandSettings {
+  bool visible = 1;
+  bool eligible = 2;
+  bool enabled = 3;
+  string dashboard_url = 4;
+}
+
+message SandPlanStanding {
+  .aiserver.v1.SandPlanHolder holder = 1;
+  bool payment_failed = 2;
+  optional .google.protobuf.Timestamp payment_due_by = 3;
+  bool set_to_cancel = 4;
+  optional .google.protobuf.Timestamp ends_at = 5;
+  .aiserver.v1.SandPlanBillingPlace billing_place = 6;
+}
+
+message SandPlanUpgrade {
+  string plan_name = 1;
+  string plan_id = 2;
+  string url = 3;
+}
+
+message SandPostSignInStep {
+  string path = 1;
+}
+
+message SandShareBotExportSettings {
+  optional string policy = 1;
+}
+
+message SandTrialCredits {
+  int64 remaining_cents = 1;
+  int64 total_cents = 2;
+  .google.protobuf.Timestamp expires_at = 3;
+}
+
+message SandUnifiedAccessPaywall {
+  string title = 1;
+  string body = 2;
+  string action_label = 3;
+  string href = 4;
+}
+
+message SandUnifiedPlanMigrationOffer {
+  string href = 1;
+}
+
+message SandUnifiedTrialPlansOffer {
+  string title = 1;
+  string price = 2;
+  repeated string features = 3 [packed = false];
+  string action_label = 4;
+  string href = 5;
+  optional .aiserver.v1.DashboardAction action = 6;
+}
+
+message SandUpgradeOffer {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_FREE_TRIAL = 1;
+    KIND_PAY_UPFRONT = 2;
+    KIND_DISCOUNT = 3;
+  }
+  message PayUpfront {
+    enum Period {
+      PERIOD_UNSPECIFIED = 0;
+      PERIOD_MONTH = 1;
+      PERIOD_YEAR = 2;
+    }
+    .aiserver.v1.SandUpgradeOffer.PayUpfront.Period period = 1;
+    int32 periods_covered = 2;
+    int64 amount_micros = 3;
+    int64 list_price_micros = 4;
+    optional int32 periods_paid = 5;
+  }
+  .aiserver.v1.SandUpgradeOffer.Kind kind = 1;
+  string plan_name = 2;
+  optional int32 percent_off = 3;
+  optional int64 redeem_by_ms = 4;
+  optional string currency_code = 5;
+  optional .aiserver.v1.SandUpgradeOffer.PayUpfront pay_upfront = 6;
+}
+
+message SandUpgradeOption {
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    REASON_AVAILABLE = 1;
+    REASON_TOP_TIER = 2;
+    REASON_TEAM_MANAGED = 3;
+    REASON_NO_UPGRADE_PATH = 4;
+    REASON_UNKNOWN = 5;
+  }
+  bool show = 1;
+  .aiserver.v1.SandUpgradeOption.Reason reason = 2;
+}
+
+message SandUpgradeRecommendation {
+  .aiserver.v1.ErrorButton cta = 1;
+  bool disabled = 2;
+  optional string supporting_text = 3;
+  optional string kind = 4;
+}
+
+message SendTeamSandOnboardingInvitesRequest {
+  int32 team_id = 1;
+  repeated int32 user_ids = 2;
+  repeated string group_public_ids = 3 [packed = false];
+  repeated int32 directory_group_ids = 4;
+}
+
+message SendTeamSandOnboardingInvitesResponse {
+  int32 sent_count = 1;
+  int32 skipped_privacy_count = 2;
+  repeated int32 retry_user_ids = 3;
+  int32 skipped_no_access_count = 4;
+  bool outcome_withheld = 5;
+}
+
+message SetEnterpriseGrokBotTeamTrialExpirationInternalRequest {
+  int32 team_id = 1;
+  .google.protobuf.Timestamp expires_at = 2;
+  string requested_by = 3;
+}
+
+message SetEnterpriseGrokBotTeamTrialExpirationInternalResponse {
+  .google.protobuf.Timestamp expires_at = 1;
+  int32 grants_updated = 2;
+}
+
+message SetOrganizationGrokBotAttributeAccessRuleRequest {
+  string organization_id = 1;
+  string attribute_id = 2;
+  int64 group_id = 3;
+  .aiserver.v1.GrokBotAccessRole role = 4;
+}
+
+message SetOrganizationGrokBotAttributeAccessRuleResponse {
+  .aiserver.v1.GrokBotAttributeAccessRule rule = 1;
+}
+
+message SetOrganizationGrokBotAttributeWallRuleRequest {
+  string organization_id = 1;
+  string attribute_id = 2;
+  .aiserver.v1.GrokBotAttributeWallRuleEffect effect = 3;
+  oneof subject {
+    int64 group_id = 4;
+    string subject_attribute_id = 5;
+  }
+  bool leave_open_to_bots = 6;
+  bool confirm_reopen = 7;
+}
+
+message SetOrganizationGrokBotAttributeWallRuleResponse {
+  .aiserver.v1.GrokBotAttributeWallRule rule = 1;
+  .aiserver.v1.GrokBotAttributeWallRule bot_rule = 2;
+  bool changed = 3;
+}
+
+message SetSandAutomationSlackWorkspaceRequest {
+  string automation_id = 1;
+  string slack_team_id = 2;
+}
+
+message SetSandAutomationSlackWorkspaceResponse {
+}
+
+message SetTeamGrokBotAgentAccessRequest {
+  int32 team_id = 1;
+  string agent_id = 2;
+  .aiserver.v1.GrokBotAgentAccessUpdate update = 3;
+}
+
+message SetTeamGrokBotAgentAccessResponse {
+  .aiserver.v1.TeamGrokBotAgentAccess access = 1;
+}
+
+message SetTeamGrokBotAgentBillingRequest {
+  int32 team_id = 1;
+  string agent_id = 2;
+  .aiserver.v1.GrokBotBilling billing = 3;
+  .aiserver.v1.GrokBotBilling expected_current = 4;
+}
+
+message SetTeamGrokBotAgentBillingResponse {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_UPDATED = 1;
+    OUTCOME_LOCKED = 2;
+    OUTCOME_CONFLICT = 3;
+    OUTCOME_ACCOUNT_UNAVAILABLE = 4;
+  }
+  .aiserver.v1.SetTeamGrokBotAgentBillingResponse.Outcome outcome = 1;
+  .aiserver.v1.GrokBotBilling billing = 2;
+  .aiserver.v1.GrokBotBillingLockReason lock_reason = 3;
+  string paying_service_account_id = 4;
+}
+
+message SetTeamGrokBotAgentTeamApprovedRequest {
+  int32 team_id = 1;
+  string agent_id = 2;
+  bool team_approved = 3;
+}
+
+message SetTeamGrokBotAgentTeamApprovedResponse {
+  .google.protobuf.Timestamp team_approved_at = 1;
+}
+
+message SetTeamGrokBotDefaultAudienceRequest {
+  int32 team_id = 1;
+  string agent_id = 2;
+  .aiserver.v1.TeamGrokBotDefaultAudience audience = 3;
+}
+
+message SetTeamGrokBotDefaultAudienceResponse {
+  .aiserver.v1.TeamGrokBotDefaultAudience audience = 1;
+}
+
+message SetTeamGrokBotIdentityBotCreatorGroupsRequest {
+  int32 team_id = 1;
+  repeated string group_ids = 2 [packed = false];
+  repeated string expected_group_ids = 3 [packed = false];
+}
+
+message SetTeamGrokBotIdentityBotCreatorGroupsResponse {
+  repeated .aiserver.v1.TeamGrokBotIdentityBotCreatorGroup groups = 1;
+}
+
+message SetTeamGrokBotScimBotPasskeyProvisioningRequest {
+  int32 team_id = 1;
+  string okta_api_token = 2;  // only in worker
+  optional string okta_custom_domain = 3;
+  int32 expected_config_version = 4;
+  string expected_identity_id = 5;
+}
+
+message SetTeamGrokBotScimBotPasskeyProvisioningResponse {
+  .aiserver.v1.TeamGrokBotScimIdpIdentity identity = 1;
+}
+
+message SetTeamGrokBotScimOktaProvisioningAppRequest {
+  int32 team_id = 1;
+  string client_id = 2;
+  string bots_group_id = 3;
+  bool regenerate_key = 4;
+  int32 expected_config_version = 5;
+  string expected_identity_id = 6;
+}
+
+message SetTeamGrokBotScimOktaProvisioningAppResponse {
+  .aiserver.v1.TeamGrokBotScimIdpIdentity identity = 1;
+}
+
+message SetTeamGrokBotSlackWorkspaceAccessRequest {
+  int32 team_id = 1;
+  bool allowed = 2;
+}
+
+message SetTeamGrokBotSlackWorkspaceAccessResponse {
+  bool allowed = 1;
+  .aiserver.v1.GrokBotSlackWorkspaceAccessScope scope = 2;
+}
+
+message ShouldShowGrokBotTrainingOptInPopupRequest {
+}
+
+message ShouldShowGrokBotTrainingOptInPopupResponse {
+  bool show = 1;
+  optional .aiserver.v1.SandUpgradeOption upgrade_option = 2;
+  bool prompt_seen = 3;
+}
+
+message StartEnterpriseGrokBotTeamTrialInternalRequest {
+  int32 team_id = 1;
+  optional .google.protobuf.Timestamp expires_at = 2;
+  string requested_by = 3;
+}
+
+message StartEnterpriseGrokBotTeamTrialInternalResponse {
+  bool created = 1;
+  .google.protobuf.Timestamp eligible_at = 2;
+  .google.protobuf.Timestamp expires_at = 3;
+  bool live = 4;
+}
+
+message StartSandTrialRequest {
+}
+
+message StartSandTrialResponse {
+  message Activated {
+    int32 amount_cents = 1;
+    .google.protobuf.Timestamp expires_at = 2;
+  }
+  message CardVerificationRequired {
+    string checkout_url = 1;
+  }
+  oneof outcome {
+    .aiserver.v1.StartSandTrialResponse.Activated activated = 1;
+    .aiserver.v1.StartSandTrialResponse.CardVerificationRequired card_verification_required = 2;
+  }
+}
+
+message StartTeamGrokBotOwnershipTransferRequest {
+  int32 team_id = 1;
+  string agent_id = 2;
+  int32 new_owner_user_id = 3;
+}
+
+message StartTeamGrokBotOwnershipTransferResponse {
+}
+
+message TeamGrokBotAccessTeam {
+  int32 team_id = 1;
+  string name = 2;
+  optional string icon_url = 3;
+}
+
+message TeamGrokBotAdminAgentFilter {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_AGENT = 1;
+    KIND_ROOM = 2;
+  }
+  enum Shareability {
+    SHAREABILITY_UNSPECIFIED = 0;
+    SHAREABILITY_PERSONAL = 1;
+    SHAREABILITY_TEAM_SHARED = 2;
+  }
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_ACTIVE = 1;
+    STATE_DELETED = 2;
+  }
+  .aiserver.v1.TeamGrokBotAdminAgentFilter.State state = 1;
+  .aiserver.v1.TeamGrokBotAdminAgentFilter.Shareability shareability = 2;
+  int32 owner_user_id = 3;
+  .aiserver.v1.TeamGrokBotAdminAgentFilter.Kind kind = 4;
+  string name_query = 5;
+  string agent_id = 6;
+  repeated string agent_ids = 7 [packed = false];
+}
+
+message TeamGrokBotAdminAgentRow {
+  string agent_id = 1;
+  string name = 2;
+  string description = 3;
+  string owner_user_email = 4;
+  int32 owner_user_id = 5;
+  bool is_team_agent = 6;
+  string kind = 7;
+  .google.protobuf.Timestamp created_at = 8;
+  .google.protobuf.Timestamp deleted_at = 9;
+  repeated .aiserver.v1.TeamGrokBotAdminRoomRef rooms = 10;
+  string owner_display_name = 11;
+  string avatar_url = 12;
+  string avatar_shape = 13;
+  string avatar_color = 14;
+  .aiserver.v1.TeamGrokBotDefaultAudience audience = 15;
+  bool is_published = 16;
+  bool deletable = 17;
+  .google.protobuf.Timestamp team_approved_at = 18;
+  int32 team_approved_by_user_id = 19;
+  bool transferable = 20;
+  int32 transferring_to_user_id = 21;
+  optional int32 people_30d = 22;
+  optional int64 last_active_at_ms = 23;
+  string bot_service_account_id = 24;
+  .aiserver.v1.GrokBotBilling billing = 25;
+  .aiserver.v1.GrokBotBillingLockReason billing_lock_reason = 26;
+  string paying_service_account_id = 27;
+}
+
+message TeamGrokBotAdminRoomRef {
+  string room_id = 1;
+  string name = 2;
+}
+
+message TeamGrokBotAgentAccess {
+  string agent_id = 1;
+  .aiserver.v1.GrokBotAgentAccessState state = 2;
+  int32 creator_user_id = 3;
+}
+
+message TeamGrokBotAgentAttributes {
+  string agent_id = 1;
+  repeated .aiserver.v1.GrokBotAttribute attributes = 2;
+  repeated .aiserver.v1.GrokBotAgentAttributeWall walls = 3;
+}
+
+message TeamGrokBotAttributeSpend {
+  .aiserver.v1.GrokBotAttribute attribute = 1;
+  int64 spend_cents = 2;
+  int64 total_tokens = 3;
+  int32 bot_count = 4;
+}
+
+message TeamGrokBotBotRoutine {
+  string automation_id = 1;
+  string name = 2;
+  bool routine_found = 3;
+  bool enabled = 4;
+  bool team_routine = 6;
+  int64 spend_cents = 7;
+  int64 total_tokens = 8;
+  int64 run_count = 9;
+  double cost_per_run_cents = 10;
+  bool run_count_capped = 11;
+}
+
+message TeamGrokBotDefaultAgent {
+  string agent_id = 1;
+  string name = 2;
+  string description = 3;
+  optional string avatar_url = 4;
+  string avatar_shape = 5;
+  string avatar_color = 6;
+  string owner_display_name = 7;
+  .aiserver.v1.TeamGrokBotDefaultAudience audience = 8;
+}
+
+message TeamGrokBotDefaultAudience {
+  bool all_team = 1;
+  repeated int64 group_ids = 2;
+}
+
+message TeamGrokBotIdentityBotCreatorGroup {
+  string group_id = 1;
+  string name = 2;
+  bool organization_group = 3;
+}
+
+message TeamGrokBotRoiBotOutput {
+  string label = 1;
+  string level = 2;
+  bool primary = 3;
+  repeated .aiserver.v1.TeamGrokBotRoiBotOutputDay days = 4;
+  string output_group_key = 5;
+  string raw_verb = 6;
+}
+
+message TeamGrokBotRoiBotOutputDay {
+  string day = 1;
+  int64 count = 2;
+}
+
+message TeamGrokBotRoiBotPeopleWindow {
+  int32 window_days = 1;
+  repeated .aiserver.v1.TeamGrokBotRoiBotPerson people = 2;
+}
+
+message TeamGrokBotRoiBotPerson {
+  int32 user_id = 1;
+  string display_name = 2;
+  int32 user_turns = 3;
+  bool is_external = 4;
+  int32 active_days = 5;
+  .aiserver.v1.TeamGrokBotRoiBotPersonRole role = 6;
+}
+
+message TeamGrokBotRoiBotPersonSpend {
+  int32 user_id = 1;
+  string display_name = 2;
+  bool is_external = 3;
+  int64 spend_cents = 4;
+}
+
+message TeamGrokBotRoiBotPersonSpendWindow {
+  int32 window_days = 1;
+  repeated .aiserver.v1.TeamGrokBotRoiBotPersonSpend people = 2;
+}
+
+message TeamGrokBotRoiBotUsageDay {
+  string day = 1;
+  int32 active_users = 2;
+  int32 trailing_seven_day_active_users = 3;
+  int32 user_turns = 4;
+}
+
+message TeamGrokBotRoiOutcomeCloudAgentProof {
+  string bc_id = 1;
+  string name = 2;
+  string repo_url = 3;
+  string agent_url = 4;
+}
+
+message TeamGrokBotRoiOutcomeConnectorSummary {
+  string connector_hint = 1;
+  int64 total_quantity = 2;
+  int64 row_count = 3;
+}
+
+message TeamGrokBotRoiOutcomeEntry {
+  string entry_id = 1;
+  int64 occurred_at_ms = 2;
+  .aiserver.v1.TeamGrokBotRoiOutcomeNounOrigin noun_origin = 3;
+  int32 noun_id = 4;
+  string noun_label = 5;
+  string noun_level = 6;
+  int64 quantity = 7;
+  string evidence = 8;
+  .aiserver.v1.TeamGrokBotRoiOutcomeCreditSource credit_source = 9;
+  .aiserver.v1.TeamGrokBotRoiOutcomeProofStatus proof_status = 10;
+  optional .aiserver.v1.TeamGrokBotRoiOutcomeCloudAgentProof cloud_agent = 11;
+  optional .aiserver.v1.TeamGrokBotRoiOutcomePullRequestProof pull_request = 12;
+  optional .aiserver.v1.TeamGrokBotRoiOutcomeSessionProof session = 13;
+  .aiserver.v1.TeamGrokBotRoiOutcomeRestrictedReason restricted_reason = 14;
+  optional .aiserver.v1.TeamGrokBotRoiOutcomeRestrictedContext restricted_context = 15;
+  optional .aiserver.v1.TeamGrokBotRoiOutcomeSlackThreadProof slack_thread = 16;
+  optional .aiserver.v1.TeamGrokBotRoiOutcomeInitiator initiator = 17;
+  string noun_label_singular = 18;
+}
+
+message TeamGrokBotRoiOutcomeInitiator {
+  .aiserver.v1.TeamGrokBotRoiOutcomeInitiatorKind kind = 1;
+  optional int64 user_id = 2;
+  optional string display_name = 3;
+  optional string avatar_url = 4;
+}
+
+message TeamGrokBotRoiOutcomeNounSummary {
+  .aiserver.v1.TeamGrokBotRoiOutcomeNounOrigin noun_origin = 1;
+  int32 noun_id = 2;
+  string label = 3;
+  string level = 4;
+  bool primary = 5;
+  int64 total_quantity = 6;
+}
+
+message TeamGrokBotRoiOutcomePullRequestProof {
+  string pr_url = 1;
+  int32 pull_number = 2;
+  string pr_status = 3;
+}
+
+message TeamGrokBotRoiOutcomeRestrictedContext {
+  string connector_hint = 1;
+}
+
+message TeamGrokBotRoiOutcomeSessionProof {
+  string session_id = 1;
+  string session_kind = 2;
+  string connector_hint = 3;
+  string session_url = 4;
+}
+
+message TeamGrokBotRoiOutcomeSlackThreadProof {
+  string thread_url = 1;
+  string channel_name = 2;
+}
+
+message TeamGrokBotRoiOutcomeSourceBreakdown {
+  repeated .aiserver.v1.TeamGrokBotRoiOutcomeSourceBucketSummary buckets = 1;
+  repeated .aiserver.v1.TeamGrokBotRoiOutcomeConnectorSummary top_connectors = 2;
+  int64 provenance_quantity = 3;
+  int64 total_quantity = 4;
+}
+
+message TeamGrokBotRoiOutcomeSourceBucketSummary {
+  .aiserver.v1.TeamGrokBotRoiOutcomeSourceBucket bucket = 1;
+  int64 total_quantity = 2;
+  int64 row_count = 3;
+}
+
+message TeamGrokBotRoiOutputBotRow {
+  string agent_id = 1;
+  string name = 2;
+  string owner_user_email = 3;
+  bool is_team_agent = 4;
+  .aiserver.v1.TeamGrokBotRoiOutputMatchTier match_tier = 5;
+  int64 matched_output_count = 6;
+  int64 total_output_count = 7;
+  double output_share = 8;
+  repeated .aiserver.v1.TeamGrokBotRoiOutputMatchedNoun matched_nouns = 9;
+  optional int64 usage_cents = 10;
+  optional int64 cost_usage_cents = 11;
+  optional int64 cost_output_count = 12;
+  optional int64 credit_covered_cents = 13;
+  optional int64 cost_credit_covered_cents = 14;
+}
+
+message TeamGrokBotRoiOutputMatchedNoun {
+  string label = 1;
+  int64 count = 2;
+  string output_group_key = 3;
+  string raw_verb = 4;
+  .aiserver.v1.TeamGrokBotRoiOutputMatchTier match_tier = 5;
+}
+
+message TeamGrokBotRoiOutputVariant {
+  string label = 1;
+  string output_group_key = 2;
+  int32 bot_count = 3;
+  int64 total_count = 4;
+}
+
+message TeamGrokBotRoiPreviewCostDay {
+  string day = 1;
+  int64 usage_cents = 2;
+  int64 output_count = 3;
+}
+
+message TeamGrokBotRoiPreviewNoun {
+  string label = 1;
+  int64 count = 2;
+  bool primary = 3;
+  string output_group_key = 4;
+  string raw_verb = 5;
+}
+
+message TeamGrokBotRoiPreviewRow {
+  string agent_id = 1;
+  string name = 2;
+  string owner_user_email = 3;
+  bool is_team_agent = 4;
+  repeated .aiserver.v1.TeamGrokBotRoiPreviewNoun nouns = 5;
+  string generation_status = 6;
+  optional int64 usage_cents = 7;
+  optional int64 tracking_started_at_ms = 8;
+  optional int64 untracked_usage_cents = 9;
+  bool roi_not_read = 10;
+  optional int64 output_count = 11;
+  optional int64 cost_output_count = 12;
+  optional int64 cost_usage_cents = 13;
+  optional int64 credit_covered_cents = 14;
+  optional int64 untracked_credit_covered_cents = 15;
+  optional int64 cost_credit_covered_cents = 16;
+  optional int64 shadow_started_at_ms = 17;
+  repeated .aiserver.v1.TeamGrokBotRoiBotOutputDay output_days = 18;
+  repeated .aiserver.v1.TeamGrokBotRoiPreviewSpendDay usage_days = 19;
+  repeated .aiserver.v1.TeamGrokBotRoiPreviewCostDay cost_days = 20;
+  bool spend_missing = 21;
+}
+
+message TeamGrokBotRoiPreviewSpendDay {
+  string day = 1;
+  int64 cents = 2;
+}
+
+message TeamGrokBotRoiPreviewTotals {
+  int64 output_count = 1;
+  optional int64 usage_cents = 2;
+  optional int64 cost_usage_cents = 3;
+  optional int64 cost_output_count = 4;
+}
+
+message TeamGrokBotRoiSimilarBotOverlap {
+  string output_group_key = 1;
+  string norm_object = 2;
+  string verb_family = 3;
+  .aiserver.v1.TeamGrokBotRoiOverlapMatchKind match_kind = 4;
+  string source_label = 5;
+  string peer_label = 6;
+  int64 peer_count = 7;
+  double peer_share = 8;
+  bool is_generic = 9;
+  string peer_raw_verb = 10;
+}
+
+message TeamGrokBotRoiSimilarBotRow {
+  string agent_id = 1;
+  string name = 2;
+  string owner_user_email = 3;
+  bool is_team_agent = 4;
+  double similarity_score = 5;
+  .aiserver.v1.TeamGrokBotRoiSimilarityTier similarity_tier = 6;
+  bool generic_overlap_only = 7;
+  int64 total_output_count = 8;
+  repeated .aiserver.v1.TeamGrokBotRoiSimilarBotOverlap overlaps = 9;
+  optional int64 usage_cents = 10;
+  optional int64 cost_usage_cents = 11;
+  optional int64 cost_output_count = 12;
+  optional int64 credit_covered_cents = 13;
+  optional int64 cost_credit_covered_cents = 14;
+}
+
+message TeamGrokBotRoutineSpend {
+  string automation_id = 1;
+  string name = 2;
+  string agent_id = 3;
+  int64 spend_cents = 4;
+  int64 total_tokens = 5;
+  int64 run_count = 6;
+  double cost_per_run_cents = 7;
+  bool run_count_capped = 8;
+  bool routine_found = 9;
+}
+
+message TeamGrokBotScimBot {
+  string agent_id = 1;
+  string name = 2;
+  string user_name = 3;
+  optional string manager = 4;
+  bool hidden = 5;
+  int64 created_at_epoch_millis = 6;
+  optional int64 hidden_at_epoch_millis = 7;
+}
+
+message TeamGrokBotScimDirectory {
+  string id = 1;
+  bool enabled = 2;
+  string base_url = 3;
+  repeated string ip_allowlist = 4 [packed = false];
+  optional int64 last_request_at_epoch_millis = 5;
+  optional int64 last_error_at_epoch_millis = 6;
+  optional string last_error_detail = 7;
+  repeated .aiserver.v1.TeamGrokBotScimToken tokens = 8;
+  int64 created_at_epoch_millis = 9;
+}
+
+message TeamGrokBotScimIdJagConnectorStats {
+  string server_name = 1;
+  string server_origin = 2;
+  int64 attempts = 3;
+  int64 failures = 4;
+  string server_key = 5;
+}
+
+message TeamGrokBotScimIdJagRecentError {
+  string agent_id = 1;
+  string bot_name = 2;
+  string server_name = 3;
+  string phase = 4;
+  string sub_step = 5;
+  string failure_step = 6;
+  optional int32 http_status = 7;
+  optional string oauth_error = 8;
+  int64 last_seen_ms = 9;
+  string last_message = 10;
+  optional string last_request_id = 11;
+  optional string hint = 12;
+  string server_key = 13;
+}
+
+message TeamGrokBotScimIdJagServer {
+  string server_url = 1;
+  optional string client_id = 2;
+}
+
+message TeamGrokBotScimIdpIdentity {
+  string identity_id = 1;
+  string okta_org_url = 2;
+  string oidc_client_id = 3;
+  bool oidc_client_secret_set = 4;
+  string saml_idp_id = 5;
+  string saml_audience = 6;
+  string saml_issuer = 7;
+  bool signing_key_set = 8;
+  optional .aiserver.v1.TeamGrokBotScimSigningCertificate signing_certificate = 9;
+  int32 config_version = 10;
+  int64 updated_at_epoch_millis = 11;
+  .aiserver.v1.TeamGrokBotScimOktaClientAuthMethod okta_client_auth_method = 13;
+  bool okta_api_token_set = 14;  // only in worker
+  string okta_custom_domain = 15;
+  optional .aiserver.v1.TeamGrokBotScimOktaProvisioningApp okta_provisioning_app = 16;
+  string idp_issuer = 17;
+  .aiserver.v1.TeamGrokBotScimSignInGrant sign_in_grant = 18;
+  string signing_jwks_json = 19;
+}
+
+message TeamGrokBotScimInheritedIdpIdentity {
+  string okta_org_url = 1;
+  string oidc_client_id = 2;
+}
+
+message TeamGrokBotScimOktaProvisioningApp {
+  string client_id = 1;
+  string bots_group_id = 2;
+  string public_jwk = 3;
+  string key_id = 4;
+}
+
+message TeamGrokBotScimSigningCertificate {
+  string pem = 1;
+  string sha256_fingerprint = 2;
+  int64 not_before_epoch_millis = 3;
+  int64 not_after_epoch_millis = 4;
+  string subject = 5;
+  string issuer = 6;
+  string team_client_uri = 7;
+}
+
+message TeamGrokBotScimToken {
+  string id = 1;
+  string prefix = 2;
+  int64 created_by_user_id = 3;
+  int64 created_at_epoch_millis = 4;
+  int64 expires_at_epoch_millis = 5;
+  optional int64 last_used_at_epoch_millis = 6;
+}
+
+message TransferTeamGrokBotAgentsRequest {
+  int32 team_id = 1;
+  repeated .aiserver.v1.GrokBotTransferPlanRef items = 2;
+  int32 destination_team_id = 3;
+  string idempotency_key = 4;
+}
+
+message TransferTeamGrokBotAgentsResponse {
+  repeated .aiserver.v1.GrokBotTransferItemResult items = 1;
+  string bulk_operation_id = 2;
+}
+
+message UpdateOrganizationGrokBotChannelControlsRequest {
+  string organization_id = 1;
+  optional bool slack_allowed = 2;
+}
+
+message UpdateOrganizationGrokBotChannelControlsResponse {
+  .aiserver.v1.GrokBotChannelControls controls = 1;
+  bool enabled = 2;
+}
+
+message UpdateOrganizationGrokBotScimIdpIdentityRequest {
+  string organization_id = 1;
+  string okta_org_url = 2;
+  string oidc_client_id = 3;
+  optional string oidc_client_secret = 4;
+  string saml_idp_id = 5;
+  string saml_audience = 6;
+  string saml_issuer = 7;
+  int32 expected_config_version = 8;
+  string expected_identity_id = 9;
+  .aiserver.v1.TeamGrokBotScimOktaClientAuthMethod okta_client_auth_method = 10;
+  optional string okta_custom_domain = 11;
+}
+
+message UpdateOrganizationGrokBotScimIdpIdentityResponse {
+  .aiserver.v1.TeamGrokBotScimIdpIdentity identity = 1;
+}
+
+message UpdateOrganizationGrokBotWallSnapshotControlsRequest {
+  string organization_id = 1;
+  bool allowed = 2;
+}
+
+message UpdateOrganizationGrokBotWallSnapshotControlsResponse {
+  .aiserver.v1.GrokBotWallSnapshotControls controls = 1;
+}
+
+message UpdateSandMachineLabelRequest {
+  string machine_id = 1;
+  string label = 2;
+}
+
+message UpdateSandMachineLabelResponse {
+  .aiserver.v1.SandMachine machine = 1;
+}
+
+message UpdateSandMachineLocalToolPermissionRequest {
+  string machine_id = 1;
+  string local_tool_permission = 2;
+}
+
+message UpdateSandMachineLocalToolPermissionResponse {
+  .aiserver.v1.SandMachine machine = 1;
+}
+
+message UpdateSandMachineMessagesEnabledRequest {
+  string machine_id = 1;
+  bool messages_enabled = 2;
+}
+
+message UpdateSandMachineMessagesEnabledResponse {
+  .aiserver.v1.SandMachine machine = 1;
+}
+
+message UpdateTeamGrokBotAgentNetworkSettingsRequest {
+  int32 team_id = 1;
+  string agent_id = 2;
+  .aiserver.v1.SandNetworkControls sand_network_controls = 3;
+  bool confirm_empty_allowlist = 4;
+}
+
+message UpdateTeamGrokBotAgentNetworkSettingsResponse {
+}
+
+message UpdateTeamGrokBotCapabilitiesRequest {
+  int32 team_id = 1;
+  optional bool action_recording = 2;
+  optional bool enforce_auto_review = 3;
+  .aiserver.v1.GrokBotAutoReviewRules auto_review_rules = 4;
+  optional .aiserver.v1.LocalToolPermissionCeiling local_execution_ceiling = 5;
+  optional bool local_egress_allowed = 6;
+  optional bool agent_email_allowed = 7;
+  optional bool box_sudo_disallowed = 8;
+  optional bool cloud_agent_secret_forwarding_allowed = 9;
+  optional bool meetings_allowed = 10;
+  optional bool pages_team_sharing_allowed = 11;
+  optional bool bot_messaging_allowed = 12;
+  optional .aiserver.v1.PagesTeamSharingLevel pages_team_sharing_level = 13;
+  optional bool connector_writes_need_approval = 14;
+  .aiserver.v1.GrokBotConnectorWriteTrust connector_write_trust = 15;
+  optional .aiserver.v1.GrokBotTeamBotSharing team_bot_sharing = 16;
+  optional bool delegated_auth_allowed = 17;
+  optional bool texting_allowed = 18;
+  optional bool wall_snapshots_allowed = 19;
+  .aiserver.v1.LocalToolControls local_execution_controls = 20;
+  optional .aiserver.v1.SandLocalEgressMode local_egress_mode = 21;
+  optional bool proactivity_allowed = 22;
+  .aiserver.v1.GrokBotDesignatedBotSharers designated_bot_sharers = 23;
+  optional bool box_vnc_disallowed = 24;
+  optional bool roi_allowed = 25;
+  .aiserver.v1.GrokBotPagesConnectorControls pages_connector_controls = 26;
+}
+
+message UpdateTeamGrokBotCapabilitiesResponse {
+}
+
+message UpdateTeamGrokBotConnectorAudienceRequest {
+  int32 team_id = 1;
+  string connector_name = 2;
+  .aiserver.v1.GrokBotConnectorAudience audience = 3;
+}
+
+message UpdateTeamGrokBotConnectorAudienceResponse {
+}
+
+message UpdateTeamGrokBotIdpConnectionRequest {
+  int32 team_id = 1;
+  string issuer_url = 2;
+  string client_id = 3;
+  .aiserver.v1.GrokBotIdpClientAuthMethod client_auth_method = 4;
+  optional string client_secret = 5;
+  bool id_jag_consent_fallback_allowed = 7;
+  optional int64 expected_config_version = 8;
+  .aiserver.v1.GrokBotIdJagConnectorPolicyMode id_jag_connector_policy_mode = 9;
+  repeated .aiserver.v1.GrokBotIdJagAllowedConnector id_jag_allowed_connectors = 10;
+  optional string expected_connection_id = 11;
+  bool sends_connector_clients = 12;
+}
+
+message UpdateTeamGrokBotIdpConnectionResponse {
+  .aiserver.v1.GrokBotIdpConnection connection = 1;
+}
+
+message UpdateTeamGrokBotPagesConnectorRuleRequest {
+  message OtherConnectors {
+  }
+  int32 team_id = 1;
+  oneof target {
+    string connector_name = 2;
+    .aiserver.v1.UpdateTeamGrokBotPagesConnectorRuleRequest.OtherConnectors other_connectors = 3;
+  }
+  .aiserver.v1.GrokBotPagesConnectorAccess access = 4;
+}
+
+message UpdateTeamGrokBotPagesConnectorRuleResponse {
+}
+
+message UpdateTeamGrokBotScimIdpIdentityRequest {
+  int32 team_id = 1;
+  string okta_org_url = 2;
+  string oidc_client_id = 3;
+  optional string oidc_client_secret = 4;
+  string saml_idp_id = 5;
+  string saml_audience = 6;
+  string saml_issuer = 7;
+  optional string signing_certificate_pem = 8;
+  optional string signing_private_key_pem = 9;
+  int32 expected_config_version = 10;
+  string expected_identity_id = 11;
+  .aiserver.v1.TeamGrokBotScimOktaClientAuthMethod okta_client_auth_method = 13;
+  optional string okta_api_token = 14;  // only in worker
+  optional string okta_custom_domain = 15;
+  optional string idp_issuer = 16;
+  .aiserver.v1.TeamGrokBotScimSignInGrant sign_in_grant = 17;
+}
+
+message UpdateTeamGrokBotScimIdpIdentityResponse {
+  .aiserver.v1.TeamGrokBotScimIdpIdentity identity = 1;
+}
+
+message UpdateTeamGrokBotScimIpAllowlistRequest {
+  int32 team_id = 1;
+  repeated string ip_allowlist = 2 [packed = false];
+}
+
+message UpdateTeamGrokBotScimIpAllowlistResponse {
+  .aiserver.v1.TeamGrokBotScimDirectory directory = 1;
+}
+
+message UpdateTeamGroupGrokBotCapabilitiesRequest {
+  int32 team_id = 1;
+  int64 group_id = 2;
+  .aiserver.v1.GrokBotGroupTriState cloud_agents = 3;
+  optional .aiserver.v1.LocalToolPermissionCeiling local_execution_ceiling = 4;
+  .aiserver.v1.GrokBotGroupTriState local_egress_allowed = 5;
+  .aiserver.v1.GrokBotGroupTriState enforce_auto_review = 6;
+  .aiserver.v1.GrokBotAutoReviewRules auto_review_rules = 7;
+  .aiserver.v1.GrokBotGroupTriState agent_email = 8;
+}
+
+message UpdateTeamGroupGrokBotCapabilitiesResponse {
+}
+
+message UpdateTeamGroupSandNetworkSettingsRequest {
+  int32 team_id = 1;
+  int64 group_id = 2;
+  .aiserver.v1.SandNetworkControls sand_network_controls = 3;
+  bool confirm_empty_allowlist = 4;
+}
+
+message UpdateTeamGroupSandNetworkSettingsResponse {
+}
+
+message UpdateTeamSandEgressHttpRulesRequest {
+  int32 team_id = 1;
+  .aiserver.v1.SandEgressHttpRules rules = 2;
+}
+
+message UpdateTeamSandEgressHttpRulesResponse {
+}
+
+message UpdateTeamSandLocalEgressPrivateDestinationsRequest {
+  int32 team_id = 1;
+  repeated .aiserver.v1.SandLocalEgressPrivateDestinationRule rules = 2;
+}
+
+message UpdateTeamSandLocalEgressPrivateDestinationsResponse {
+  repeated .aiserver.v1.SandLocalEgressPrivateDestinationRule rules = 1;
+}
+
+message UpdateTeamSandNetworkSettingsRequest {
+  int32 team_id = 1;
+  .aiserver.v1.SandNetworkControls sand_network_controls = 2;
+  bool confirm_empty_allowlist = 3;
+}
+
+message UpdateTeamSandNetworkSettingsResponse {
+}
+
+message UpdateTeamSandOnboardingCompletedRequest {
+  int32 team_id = 1;
+  bool completed = 2;
+  .aiserver.v1.SandOnboardingCompletionSource source = 3;
+}
+
+message UpdateTeamSandOnboardingCompletedResponse {
+}
+
+message UpdateTeamSandSetupChecklistItemRequest {
+  int32 team_id = 1;
+  string item_id = 2;
+  .aiserver.v1.SandSetupChecklistItemState state = 3;
+}
+
+message UpdateTeamSandSetupChecklistItemResponse {
+}
+
+message UpdateTeamSandShareBotExportSettingsRequest {
+  int32 team_id = 1;
+  string policy = 2;
+}
+
+message UpdateTeamSandShareBotExportSettingsResponse {
+}
+
+message UpdateTeamSandTrustedCaCertificatesRequest {
+  int32 team_id = 1;
+  repeated string certificates = 2 [packed = false];
+}
+
+message UpdateTeamSandTrustedCaCertificatesResponse {
+}
+
+message UseSandBankedResetRequest {
+  int64 expected_current_period_start_ms = 1;
+}
+
+message UseSandBankedResetResponse {
+  .google.protobuf.Timestamp new_current_period_start = 1;
+}

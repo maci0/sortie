@@ -1,0 +1,72 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package anyrun.v1;
+
+
+enum BlobStorageFormat {
+  BLOB_STORAGE_FORMAT_LEGACY_UNSPECIFIED = 0;
+  BLOB_STORAGE_FORMAT_V1 = 1;
+  BLOB_STORAGE_FORMAT_VM_SNAPSHOT_V1 = 2;
+  BLOB_STORAGE_FORMAT_V2 = 3;
+  BLOB_STORAGE_FORMAT_V2_LAYERED = 4;
+  BLOB_STORAGE_FORMAT_V3 = 5;
+  BLOB_STORAGE_FORMAT_VM_SNAPSHOT_V2 = 6;
+  BLOB_STORAGE_FORMAT_V4 = 7;
+  BLOB_STORAGE_FORMAT_V5 = 8;
+  BLOB_STORAGE_FORMAT_BLOCK_V1 = 9;
+}
+
+enum EnvironmentBuildResolution {
+  ENVIRONMENT_BUILD_RESOLUTION_UNSPECIFIED = 0;
+  ENVIRONMENT_BUILD_RESOLUTION_RESOLVED = 1;
+  ENVIRONMENT_BUILD_RESOLUTION_NO_FINISHED_BUILDS = 2;
+  ENVIRONMENT_BUILD_RESOLUTION_NO_HEALTHY_BUILDS = 3;
+}
+
+enum EnvironmentBuildSnapshotMode {
+  ENVIRONMENT_BUILD_SNAPSHOT_MODE_UNSPECIFIED = 0;
+  ENVIRONMENT_BUILD_SNAPSHOT_MODE_FULL = 1;
+  ENVIRONMENT_BUILD_SNAPSHOT_MODE_INCREMENTAL = 2;
+}
+
+enum WarmForkMode {
+  WARM_FORK_MODE_UNSPECIFIED = 0;
+  WARM_FORK_MODE_NONE = 1;
+  WARM_FORK_MODE_FORKED = 2;
+  WARM_FORK_MODE_COLD_FALLBACK = 3;
+  WARM_FORK_MODE_LAZY_LOAD = 4;
+  WARM_FORK_MODE_COLD_FALLBACK_LAZY_LOAD = 5;
+}
+
+enum WorkspaceGitSetupMode {
+  WORKSPACE_GIT_SETUP_MODE_UNSPECIFIED = 0;
+  WORKSPACE_GIT_SETUP_MODE_REUSE = 1;
+  WORKSPACE_GIT_SETUP_MODE_REUSE_THEN_CHECKOUT = 2;
+  WORKSPACE_GIT_SETUP_MODE_NO_REPO = 3;
+}
+
+message EnvironmentBuildBootInfo {
+  optional string build_id = 1;
+  string snapshot_id = 2;
+  .anyrun.v1.WorkspaceGitSetupMode workspace_git_setup_mode = 3;
+  .anyrun.v1.WarmForkMode warm_fork_mode = 4;
+  bool fast_forward_default_branch = 5;
+  .anyrun.v1.EnvironmentBuildResolution resolution = 6;
+  bool default_image_fallback = 7;
+  optional int64 build_created_at_ms = 8;
+  optional .anyrun.v1.BlobStorageFormat snapshot_format = 9;
+  .anyrun.v1.EnvironmentBuildSnapshotMode build_mode = 10;
+}
+
+message GuestSetupResult {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_EXITED = 1;
+    OUTCOME_NO_EXIT = 2;
+  }
+  string name = 1;
+  .anyrun.v1.GuestSetupResult.Outcome outcome = 2;
+  optional int32 exit_code = 3;
+  bool failure_tolerant = 4;
+}

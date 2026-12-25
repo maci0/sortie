@@ -39,16 +39,16 @@ sortie run --backend=ssh --host=render-a -d --name shot blender /shared/shot.ble
 
 ## Launch and collect
 
-Preview each single-workload SSH [Compose example](../../examples/README.md) with `sortie compose --file PATH config`.
+Preview single-workload SSH [Compose examples](../../examples/README.md) with `sortie compose --file PATH config`.
 
-Use `sortie doctor --profile=NAME` with the same backend options as the launch. Preflight cannot verify every future VM prerequisite. For cloud launches, [address discovery](../rendezvous/README.md) happens before any profile upload.
+Run `sortie doctor --profile=NAME` with matching backend options (preflight cannot check every future VM prerequisite). Cloud launches perform [rendezvous](../rendezvous/README.md) before uploading profiles.
 
-- **Interactive** runs attach to the workload. Detach from tmux with Ctrl-b then d. Use `sortie attach ID` to return.
-- **Detached** runs use `-d`. Add `--keep` to retain a cloud VM after the workload exits. Use `sortie logs --follow=false --tail 30 ID` for a snapshot. `sortie wait ID` returns the workload exit status. A shell has no run log or exit status.
-- **Managed foreground** runs wait locally for one workload. Use `--download REMOTE:LOCAL` for collection and `--rm` for safe cleanup after success. Keep the launcher running. See [timeouts and cleanup](../fleet/README.md#transfers-and-cleanup).
+- **Interactive:** attaches to tmux (`Ctrl-b d` detaches; `sortie attach ID` returns).
+- **Detached (`-d`):** add `--keep` to keep a cloud VM after exit. `sortie logs --follow=false --tail 30 ID` snapshots output; `sortie wait ID` returns exit status (`shell` has neither).
+- **Managed foreground:** waits locally (`--download REMOTE:LOCAL` collects, `--rm` cleans up safely on success; keep launcher running — see [timeouts and cleanup](../fleet/README.md#transfers-and-cleanup)).
 
-Script profiles run from the session directory by default. Only script profiles accept `--workdir` and `--image`. The Docker option requires Docker on the worker and runs privileged with host networking. Keep the default working directory for profiles that keep state there. Before restarting a script, consider registration tokens, port collisions and repeated external effects.
+Script profiles default to the session dir and are the only profiles accepting `--workdir` and `--image` (runs Docker privileged with host networking; requires Docker on the worker). Keep the default workdir for stateful profiles. Before restarting a script, consider registration tokens, port collisions, and repeated side effects.
 
 ## Inputs and secrets
 
-Sortie reads private `--env-file` entries as literal `NAME=VALUE` lines without shell expansion. Repeat `-e NAME` to copy variables from the launcher. These values override file entries and travel over SSH. Keep secrets out of labels, arguments and logs. Use [transfers and artifacts](../fleet/README.md#transfers-and-cleanup) for files, [telemetry](../fleet/README.md#telemetry) for worker measurements and [recovery](../recovery.md) for interrupted work.
+`--env-file` parses literal `NAME=VALUE` lines without shell expansion; repeatable `-e NAME` copies launcher env vars (overriding file entries). All travel over SSH; keep secrets out of labels, args, and logs. See [transfers and artifacts](../fleet/README.md#transfers-and-cleanup), [telemetry](../fleet/README.md#telemetry), and [recovery](../recovery.md).

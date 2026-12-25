@@ -1,0 +1,144 @@
+// Read from the decode functions of the Rust binary, 2.0.25. File name guessed.
+syntax = "proto3";
+
+package agent.v1;
+
+import "google/protobuf/struct.proto";
+import "agent/v1/agent_host.proto";
+
+message ModelCallUsageUpdate {
+  uint64 input_tokens = 1;  // or int64
+  uint64 output_tokens = 2;  // or int64
+  uint64 cache_read_tokens = 3;  // or int64
+  uint64 cache_write_tokens = 4;  // or int64
+  uint64 reasoning_tokens = 5;  // or int64
+}
+
+message AgentHostSurfaceApprovalShellDetails {
+  string command = 1;
+  string working_directory = 2;
+  int32 timeout = 3;  // int32, uint32 or enum
+  string reason = 4;
+  int32 hook_source = 5;  // int32, uint32 or enum
+  bool is_sandbox_available = 6;
+  bool is_sandbox_enabled = 7;
+  bool can_allowlist = 8;
+  repeated string not_allowed_commands = 9;
+  repeated string suggested_allowlist_entries = 10;
+  string smart_mode_approval_reason = 11;
+  string smart_mode_approval_request_id = 12;
+  bool smart_mode_classifier_allowed = 13;
+  int32 team_control = 14;  // int32, uint32 or enum
+}
+
+message AgentHostSurfaceApprovalHookAsk {
+  string hook_name = 1;
+  string reason = 2;
+}
+
+message AgentHostSurfaceApprovalDeleteDetails {
+  string path = 1;
+}
+
+message AgentHostSurfaceApprovalWriteDetails {
+  string path = 1;
+  string reason = 2;
+  bool is_new_file = 3;
+  string diff_string = 4;
+  string before = 5;
+  string after = 6;
+  int32 block_reason = 7;  // int32, uint32 or enum
+}
+
+message AgentHostSurfaceApprovalReadDetails {
+  string path = 1;
+  string reason = 2;
+  int32 team_control = 4;  // int32, uint32 or enum
+}
+
+message AgentHostSurfaceApprovalMcpDetails {
+  string name = 1;
+  string tool_name = 2;
+  string provider_identifier = 3;
+  map<string, .google.protobuf.Value> args = 4;
+  string source = 5;
+  string reason = 6;
+  int32 hook_source = 7;  // int32, uint32 or enum
+  bool can_allowlist = 8;
+  string smart_mode_approval_reason = 9;
+  string smart_mode_approval_request_id = 10;
+  int32 team_control = 16;  // int32, uint32 or enum
+}
+
+message AgentHostSurfaceApprovalTaskDetails {
+  string description = 1;
+  int32 hook_source = 2;  // int32, uint32 or enum
+  AgentHostSurfaceApprovalHookAsk hook_ask = 3;
+}
+
+message AgentHostSurfaceApprovalToolDetails {
+  string tool_name = 1;
+  string title = 2;
+  int32 hook_source = 3;  // int32, uint32 or enum
+  AgentHostSurfaceApprovalHookAsk hook_ask = 4;
+}
+
+message AgentHostSurfaceApprovalOperation {
+  int32 type = 1;  // int32, uint32 or enum
+  oneof details {
+    AgentHostSurfaceApprovalWriteDetails details_2 = 2;  // variant name unknown
+    AgentHostSurfaceApprovalReadDetails details_3 = 3;  // variant name unknown
+    AgentHostSurfaceApprovalShellDetails details_4 = 4;  // variant name unknown
+    AgentHostSurfaceApprovalDeleteDetails details_5 = 5;  // variant name unknown
+    AgentHostSurfaceApprovalMcpDetails details_6 = 6;  // variant name unknown
+  }
+}
+
+message AgentHostSurfaceApprovalRequest {
+  string tool_call_id = 1;
+  AgentHostSurfaceApprovalOperation operation = 2;
+}
+
+message AgentHostSurfaceMcpElicitationRequest {
+  string server_name = 1;
+  string tool_name = 2;
+  string tool_call_id = 3;
+  .agent.v1.McpElicitationRequest elicitation = 4;
+}
+
+message KillTaskKilled {
+  string message = 1;
+}
+
+message KillTaskAlreadyExited {
+  string message = 1;
+}
+
+message KillTaskNotFound {
+  string message = 1;
+}
+
+message KillTaskArgs {
+  string task_id = 1;
+  string tool_call_id = 2;
+}
+
+message KillTaskResult {
+  // One of KillTaskKilled, KillTaskNotFound, KillTaskError, KillTaskAlreadyExited each; which number is which is unknown.
+  oneof result {
+    bytes result_1 = 1;
+    bytes result_2 = 2;
+    bytes result_3 = 3;
+    bytes result_4 = 4;
+  }
+}
+
+message KillTaskError {
+  string error = 1;
+}
+
+message KillTaskToolCall {
+  KillTaskArgs args = 1;
+  KillTaskResult result = 2;
+}
+

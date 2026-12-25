@@ -1,0 +1,1592 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+import "agent/v1/mcp.proto";
+import "agent/v1/mcp_exec.proto";
+import "aiserver/v1/dashboard.proto";
+import "aiserver/v1/mcp.proto";
+
+enum ConnectorSettingsChangeWhen {
+  CONNECTOR_SETTINGS_CHANGE_WHEN_UNSPECIFIED = 0;
+  CONNECTOR_SETTINGS_CHANGE_WHEN_AT_THE_MOVE = 1;
+  CONNECTOR_SETTINGS_CHANGE_WHEN_NEW_CODE_DECIDES = 2;
+  CONNECTOR_SETTINGS_CHANGE_WHEN_NOT_SORTED = 3;
+}
+
+enum ConnectorSuiteCoverage {
+  CONNECTOR_SUITE_COVERAGE_UNSPECIFIED = 0;
+  CONNECTOR_SUITE_COVERAGE_FULL = 1;
+  CONNECTOR_SUITE_COVERAGE_PARTIAL = 2;
+  CONNECTOR_SUITE_COVERAGE_NONE = 3;
+}
+
+enum ConnectorSuiteExposure {
+  CONNECTOR_SUITE_EXPOSURE_NONE = 0;
+  CONNECTOR_SUITE_EXPOSURE_PASS = 1;
+  CONNECTOR_SUITE_EXPOSURE_FAIL = 2;
+}
+
+enum ConnectorSuiteId {
+  CONNECTOR_SUITE_ID_UNSPECIFIED = 0;
+  CONNECTOR_SUITE_ID_GOOGLE_WORKSPACE = 1;
+  CONNECTOR_SUITE_ID_MICROSOFT_365 = 2;
+}
+
+enum ConnectorSuiteMemberOutcome {
+  CONNECTOR_SUITE_MEMBER_OUTCOME_UNSPECIFIED = 0;
+  CONNECTOR_SUITE_MEMBER_OUTCOME_CONNECTED = 1;
+  CONNECTOR_SUITE_MEMBER_OUTCOME_NOT_GRANTED = 2;
+  CONNECTOR_SUITE_MEMBER_OUTCOME_INSTALL_REFUSED = 3;
+  CONNECTOR_SUITE_MEMBER_OUTCOME_CLIENT_PLACED = 4;
+  CONNECTOR_SUITE_MEMBER_OUTCOME_INSTALL_FAILED = 5;
+  CONNECTOR_SUITE_MEMBER_OUTCOME_ALREADY_CONNECTED = 6;
+  CONNECTOR_SUITE_MEMBER_OUTCOME_NOT_CONNECTED = 7;
+  CONNECTOR_SUITE_MEMBER_OUTCOME_DISABLED = 8;
+  CONNECTOR_SUITE_MEMBER_OUTCOME_STORE_FAILED = 9;
+}
+
+enum McpAllowlistImportList {
+  MCP_ALLOWLIST_IMPORT_LIST_UNSPECIFIED = 0;
+  MCP_ALLOWLIST_IMPORT_LIST_ALLOWED = 1;
+  MCP_ALLOWLIST_IMPORT_LIST_DENIED = 2;
+}
+
+enum McpAllowlistImportRowStatus {
+  MCP_ALLOWLIST_IMPORT_ROW_STATUS_UNSPECIFIED = 0;
+  MCP_ALLOWLIST_IMPORT_ROW_STATUS_NEW = 1;
+  MCP_ALLOWLIST_IMPORT_ROW_STATUS_UNCHANGED = 2;
+  MCP_ALLOWLIST_IMPORT_ROW_STATUS_CONFLICT = 3;
+}
+
+enum McpAllowlistImportSurface {
+  MCP_ALLOWLIST_IMPORT_SURFACE_UNSPECIFIED = 0;
+  MCP_ALLOWLIST_IMPORT_SURFACE_LOCAL = 1;
+  MCP_ALLOWLIST_IMPORT_SURFACE_CLOUD = 2;
+  MCP_ALLOWLIST_IMPORT_SURFACE_LOCAL_AND_CLOUD = 3;
+}
+
+enum McpCloudVerdict {
+  MCP_CLOUD_VERDICT_UNSPECIFIED = 0;
+  MCP_CLOUD_VERDICT_USABLE = 1;
+  MCP_CLOUD_VERDICT_SIGN_IN = 2;
+  MCP_CLOUD_VERDICT_MOVE_TO_CLOUD = 3;
+  MCP_CLOUD_VERDICT_LOCAL_ONLY = 4;
+  MCP_CLOUD_VERDICT_NEEDS_SETUP = 5;
+  MCP_CLOUD_VERDICT_RETRY = 6;
+}
+
+enum McpConnectorAuthState {
+  MCP_CONNECTOR_AUTH_STATE_UNSPECIFIED = 0;
+  MCP_CONNECTOR_AUTH_STATE_SIGNED_IN = 1;
+  MCP_CONNECTOR_AUTH_STATE_SIGNED_OUT = 2;
+  MCP_CONNECTOR_AUTH_STATE_UNAVAILABLE = 3;
+}
+
+enum McpOAuthRefreshLockBeginOutcome {
+  MCP_O_AUTH_REFRESH_LOCK_BEGIN_OUTCOME_UNSPECIFIED = 0;
+  MCP_O_AUTH_REFRESH_LOCK_BEGIN_OUTCOME_SKIPPED = 1;
+  MCP_O_AUTH_REFRESH_LOCK_BEGIN_OUTCOME_WOULD_ACQUIRE = 2;
+  MCP_O_AUTH_REFRESH_LOCK_BEGIN_OUTCOME_WOULD_WAIT = 3;
+  MCP_O_AUTH_REFRESH_LOCK_BEGIN_OUTCOME_REDIS_ERROR = 4;
+}
+
+enum McpOAuthRefreshLockExecutorKind {
+  MCP_O_AUTH_REFRESH_LOCK_EXECUTOR_KIND_UNSPECIFIED = 0;
+  MCP_O_AUTH_REFRESH_LOCK_EXECUTOR_KIND_LOCAL_IDE = 1;
+  MCP_O_AUTH_REFRESH_LOCK_EXECUTOR_KIND_REMOTE_EXTENSION_HOST = 2;
+}
+
+enum McpOAuthRefreshLockReleaseReason {
+  MCP_O_AUTH_REFRESH_LOCK_RELEASE_REASON_UNSPECIFIED = 0;
+  MCP_O_AUTH_REFRESH_LOCK_RELEASE_REASON_COMPLETE = 1;
+  MCP_O_AUTH_REFRESH_LOCK_RELEASE_REASON_ERROR = 2;
+  MCP_O_AUTH_REFRESH_LOCK_RELEASE_REASON_ABANDONED = 3;
+}
+
+enum McpSignInRefusalKind {
+  MCP_SIGN_IN_REFUSAL_KIND_UNSPECIFIED = 0;
+  MCP_SIGN_IN_REFUSAL_KIND_STDIO = 1;
+  MCP_SIGN_IN_REFUSAL_KIND_CLIENT_ONLY = 2;
+  MCP_SIGN_IN_REFUSAL_KIND_SETUP_REQUIRED = 3;
+  MCP_SIGN_IN_REFUSAL_KIND_OAUTH_CLIENT_UNCONFIGURED = 4;
+  MCP_SIGN_IN_REFUSAL_KIND_REGISTRATION_UNAVAILABLE = 5;
+  MCP_SIGN_IN_REFUSAL_KIND_REGISTRATION_REJECTED = 6;
+  MCP_SIGN_IN_REFUSAL_KIND_RATE_LIMITED = 7;
+  MCP_SIGN_IN_REFUSAL_KIND_OAUTH_WEB_PAGE = 8;
+  MCP_SIGN_IN_REFUSAL_KIND_EGRESS_BLOCKED = 9;
+  MCP_SIGN_IN_REFUSAL_KIND_STATIC_CREDENTIAL = 10;
+  MCP_SIGN_IN_REFUSAL_KIND_ACCESS_DISABLED = 11;
+  MCP_SIGN_IN_REFUSAL_KIND_REFRESH_UNAVAILABLE = 12;
+  MCP_SIGN_IN_REFUSAL_KIND_REFRESH_RACE = 13;
+  MCP_SIGN_IN_REFUSAL_KIND_FRESH_TOKEN_REJECTED = 14;
+  MCP_SIGN_IN_REFUSAL_KIND_TRANSPORT_FAILURE = 15;
+  MCP_SIGN_IN_REFUSAL_KIND_INVALID_CONFIG = 16;
+  MCP_SIGN_IN_REFUSAL_KIND_NOT_FOUND = 17;
+  MCP_SIGN_IN_REFUSAL_KIND_PROBE_FAILED = 18;
+}
+
+enum McpToolAccess {
+  MCP_TOOL_ACCESS_UNSPECIFIED = 0;
+  MCP_TOOL_ACCESS_ALL = 1;
+  MCP_TOOL_ACCESS_READ_ONLY = 2;
+  MCP_TOOL_ACCESS_SPECIFIC = 3;
+}
+
+enum McpTransportFailureReason {
+  MCP_TRANSPORT_FAILURE_REASON_UNSPECIFIED = 0;
+  MCP_TRANSPORT_FAILURE_REASON_DNS = 1;
+  MCP_TRANSPORT_FAILURE_REASON_REFUSED = 2;
+  MCP_TRANSPORT_FAILURE_REASON_TLS = 3;
+  MCP_TRANSPORT_FAILURE_REASON_TIMEOUT = 4;
+  MCP_TRANSPORT_FAILURE_REASON_HTTP_5XX = 5;
+}
+
+enum TeamMcpPlacementDefault {
+  TEAM_MCP_PLACEMENT_DEFAULT_UNSPECIFIED = 0;
+  TEAM_MCP_PLACEMENT_DEFAULT_UNSET = 1;
+  TEAM_MCP_PLACEMENT_DEFAULT_CLIENT = 2;
+}
+
+message AddMcpServersFromPluginRequest {
+  int64 plugin_id = 1;
+  string scope = 2;
+  optional int32 team_id = 3;
+  optional string commit_sha = 4;
+  optional string server_name = 5;
+  map<string, string> substitutions = 6;
+  optional string oauth_redirect_uri = 7;
+}
+
+message AddMcpServersFromPluginResponse {
+  repeated int64 added_server_ids = 1;
+}
+
+message AddTeamConnectorRequest {
+  int32 team_id = 1;
+  string expected_revision = 2;
+  oneof connector {
+    .aiserver.v1.TeamConnectorCatalogRows catalog = 3;
+    .aiserver.v1.TeamConnectorCustomRows custom = 4;
+  }
+}
+
+message AddTeamConnectorResponse {
+  .aiserver.v1.TeamConnectorWrite write = 1;
+}
+
+message BatchGetPluginMcpConfigRequest {
+  repeated int64 plugin_ids = 1;
+}
+
+message BatchGetPluginMcpConfigResponse {
+  map<int64, .aiserver.v1.PluginMcpConfigEntry> configs = 1;
+}
+
+message CheckHttpMcpStatusRequest {
+  repeated int32 server_ids = 1;
+  string oauth_redirect_uri = 2;
+  optional int32 team_id = 3;
+  optional string service_account_id = 4;
+  bool force_reauth = 5;
+  optional string service_account_type = 6;
+  optional string post_auth_return_url = 7;
+  string account_key = 8;
+  repeated string server_identifiers = 9 [packed = false];
+  optional .aiserver.v1.GrokBotPluginScope grok_bot_plugin_scope = 10;
+  optional string grok_bot_agent_id = 11;
+  bool status_only = 12;
+  bool show_mcp_access_disabled_status = 13;
+  optional bool user_initiated = 14;
+  optional string data_center = 15;
+  optional string share_with_bot_agent_id = 16;
+  optional int64 share_with_bot_plugin_id = 17;
+  optional int32 share_acknowledged_warning_version = 18;
+  optional bool texted_sign_in = 19;
+  optional string grok_bot_session_id = 20;
+  optional bool connector_suite_capable = 21;
+  optional .aiserver.v1.ConnectorSuiteSelection connector_suite = 22;
+  optional bool hosted_loopback_callback_capable = 23;
+  optional bool cloud_agents = 24;
+}
+
+message CheckHttpMcpStatusResponse {
+  message ServerStatus {
+    int32 id = 1;
+    bool is_available = 2;
+    bool requires_auth = 3;
+    optional string auth_url = 4;
+    optional string error = 5;
+    bool has_valid_token = 6;
+    optional string server_identifier = 7;
+    .aiserver.v1.McpServedBy served_by = 8;
+    optional .aiserver.v1.McpSignOut sign_out = 9;
+    optional .aiserver.v1.McpSignInRefusal sign_in_refusal = 10;
+    bool signed_in = 11;
+    .aiserver.v1.McpCloudVerdict cloud_verdict = 12;
+    optional .aiserver.v1.ConnectorSuiteOffer connector_suite_offer = 13;
+    .aiserver.v1.ConnectorSuiteExposure connector_suite_exposure = 14;
+    bool grok_sso_sign_in = 15;
+    .aiserver.v1.McpConnectorStatus connector_status = 16;
+    optional string connected_account = 17;
+  }
+  repeated .aiserver.v1.CheckHttpMcpStatusResponse.ServerStatus statuses = 1;
+}
+
+message CompleteBotMcpOAuthRequest {
+  string state_id = 1;
+  string authorization_code = 2;
+  optional string oauth_error = 3;
+  string browser_key = 4;
+}
+
+message CompleteBotMcpOAuthResponse {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_SIGNED_IN = 1;
+    OUTCOME_FAILED = 2;
+    OUTCOME_EXPIRED = 3;
+  }
+  .aiserver.v1.CompleteBotMcpOAuthResponse.Outcome outcome = 1;
+}
+
+message CompleteMcpOAuthRequest {
+  string state_id = 1;
+  string authorization_code = 2;
+  optional string oauth_error = 3;
+}
+
+message CompleteMcpOAuthResponse {
+  string post_auth_return_url = 1;
+  string account_key = 2;
+  optional string tailnet_pending_reason = 3;
+  optional string tailnet_pending_detail = 4;
+  repeated .aiserver.v1.ConnectorSuiteMemberResult connector_suite_result = 5;
+  optional string continue_authorization_url = 6;
+}
+
+message ConnectorAccessAnswer {
+  string result = 1;
+  optional string tool_value = 2;
+  string next_step = 3;
+  repeated .aiserver.v1.ConnectorAccessAnswerLine lines = 4;
+  repeated .aiserver.v1.ConnectorAccessAnswerLine overruled = 5;
+  repeated .aiserver.v1.ConnectorAccessAnswerNotChecked not_checked = 6;
+  .aiserver.v1.ConnectorSettingsContact contact = 7;
+  repeated string withheld = 8 [packed = false];
+  optional string set_revision = 9;
+  repeated string added_plugin_ids = 10 [packed = false];
+  bool added_plugins_read = 11;
+}
+
+message ConnectorAccessAnswerAgent {
+  string kind = 1;
+  optional string id = 2;
+}
+
+message ConnectorAccessAnswerAskedConnector {
+  .aiserver.v1.ConnectorSettingsEntryReference entry = 1;
+  oneof about {
+    .aiserver.v1.ConnectorAccessAnswerAskedTool tool = 2;
+    bool resource = 3;
+  }
+}
+
+message ConnectorAccessAnswerAskedTool {
+  string name = 1;
+  bool only_reads = 2;
+}
+
+message ConnectorAccessAnswerLine {
+  string part = 1;
+  bool ok = 2;
+  optional string because = 3;
+  optional string set_by = 4;
+  bool locked = 5;
+  bool at_the_move = 6;
+  .aiserver.v1.ConnectorAccessAnswerLineReference line = 7;
+  optional string word = 8;
+  optional bool flag = 9;
+}
+
+message ConnectorAccessAnswerLineReference {
+  string kind = 1;
+  .aiserver.v1.ConnectorSettingsEntryReference entry = 2;
+  optional string rule_id = 3;
+  optional string limit_name = 4;
+  optional string tool_class = 5;
+  optional string tool = 6;
+  bool for_cloud_agents = 7;
+  optional string group_id = 8;
+  optional string directory_group_id = 9;
+  bool for_grok_bot = 10;
+}
+
+message ConnectorAccessAnswerNotChecked {
+  string what = 1;
+  string reason = 2;
+}
+
+message ConnectorAccessAnswerNotFound {
+}
+
+message ConnectorSettingsAllowedTools {
+  bool every_tool = 1;
+  repeated string tools = 2 [packed = false];
+}
+
+message ConnectorSettingsAllowedToolsDone {
+  .aiserver.v1.ConnectorSettingsEntryReference entry = 1;
+  .aiserver.v1.ConnectorSettingsAllowedTools before = 2;
+  .aiserver.v1.ConnectorSettingsAllowedTools after = 3;
+}
+
+message ConnectorSettingsAllowedToolsLine {
+  .aiserver.v1.ConnectorSettingsEntryReference entry = 1;
+  .aiserver.v1.ConnectorSettingsAllowedTools allowed = 2;
+}
+
+message ConnectorSettingsAnswerDone {
+  optional string before = 1;
+  optional string after = 2;
+}
+
+message ConnectorSettingsAnswerLine {
+  optional string choice = 1;
+}
+
+message ConnectorSettingsChange {
+  enum Op {
+    OP_UNSPECIFIED = 0;
+    OP_SET = 1;
+    OP_REMOVE = 2;
+  }
+  .aiserver.v1.ConnectorSettingsChange.Op op = 1;
+  oneof line {
+    .aiserver.v1.ConnectorSettingsAnswerLine answer = 2;
+    .aiserver.v1.ConnectorSettingsAnswerLine cloud_answer = 3;
+    .aiserver.v1.ConnectorSettingsRuleLine rule = 4;
+    .aiserver.v1.ConnectorSettingsEntryAddedLine entry_added = 5;
+    .aiserver.v1.ConnectorSettingsEntryAccessLine entry_access = 6;
+    .aiserver.v1.ConnectorSettingsEntryAccessLine entry_cloud_access = 7;
+    .aiserver.v1.ConnectorSettingsAllowedToolsLine allowed_tools = 8;
+    .aiserver.v1.ConnectorSettingsAllowedToolsLine cloud_allowed_tools = 9;
+    .aiserver.v1.ConnectorSettingsToolValueLine tool_value = 10;
+    .aiserver.v1.ConnectorSettingsToolValueLine cloud_tool_value = 11;
+    .aiserver.v1.ConnectorSettingsLimitLine limit = 12;
+    .aiserver.v1.ConnectorSettingsContactLine contact = 13;
+  }
+}
+
+message ConnectorSettingsChangeDone {
+  oneof line {
+    .aiserver.v1.ConnectorSettingsAnswerDone answer = 1;
+    .aiserver.v1.ConnectorSettingsAnswerDone cloud_answer = 2;
+    .aiserver.v1.ConnectorSettingsRuleDone rule = 3;
+    .aiserver.v1.ConnectorSettingsEntryAddedDone entry_added = 4;
+    .aiserver.v1.ConnectorSettingsEntryAccessDone entry_access = 5;
+    .aiserver.v1.ConnectorSettingsEntryAccessDone entry_cloud_access = 6;
+    .aiserver.v1.ConnectorSettingsAllowedToolsDone allowed_tools = 7;
+    .aiserver.v1.ConnectorSettingsAllowedToolsDone cloud_allowed_tools = 8;
+    .aiserver.v1.ConnectorSettingsToolValueDone tool_value = 9;
+    .aiserver.v1.ConnectorSettingsToolValueDone cloud_tool_value = 10;
+    .aiserver.v1.ConnectorSettingsLimitDone limit = 11;
+    .aiserver.v1.ConnectorSettingsContactDone contact = 12;
+  }
+}
+
+message ConnectorSettingsContact {
+  string label = 1;
+  optional string email = 2;
+  optional string url = 3;
+}
+
+message ConnectorSettingsContactDone {
+  .aiserver.v1.ConnectorSettingsContact before = 1;
+  .aiserver.v1.ConnectorSettingsContact after = 2;
+}
+
+message ConnectorSettingsContactLine {
+  .aiserver.v1.ConnectorSettingsContact contact = 1;
+}
+
+message ConnectorSettingsEntryAccessDone {
+  .aiserver.v1.ConnectorSettingsEntryReference entry = 1;
+  optional string before = 2;
+  optional string after = 3;
+  optional string cloud_access_removed = 4;
+}
+
+message ConnectorSettingsEntryAccessLine {
+  .aiserver.v1.ConnectorSettingsEntryReference entry = 1;
+  optional string access = 2;
+}
+
+message ConnectorSettingsEntryAddedDone {
+  .aiserver.v1.ConnectorSettingsEntryReference entry = 1;
+  bool before = 2;
+  bool after = 3;
+  optional bytes removed_entry = 4;
+}
+
+message ConnectorSettingsEntryAddedLine {
+  .aiserver.v1.ConnectorSettingsEntryReference entry = 1;
+}
+
+message ConnectorSettingsEntryReference {
+  oneof reference {
+    string catalog_connector = 1;
+    string server_row_id = 2;
+    string built_in = 3;
+    string plugin_id = 4;
+  }
+}
+
+message ConnectorSettingsFillNote {
+  string kind = 1;
+  optional string rule_id = 2;
+  .aiserver.v1.ConnectorSettingsEntryReference entry = 3;
+  optional string server_row_id = 4;
+  optional string built_in = 5;
+  optional string for_agents = 6;
+  optional string where = 7;
+  optional string why = 8;
+  optional string connectors_scope = 9;
+  repeated string connectors = 10 [packed = false];
+  optional string rule_agents = 11;
+  optional bool for_cloud_agents_alone = 12;
+  optional string tool_class = 13;
+  optional string tool = 14;
+  optional string tool_value = 15;
+  optional string limit = 16;
+  optional string list = 17;
+  optional bool for_grok_bot_alone = 18;
+}
+
+message ConnectorSettingsHold {
+  string kind = 1;
+  optional string shape = 2;
+  .aiserver.v1.ConnectorSettingsPreviewGroup group = 3;
+  .aiserver.v1.ConnectorSettingsPreviewGroup other_group = 4;
+  .aiserver.v1.ConnectorSettingsPreviewOwner owner = 5;
+  optional string cause = 6;
+  optional string gate = 7;
+}
+
+message ConnectorSettingsLeftBehind {
+  string shape = 1;
+  .aiserver.v1.ConnectorSettingsPreviewOwner owner = 2;
+  string why = 3;
+  string add_back = 4;
+  string stored_kind = 5;
+  optional int32 position = 6;
+  repeated string built_in_identifiers = 7 [packed = false];
+  repeated string plugin_ids = 8 [packed = false];
+  optional string which = 9;
+}
+
+message ConnectorSettingsLimit {
+  string kind = 1;
+  repeated string items = 2 [packed = false];
+}
+
+message ConnectorSettingsLimitDone {
+  .aiserver.v1.ConnectorSettingsEntryReference entry = 1;
+  string limit_name = 2;
+  .aiserver.v1.ConnectorSettingsLimit before = 3;
+  .aiserver.v1.ConnectorSettingsLimit after = 4;
+}
+
+message ConnectorSettingsLimitLine {
+  .aiserver.v1.ConnectorSettingsEntryReference entry = 1;
+  string limit_name = 2;
+  .aiserver.v1.ConnectorSettingsLimit limit = 3;
+}
+
+message ConnectorSettingsMoveChange {
+  string kind = 1;
+  .aiserver.v1.ConnectorSettingsChangeWhen when = 2;
+  string when_basis = 3;
+  bool opens = 4;
+  repeated string rule_ids = 5 [packed = false];
+  optional string agents = 6;
+  .aiserver.v1.ConnectorSettingsPreviewGroup group = 7;
+  repeated string server_row_ids = 8 [packed = false];
+  repeated string built_in_identifiers = 9 [packed = false];
+  repeated string catalog_connectors = 10 [packed = false];
+  bool every_catalog_connector = 11;
+  repeated string apps = 12 [packed = false];
+  optional string plugin_id = 13;
+  optional int32 position = 14;
+  optional int32 count = 15;
+  optional string why = 16;
+  optional string list = 17;
+}
+
+message ConnectorSettingsMoveReport {
+  repeated .aiserver.v1.ConnectorSettingsMoveChange changes = 1;
+  repeated .aiserver.v1.ConnectorSettingsLeftBehind left_behind = 2;
+  repeated .aiserver.v1.ConnectorSettingsStillSet still_set_where_it_was_before = 3;
+}
+
+message ConnectorSettingsPreview {
+  bytes team_set = 1;
+  .aiserver.v1.ConnectorSettingsMoveReport report = 2;
+  int32 organization_set_count = 3;
+  .aiserver.v1.ConnectorSettingsPreviewNames names = 4;
+}
+
+message ConnectorSettingsPreviewCatalogConnectorName {
+  string connector = 1;
+  string name = 2;
+  optional string mark_url = 3;
+}
+
+message ConnectorSettingsPreviewGroup {
+  oneof group {
+    string group_id = 1;
+    string directory_group_id = 2;
+  }
+}
+
+message ConnectorSettingsPreviewHeld {
+  repeated .aiserver.v1.ConnectorSettingsHold holds = 1;
+}
+
+message ConnectorSettingsPreviewNames {
+  repeated .aiserver.v1.ConnectorSettingsPreviewServerName servers = 1;
+  repeated .aiserver.v1.ConnectorSettingsPreviewPluginName plugins = 2;
+  repeated .aiserver.v1.ConnectorSettingsPreviewCatalogConnectorName catalog_connectors = 3;
+}
+
+message ConnectorSettingsPreviewNotRead {
+  repeated string reasons = 1 [packed = false];
+}
+
+message ConnectorSettingsPreviewOrganizationGroupsNotShown {
+}
+
+message ConnectorSettingsPreviewOwner {
+  oneof owner {
+    string team_list = 1;
+    .aiserver.v1.ConnectorSettingsPreviewGroup group = 2;
+  }
+}
+
+message ConnectorSettingsPreviewPluginName {
+  string plugin_id = 1;
+  string name = 2;
+  optional string mark_url = 3;
+}
+
+message ConnectorSettingsPreviewServerName {
+  string server_row_id = 1;
+  string name = 2;
+  optional string plugin_id = 3;
+}
+
+message ConnectorSettingsPreviewTeamHasMoved {
+}
+
+message ConnectorSettingsPreviewTeamNotNamed {
+}
+
+message ConnectorSettingsRuleDone {
+  string rule_id = 1;
+  optional bytes before = 2;
+  optional bytes after = 3;
+}
+
+message ConnectorSettingsRuleLine {
+  string rule_id = 1;
+  optional bytes rule = 2;
+}
+
+message ConnectorSettingsSaveRefused {
+  string reason = 1;
+  optional int32 change_index = 2;
+  optional string why = 3;
+  repeated .aiserver.v1.ConnectorSettingsFillNote cannot_fill = 4;
+}
+
+message ConnectorSettingsSaved {
+  string revision = 1;
+  repeated .aiserver.v1.ConnectorSettingsChangeDone changes = 2;
+  repeated .aiserver.v1.ConnectorSettingsFillNote wrote_stricter = 3;
+  repeated .aiserver.v1.ConnectorSettingsFillNote not_written = 4;
+  repeated .aiserver.v1.ConnectorSettingsFillNote today_does_not_enforce = 5;
+  repeated .aiserver.v1.ConnectorSettingsFillNote opened = 6;
+}
+
+message ConnectorSettingsStillSet {
+  string shape = 1;
+  .aiserver.v1.ConnectorSettingsPreviewOwner owner = 2;
+  bool in_force_today = 3;
+  optional int32 entry_count = 4;
+}
+
+message ConnectorSettingsStoredSet {
+  bytes team_set = 1;
+  string revision = 2;
+  string move_revision = 3;
+}
+
+message ConnectorSettingsStoredSetOrganizationGroupsNotShown {
+}
+
+message ConnectorSettingsStoredSetUnreadable {
+  string revision = 1;
+  string reason = 2;
+}
+
+message ConnectorSettingsTeamHasNotMoved {
+}
+
+message ConnectorSettingsToolValueDone {
+  .aiserver.v1.ConnectorSettingsEntryReference entry = 1;
+  oneof of {
+    string tool_class = 2;
+    string tool = 3;
+  }
+  optional string before = 4;
+  optional string after = 5;
+  bool before_locked = 6;
+  bool before_at_the_move = 7;
+}
+
+message ConnectorSettingsToolValueLine {
+  .aiserver.v1.ConnectorSettingsEntryReference entry = 1;
+  oneof of {
+    string tool_class = 2;
+    string tool = 3;
+  }
+  optional string value = 4;
+}
+
+message ConnectorSuiteMemberResult {
+  int64 plugin_id = 1;
+  string server_url = 2;
+  .aiserver.v1.ConnectorSuiteMemberOutcome outcome = 3;
+  .aiserver.v1.ConnectorSuiteCoverage coverage = 4;
+}
+
+message ConnectorSuiteOffer {
+  .aiserver.v1.ConnectorSuiteId suite_id = 1;
+  repeated int64 member_plugin_ids = 2;
+  bool drive_covers_editors = 3;
+}
+
+message ConnectorSuiteSelection {
+  .aiserver.v1.ConnectorSuiteId suite_id = 1;
+  repeated int64 member_plugin_ids = 2;
+}
+
+message CursorBuiltinMcpServerAddress {
+  string provider = 1;
+  string server_url = 2;
+}
+
+message DeleteMcpOAuthAccountRequest {
+  int32 server_id = 1;
+  string account_key = 2;
+  string server_url = 3;
+  optional .aiserver.v1.GrokBotPluginScope grok_bot_plugin_scope = 4;
+  optional string grok_bot_agent_id = 5;
+  optional string grok_bot_session_id = 6;
+}
+
+message DeleteMcpOAuthAccountResponse {
+}
+
+message DeleteMcpOAuthTokenRequest {
+  string server_url = 1;
+  optional string service_account_id = 2;
+  optional string source = 3;
+  string account_key = 4;
+  optional string server_identifier = 5;
+}
+
+message DeleteMcpOAuthTokenResponse {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_DELETED = 1;
+    OUTCOME_NOT_FOUND = 2;
+  }
+  .aiserver.v1.DeleteMcpOAuthTokenResponse.Outcome outcome = 1;
+}
+
+message ExportOrganizationGroupMcpAllowlistRequest {
+  string organization_id = 1;
+  string group_public_id = 2;
+}
+
+message ExportOrganizationGroupMcpAllowlistResponse {
+  string file_json = 1;
+}
+
+message ExportTeamGroupMcpAllowlistRequest {
+  int32 team_id = 1;
+  string group_public_id = 2;
+}
+
+message ExportTeamGroupMcpAllowlistResponse {
+  string file_json = 1;
+}
+
+message ExportTeamMcpAllowlistRequest {
+  int32 team_id = 1;
+}
+
+message ExportTeamMcpAllowlistResponse {
+  string file_json = 1;
+}
+
+message GetAvailableMcpServersRequest {
+  optional .aiserver.v1.GrokBotPluginScope grok_bot_plugin_scope = 1;
+  optional string grok_bot_agent_id = 2;
+  bool team_tailnet_rows_per_team = 3;
+  optional string service_account_id = 4;
+  optional string grok_bot_session_id = 5;
+}
+
+message GetAvailableMcpServersResponse {
+  message McpAccountInfo {
+    string account_key = 1;
+    string server_identifier = 2;
+    bool user_has_access_token = 3;
+    optional string account_email = 4;
+    optional string display_name = 5;
+    optional string display_detail = 6;
+  }
+  message McpDataCenter {
+    string id = 1;
+    string label = 2;
+  }
+  message McpServerInfo {
+    int32 id = 1;
+    string name = 2;
+    bool is_team_server = 3;
+    bool enabled = 4;
+    string type = 5;
+    optional string command = 6;
+    repeated string args = 7 [packed = false];
+    optional string url = 8;
+    optional int64 plugin_id = 9;
+    bool is_unseen = 10;
+    optional bool user_has_access_token = 11;
+    bool is_required = 12;
+    bool managed_by_team_plugin_policy = 13;
+    bool disabled_by_team_admin_policy = 14;
+    optional string server_identifier = 15;
+    optional int32 owning_team_id = 16;
+    repeated .aiserver.v1.GetAvailableMcpServersResponse.McpAccountInfo accounts = 17;
+    bool has_static_credential_headers = 18;
+    .aiserver.v1.McpServedBy served_by = 19;
+    optional string cursor_scm_provider = 20;
+    optional string logo_url = 21;
+    bool needs_grant = 22;
+    bool credential_is_cursor_account = 23;
+    optional string merge_connector_id = 24;
+    optional string grok_connector_id = 25;
+    bool single_account = 26;
+    bool needs_plugin_setup = 27;
+    repeated .aiserver.v1.GetAvailableMcpServersResponse.McpDataCenter data_centers = 28;
+    repeated string server_identifier_aliases = 29 [packed = false];
+    optional string plugin_display_name = 30;
+    optional bool plugin_team = 31;
+    optional bool disabled_by_cloud_agent_mcp_allowlist = 32;
+    optional .aiserver.v1.McpServerAccess access = 33;
+    optional .agent.v1.McpPolicyBlockedReason blocked_reason = 34;
+    bool grok_sso_sign_in = 35;
+    optional .aiserver.v1.McpBlockedReasonText blocked_reason_text = 36;
+    .aiserver.v1.McpConnectorStatus connector_status = 37;
+  }
+  message TeamApprovedServer {
+    string name = 1;
+    string url = 2;
+  }
+  repeated .aiserver.v1.GetAvailableMcpServersResponse.McpServerInfo servers = 1;
+  bool team_tailnet_rows_per_team = 2;
+  bool grok_connectors_unavailable = 3;
+  repeated .aiserver.v1.GetAvailableMcpServersResponse.TeamApprovedServer team_approved_servers = 4;
+}
+
+message GetConnectorAccessAnswerRequest {
+  int32 team_id = 1;
+  .aiserver.v1.ConnectorAccessAnswerAgent agent = 2;
+  oneof asked {
+    .aiserver.v1.ConnectorAccessAnswerAskedConnector connector = 3;
+    string plugin_id = 4;
+  }
+}
+
+message GetConnectorAccessAnswerResponse {
+  oneof result {
+    .aiserver.v1.ConnectorAccessAnswer answer = 1;
+    .aiserver.v1.ConnectorSettingsTeamHasNotMoved not_moved = 2;
+    .aiserver.v1.ConnectorAccessAnswerNotFound not_found = 3;
+  }
+}
+
+message GetEffectiveMcpConfigForUserRequest {
+}
+
+message GetEffectiveMcpConfigForUserResponse {
+  string config_json = 1;
+}
+
+message GetMcpBackendAccessTokenRequest {
+  string server_url = 1;
+}
+
+message GetMcpBackendAccessTokenResponse {
+  bool needs_auth = 1;
+  optional string access_token = 2;
+}
+
+message GetMcpConfigRequest {
+  bool team_scope = 1;
+  int32 team_id = 2;
+  bool redact_secrets = 3;
+  bool expand_plugin_variables = 4;
+  bool local_override_rows_only = 5;
+}
+
+message GetMcpConfigResponse {
+  string config_json = 1;
+  map<string, .aiserver.v1.McpServerMetadata> server_metadata_by_name = 2;
+}
+
+message GetMcpOAuthPendingStateRequest {
+  string state_id = 1;
+}
+
+message GetMcpOAuthPendingStateResponse {
+  string server_url = 1;
+  string code_verifier = 2;
+  optional string client_id = 3;
+  optional string client_secret = 4;
+  optional string redirect_uri = 5;
+  optional string service_account_id = 6;
+  optional string post_auth_return_url = 7;
+  string account_key = 8;
+}
+
+message GetMcpOAuthTokensRequest {
+  repeated string server_urls = 1 [packed = false];
+  optional string service_account_id = 2;
+  string account_key = 3;
+}
+
+message GetMcpOAuthTokensResponse {
+  message Entry {
+    string server_url = 1;
+    .aiserver.v1.McpOAuthStoredData token_data = 2;
+    int64 updated_at_ms = 3;
+    string account_key = 4;
+  }
+  repeated .aiserver.v1.GetMcpOAuthTokensResponse.Entry entries = 1;
+}
+
+message GetMcpServerUsageSummaryRequest {
+  bool team_scope = 1;
+  int32 team_id = 2;
+  repeated int64 server_ids = 3;
+}
+
+message GetMcpServerUsageSummaryResponse {
+  repeated .aiserver.v1.McpServerUsageSummary summaries = 1;
+}
+
+message GetOrganizationGroupMcpSettingsRequest {
+  string organization_id = 1;
+  string group_public_id = 2;
+}
+
+message GetOrganizationGroupMcpSettingsResponse {
+  .aiserver.v1.AllowedMCPConfiguration allowed_mcp_configuration = 1;
+  .aiserver.v1.GroupCloudMcpRules cloud_mcp_rules = 2;
+  bool mcp_rule_surfaces_available = 3;
+  bool first_rule_adds_grok_connectors_rule = 4;
+  bool first_cloud_rule_adds_grok_connectors_rule = 5;
+  bool rules_add_to_team_policy = 6;
+}
+
+message GetPluginMcpConfigRequest {
+  int64 plugin_id = 1;
+}
+
+message GetPluginMcpConfigResponse {
+  string config_json = 1;
+  string commit_sha = 2;
+}
+
+message GetTeamCloudAgentMcpAllowlistRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamCloudAgentMcpAllowlistResponse {
+  optional bool mcp_allowlist_cloud_mirrors_local = 1;
+  optional .aiserver.v1.AllowedMCPConfiguration cloud_allowed_mcp_configuration = 2;
+  optional .aiserver.v1.AllowedMCPConfiguration cloud_allowed_mcp_configuration_draft = 3;
+  repeated .aiserver.v1.CursorBuiltinMcpServerAddress cursor_builtin_mcp_server_addresses = 4;
+}
+
+message GetTeamConnectorSettingsPreviewRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamConnectorSettingsPreviewResponse {
+  oneof result {
+    .aiserver.v1.ConnectorSettingsPreview preview = 1;
+    .aiserver.v1.ConnectorSettingsPreviewHeld held = 2;
+    .aiserver.v1.ConnectorSettingsPreviewNotRead not_read = 3;
+    .aiserver.v1.ConnectorSettingsPreviewTeamHasMoved team_has_moved = 4;
+    .aiserver.v1.ConnectorSettingsPreviewOrganizationGroupsNotShown organization_groups_not_shown = 5;
+    .aiserver.v1.ConnectorSettingsPreviewTeamNotNamed team_not_named = 6;
+  }
+}
+
+message GetTeamConnectorSettingsRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamConnectorSettingsResponse {
+  oneof result {
+    .aiserver.v1.ConnectorSettingsStoredSet stored = 1;
+    .aiserver.v1.ConnectorSettingsTeamHasNotMoved not_moved = 2;
+    .aiserver.v1.ConnectorSettingsStoredSetUnreadable unreadable = 3;
+    .aiserver.v1.ConnectorSettingsStoredSetOrganizationGroupsNotShown organization_groups_not_shown = 4;
+  }
+}
+
+message GetTeamGroupMcpSettingsRequest {
+  int32 team_id = 1;
+  string group_public_id = 2;
+}
+
+message GetTeamGroupMcpSettingsResponse {
+  .aiserver.v1.AllowedMCPConfiguration allowed_mcp_configuration = 1;
+  .aiserver.v1.GroupCloudMcpRules cloud_mcp_rules = 2;
+  bool mcp_rule_surfaces_available = 3;
+  bool first_rule_adds_grok_connectors_rule = 4;
+  bool first_cloud_rule_adds_grok_connectors_rule = 5;
+  bool cloud_drops_grok_connector_rules = 6;
+  bool rules_add_to_team_policy = 7;
+}
+
+message GetTeamMcpPlacementDefaultRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamMcpPlacementDefaultResponse {
+  .aiserver.v1.TeamMcpPlacementDefault placement_default = 1;
+}
+
+message GetTeamMemberEffectiveMcpPolicyRequest {
+  int32 team_id = 1;
+  int32 user_id = 2;
+}
+
+message GetTeamMemberEffectiveMcpPolicyResponse {
+  enum Withheld {
+    WITHHELD_UNSPECIFIED = 0;
+    WITHHELD_ORGANIZATION_GROUP_RULES = 1;
+    WITHHELD_DIRECTORY_GROUP_RULES = 2;
+  }
+  .aiserver.v1.MemberEffectiveMcpPolicySurface local = 1;
+  .aiserver.v1.MemberEffectiveMcpPolicySurface cloud = 2;
+  repeated .aiserver.v1.MemberMcpPolicyGroup groups = 3;
+  .aiserver.v1.GetTeamMemberEffectiveMcpPolicyResponse.Withheld withheld = 4;
+}
+
+message GroupCloudMcpRules {
+  bool separate = 1;
+  repeated .aiserver.v1.AllowedMCPServer allowed_mcp_servers = 2;
+}
+
+message HandOffMcpOAuthCodeRequest {
+  string state_id = 1;
+  string authorization_code = 2;
+}
+
+message HandOffMcpOAuthCodeResponse {
+  string code_handle = 1;
+}
+
+message ImportOrganizationGroupMcpAllowlistRequest {
+  string organization_id = 1;
+  string group_public_id = 2;
+  string file_json = 3;
+  bool dry_run = 4;
+  string base_fingerprint = 5;
+  repeated string use_file_row_keys = 6 [packed = false];
+  bool acknowledge_replaces_team_policy = 7;
+  .aiserver.v1.McpAllowlistImportSurface acknowledge_first_rule_surface = 8;
+}
+
+message ImportOrganizationGroupMcpAllowlistResponse {
+  .aiserver.v1.McpAllowlistImportResult result = 1;
+}
+
+message ImportTeamGroupMcpAllowlistRequest {
+  int32 team_id = 1;
+  string group_public_id = 2;
+  string file_json = 3;
+  bool dry_run = 4;
+  string base_fingerprint = 5;
+  repeated string use_file_row_keys = 6 [packed = false];
+  bool acknowledge_replaces_team_policy = 7;
+  .aiserver.v1.McpAllowlistImportSurface acknowledge_first_rule_surface = 8;
+}
+
+message ImportTeamGroupMcpAllowlistResponse {
+  .aiserver.v1.McpAllowlistImportResult result = 1;
+}
+
+message ImportTeamMcpAllowlistRequest {
+  int32 team_id = 1;
+  string file_json = 2;
+  bool dry_run = 3;
+  string base_fingerprint = 4;
+  repeated string use_file_row_keys = 5 [packed = false];
+}
+
+message ImportTeamMcpAllowlistResponse {
+  .aiserver.v1.McpAllowlistImportResult result = 1;
+}
+
+message ListBuiltinMcpServerToolsRequest {
+  int32 team_id = 1;
+  string builtin_server = 2;
+}
+
+message ListBuiltinMcpServerToolsResponse {
+  repeated .agent.v1.McpToolDefinition tools = 1;
+}
+
+message ListMcpAllowlistRuleMatchesRequest {
+  int32 team_id = 1;
+  repeated .aiserver.v1.McpAllowlistRulePattern rules = 2;
+  optional bool include_member_servers = 3;
+  optional bool include_plugin_servers = 4;
+}
+
+message ListMcpAllowlistRuleMatchesResponse {
+  repeated .aiserver.v1.McpAllowlistRuleMatches rules = 1;
+  bool member_servers_included = 2;
+  bool member_servers_partial = 3;
+  repeated .aiserver.v1.McpAllowlistPluginServer plugin_servers = 4;
+  bool member_plugin_servers_included = 5;
+  bool member_plugin_servers_partial = 6;
+}
+
+message MarkMcpServersSeenRequest {
+  repeated int32 server_ids = 1;
+}
+
+message MarkMcpServersSeenResponse {
+}
+
+message McpAllowlistImportIssue {
+  string path = 1;
+  string message = 2;
+}
+
+message McpAllowlistImportPlan {
+  repeated .aiserver.v1.McpAllowlistImportRow rows = 1;
+  string base_fingerprint = 2;
+  bool target_inherits_team_policy = 3;
+  bool group_lists_narrow_team_policy = 4;
+  bool adds_grok_connectors_rule = 5;
+  bool cloud_drops_grok_connector_rules = 6;
+  repeated string added_builtin_rule_patterns = 7 [packed = false];
+  bool group_lists_add_to_team_policy = 8;
+}
+
+message McpAllowlistImportResult {
+  repeated .aiserver.v1.McpAllowlistImportIssue issues = 1;
+  .aiserver.v1.McpAllowlistImportPlan plan = 2;
+  bool applied = 3;
+}
+
+message McpAllowlistImportRow {
+  string key = 1;
+  .aiserver.v1.McpAllowlistImportList list = 2;
+  .aiserver.v1.McpAllowlistImportRowStatus status = 3;
+  .aiserver.v1.AllowedMCPServer incoming = 4;
+  optional .aiserver.v1.AllowedMCPServer existing = 5;
+  .aiserver.v1.McpAllowlistImportList existing_list = 6;
+  .aiserver.v1.McpAllowlistImportSurface surface = 7;
+  .aiserver.v1.McpAllowlistImportSurface first_rule_surface = 8;
+}
+
+message McpAllowlistMemberServerMatch {
+  string host = 1;
+  int32 member_count = 2;
+}
+
+message McpAllowlistPluginServer {
+  enum Source {
+    SOURCE_UNSPECIFIED = 0;
+    SOURCE_TEAM = 1;
+    SOURCE_MEMBER = 2;
+  }
+  int64 plugin_id = 1;
+  string plugin_name = 2;
+  string server_name = 3;
+  string server_url = 4;
+  string registrable_domain = 5;
+  .aiserver.v1.McpAllowlistPluginServer.Source source = 6;
+}
+
+message McpAllowlistRuleMatch {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_PLUGIN = 1;
+    KIND_TEAM_MCP = 2;
+  }
+  .aiserver.v1.McpAllowlistRuleMatch.Kind kind = 1;
+  int64 server_id = 2;
+  string server_name = 3;
+  optional int64 plugin_id = 4;
+  optional string plugin_name = 5;
+}
+
+message McpAllowlistRuleMatches {
+  repeated .aiserver.v1.McpAllowlistRuleMatch matches = 1;
+  optional int32 match_count = 2;
+  repeated .aiserver.v1.McpAllowlistMemberServerMatch member_matches = 3;
+  bool member_servers_matched = 4;
+}
+
+message McpAllowlistRulePattern {
+  optional string server_url = 1;
+  optional string command = 2;
+  optional bool off = 3;
+}
+
+message McpBlockedReasonText {
+  string short_line = 1;
+  string detail_line = 2;
+}
+
+message McpOAuthRefreshLockBeginRequest {
+  string server_url = 1;
+  .aiserver.v1.McpOAuthRefreshLockExecutorKind executor_kind = 2;
+  string executor_id = 3;
+  optional int64 observed_updated_at_ms = 4;
+  optional string service_account_id = 5;
+  string account_key = 6;
+}
+
+message McpOAuthRefreshLockBeginResponse {
+  .aiserver.v1.McpOAuthRefreshLockBeginOutcome outcome = 1;
+  optional string lease_handle = 2;
+  bool should_enforce = 3;
+}
+
+message McpOAuthRefreshLockReleaseRequest {
+  string lease_handle = 1;
+  .aiserver.v1.McpOAuthRefreshLockReleaseReason reason = 2;
+}
+
+message McpOAuthRefreshLockReleaseResponse {
+}
+
+message McpServerAccess {
+  .aiserver.v1.McpServerAppliesTo applies_to = 1;
+  .aiserver.v1.McpSurfaceAccess local = 2;
+  .aiserver.v1.McpSurfaceAccess cloud = 3;
+}
+
+message McpServerMetadata {
+  optional int64 plugin_id = 1;
+  int64 server_id = 2;
+  optional string team_list_client_skip_reason = 3;
+}
+
+message McpServerUsageSummary {
+  int64 server_id = 1;
+  int32 enabled_user_count = 2;
+  int32 automation_count = 3;
+}
+
+message McpSignInRefusal {
+  .aiserver.v1.McpSignInRefusalKind kind = 1;
+  repeated string missing_setup_fields = 2 [packed = false];
+  bool shared_backoff = 3;
+  .aiserver.v1.McpTransportFailureReason transport_failure_reason = 4;
+  bool runs_locally = 5;
+  int32 retry_after_seconds = 6;
+  optional int32 sign_in_start_held_seconds = 7;
+  bool quiet_reconnect = 8;
+}
+
+message McpSurfaceAccess {
+  bool allowed = 1;
+  .agent.v1.McpPolicyBlockedReason blocked_reason = 2;
+  .aiserver.v1.McpToolAccess tool_access = 3;
+  repeated string allowed_tool_names = 4 [packed = false];
+}
+
+message MemberEffectiveMcpPolicySurface {
+  enum BaseList {
+    BASE_LIST_UNSPECIFIED = 0;
+    BASE_LIST_MCP_ALLOWLIST = 1;
+    BASE_LIST_CLOUD_AGENT_ALLOWLIST = 2;
+  }
+  enum GroupEffect {
+    GROUP_EFFECT_UNSPECIFIED = 0;
+    GROUP_EFFECT_NONE = 1;
+    GROUP_EFFECT_NARROWS = 2;
+    GROUP_EFFECT_REPLACES = 3;
+    GROUP_EFFECT_ADDS = 4;
+  }
+  .aiserver.v1.AllowedMCPConfiguration allowed_mcp_configuration = 1;
+  .aiserver.v1.MemberEffectiveMcpPolicySurface.BaseList base_list = 2;
+  .aiserver.v1.MemberEffectiveMcpPolicySurface.GroupEffect group_effect = 3;
+}
+
+message MemberMcpPolicyGroup {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_TEAM_GROUP = 1;
+    KIND_DIRECTORY_GROUP = 2;
+  }
+  .aiserver.v1.MemberMcpPolicyGroup.Kind kind = 1;
+  int64 team_group_id = 2;
+  int32 directory_group_id = 3;
+  int32 owning_team_id = 4;
+  bool applies_to_local = 5;
+  bool applies_to_cloud = 6;
+}
+
+message MigrateTeamMcpServersToDefaultMarketplaceRequest {
+  int32 team_id = 1;
+}
+
+message MigrateTeamMcpServersToDefaultMarketplaceResponse {
+  int32 migrated_count = 1;
+  int32 skipped_count = 2;
+  int64 default_marketplace_id = 3;
+}
+
+message MoveUserMcpServerToTeamRequest {
+  string server_name = 1;
+  int32 team_id = 2;
+}
+
+message MoveUserMcpServerToTeamResponse {
+  repeated .aiserver.v1.TeamMcpServerAddCheck added_team_servers = 1;
+}
+
+message OpenBotMcpOAuthStartRequest {
+  string ticket = 1;
+}
+
+message OpenBotMcpOAuthStartResponse {
+  bool opened = 1;
+  string authorization_url = 2;
+  string state_id = 3;
+  string browser_key = 4;
+  int32 browser_key_seconds = 5;
+}
+
+message PluginMcpConfigEntry {
+  string config_json = 1;
+  string commit_sha = 2;
+}
+
+message PreviewTeamMarketplaceMcpImpactRequest {
+  message RemoveMarketplacePreview {
+  }
+  message SetPoliciesAcrossMarketplacesPreview {
+    message MarketplacePolicies {
+      int64 marketplace_id = 1;
+      repeated .aiserver.v1.SetTeamMarketplacePluginPoliciesRequest.Policy policies = 2;
+    }
+    repeated .aiserver.v1.PreviewTeamMarketplaceMcpImpactRequest.SetPoliciesAcrossMarketplacesPreview.MarketplacePolicies marketplaces = 1;
+  }
+  message SetPoliciesPreview {
+    repeated .aiserver.v1.SetTeamMarketplacePluginPoliciesRequest.Policy policies = 1;
+  }
+  int64 marketplace_id = 1;
+  optional int32 team_id = 2;
+  oneof action {
+    .aiserver.v1.PreviewTeamMarketplaceMcpImpactRequest.SetPoliciesPreview set_policies = 3;
+    .aiserver.v1.PreviewTeamMarketplaceMcpImpactRequest.RemoveMarketplacePreview remove_marketplace = 4;
+    .aiserver.v1.PreviewTeamMarketplaceMcpImpactRequest.SetPoliciesAcrossMarketplacesPreview set_policies_across_marketplaces = 5;
+  }
+}
+
+message PreviewTeamMarketplaceMcpImpactResponse {
+  message ImpactedPlugin {
+    int64 plugin_id = 1;
+    string plugin_name = 2;
+    repeated string mcp_server_names = 3 [packed = false];
+  }
+  repeated .aiserver.v1.PreviewTeamMarketplaceMcpImpactResponse.ImpactedPlugin impacted_plugins = 1;
+}
+
+message PreviewTeamMcpToolsRequest {
+  int32 team_id = 1;
+  int64 server_id = 2;
+  string oauth_redirect_uri = 3;
+}
+
+message PreviewTeamMcpToolsResponse {
+  string status = 1;
+  optional string auth_url = 2;
+  optional string error = 3;
+  repeated .agent.v1.McpToolDefinition tools = 4;
+}
+
+message ProbeMcpUrlRequest {
+  string url = 1;
+  map<string, string> headers = 2;
+  optional string oauth_redirect_uri = 3;
+  optional string auth_client_id = 4;
+  optional string auth_client_secret = 5;
+  optional bool hosted_loopback_callback_capable = 6;
+}
+
+message ProbeMcpUrlResponse {
+  bool is_available = 1;
+  bool requires_auth = 2;
+  optional string auth_url = 3;
+  optional string error = 4;
+}
+
+message RemoveTeamConnectorRequest {
+  int32 team_id = 1;
+  string expected_revision = 2;
+  oneof connector {
+    .aiserver.v1.TeamConnectorCatalogRows catalog = 3;
+    .aiserver.v1.TeamConnectorCustomRows custom = 4;
+  }
+}
+
+message RemoveTeamConnectorResponse {
+  .aiserver.v1.TeamConnectorWrite write = 1;
+}
+
+message RenameMcpOAuthAccountRequest {
+  int32 server_id = 1;
+  string account_key = 2;
+  string new_account_key = 3;
+  optional .aiserver.v1.GrokBotPluginScope grok_bot_plugin_scope = 4;
+  optional string grok_bot_agent_id = 5;
+  optional string grok_bot_session_id = 6;
+}
+
+message RenameMcpOAuthAccountResponse {
+}
+
+message SaveTeamConnectorSettingsRequest {
+  int32 team_id = 1;
+  string expected_revision = 2;
+  repeated .aiserver.v1.ConnectorSettingsChange changes = 3;
+}
+
+message SaveTeamConnectorSettingsResponse {
+  oneof result {
+    .aiserver.v1.ConnectorSettingsSaved saved = 1;
+    .aiserver.v1.ConnectorSettingsSaveRefused refused = 2;
+  }
+}
+
+message SetMcpConfigRequest {
+  bool team_scope = 1;
+  int32 team_id = 2;
+  string config_json = 3;
+  map<string, string> server_renames = 4;
+  map<string, int64> server_ids_by_name = 5;
+}
+
+message SetMcpConfigResponse {
+  repeated .aiserver.v1.TeamMcpServerAddCheck added_team_servers = 1;
+}
+
+message SetUserMcpToolChoicesRequest {
+  repeated .aiserver.v1.UserMcpToolChoice choices = 1;
+}
+
+message SetUserMcpToolChoicesResponse {
+  enum Result {
+    RESULT_UNSPECIFIED = 0;
+    RESULT_STORED = 1;
+    RESULT_REMOVED = 2;
+    RESULT_KEPT = 3;
+    RESULT_REFUSED = 4;
+  }
+  repeated .aiserver.v1.SetUserMcpToolChoicesResponse.Result results = 1;
+}
+
+message StoreMcpOAuthPendingStateRequest {
+  string server_url = 1;
+  string code_verifier = 2;
+  optional string client_id = 3;
+  optional string client_secret = 4;
+  optional string redirect_uri = 5;
+  optional string service_account_id = 6;
+  string account_key = 7;
+}
+
+message StoreMcpOAuthPendingStateResponse {
+  string state_id = 1;
+}
+
+message StoreMcpOAuthTokenRequest {
+  string server_url = 1;
+  optional string refresh_token = 2;
+  optional string client_id = 3;
+  optional string client_secret = 4;
+  optional string redirect_uri = 5;
+  optional string access_token = 6;
+  optional string service_account_id = 7;
+  optional int64 client_token_created_at_ms = 8;
+  optional string source = 9;
+  string account_key = 10;
+}
+
+message StoreMcpOAuthTokenResponse {
+  optional int64 updated_at_ms = 1;
+  bool applied = 2;
+  bool skipped_because_backend_newer = 3;
+}
+
+message TeamConnectorCatalogRows {
+  int64 plugin_id = 1;
+}
+
+message TeamConnectorCustomRows {
+  string config_json = 1;
+  map<string, int64> server_ids_by_name = 2;
+}
+
+message TeamConnectorRowsAndEntriesWritten {
+  repeated .aiserver.v1.ConnectorSettingsEntryReference added = 1;
+  repeated .aiserver.v1.ConnectorSettingsEntryReference removed = 2;
+  .aiserver.v1.ConnectorSettingsSaved saved = 3;
+}
+
+message TeamConnectorRowsWithoutEntries {
+  repeated .aiserver.v1.ConnectorSettingsEntryReference added = 1;
+  repeated .aiserver.v1.ConnectorSettingsEntryReference removed = 2;
+  .aiserver.v1.ConnectorSettingsSaveRefused refused = 3;
+}
+
+message TeamConnectorWrite {
+  oneof result {
+    .aiserver.v1.TeamConnectorRowsAndEntriesWritten written = 1;
+    .aiserver.v1.ConnectorSettingsSaveRefused refused = 2;
+    .aiserver.v1.TeamConnectorRowsWithoutEntries rows_without_entries = 3;
+  }
+}
+
+message TeamMcpServerAddCheck {
+  int64 server_id = 1;
+  string name = 2;
+  .aiserver.v1.McpServerAddSurfaceCheck local = 3;
+  .aiserver.v1.McpServerAddSurfaceCheck cloud = 4;
+}
+
+message UpdateOrganizationGroupMcpSettingsRequest {
+  string organization_id = 1;
+  int64 group_id = 2;
+  .aiserver.v1.AllowedMCPConfiguration allowed_mcp_configuration = 3;
+  optional .aiserver.v1.GroupCloudMcpRules cloud_mcp_rules = 4;
+}
+
+message UpdateOrganizationGroupMcpSettingsResponse {
+}
+
+message UpdatePluginMcpConfigRequest {
+  int64 plugin_id = 1;
+  string mcp_config_json = 2;
+  optional int32 team_id = 3;
+}
+
+message UpdatePluginMcpConfigResponse {
+  .aiserver.v1.Plugin plugin = 1;
+}
+
+message UpdateTeamCloudAgentMcpAllowlistRequest {
+  int32 team_id = 1;
+  optional bool mcp_allowlist_cloud_mirrors_local = 2;
+  optional .aiserver.v1.AllowedMCPConfiguration cloud_allowed_mcp_configuration = 3;
+  optional .aiserver.v1.AllowedMCPConfiguration saved_mcp_allowlist = 4;
+  bool starts_with_default_rules = 5;
+  optional .aiserver.v1.McpFirstRuleSeedsOffered first_rule_seeds_offered = 6;
+}
+
+message UpdateTeamCloudAgentMcpAllowlistResponse {
+  optional bool mcp_allowlist_cloud_mirrors_local = 1;
+  optional .aiserver.v1.AllowedMCPConfiguration cloud_allowed_mcp_configuration = 2;
+  repeated .aiserver.v1.CursorBuiltinMcpServerAddress cursor_builtin_mcp_server_addresses = 3;
+}
+
+message UpdateTeamGroupMcpSettingsRequest {
+  int32 team_id = 1;
+  int64 group_id = 2;
+  .aiserver.v1.AllowedMCPConfiguration allowed_mcp_configuration = 3;
+  optional .aiserver.v1.GroupCloudMcpRules cloud_mcp_rules = 4;
+}
+
+message UpdateTeamGroupMcpSettingsResponse {
+}
+
+message UpdateTeamMcpPlacementDefaultRequest {
+  int32 team_id = 1;
+  .aiserver.v1.TeamMcpPlacementDefault placement_default = 2;
+}
+
+message UpdateTeamMcpPlacementDefaultResponse {
+  .aiserver.v1.TeamMcpPlacementDefault placement_default = 1;
+}
+
+message UpdateUserDefaultMcpSettingsRequest {
+  repeated int32 enabled_server_ids = 1;
+}
+
+message UpdateUserDefaultMcpSettingsResponse {
+}
+
+message UserMcpToolChoice {
+  enum GroupSelector {
+    GROUP_SELECTOR_UNSPECIFIED = 0;
+    GROUP_SELECTOR_ALL = 1;
+    GROUP_SELECTOR_OFF = 2;
+    GROUP_SELECTOR_CUSTOM = 3;
+  }
+  string server_key = 1;
+  .aiserver.v1.UserMcpToolChoice.GroupSelector reads = 2;
+  .aiserver.v1.UserMcpToolChoice.GroupSelector writes = 3;
+  repeated string disabled_tools = 4 [packed = false];
+  bool only_if_absent = 5;
+}
+
+message ValidateMcpOAuthTokensRequest {
+  message Target {
+    string server_url = 1;
+    string account_key = 2;
+  }
+  repeated string server_urls = 1 [packed = false];
+  optional string service_account_id = 2;
+  repeated .aiserver.v1.ValidateMcpOAuthTokensRequest.Target targets = 3;
+  repeated string server_identifiers = 4 [packed = false];
+}
+
+message ValidateMcpOAuthTokensResponse {
+  message Result {
+    string server_url = 1;
+    bool has_valid_token = 2;
+    string account_key = 3;
+    optional string server_identifier = 4;
+    .aiserver.v1.McpServedBy served_by = 5;
+    optional .aiserver.v1.McpConnectorAuthState auth_state = 6;
+  }
+  repeated .aiserver.v1.ValidateMcpOAuthTokensResponse.Result results = 1;
+}

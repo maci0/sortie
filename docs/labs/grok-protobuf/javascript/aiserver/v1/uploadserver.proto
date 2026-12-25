@@ -1,0 +1,139 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+import "aiserver/v1/docs.proto";
+
+service UploadService {
+  rpc UploadDocumentation(.aiserver.v1.NewDocumentationRequest) returns (.aiserver.v1.UploadResponse);  // from host-2.0.15
+  rpc UploadDocumentationStatus(.aiserver.v1.UploadDocumentationRequest) returns (.aiserver.v1.UploadedStatus);  // from host-2.0.15
+  rpc MarkAsPublic(.aiserver.v1.MarkAsPublicRequest) returns (.aiserver.v1.UploadedStatus);  // from host-2.0.15
+  rpc UploadStatus(.aiserver.v1.UploadedStatusRequest) returns (.aiserver.v1.UploadedStatus);  // from host-2.0.15
+  rpc GetPages(.aiserver.v1.GetPagesRequest) returns (.aiserver.v1.Pages);  // from host-2.0.15
+  rpc GetDoc(.aiserver.v1.GetDocRequest) returns (.aiserver.v1.ProtoDoc);  // from host-2.0.15
+  rpc RescrapeDocs(.aiserver.v1.RescrapeDocsRequest) returns (.aiserver.v1.RescrapeDocsResponse);  // from host-2.0.15
+  rpc RescrapeDocsV2(.aiserver.v1.RescrapeDocsRequestV2) returns (.aiserver.v1.RescrapeDocsResponse);  // from host-2.0.15
+  rpc UpsertAllDocs(.aiserver.v1.UpsertDocsRequest) returns (.aiserver.v1.UpsertDocsResponse);  // from host-2.0.15
+}
+
+enum UploadStatus {
+  UPLOAD_STATUS_UNSPECIFIED = 0;
+  UPLOAD_STATUS_IN_PROGRESS = 1;
+  UPLOAD_STATUS_SUCCEEDED = 2;
+  UPLOAD_STATUS_FAILED = 3;
+  UPLOAD_STATUS_NOT_FOUND = 4;
+}
+
+message GetDocRequest {
+  string doc_identifier = 1;
+}
+
+message GetPagesRequest {
+  string doc_identifier = 1;
+}
+
+message MarkAsPublicRequest {
+  string doc_identifier = 1;
+  string password = 2;
+  string doc_name = 3;
+}
+
+message NewDocumentationRequest {
+  string doc_identifier = 1;
+  .aiserver.v1.DocumentationMetadata metadata = 2;
+  repeated string ignore_prefixes = 4 [packed = false];
+  repeated string ignore_urls = 5 [packed = false];
+  optional string custom_instructions = 6;
+  optional bool publish_to_team = 7;
+  optional bool client_handles_uuid = 8;
+}
+
+message Pages {
+  repeated string pages = 1 [packed = false];
+  repeated string page_urls = 2 [packed = false];
+}
+
+message ProtoDoc {
+  int32 id = 1;
+  string uuid = 2;
+  string doc_identifier = 3;
+  string doc_name = 4;
+  string doc_url_root = 5;
+  string doc_url_prefix = 6;
+  bool is_different_prefix = 7;
+  string created_at = 8;
+  string updated_at = 9;
+  string last_uploaded_at = 10;
+  .aiserver.v1.UploadedStatus upload_status = 11;
+  bool show_to_all_users = 12;
+  int32 team_id = 13;
+  string custom_instructions = 14;
+  repeated .aiserver.v1.ProtoDocPage pages = 15;
+  bool publish_to_team = 16;
+}
+
+message ProtoDocPage {
+  string url = 1;
+  string title = 2;
+}
+
+message RescrapeDocsRequest {
+  string doc_identifier = 1;
+  optional bool force_reupload = 2;
+}
+
+message RescrapeDocsRequestV2 {
+  .aiserver.v1.NewDocumentationRequest new_doc_req = 1;
+  optional bool force_reupload = 2;
+}
+
+message RescrapeDocsResponse {
+  bool success = 1;
+  optional string new_doc_identifier = 2;
+}
+
+message UploadDocumentationRequest {
+  string doc_identifier = 1;
+}
+
+message UploadResponse {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_SUCCESS = 1;
+    STATUS_FAILURE = 2;
+    STATUS_ALREADY_EXISTS = 3;
+    STATUS_SIMILAR_ALREADY_EXISTS = 4;
+  }
+  .aiserver.v1.UploadResponse.Status status = 1;
+  float progress = 2;
+  string similar_doc_identifier = 3;
+  repeated string uploaded_pages = 4 [packed = false];
+  string doc_uuid = 5;
+}
+
+message UploadedStatus {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_IN_PROGRESS = 1;
+    STATUS_SUCCEEDED = 2;
+    STATUS_FAILED = 3;
+    STATUS_NOT_FOUND = 4;
+  }
+  .aiserver.v1.UploadedStatus.Status status = 1;
+  repeated string uploaded_pages = 2 [packed = false];
+}
+
+message UploadedStatusRequest {
+  string doc_identifier = 1;
+}
+
+message UpsertDocsRequest {
+  optional .aiserver.v1.UploadStatus upload_status = 1;
+  optional string ignore_index_prefix = 2;
+  optional int32 doc_id = 3;
+}
+
+message UpsertDocsResponse {
+  repeated .aiserver.v1.UploadResponse responses = 1;
+}

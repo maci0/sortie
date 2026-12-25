@@ -1,8 +1,8 @@
 # Managed Nomad jobs and nodes
 
-Start the managed server with `sortie nomad start` and launch workers with the [Nomad profile](../profiles/nomad.md). Commands target that server’s default namespace. When the managed server uses TLS, job and node commands use its saved CA and CLI certificate, including for log streams. If ACLs are enabled, Sortie reads the saved token file and sends the token over verified HTTPS.
+Start the managed server with `sortie nomad start` and launch workers via the [Nomad profile](../profiles/nomad.md). Commands target the server's default namespace, reusing its saved CA/CLI cert when TLS is enabled (including log streams) and sending the saved ACL token over verified HTTPS.
 
-A supervisor process stops the server when it is idle or on `sortie nomad stop`. If the supervisor is killed, Linux ends the server with it. On macOS the server keeps running and no longer stops when idle. `sortie nomad stop` still ends it, under the same conditions.
+A supervisor stops the server when idle or on `sortie nomad stop`. Killing the supervisor stops the server on Linux; on macOS the server stays up without idle shutdown, though `sortie nomad stop` still works under the same conditions.
 
 ```sh
 sortie job run render.nomad.hcl
@@ -12,9 +12,9 @@ sortie job wait render
 sortie job stop render
 ```
 
-`job run` submits a local HCL jobspec and prints the job and evaluation IDs. Submitting the same job ID again updates that job. Use `job ls` to check scheduling status. `job wait` waits for a batch job's current version and exits successfully when its desired allocations complete. A stopped or failed job, or a job updated while waiting, returns an error.
+`job run` submits a local HCL jobspec (updating existing job IDs) and prints job/evaluation IDs. `job ls` shows status. `job wait` succeeds when desired allocations for the current batch version finish; stopped, failed, or concurrently updated jobs error.
 
-`job logs` reads stdout from the newest matching allocation for the current job version. Use `--stderr` for stderr, `--task NAME` for a task in a multi-task allocation, and `--alloc UUID` to select a specific allocation belonging to the job. `-f` follows that task until you interrupt it. Nomad keeps the stream open after the task finishes. If Nomad ends it, for example because it lost the worker, the command returns an error. Read logs while the client still retains the allocation. Logs are text; other commands support the global `-o json` option. `job stop` deregisters the job and keeps its history.
+`job logs` reads stdout of the newest matching allocation for the current version (`--stderr`, `--task NAME`, `--alloc UUID`). `-f` follows until interrupted (Nomad keeps streams open after task exit; server-closed streams, e.g. lost worker, error). Read logs while the client retains the allocation. Logs are text; other commands support global `-o json`. `job stop` deregisters the job, keeping history.
 
 ```sh
 sortie node ls
@@ -22,13 +22,13 @@ sortie node stats UUID
 sortie node drain UUID
 ```
 
-Replace `UUID` with the full node ID from `node ls`. Stats include host metrics and the device inventory Nomad knows about. Drain marks the node ineligible for new placements and starts moving allocations without a forced deadline. Check progress before shutting down the worker. To target a worker by Sortie session ID or name, use `sortie drain ID`.
+Use the full node `UUID` from `node ls`. `node stats` shows host metrics and Nomad's device inventory. `node drain` marks ineligible and migrates allocations without a forced deadline (verify before shutdown); target by Sortie session ID/name with `sortie drain ID`.
 
 ## GPU batch example
 
-On GB10, check [Spark device discovery and the experimental plugin patch](../testing/spark-nomad.md) before submitting a job. A host metadata constraint alone reserves no GPU.
+On GB10, see [Spark device discovery and the experimental plugin patch](../testing/spark-nomad.md) first (host metadata constraints alone reserve no GPU).
 
-Save the jobspec as `gpu-check.nomad.hcl` and submit it with `sortie job run gpu-check.nomad.hcl`. Use the worker's datacenter if it differs from `dc1`. The target worker needs Docker, the NVIDIA driver and container runtime, and a healthy Nomad NVIDIA device plugin. Check the advertised devices with `sortie node stats UUID`. Nomad leaves the job pending until a worker can satisfy the CPU, memory and GPU requests.
+Save as `gpu-check.nomad.hcl` and run `sortie job run gpu-check.nomad.hcl` (adjust `datacenters` if not `dc1`). Requires Docker, NVIDIA driver + container runtime, and a healthy Nomad NVIDIA device plugin (check via `sortie node stats UUID`); Nomad leaves jobs pending until CPU, memory, and GPU match.
 
 ```hcl
 job "gpu-check" {

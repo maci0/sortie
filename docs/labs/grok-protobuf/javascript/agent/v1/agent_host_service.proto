@@ -1,0 +1,98 @@
+// Reconstructed from generated descriptors. File name guessed.
+syntax = "proto3";
+
+package agent.v1;
+
+import "agent/v1/agent_host.proto";
+import "agent/v1/agent_host_surface.proto";
+
+service AgentHostService {
+  rpc CreateSession(.agent.v1.CreateAgentHostSessionRequest) returns (.agent.v1.CreateAgentHostSessionResponse);
+  rpc ForkSession(.agent.v1.ForkAgentHostSessionRequest) returns (.agent.v1.ForkAgentHostSessionResponse);
+  rpc CreateSideChat(.agent.v1.CreateAgentHostSideChatRequest) returns (.agent.v1.CreateAgentHostSideChatResponse);
+  rpc ListSessions(.agent.v1.ListAgentHostSessionsRequest) returns (.agent.v1.ListAgentHostSessionsResponse);
+  rpc HasSession(.agent.v1.HasAgentHostSessionRequest) returns (.agent.v1.HasAgentHostSessionResponse);
+  rpc WatchSessions(.agent.v1.WatchAgentHostSessionsRequest) returns (stream .agent.v1.WatchAgentHostSessionsEvent);
+  rpc ListWorkspaces(.agent.v1.ListAgentHostWorkspacesRequest) returns (.agent.v1.ListAgentHostWorkspacesResponse);
+  rpc ListCloudRepositories(.agent.v1.ListAgentHostCloudRepositoriesRequest) returns (.agent.v1.ListAgentHostCloudRepositoriesResponse);
+  rpc ListSkills(.agent.v1.ListAgentHostSkillsRequest) returns (.agent.v1.ListAgentHostSkillsResponse);
+  rpc WatchSkills(.agent.v1.WatchAgentHostSkillsRequest) returns (stream .agent.v1.WatchAgentHostSkillsEvent);
+  rpc ListHookRuns(.agent.v1.ListAgentHostHookRunsRequest) returns (.agent.v1.ListAgentHostHookRunsResponse);
+  rpc ClearHookRuns(.agent.v1.ClearAgentHostHookRunsRequest) returns (.agent.v1.ClearAgentHostHookRunsResponse);
+  rpc ListModels(.agent.v1.ListAgentHostModelsRequest) returns (.agent.v1.ListAgentHostModelsResponse);
+  rpc ResolveModel(.agent.v1.ResolveAgentHostModelRequest) returns (.agent.v1.ResolveAgentHostModelResponse);
+  rpc ListLlmGatewayAvailableModels(.agent.v1.ListAgentHostLlmGatewayAvailableModelsRequest) returns (.agent.v1.ListAgentHostLlmGatewayAvailableModelsResponse);
+  rpc SendMessage(.agent.v1.SendAgentHostMessageRequest) returns (.agent.v1.SendAgentHostMessageResponse);
+  rpc SendAction(.agent.v1.SendAgentHostActionRequest) returns (.agent.v1.SendAgentHostActionResponse);
+  rpc PrewarmTurn(.agent.v1.PrewarmAgentHostTurnRequest) returns (.agent.v1.PrewarmAgentHostTurnResponse);
+  rpc PrewarmRequestContext(.agent.v1.PrewarmAgentHostRequestContextRequest) returns (.agent.v1.PrewarmAgentHostRequestContextResponse);
+  rpc WarmUpNetwork(.agent.v1.WarmUpAgentHostNetworkRequest) returns (.agent.v1.WarmUpAgentHostNetworkResponse);
+  rpc PrewarmWorkspace(.agent.v1.PrewarmAgentHostWorkspaceRequest) returns (.agent.v1.PrewarmAgentHostWorkspaceResponse);
+  rpc DeleteSession(.agent.v1.DeleteAgentHostSessionRequest) returns (.agent.v1.DeleteAgentHostSessionResponse);
+  rpc UnloadSession(.agent.v1.UnloadAgentHostSessionRequest) returns (.agent.v1.UnloadAgentHostSessionResponse);
+  rpc CloseSession(.agent.v1.CloseAgentHostSessionRequest) returns (.agent.v1.CloseAgentHostSessionResponse);
+  rpc DeleteSessions(.agent.v1.DeleteAgentHostSessionsRequest) returns (.agent.v1.DeleteAgentHostSessionsResponse);
+  rpc InterruptTurn(.agent.v1.InterruptAgentHostTurnRequest) returns (.agent.v1.InterruptAgentHostTurnResponse);
+  rpc HoldQueuedTurn(.agent.v1.HoldQueuedAgentHostTurnRequest) returns (.agent.v1.HoldQueuedAgentHostTurnResponse);
+  rpc CancelQueuedTurn(.agent.v1.CancelQueuedAgentHostTurnRequest) returns (.agent.v1.CancelQueuedAgentHostTurnResponse);
+  rpc ReorderQueuedTurns(.agent.v1.ReorderQueuedAgentHostTurnsRequest) returns (.agent.v1.ReorderQueuedAgentHostTurnsResponse);
+  rpc EditQueuedTurn(.agent.v1.EditQueuedAgentHostTurnRequest) returns (.agent.v1.EditQueuedAgentHostTurnResponse);
+  rpc ListQueuedTurns(.agent.v1.ListQueuedAgentHostTurnsRequest) returns (.agent.v1.ListQueuedAgentHostTurnsResponse);
+  rpc RespondToInteraction(.agent.v1.RespondToAgentHostInteractionRequest) returns (.agent.v1.RespondToAgentHostInteractionResponse);
+  rpc WatchSessionInteractions(.agent.v1.WatchAgentHostSessionInteractionsRequest) returns (stream .agent.v1.WatchAgentHostSessionInteractionsEvent);
+  rpc WatchSessionBackgroundWork(.agent.v1.WatchAgentHostSessionBackgroundWorkRequest) returns (stream .agent.v1.WatchAgentHostSessionBackgroundWorkEvent);
+  rpc WatchSessionTurnLifecycle(.agent.v1.WatchAgentHostSessionTurnLifecycleRequest) returns (stream .agent.v1.WatchAgentHostSessionTurnLifecycleEvent);
+  rpc WatchTurns(.agent.v1.WatchAgentHostTurnsRequest) returns (stream .agent.v1.WatchAgentHostTurnsEvent);
+  rpc AbortBackgroundWork(.agent.v1.AbortAgentHostBackgroundWorkRequest) returns (.agent.v1.AbortAgentHostBackgroundWorkResponse);
+  rpc AbortAllBackgroundWork(.agent.v1.AbortAllAgentHostBackgroundWorkRequest) returns (.agent.v1.AbortAllAgentHostBackgroundWorkResponse);
+  rpc WatchAgentHostSessionShellOutput(.agent.v1.WatchAgentHostSessionShellOutputRequest) returns (stream .agent.v1.WatchAgentHostSessionShellOutputEvent);
+  rpc WriteAgentHostSessionShellInput(.agent.v1.WriteAgentHostSessionShellInputRequest) returns (.agent.v1.WriteAgentHostSessionShellInputResponse);
+  rpc WatchAgentHostShellServedUrls(.agent.v1.WatchAgentHostShellServedUrlsRequest) returns (stream .agent.v1.WatchAgentHostShellServedUrlsEvent);
+  rpc AttachSession(.agent.v1.AttachAgentHostSessionRequest) returns (stream .agent.v1.AgentHostSessionEvent);
+  rpc ReadSession(.agent.v1.ReadAgentHostSessionRequest) returns (.agent.v1.ReadAgentHostSessionResponse);
+  rpc GetSessionBlobs(.agent.v1.GetAgentHostSessionBlobsRequest) returns (.agent.v1.GetAgentHostSessionBlobsResponse);
+  rpc ListSessionTurns(.agent.v1.ListAgentHostSessionTurnsRequest) returns (.agent.v1.ListAgentHostSessionTurnsResponse);
+  rpc PutSessionBlobs(.agent.v1.PutAgentHostSessionBlobsRequest) returns (.agent.v1.PutAgentHostSessionBlobsResponse);
+  rpc ReconcileSessionHistory(.agent.v1.ReconcileAgentHostSessionHistoryRequest) returns (.agent.v1.ReconcileAgentHostSessionHistoryResponse);
+  rpc MigrateSessions(stream .agent.v1.MigrateAgentHostSessionsRequest) returns (stream .agent.v1.MigrateAgentHostSessionsResponse);
+  rpc ReadFile(.agent.v1.ReadAgentHostFileRequest) returns (stream .agent.v1.ReadAgentHostFileResponse);
+  rpc GetDaemonInfo(.agent.v1.GetAgentHostDaemonInfoRequest) returns (.agent.v1.GetAgentHostDaemonInfoResponse);
+  rpc ShutdownDaemon(.agent.v1.ShutdownAgentHostDaemonRequest) returns (.agent.v1.ShutdownAgentHostDaemonResponse);
+  rpc UpdateDaemonAuth(.agent.v1.UpdateAgentHostDaemonAuthRequest) returns (.agent.v1.UpdateAgentHostDaemonAuthResponse);
+  rpc GetAccountUsage(.agent.v1.GetAgentHostAccountUsageRequest) returns (.agent.v1.GetAgentHostAccountUsageResponse);
+  rpc WatchSpaceXAccessTokenRefresh(.agent.v1.WatchSpaceXAccessTokenRefreshRequest) returns (stream .agent.v1.WatchSpaceXAccessTokenRefreshEvent);
+  rpc WatchDaemonReports(.agent.v1.WatchAgentHostDaemonReportsRequest) returns (stream .agent.v1.WatchAgentHostDaemonReportsEvent);
+  rpc SetSessionTitle(.agent.v1.SetAgentHostSessionTitleRequest) returns (.agent.v1.SetAgentHostSessionTitleResponse);
+  rpc SetSessionModel(.agent.v1.SetAgentHostSessionModelRequest) returns (.agent.v1.SetAgentHostSessionModelResponse);
+  rpc RepairSessionHistory(.agent.v1.RepairAgentHostSessionHistoryRequest) returns (.agent.v1.RepairAgentHostSessionHistoryResponse);
+  rpc RewindSession(.agent.v1.RewindAgentHostSessionRequest) returns (.agent.v1.RewindAgentHostSessionResponse);
+  rpc GetHistoryTree(.agent.v1.GetAgentHostHistoryTreeRequest) returns (.agent.v1.GetAgentHostHistoryTreeResponse);
+  rpc SetHistoryTreeLabel(.agent.v1.SetAgentHostHistoryTreeLabelRequest) returns (.agent.v1.SetAgentHostHistoryTreeLabelResponse);
+  rpc SetSessionArchived(.agent.v1.SetAgentHostSessionArchivedRequest) returns (.agent.v1.SetAgentHostSessionArchivedResponse);
+  rpc SetSessionPinned(.agent.v1.SetAgentHostSessionPinnedRequest) returns (.agent.v1.SetAgentHostSessionPinnedResponse);
+  rpc SetSessionUnread(.agent.v1.SetAgentHostSessionUnreadRequest) returns (.agent.v1.SetAgentHostSessionUnreadResponse);
+  rpc SetMessageReaction(.agent.v1.SetMessageReactionRequest) returns (.agent.v1.SetMessageReactionResponse);
+  rpc SetSessionMemoryEnabled(.agent.v1.SetAgentHostSessionMemoryEnabledRequest) returns (.agent.v1.SetAgentHostSessionMemoryEnabledResponse);
+  rpc SetSessionMemoryPolicy(.agent.v1.SetAgentHostSessionMemoryPolicyRequest) returns (.agent.v1.SetAgentHostSessionMemoryPolicyResponse);
+  rpc GetSessionMemory(.agent.v1.GetAgentHostSessionMemoryRequest) returns (.agent.v1.GetAgentHostSessionMemoryResponse);
+  rpc PauseGoal(.agent.v1.PauseAgentHostGoalRequest) returns (.agent.v1.PauseAgentHostGoalResponse);
+  rpc ResumeGoal(.agent.v1.ResumeAgentHostGoalRequest) returns (.agent.v1.ResumeAgentHostGoalResponse);
+  rpc RestoreFileCheckpoints(.agent.v1.RestoreAgentHostFileCheckpointsRequest) returns (.agent.v1.RestoreAgentHostFileCheckpointsResponse);
+  rpc OpenAgentHostSurfaceChannel(.agent.v1.OpenAgentHostSurfaceChannelRequest) returns (stream .agent.v1.AgentHostSurfaceChannelEvent);
+  rpc NotifyAgentHostClientQuitting(.agent.v1.NotifyAgentHostClientQuittingRequest) returns (.agent.v1.NotifyAgentHostClientQuittingResponse);
+  rpc RespondAgentHostSurfaceCallback(.agent.v1.RespondAgentHostSurfaceCallbackRequest) returns (.agent.v1.RespondAgentHostSurfaceCallbackResponse);
+  rpc PushAgentHostSessionPermissions(.agent.v1.PushAgentHostSessionPermissionsRequest) returns (.agent.v1.PushAgentHostSessionPermissionsResponse);
+  rpc PushAgentHostSessionMcpServers(.agent.v1.PushAgentHostSessionMcpServersRequest) returns (.agent.v1.PushAgentHostSessionMcpServersResponse);
+  rpc ListMcpServers(.agent.v1.ListAgentHostMcpServersRequest) returns (.agent.v1.ListAgentHostMcpServersResponse);
+  rpc UpdateMcpServer(.agent.v1.UpdateAgentHostMcpServerRequest) returns (.agent.v1.UpdateAgentHostMcpServerResponse);
+  rpc PushAgentHostSurfaceMcpServers(.agent.v1.PushAgentHostSurfaceMcpServersRequest) returns (.agent.v1.PushAgentHostSurfaceMcpServersResponse);
+  rpc PushAgentHostSurfaceHookSteps(.agent.v1.PushAgentHostSurfaceHookStepsRequest) returns (.agent.v1.PushAgentHostSurfaceHookStepsResponse);
+  rpc PushAgentHostSurfaceTeamSettings(.agent.v1.PushAgentHostSurfaceTeamSettingsRequest) returns (.agent.v1.PushAgentHostSurfaceTeamSettingsResponse);
+  rpc NotifyAgentHostAgentStoreSkillsChanged(.agent.v1.NotifyAgentHostAgentStoreSkillsChangedRequest) returns (.agent.v1.NotifyAgentHostAgentStoreSkillsChangedResponse);
+  rpc NotifyAgentHostSkillsChanged(.agent.v1.NotifyAgentHostSkillsChangedRequest) returns (.agent.v1.NotifyAgentHostSkillsChangedResponse);
+  rpc RegisterAgentHostClient(.agent.v1.RegisterAgentHostClientRequest) returns (.agent.v1.RegisterAgentHostClientResponse);
+  rpc PushAgentHostManagedSkills(.agent.v1.PushAgentHostManagedSkillsRequest) returns (.agent.v1.PushAgentHostManagedSkillsResponse);
+  rpc ConfigureCodebaseSnapshots(.agent.v1.ConfigureAgentHostCodebaseSnapshotsRequest) returns (.agent.v1.ConfigureAgentHostCodebaseSnapshotsResponse);
+}
+
+

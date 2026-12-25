@@ -1,0 +1,271 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+import "aiserver/v1/remote_agent_host_tunnel.proto";
+import "aiserver/v1/remote_control_settings.proto";
+
+service RemoteAgentHostPresenceService {
+  rpc ConnectTarget(stream .aiserver.v1.RemoteAgentHostFrame) returns (stream .aiserver.v1.RemoteAgentHostFrame);  // from host-2.0.15
+  rpc ListSharedTargets(.aiserver.v1.ListSharedTargetsRequest) returns (.aiserver.v1.ListSharedTargetsResponse);  // from host-2.0.15
+  rpc RevokeSharedTarget(.aiserver.v1.RevokeSharedTargetRequest) returns (.aiserver.v1.RevokeSharedTargetResponse);  // from host-2.0.15
+  rpc GetSharedTargetRegistrationState(.aiserver.v1.GetSharedTargetRegistrationStateRequest) returns (.aiserver.v1.GetSharedTargetRegistrationStateResponse);  // from host-2.0.15
+  rpc EnableSharedTarget(.aiserver.v1.EnableSharedTargetRequest) returns (.aiserver.v1.EnableSharedTargetResponse);  // from host-2.0.15
+  rpc CallAgentHost(.aiserver.v1.CallAgentHostRequest) returns (.aiserver.v1.CallAgentHostResponse);  // from host-2.0.15
+  rpc StreamAgentHost(.aiserver.v1.StreamAgentHostRequest) returns (stream .aiserver.v1.StreamAgentHostResponse);  // from host-2.0.15
+  rpc TrustController(.aiserver.v1.TrustControllerRequest) returns (.aiserver.v1.TrustControllerResponse);  // from host-2.0.15
+  rpc GetControllerTrustStatus(.aiserver.v1.GetControllerTrustStatusRequest) returns (.aiserver.v1.GetControllerTrustStatusResponse);  // from host-2.0.15
+  rpc ListPendingControllerApprovals(.aiserver.v1.ListPendingControllerApprovalsRequest) returns (.aiserver.v1.ListPendingControllerApprovalsResponse);  // from host-2.0.15
+  rpc ApproveController(.aiserver.v1.ApproveControllerRequest) returns (.aiserver.v1.ApproveControllerResponse);  // from host-2.0.15
+  rpc RejectController(.aiserver.v1.RejectControllerRequest) returns (.aiserver.v1.RejectControllerResponse);  // from host-2.0.15
+  rpc ListControllers(.aiserver.v1.ListControllersRequest) returns (.aiserver.v1.ListControllersResponse);  // from host-2.0.15
+  rpc RevokeController(.aiserver.v1.RevokeControllerRequest) returns (.aiserver.v1.RevokeControllerResponse);  // from host-2.0.15
+  rpc UnpairController(.aiserver.v1.UnpairControllerRequest) returns (.aiserver.v1.UnpairControllerResponse);  // from host-2.0.15
+  rpc GetRemoteControlV2UserSettings(.aiserver.v1.GetRemoteControlV2UserSettingsRequest) returns (.aiserver.v1.GetRemoteControlV2UserSettingsResponse);  // from host-2.0.15
+  rpc UpdateRemoteControlV2UserSettings(.aiserver.v1.UpdateRemoteControlV2UserSettingsRequest) returns (.aiserver.v1.UpdateRemoteControlV2UserSettingsResponse);  // from host-2.0.15
+}
+
+enum ControllerTrustStatus {
+  CONTROLLER_TRUST_STATUS_UNSPECIFIED = 0;
+  CONTROLLER_TRUST_STATUS_PENDING = 1;
+  CONTROLLER_TRUST_STATUS_TRUSTED = 2;
+  CONTROLLER_TRUST_STATUS_REVOKED = 3;
+  CONTROLLER_TRUST_STATUS_REJECTED = 4;
+  CONTROLLER_TRUST_STATUS_NONE = 5;
+}
+
+enum RemoteAgentHostControllerMethod {
+  REMOTE_AGENT_HOST_CONTROLLER_METHOD_UNSPECIFIED = 0;
+  REMOTE_AGENT_HOST_CONTROLLER_METHOD_LIST_SESSIONS = 1;
+  REMOTE_AGENT_HOST_CONTROLLER_METHOD_WATCH_SESSIONS = 2;
+  REMOTE_AGENT_HOST_CONTROLLER_METHOD_ATTACH_SESSION = 3;
+  REMOTE_AGENT_HOST_CONTROLLER_METHOD_GET_SESSION_BLOBS = 4;
+  REMOTE_AGENT_HOST_CONTROLLER_METHOD_SEND_MESSAGE = 5;
+  REMOTE_AGENT_HOST_CONTROLLER_METHOD_INTERRUPT_TURN = 6;
+  REMOTE_AGENT_HOST_CONTROLLER_METHOD_CANCEL_QUEUED_TURN = 7;
+  REMOTE_AGENT_HOST_CONTROLLER_METHOD_CREATE_SESSION = 8;
+  REMOTE_AGENT_HOST_CONTROLLER_METHOD_RESPOND_TO_INTERACTION = 9;
+  REMOTE_AGENT_HOST_CONTROLLER_METHOD_LIST_WORKSPACES = 10;
+  REMOTE_AGENT_HOST_CONTROLLER_METHOD_SEND_ACTION = 12;
+  REMOTE_AGENT_HOST_CONTROLLER_METHOD_READ_FILE = 13;
+  REMOTE_AGENT_HOST_CONTROLLER_METHOD_LIST_SKILLS = 14;
+  REMOTE_AGENT_HOST_CONTROLLER_METHOD_REORDER_QUEUED_TURNS = 15;
+  REMOTE_AGENT_HOST_CONTROLLER_METHOD_EDIT_QUEUED_TURN = 16;
+}
+
+enum RemoteAgentHostControllerPairing {
+  REMOTE_AGENT_HOST_CONTROLLER_PAIRING_UNSPECIFIED = 0;
+  REMOTE_AGENT_HOST_CONTROLLER_PAIRING_PAIRED = 1;
+  REMOTE_AGENT_HOST_CONTROLLER_PAIRING_PENDING = 2;
+  REMOTE_AGENT_HOST_CONTROLLER_PAIRING_UNPAIRED = 3;
+  REMOTE_AGENT_HOST_CONTROLLER_PAIRING_REVOKED = 4;
+}
+
+enum RemoteAgentHostTargetPresence {
+  REMOTE_AGENT_HOST_TARGET_PRESENCE_UNSPECIFIED = 0;
+  REMOTE_AGENT_HOST_TARGET_PRESENCE_ONLINE = 1;
+  REMOTE_AGENT_HOST_TARGET_PRESENCE_OFFLINE = 2;
+}
+
+enum RemoteControlV2RegistrationReason {
+  REMOTE_CONTROL_V2_REGISTRATION_REASON_UNSPECIFIED = 0;
+  REMOTE_CONTROL_V2_REGISTRATION_REASON_MANUAL = 1;
+  REMOTE_CONTROL_V2_REGISTRATION_REASON_AUTOMATIC = 2;
+}
+
+enum RemoteControlV2RegistrationState {
+  REMOTE_CONTROL_V2_REGISTRATION_STATE_UNSPECIFIED = 0;
+  REMOTE_CONTROL_V2_REGISTRATION_STATE_NOT_ENROLLED = 1;
+  REMOTE_CONTROL_V2_REGISTRATION_STATE_ENABLED = 2;
+  REMOTE_CONTROL_V2_REGISTRATION_STATE_DISABLED = 3;
+}
+
+message ApproveControllerRequest {
+  string challenge_id = 1;
+  string signature = 2;
+}
+
+message ApproveControllerResponse {
+  .aiserver.v1.TrustedController controller = 1;
+}
+
+message CallAgentHostRequest {
+  string target_id = 1;
+  .aiserver.v1.RemoteAgentHostControllerMethod method = 2;
+  bytes data = 3;
+}
+
+message CallAgentHostResponse {
+  bytes data = 1;
+}
+
+message EnableSharedTargetRequest {
+  string target_id = 1;
+  string display_name = 2;
+  string agent_host_version = 3;
+  optional .aiserver.v1.RemoteControlV2RegistrationReason registration_reason = 4;
+  optional string public_key_jwk = 5;
+}
+
+message EnableSharedTargetResponse {
+  int32 enrollment_generation = 1;
+  optional string display_name = 2;
+}
+
+message GetControllerTrustStatusRequest {
+  oneof key {
+    string public_key_jwk = 1;
+    string thumbprint = 2;
+  }
+  string target_id = 3;
+}
+
+message GetControllerTrustStatusResponse {
+  .aiserver.v1.ControllerTrustStatus status = 1;
+  string thumbprint = 2;
+  optional string challenge_id = 3;
+  string verification_code = 4;
+}
+
+message GetRemoteControlV2UserSettingsRequest {
+}
+
+message GetRemoteControlV2UserSettingsResponse {
+  .aiserver.v1.RemoteControlV2UserSettings settings = 1;
+  .aiserver.v1.RemoteControlV2Policy policy = 2;
+}
+
+message GetSharedTargetRegistrationStateRequest {
+  string target_id = 1;
+}
+
+message GetSharedTargetRegistrationStateResponse {
+  .aiserver.v1.RemoteControlV2RegistrationState state = 1;
+  optional int32 enrollment_generation = 2;
+  optional bool has_enrollment_history = 3;
+}
+
+message ListControllersRequest {
+  string target_id = 1;
+}
+
+message ListControllersResponse {
+  repeated .aiserver.v1.TrustedController controllers = 1;
+}
+
+message ListPendingControllerApprovalsRequest {
+  string target_id = 1;
+}
+
+message ListPendingControllerApprovalsResponse {
+  repeated .aiserver.v1.PendingControllerApproval approvals = 1;
+}
+
+message ListSharedTargetsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  string controller_thumbprint = 3;
+}
+
+message ListSharedTargetsResponse {
+  repeated .aiserver.v1.SharedRemoteAgentHostTarget targets = 1;
+  string next_page_token = 2;
+  repeated .aiserver.v1.SharedRemoteAgentHostTarget recently_reset_targets = 3;
+}
+
+message PendingControllerApproval {
+  string challenge_id = 1;
+  string challenge = 2;
+  string label = 3;
+  string thumbprint = 4;
+  uint32 created_at_unix = 5;
+  string verification_code = 6;
+  string target_id = 7;
+  optional string pairing_proof = 8;
+}
+
+message RejectControllerRequest {
+  string challenge_id = 1;
+  string signature = 2;
+}
+
+message RejectControllerResponse {
+}
+
+message RevokeControllerRequest {
+  string thumbprint = 1;
+}
+
+message RevokeControllerResponse {
+}
+
+message RevokeSharedTargetRequest {
+  string target_id = 1;
+  optional int32 expected_enrollment_generation = 2;
+}
+
+message RevokeSharedTargetResponse {
+  int32 affected_generation = 1;
+  int32 current_generation = 2;
+}
+
+message SharedRemoteAgentHostTarget {
+  string target_id = 1;
+  string display_name = 2;
+  string agent_host_version = 3;
+  .aiserver.v1.RemoteAgentHostTargetPresence presence = 4;
+  int32 enrollment_generation = 5;
+  .aiserver.v1.RemoteAgentHostControllerPairing controller_pairing = 6;
+  optional int64 reset_at_ms = 7;
+}
+
+message StreamAgentHostRequest {
+  string target_id = 1;
+  .aiserver.v1.RemoteAgentHostControllerMethod method = 2;
+  bytes data = 3;
+}
+
+message StreamAgentHostResponse {
+  bytes data = 1;
+  bool keepalive = 2;
+}
+
+message TrustControllerRequest {
+  string public_key_jwk = 1;
+  string label = 2;
+  string target_id = 3;
+  optional string pairing_proof = 5;
+}
+
+message TrustControllerResponse {
+  .aiserver.v1.ControllerTrustStatus status = 1;
+  string thumbprint = 2;
+  optional string challenge_id = 3;
+  string verification_code = 4;
+}
+
+message TrustedController {
+  string thumbprint = 1;
+  string label = 2;
+  uint32 created_at_unix = 3;
+  uint32 last_used_at_unix = 4;
+  repeated string paired_target_ids = 5 [packed = false];
+}
+
+message UnpairControllerRequest {
+  string thumbprint = 1;
+  string target_id = 2;
+}
+
+message UnpairControllerResponse {
+}
+
+message UpdateRemoteControlV2UserSettingsRequest {
+  .aiserver.v1.RemoteControlV2UserSettings settings = 1;
+}
+
+message UpdateRemoteControlV2UserSettingsResponse {
+  .aiserver.v1.RemoteControlV2UserSettings settings = 1;
+  .aiserver.v1.RemoteControlV2Policy policy = 2;
+}

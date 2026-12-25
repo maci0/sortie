@@ -34,11 +34,11 @@ sortie run --backend=ssh --host=render-a --name preview \
   blender /tmp/preview.blend /tmp/preview-frames 1 8
 ```
 
-Verify the eight local PNGs before `sortie rm preview`. The staged paths under `/tmp` survive session removal on this SSH host; clean them up separately. For [batch launches](../fleet/README.md#batches), assign distinct ranges explicitly, since identical replicas would render the same frames.
+Verify the 8 local PNGs before `sortie rm preview`; staged `/tmp` paths survive removal on this SSH host and must be cleaned up separately. For [batches](../fleet/README.md#batches), assign distinct frame ranges explicitly (identical replicas render identical frames).
 
 ## Render an existing scene on shared storage
 
-Install Sortie on the launcher. Each worker needs tmux and the same Blender version on its login PATH. Mount the scene, its external assets and the output share at the same absolute paths on both workers. Give the SSH user write access to a separate output directory per job to avoid overwriting earlier frames.
+Each worker needs `tmux` and the same Blender version on login `PATH`, with the scene, external assets, and output share mounted at identical absolute paths. Use a separate writable output dir per job to avoid clobbering earlier frames.
 
 ```sh
 for host in render-a render-b; do
@@ -49,9 +49,9 @@ sortie run --backend=ssh --host=render-a -d blender /shared/shot.blend /shared/r
 sortie run --backend=ssh --host=render-b -d blender /shared/shot.blend /shared/renders/shot 51 100
 ```
 
-The four arguments after `blender` are the absolute scene path, absolute output directory, first frame and last frame. Frame numbers are inclusive integers from 1 to 1048574. For one frame, use its number twice.
+Arguments after `blender`: absolute scene path, absolute output dir, first frame, last frame (inclusive integers 1–1048574; repeat the number for one frame).
 
-Save the two printed session IDs. Use `sortie logs ID` for Blender output and `sortie wait ID` for each worker’s exit status. From a machine with the share mounted, check for missing or empty frames:
+Use `sortie logs ID` and `sortie wait ID` per printed session, then check for missing/empty frames on a machine with the share mounted:
 
 ```sh
 for frame in $(seq 1 100); do

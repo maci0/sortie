@@ -1,0 +1,50 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+
+message GenerateVideoArgs {
+  string prompt = 1;
+  optional string file_path = 2;
+  optional string image_path = 3;
+  repeated string reference_image_paths = 4 [packed = false];
+  optional uint32 duration_seconds = 5;
+  optional string aspect_ratio = 6;
+  optional string resolution = 7;
+  optional string last_frame_path = 8;
+  repeated .agent.v1.GenerateVideoKeyframe keyframes = 9;
+}
+
+message GenerateVideoError {
+  string error = 1;
+}
+
+message GenerateVideoKeyframe {
+  string image_path = 1;
+  double timestamp_seconds = 2;
+}
+
+message GenerateVideoResult {
+  oneof result {
+    .agent.v1.GenerateVideoSuccess success = 1;
+    .agent.v1.GenerateVideoError error = 2;
+    .agent.v1.GenerateVideoUploaded uploaded = 1000;
+  }
+}
+
+message GenerateVideoSuccess {
+  string file_path = 1;
+  uint32 duration_seconds = 2;
+}
+
+message GenerateVideoToolCall {
+  .agent.v1.GenerateVideoArgs args = 1;
+  .agent.v1.GenerateVideoResult result = 2;
+}
+
+message GenerateVideoUploaded {
+  string url = 1;
+  uint32 duration_seconds = 2;
+}

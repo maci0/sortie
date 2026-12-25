@@ -36,11 +36,9 @@ import (
 // Tests override apiBase to use a local server.
 var apiBase = "https://api.github.com"
 
-// defaultHTTPClient is shared by New and the zero-value fallbacks, so one
-// Transport pools connections for every API call and release download.
-// apiClient and assetClient copy it before setting CheckRedirect; never mutate it.
-// After a network change an HTTP/2 connection never answers and stays in the pool, so an unanswered ping
-// closes it, sooner than assetStall ends the download that waits on it.
+// defaultHTTPClient pools API and download connections (never mutate; copy for
+// CheckRedirect). HTTP/2 ping closes hung connections after network changes
+// before assetStall fires.
 var defaultHTTPClient = &http.Client{Timeout: httpTimeout, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConns: 4, MaxIdleConnsPerHost: 2, IdleConnTimeout: 90 * time.Second,
 	DialContext: (&net.Dialer{Timeout: connectTimeout}).DialContext, TLSHandshakeTimeout: connectTimeout, ForceAttemptHTTP2: true,
 	HTTP2: &http.HTTP2Config{SendPingTimeout: 20 * time.Second, PingTimeout: 20 * time.Second}}}
@@ -230,12 +228,8 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 			return err
 		}
 	}
-	// Only GET/HEAD retry: retrying POST /keys after a lost response would
-	// create a second key whose ID is never recorded or deleted (create-once
-	// callers reconcile by listing first). Exception: DELETE /keys/{id} is
-	// idempotent (a rerun gets 404, which DeleteDeployKey maps to success),
-	// so it retries instead of stranding rm/rollback on one 503.
-	// A rate limit refuses the request before it takes effect, so there every method retries.
+	// Retry only GET/HEAD, idempotent DELETE /keys/{id} (404 = gone), and rate
+	// limits (rejected before effect); never retry mutating POSTs.
 	once := method != http.MethodGet && method != http.MethodHead && !retrySafeDelete(method, path)
 	return retry.Do(ctx, c.policy(), func() (err error) {
 		limited := false
@@ -319,11 +313,9 @@ func downloadStatusError(resp *http.Response, url string) error {
 	return &statusError{Method: http.MethodGet, Path: url, Code: resp.StatusCode, Status: resp.Status, Body: body, Err: rerr}
 }
 
-// apiClient copies c.http and confines redirects to the initial host and scheme,
-// protecting the GitHub token from off-host redirects and HTTPS downgrades.
-// A refused hop sets *blocked and ends retries. GitHub redirects a renamed
-// repo's requests and wants the same request again, but net/http turns a POST
-// or DELETE into a GET on 301 and 302, which would read as done.
+// apiClient copies c.http keeping redirects on initial host/scheme (protecting
+// token and blocking 301/302 method-downgrade on POST/DELETE); refused hops set
+// *blocked and stop retries.
 func (c *Client) apiClient(blocked *atomic.Bool) *http.Client {
 	base := c.http
 	if base == nil {
@@ -375,11 +367,8 @@ func (c *Client) assetClient(blocked *atomic.Bool) *http.Client {
 	return &hc
 }
 
-// getAsset GETs a release asset with retries and hands each 200 body to read, returning read's
-// error as is (retry.Permanent stops retries). Asset URLs come from the API response, so only
-// GitHub hosts are followed: a spoofed release cannot bounce the client to an internal/metadata
-// endpoint. No Authorization header: assets are public, and the header must never follow a
-// redirect to a third-party host.
+// getAsset GETs a public release asset (no Authorization header; GitHub hosts
+// only across redirects) with retries and passes 200 bodies to read.
 func (c *Client) getAsset(ctx context.Context, url string, read func(io.Reader) error) error {
 	if !c.urlAllowed(url) {
 		return retry.Permanent(fmt.Errorf("refusing download from untrusted URL %q", url))
@@ -532,11 +521,8 @@ type Release struct {
 	} `json:"assets"`
 }
 
-// repoEscaped returns owner/name as two escaped URL path segments, or an
-// error unless repo is exactly two non-empty segments of [A-Za-z0-9._-]
-// joined by one slash, neither "." nor "..". Every /repos/ path is built
-// from it, so a repo carrying ../, ?, #, %2f or a newline fails closed
-// instead of escaping the endpoint or smuggling a query.
+// repoEscaped validates owner/name (two non-empty [A-Za-z0-9._-] segments, not
+// "." or "..") and returns escaped path segments for /repos/ URLs.
 func repoEscaped(repo string) (string, error) {
 	owner, name, ok := strings.Cut(repo, "/")
 	if !ok || owner == "" || name == "" || strings.Contains(name, "/") ||
@@ -697,15 +683,9 @@ const keepCacheTags = 2
 // releaseInUse is how long a fetched version stays, far longer than a launch takes to upload it.
 const releaseInUse = 24 * time.Hour
 
-// pruneReleaseCache keeps keep (the just-fetched tag) plus the newest
-// keepCacheTags-1 other version dirs under repoDir and removes the rest.
-// Order is by tag version, not mtime, which a restore, `touch` or clock
-// step can move. Unparseable tags sort below parseable ones, by name.
-// Best-effort: a failed removal waits for the next fetch and never fails
-// this one.
-//
-// A version fetched within releaseInUse stays too: this or another process may
-// still upload it.
+// pruneReleaseCache best-effort keeps keep, versions fetched within releaseInUse,
+// and the newest keepCacheTags-1 tags (ordered by parsed version, not mtime;
+// unparseable tags sort lowest by name).
 func pruneReleaseCache(repoDir, keep string) {
 	ents, err := os.ReadDir(repoDir)
 	if err != nil {
@@ -753,11 +733,8 @@ func pruneReleaseCache(repoDir, keep string) {
 	}
 }
 
-// validReleaseTag reports whether tag (from the API, not the operator) is
-// safe as one cache path component and in asset names: "../evil" or "/abs"
-// would escape cacheDir via filepath.Join, and controls or separators
-// would forge asset names. Accepts up to 64 of [A-Za-z0-9._-], no leading
-// dot/dash, no "..".
+// validReleaseTag validates an API tag as one safe path/asset component
+// (1-64 of [A-Za-z0-9._-], no leading dot/dash, no "..").
 func validReleaseTag(tag string) bool {
 	if tag == "" || len(tag) > 64 {
 		return false
@@ -774,12 +751,8 @@ func validReleaseTag(tag string) bool {
 	return !strings.Contains(tag, "..")
 }
 
-// checksumFor finds name's SHA-256 in sha256sum-format text ("<hex>  <name>" per line).
-// The name is the rest of the line after the hash, its whitespace and one optional
-// binary-mode '*', so names with spaces round-trip (strings.Fields would split them). A 1 MiB
-// line cap replaces Scanner's 64 KiB default, whose error would read as "no checksum".
-//
-// Names compare NFC-normalized on both sides: a macOS-made checksums file carries NFD names.
+// checksumFor looks up name's SHA-256 in sha256sum output ("<hex>  [*]name",
+// 1 MiB line cap, NFC-normalized name comparison).
 func checksumFor(text []byte, name string) (string, error) {
 	text = bytes.TrimPrefix(text, []byte{0xef, 0xbb, 0xbf})
 	want := norm.NFC.String(name)
@@ -896,12 +869,8 @@ func (c *Client) FindDeployKey(ctx context.Context, repo, title, pubkey string) 
 	return 0, nil
 }
 
-// AddDeployKey adds a write deploy key and returns its id. It needs admin rights on the repo.
-//
-// Idempotent per (title, pubkey), which the caller generates once per session: a re-call
-// returns the existing key's id, so a launch-step retry after a lost POST response adopts the
-// key the first attempt created (rm/rollback deletes exactly that key). The POST itself is
-// retried only after a rate limit (see api); a 422 "already exists" from a racing create is reconciled the same way.
+// AddDeployKey registers a write deploy key (requires repo admin), idempotent
+// per (title, pubkey): reconciles existing keys on retry or racing 422.
 func (c *Client) AddDeployKey(ctx context.Context, repo, title, pubkey string) (int64, error) {
 	if id, err := c.FindDeployKey(ctx, repo, title, pubkey); err != nil {
 		return 0, err

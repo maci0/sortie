@@ -1,36 +1,32 @@
 # Live verification, 12 December 2026
 
-The [live matrix](../testing/README.md) used the working-tree CLI and isolated state per case. Grok used a clean checkout of pushed revision `6c6ecfb` and the current smoke script.
+[Live matrix](../testing/README.md) ran the working-tree CLI with isolated per-case state (Grok on clean pushed commit `6c6ecfb` + smoke script).
 
 | Case | Observed result |
 | --- | --- |
-| Grok with ntfy | The smoke script printed its completion marker and exited 0. Sortie saved the log and removed the session. |
-| SSH to localhost | FFmpeg used Vulkan on an AMD Radeon RX 7900 XTX to scale 120 frames from 1280×720 to 640×360. It exited 0 and Sortie removed the session. |
-| Antigravity with ntfy | The agent declined SSH setup. Interrupting the launch triggered rollback. The local tmux session and saved record were gone. Remote termination was not independently verified. |
+| Grok with ntfy | Smoke script printed completion marker, exited 0; log saved, session removed. |
+| SSH to localhost | FFmpeg + Vulkan on AMD Radeon RX 7900 XTX scaled 120 frames (1280×720 → 640×360), exited 0; session removed. |
+| Antigravity with ntfy | Agent declined SSH setup; interrupt triggered rollback (local tmux + record removed; remote termination unverified). |
 
-GitRef requires a private origin; this checkout's is public. The launcher lacked Tailscale and an external provider executable. A separate private GitHub repository accepted a temporary ref with a synthetic address. Sortie read its commit message and deleted the ref. A second API check found zero matching refs. That first check exercised the launcher side only.
+**GitRef:** This checkout's origin is public and the launcher lacked Tailscale and an external provider. A separate private GitHub repo verified launcher-side read/delete (0 refs remained); a Grok cloud CLI follow-up in a clean private checkout pushed a synthetic empty commit under `refs/sortie/`, read and deleted by `GitRefRendezvous.WaitAddress` (0 refs remained, Grok finished; SSH untested in that payload).
 
-A follow-up used the Grok cloud CLI in a clean private checkout. The cloud agent published an empty commit carrying a synthetic address under a unique `refs/sortie/` ref. Sortie’s `GitRefRendezvous.WaitAddress` returned the expected value and deleted the ref. GitHub reported zero matching refs, and Grok reported the task finished. The synthetic payload tested address delivery without opening an SSH session.
-
-Grok reported no nonempty `TS_AUTHKEY` for that environment. The [private Tailnet test](../rendezvous/tailnet.md#verification) passed with two ephemeral Tailscale clients. A Grok-to-launcher Tailnet run still requires the configured runtime secret and a launcher on the same tailnet.
+**Tailnet:** Grok had no nonempty `TS_AUTHKEY`. [Private Tailnet test](../rendezvous/tailnet.md#verification) passed with two ephemeral clients; Grok-to-launcher Tailnet still needs the secret and a tailnet launcher.
 
 ## Reboot recovery
 
-A disposable Linux KVM guest launched a 90-second sleep over SSH with a 16-second TTL. The worker ran outside the guest. After reboot with persistent state, the guest reported the same session pending. Its init script ran `sortie supervisor start` and the monitor resumed. After the deadline, the monitor list, session list and worker session directory were empty.
-
-The first image failed to install BusyBox applets before launch. The corrected image passed. The generated Linux user unit passed `systemd-analyze --user verify` and offline enable and disable checks in a temporary home. A separate [two-boot systemd test](../testing/login.md) verified automatic startup at login. The monitor cleared a seeded plan for an absent session.
+Disposable Linux KVM guest launched a 90s SSH sleep with 16s TTL against an external worker. After reboot (persistent state), the guest saw the pending session, init ran `sortie supervisor start`, and after the deadline monitor list, session list, and worker dir were empty (1st image failed from missing BusyBox applets; fixed image passed). Generated Linux user unit passed `systemd-analyze --user verify` and offline enable/disable checks; a separate [two-boot systemd test](../testing/login.md) verified login startup cleared a seeded absent-session plan.
 
 ## Release and integration checks
 
-- Linux amd64 upgraded from 0.18.0 to 0.19.0 in a temporary directory. Both downloads matched the published checksums. The upgraded executable matched the 0.19.0 download byte for byte.
-- On macOS arm64 the checksum-verified 0.19.0 release passed `--version`, `--help` and `schema` with isolated state.
-- The [external provider fixture](../testing/provider.md) exercised real loopback SSH, workload execution, release and rollback. The [Nomad SSH fixture](../testing/nomad.md) verified mTLS, ACL enforcement, registration, batch execution and cleanup.
-- [Service checks](../testing/services.md) covered PostgreSQL queries, Redis writes and reads, code-server health and Ollama model listing in isolated containers. Two Ollama launches timed out while Docker was creating containers. Both late fixtures were removed and the retry passed. Local Python environments verified JupyterLab status, Playwright server startup and a Ray task returning 42 inside a loopback-only namespace.
+- Linux amd64 self-updated 0.18.0 → 0.19.0 in a temp dir (both checksum-verified; upgraded binary byte-identical to 0.19.0).
+- macOS arm64 checksum-verified 0.19.0 passed `--version`, `--help`, `schema` with isolated state.
+- [External provider fixture](../testing/provider.md) verified loopback SSH, execution, release, rollback; [Nomad SSH fixture](../testing/nomad.md) verified mTLS, ACLs, registration, batch execution, cleanup.
+- [Service checks](../testing/services.md) verified PostgreSQL, Redis, code-server, and Ollama in isolated containers (2 Ollama creations timed out, late fixtures cleaned, retry passed); local Python verified JupyterLab, Playwright, and Ray (returned 42 in loopback-only namespace).
 
 ## NVIDIA GB10
 
-The Sortie Manager collector sampled each Spark host twice over SSH. Both second samples showed 0% utilization and 50 °C. Neither reported dedicated VRAM usage or capacity. Sortie Manager tests replayed the Spark2 sample (0%, 50 °C) and verified that missing VRAM stays unavailable in the readout, chart and stored history.
+Sortie Manager sampled both Spark hosts twice over SSH (2nd samples: 0% util, 50 °C, no dedicated VRAM); manager tests replayed Spark2 verifying missing VRAM stays unavailable in readout, chart, and history.
 
-Spark1 ran the [vLLM profile](../profiles/vllm.md) in a disposable, network-isolated ARM64 container with GPU access. vLLM 0.26.0 served cached Qwen2.5-0.5B-Instruct weights mounted read-only. A test wrapper appended `--gpu-memory-utilization 0.08 --max-model-len 1024 --enforce-eager --max-num-seqs 2` to limit resource use. These are test settings. The loopback API listed the model and generated five completion tokens from one prompt token. The container was removed.
+Spark1 ran [vLLM](../profiles/vllm.md) (vLLM 0.26.0, read-only cached Qwen2.5-0.5B-Instruct, test wrapper flags `--gpu-memory-utilization 0.08 --max-model-len 1024 --enforce-eager --max-num-seqs 2`) in a disposable network-isolated ARM64 GPU container: listed model, generated 5 completion tokens from 1 prompt token, then removed.
 
-The [experimental Nomad plugin](../testing/spark-nomad.md) assigned the GB10 and reported live utilization, temperature and power. Unsupported framebuffer, BAR1 and ECC readings were absent.
+[Experimental Nomad plugin](../testing/spark-nomad.md) assigned GB10 and reported util, temperature, and power (unsupported framebuffer, BAR1, ECC absent).

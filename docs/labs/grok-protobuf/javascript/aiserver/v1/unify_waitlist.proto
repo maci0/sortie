@@ -1,0 +1,13 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+
+enum UnifyWaitlistStatus {
+  UNIFY_WAITLIST_STATUS_UNSPECIFIED = 0;
+  UNIFY_WAITLIST_STATUS_NONE = 1;
+  UNIFY_WAITLIST_STATUS_ON_WAITLIST = 2;
+  UNIFY_WAITLIST_STATUS_HAS_ACCESS = 3;
+}
+

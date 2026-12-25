@@ -1,0 +1,43 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+
+
+message InterfaceAgentClientState {
+  string interface_relative_workspace_path = 3;
+  repeated string interface_lines = 4 [packed = false];
+  optional string test_relative_workspace_path = 5;
+  optional string implementation_relative_workspace_path = 6;
+  repeated string implementation_lines = 7 [packed = false];
+  string language = 8;
+  string testing_framework = 9;
+  repeated string test_lines = 10 [packed = false];
+}
+
+message InterfaceAgentStatus {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_WAITING = 1;
+    STATUS_RUNNING = 2;
+    STATUS_SUCCESS = 3;
+    STATUS_FAILURE = 4;
+  }
+  .aiserver.v1.InterfaceAgentStatus.Status validate_configuration = 1;
+  .aiserver.v1.InterfaceAgentStatus.Status stub_new_function = 2;
+  .aiserver.v1.InterfaceAgentStatus.Status verify_spec = 3;
+  .aiserver.v1.InterfaceAgentStatus.Status write_tests = 4;
+  .aiserver.v1.InterfaceAgentStatus.Status write_implementation = 5;
+  .aiserver.v1.InterfaceAgentStatus.Status implement_new_function = 6;
+  .aiserver.v1.InterfaceAgentStatus.Status run_tests = 7;
+  string validate_configuration_message = 8;
+  string stub_new_function_message = 9;
+  string verify_spec_message = 10;
+  string write_tests_message = 11;
+  string write_implementation_message = 12;
+  string implement_new_function_message = 13;
+  string run_tests_message = 14;
+  .aiserver.v1.InterfaceAgentStatus.Status write_test_plan = 15;
+  string write_test_plan_message = 16;
+}

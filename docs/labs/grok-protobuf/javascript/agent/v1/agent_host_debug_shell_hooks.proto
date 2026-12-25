@@ -1,0 +1,21 @@
+// Reconstructed from generated descriptors. File name guessed.
+syntax = "proto3";
+
+package agent.v1;
+
+
+service AgentHostDebugShellHooks {
+  rpc SpawnDemoShell(.agent.v1.DebugSpawnDemoShellRequest) returns (.agent.v1.DebugSpawnDemoShellResponse);
+}
+
+
+message DebugSpawnDemoShellRequest {
+  string session_id = 1;
+  string command = 2;
+}
+
+message DebugSpawnDemoShellResponse {
+  bool accepted = 1;
+  string shell_id = 2;
+  optional string error = 3;
+}

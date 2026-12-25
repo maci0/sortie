@@ -1,0 +1,30 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+
+message SendFinalSummaryArgs {
+  optional string final_summary = 1;
+}
+
+message SendFinalSummaryError {
+  string error = 1;
+}
+
+message SendFinalSummaryResult {
+  oneof result {
+    .agent.v1.SendFinalSummarySuccess success = 1;
+    .agent.v1.SendFinalSummaryError error = 2;
+  }
+}
+
+message SendFinalSummarySuccess {
+  string final_summary = 1;
+}
+
+message SendFinalSummaryToolCall {
+  .agent.v1.SendFinalSummaryArgs args = 1;
+  .agent.v1.SendFinalSummaryResult result = 2;
+}

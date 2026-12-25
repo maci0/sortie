@@ -1,0 +1,51 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+enum UpdatePrCodeTourExecutionMode {
+  UPDATE_PR_CODE_TOUR_EXECUTION_MODE_UNSPECIFIED = 0;
+  UPDATE_PR_CODE_TOUR_EXECUTION_MODE_SERVER_SCHEDULED = 1;
+  UPDATE_PR_CODE_TOUR_EXECUTION_MODE_CLIENT_REQUIRED = 2;
+  UPDATE_PR_CODE_TOUR_EXECUTION_MODE_SKIPPED = 3;
+  UPDATE_PR_CODE_TOUR_EXECUTION_MODE_EDITED = 4;
+}
+
+message UpdatePrCodeTourArgs {
+  string feedback = 1;
+  string tool_call_id = 2;
+  optional string base_sha = 3;
+  optional string head_sha = 4;
+  optional string source_revision_id = 5;
+  optional string revision_id = 6;
+  optional string markdown = 7;
+  optional string heading = 8;
+  optional string artifact_path = 9;
+  optional string artifact_alt = 10;
+  repeated string scope_commit_hashes = 11 [packed = false];
+  optional string explicit_user_prompt = 12;
+  optional string pr_url = 13;
+}
+
+message UpdatePrCodeTourError {
+  string error = 1;
+}
+
+message UpdatePrCodeTourResult {
+  oneof result {
+    .agent.v1.UpdatePrCodeTourSuccess success = 1;
+    .agent.v1.UpdatePrCodeTourError error = 2;
+  }
+}
+
+message UpdatePrCodeTourSuccess {
+  string revision_id = 1;
+  string message = 2;
+  .agent.v1.UpdatePrCodeTourExecutionMode execution_mode = 3;
+}
+
+message UpdatePrCodeTourToolCall {
+  .agent.v1.UpdatePrCodeTourArgs args = 1;
+  .agent.v1.UpdatePrCodeTourResult result = 2;
+}

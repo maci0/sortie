@@ -11,7 +11,7 @@ The backend determines who supplies the machine, how Sortie connects and what `s
 
 ## Try a backend
 
-Check the backend **and** intended profile. The default doctor profile is Gauntlet, which has additional GitHub and microagent prerequisites. Doctor can probe existing services without provisioning a VM. Use `doctor --all` to include optional tools and checks for other backends and rendezvous methods. See [diagnostics](../setup/diagnostics.md).
+Check both the backend **and** intended profile (default doctor profile is Gauntlet, which adds GitHub and microagent prerequisites). Doctor probes existing services without provisioning a VM. `doctor --all` includes optional tools and other backend/rendezvous checks. See [diagnostics](../setup/diagnostics.md).
 
 ```sh
 sortie help backend ssh
@@ -22,7 +22,7 @@ sortie logs --follow=false trial
 sortie rm --dry-run trial
 ```
 
-After saving the results, run `sortie rm trial`. Use the [profile guide](../profiles/README.md) to pick a different workload. A successful launch means only that the profile started: `sortie health ID` gives a profile readiness signal over SSH, and the workload’s own client checks application behavior.
+After saving results, run `sortie rm trial`. See the [profile guide](../profiles/README.md) for other workloads. Launch success only confirms the profile started: use `sortie health ID` for readiness over SSH and the workload's client for application checks.
 
 ## Check a session
 

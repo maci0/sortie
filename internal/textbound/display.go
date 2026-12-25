@@ -11,23 +11,15 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// DisplayPath renders p for messages meant to be shared (doctor output, bug
-// reports): a path under $HOME collapses to ~/..., anything else keeps only
-// its trailing components, so a username-bearing home directory never leaks.
-// The collapsed form joins with the platform separator, never hardcoded "/".
+// DisplayPath formats p for shareable output: collapses $HOME to ~/... using
+// the platform separator, else keeps at most the last two path components.
 func DisplayPath(p string) string {
 	if !utf8.ValidString(p) {
-		// Invalid UTF-8 (legal in POSIX filenames) would pass SingleLine
-		// into shareable output as terminal garbage: replace invalid bytes
-		// with U+FFFD, then collapse home on the cleaned string.
 		p = strings.ToValidUTF8(p, "\ufffd")
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		// NFC on both sides: macOS reports $HOME in NFD while git/config
-		// may carry NFC (or the reverse), and a byte mismatch leaks the
-		// username-bearing path. Rel, not a home+"/" prefix: separators
-		// differ (Windows), a trailing separator on $HOME defeats a prefix,
-		// and a sibling like $HOME2 must not collapse (Rel yields "..").
+		// NFC both sides (macOS NFD $HOME vs NFC config); filepath.Rel handles
+		// Windows separators, trailing slashes, and $HOME2 siblings.
 		np, nh := norm.NFC.String(p), norm.NFC.String(home)
 		if rel, err := filepath.Rel(nh, np); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			if rel == "." {
@@ -36,13 +28,8 @@ func DisplayPath(p string) string {
 			return "~" + string(filepath.Separator) + SingleLine(rel)
 		}
 	}
-	// Paths are operator input (env paths, config dirs) and doctor output
-	// lands in bug reports, so home components and embedded controls must
-	// not survive.
+	// Keep at most the trailing two cleaned components and strip controls.
 	clean := filepath.Clean(p)
-	// Trailing two components by separator scan (no component slice); with
-	// fewer than two separators the whole cleaned path is kept (root "/"
-	// included).
 	sep := string(filepath.Separator)
 	joined := clean
 	if idx := strings.LastIndex(clean, sep); idx > 0 {
@@ -53,12 +40,8 @@ func DisplayPath(p string) string {
 	return SingleLine(joined)
 }
 
-// RedactHome replaces a literal $HOME prefix inside free text (a git/tool
-// snippet naming a -C path) with ~/…, so a username-bearing home never
-// reaches a shareable error through a quoted snippet. Paths outside $HOME
-// stay as-is: DisplayPath's trailing-component collapse would lose the
-// diagnostic, and a non-home absolute path names no user. HOME=/ (a container
-// run under an arbitrary uid) names none either, and would match every "/".
+// RedactHome replaces $HOME prefixes in free text with ~/… (preserving non-home
+// paths and skipping HOME=/).
 func RedactHome(s string) string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
@@ -71,19 +54,12 @@ func RedactHome(s string) string {
 		return s
 	}
 	found := false
-	// Both spellings: $HOME as given, which a path built from it carries
-	// (padded env, or one holding "//"), and filepath.Clean of it, which a
-	// tool that cleaned its path reports. Either alone misses the other.
-	// As given first: a padded spelling swallows its own separator.
+	// Check raw $HOME first (swallows padded separators), then filepath.Clean;
+	// NFC matches NFD tool output on macOS, redactHomeOnce preserves $HOME2.
 	for _, nh := range []string{h, clean} {
 		if !strings.Contains(ns, nh) {
 			continue
 		}
-		// Redact the NFC text: a peer tool may report home in NFD (macOS)
-		// while $HOME is NFC, and a byte match on either spelling misses
-		// the other (as in DisplayPath). redactHomeOnce keeps $HOME2
-		// siblings. NFC is identity on NFC text, so the common case changes
-		// only the collapse.
 		ns, found = redactHomeOnce(ns, nh), true
 	}
 	if !found {
@@ -92,10 +68,8 @@ func RedactHome(s string) string {
 	return ns
 }
 
-// HomeDir returns the user's home directory, never an empty one without an
-// error: filepath.Join("", ...) is cwd-relative, the cwd dependence the XDG
-// rules in session.DefaultStore/cli.cacheDir prevent. Callers building paths
-// from the home must not ignore the error.
+// HomeDir returns os.UserHomeDir and rejects an empty path (which would make
+// filepath.Join cwd-relative).
 func HomeDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err == nil && home == "" {

@@ -1,0 +1,53 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+import "agent/v1/shell_exec.proto";
+
+enum ExecuteOutcome {
+  EXECUTE_OUTCOME_UNSPECIFIED = 0;
+  EXECUTE_OUTCOME_COMPLETED = 1;
+  EXECUTE_OUTCOME_FAILED = 2;
+  EXECUTE_OUTCOME_CANCELLED = 3;
+}
+
+message ExecuteArgs {
+  string code = 1;
+  string tool_call_id = 2;
+  bool background = 3;
+  string stop = 4;
+}
+
+message ExecuteBackgrounded {
+  string task_id = 1;
+  string output = 2;
+  .agent.v1.ShellResult shell_result = 3;
+}
+
+message ExecuteError {
+  string error = 1;
+}
+
+message ExecuteRejected {
+  string reason = 1;
+}
+
+message ExecuteResult {
+  oneof result {
+    .agent.v1.ExecuteSuccess success = 1;
+    .agent.v1.ExecuteError error = 2;
+    .agent.v1.ExecuteRejected rejected = 3;
+    .agent.v1.ExecuteBackgrounded backgrounded = 4;
+  }
+}
+
+message ExecuteSuccess {
+  string output = 1;
+  .agent.v1.ExecuteOutcome outcome = 2;
+}
+
+message ExecuteToolCall {
+  .agent.v1.ExecuteArgs args = 1;
+  .agent.v1.ExecuteResult result = 2;
+}

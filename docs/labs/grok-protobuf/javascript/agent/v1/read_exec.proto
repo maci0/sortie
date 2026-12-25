@@ -1,0 +1,102 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+import "agent/v1/shell_exec.proto";
+import "agent/v1/utils.proto";
+
+enum ReadCallerSlicing {
+  READ_CALLER_SLICING_UNSPECIFIED = 0;
+  READ_CALLER_SLICING_BY_READ_WITH = 1;
+}
+
+enum ReadStepOf {
+  READ_STEP_OF_UNSPECIFIED = 0;
+  READ_STEP_OF_WRITE = 1;
+  READ_STEP_OF_EDIT = 2;
+  READ_STEP_OF_AWAIT = 3;
+  READ_STEP_OF_GENERATE_IMAGE = 4;
+}
+
+message ReadArgs {
+  string path = 1;
+  string tool_call_id = 2;
+  optional int32 offset = 4;
+  optional uint32 limit = 5;
+  optional string encoding_hint = 6;
+  optional bool digest_only = 7;
+  optional uint32 max_chars = 8;
+  optional uint32 max_video_bytes = 9;
+  .agent.v1.ReadStepOf part_of_another_tool_call = 1000;
+  optional .agent.v1.ShellHookApprovalRequirement hook_approval_requirement = 1001;
+  .agent.v1.ReadCallerSlicing caller_slicing = 1002;
+  optional uint32 caller_limit = 1003;
+}
+
+message ReadError {
+  string path = 1;
+  string error = 2;
+}
+
+message ReadFileNotFound {
+  string path = 1;
+}
+
+message ReadInvalidFile {
+  string path = 1;
+  string reason = 2;
+  bool binary = 1000;
+}
+
+message ReadPermissionDenied {
+  string path = 1;
+  .agent.v1.PermissionDeniedBy denied_by = 1000;
+  .agent.v1.ReadPolicyDenial policy_denial = 1001;
+  optional .agent.v1.OsErrorCode os_error = 1002;
+}
+
+message ReadPolicyDenial {
+  string reason = 1;
+  bool refuses_edit = 2;
+}
+
+message ReadRejected {
+  string path = 1;
+  string reason = 2;
+  .agent.v1.ApprovalDecline decline = 1000;
+}
+
+message ReadResult {
+  oneof result {
+    .agent.v1.ReadSuccess success = 1;
+    .agent.v1.ReadError error = 2;
+    .agent.v1.ReadRejected rejected = 3;
+    .agent.v1.ReadFileNotFound file_not_found = 4;
+    .agent.v1.ReadPermissionDenied permission_denied = 5;
+    .agent.v1.ReadInvalidFile invalid_file = 6;
+  }
+  optional string replacement = 1000;
+}
+
+message ReadRunRange {
+  optional int32 offset = 1;
+  optional uint32 limit = 2;
+}
+
+message ReadSuccess {
+  string path = 1;
+  oneof output {
+    string content = 2;
+    bytes data = 5;
+  }
+  int32 total_lines = 3;
+  int64 file_size = 4;
+  bool truncated = 6;
+  optional bytes output_blob_id = 7;
+  bool range_applied = 8;
+  optional string sha256 = 9;
+  optional int64 size_bytes = 10;
+  optional bool redacted = 11;
+  optional .agent.v1.ReadRunRange read_with = 1001;
+}

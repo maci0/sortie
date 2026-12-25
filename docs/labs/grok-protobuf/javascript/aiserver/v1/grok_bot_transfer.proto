@@ -1,0 +1,199 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+
+enum GrokBotTransferActorRole {
+  GROK_BOT_TRANSFER_ACTOR_ROLE_UNSPECIFIED = 0;
+  GROK_BOT_TRANSFER_ACTOR_ROLE_OWNER = 1;
+  GROK_BOT_TRANSFER_ACTOR_ROLE_SOURCE_ADMIN = 2;
+  GROK_BOT_TRANSFER_ACTOR_ROLE_ORG_ADMIN = 3;
+  GROK_BOT_TRANSFER_ACTOR_ROLE_CURSOR_SUPPORT = 4;
+}
+
+enum GrokBotTransferGroupDropReason {
+  GROK_BOT_TRANSFER_GROUP_DROP_REASON_UNSPECIFIED = 0;
+  GROK_BOT_TRANSFER_GROUP_DROP_REASON_MANUAL = 1;
+  GROK_BOT_TRANSFER_GROUP_DROP_REASON_NOT_LINKED_ON_DESTINATION = 2;
+  GROK_BOT_TRANSFER_GROUP_DROP_REASON_CURSOR_GROUP_SOURCE = 3;
+}
+
+enum GrokBotTransferOutcome {
+  GROK_BOT_TRANSFER_OUTCOME_UNSPECIFIED = 0;
+  GROK_BOT_TRANSFER_OUTCOME_TRANSFERRED = 1;
+  GROK_BOT_TRANSFER_OUTCOME_ALREADY_ON_TEAM = 2;
+  GROK_BOT_TRANSFER_OUTCOME_NOT_PERMITTED = 3;
+  GROK_BOT_TRANSFER_OUTCOME_NOT_ELIGIBLE = 4;
+  GROK_BOT_TRANSFER_OUTCOME_DESTINATION_NOT_READY = 5;
+  GROK_BOT_TRANSFER_OUTCOME_PLAN_STALE = 6;
+  GROK_BOT_TRANSFER_OUTCOME_BUSY = 7;
+  GROK_BOT_TRANSFER_OUTCOME_STARTED = 8;
+  GROK_BOT_TRANSFER_OUTCOME_FAILED = 9;
+}
+
+enum GrokBotTransferRole {
+  GROK_BOT_TRANSFER_ROLE_UNSPECIFIED = 0;
+  GROK_BOT_TRANSFER_ROLE_VIEWER = 1;
+  GROK_BOT_TRANSFER_ROLE_USER = 2;
+  GROK_BOT_TRANSFER_ROLE_MANAGER = 3;
+}
+
+enum GrokBotTransferState {
+  GROK_BOT_TRANSFER_STATE_UNSPECIFIED = 0;
+  GROK_BOT_TRANSFER_STATE_RUNNING = 1;
+  GROK_BOT_TRANSFER_STATE_DONE = 2;
+  GROK_BOT_TRANSFER_STATE_FAILED = 3;
+  GROK_BOT_TRANSFER_STATE_ROLLED_BACK = 4;
+}
+
+enum GrokBotTransferTeamRowSource {
+  GROK_BOT_TRANSFER_TEAM_ROW_SOURCE_UNSPECIFIED = 0;
+  GROK_BOT_TRANSFER_TEAM_ROW_SOURCE_SOURCE_TEAM_ROW = 1;
+  GROK_BOT_TRANSFER_TEAM_ROW_SOURCE_OTHER_TEAM_SHARE = 2;
+  GROK_BOT_TRANSFER_TEAM_ROW_SOURCE_BOTH = 3;
+}
+
+enum GrokBotTransferWarningKind {
+  GROK_BOT_TRANSFER_WARNING_KIND_UNSPECIFIED = 0;
+  GROK_BOT_TRANSFER_WARNING_KIND_CROSS_TEAM_SHARING_MISMATCH = 1;
+  GROK_BOT_TRANSFER_WARNING_KIND_TEAMS_ADMIN_GRANT_MISSING = 2;
+  GROK_BOT_TRANSFER_WARNING_KIND_DESTINATION_TEAM_ROW_MANAGER = 3;
+  GROK_BOT_TRANSFER_WARNING_KIND_OWNER_NOT_ON_DESTINATION = 4;
+}
+
+message GrokBotTransferCarriedGroup {
+  .aiserver.v1.GrokBotTransferGroupRef source_group = 1;
+  repeated .aiserver.v1.GrokBotTransferGroupRef destination_groups = 2;
+  .aiserver.v1.GrokBotTransferRole role = 3;
+}
+
+message GrokBotTransferDestination {
+  .aiserver.v1.GrokBotTransferTeamRef team = 1;
+  int32 member_count = 2;
+  bool ready = 3;
+}
+
+message GrokBotTransferDestinationTeamRow {
+  .aiserver.v1.GrokBotTransferRole role = 1;
+  int32 destination_member_count = 2;
+  .aiserver.v1.GrokBotTransferTeamRowSource from = 3;
+}
+
+message GrokBotTransferDroppedGroup {
+  .aiserver.v1.GrokBotTransferGroupRef group = 1;
+  .aiserver.v1.GrokBotTransferRole role = 2;
+  .aiserver.v1.GrokBotTransferGroupDropReason reason = 3;
+}
+
+message GrokBotTransferGroupRef {
+  int64 group_id = 1;
+  string name = 2;
+}
+
+message GrokBotTransferItemResult {
+  string agent_id = 1;
+  .aiserver.v1.GrokBotTransferOutcome outcome = 2;
+  string transfer_id = 3;
+  string message = 4;
+}
+
+message GrokBotTransferOrgWideShares {
+  .aiserver.v1.GrokBotTransferShareRow organization_row = 1;
+  .aiserver.v1.GrokBotTransferShareRow destination_team_row_from_share = 2;
+  repeated .aiserver.v1.GrokBotTransferTeamRef other_teams = 3;
+  bool managed_by_org_admins = 4;
+}
+
+message GrokBotTransferPlan {
+  string agent_id = 1;
+  string agent_name = 2;
+  .aiserver.v1.GrokBotTransferTeamRef source_team = 3;
+  .aiserver.v1.GrokBotTransferTeamRef destination_team = 4;
+  .aiserver.v1.GrokBotTransferUserRef owner = 5;
+  bool owner_on_destination = 6;
+  repeated .aiserver.v1.GrokBotTransferUserRef kept_users = 7;
+  repeated .aiserver.v1.GrokBotTransferUserRef dropped_users = 8;
+  .aiserver.v1.GrokBotTransferDestinationTeamRow destination_team_row = 9;
+  repeated .aiserver.v1.GrokBotTransferCarriedGroup carried_groups = 10;
+  repeated .aiserver.v1.GrokBotTransferDroppedGroup dropped_groups = 11;
+  .aiserver.v1.GrokBotTransferOrgWideShares org_wide_shares = 12;
+  int32 auto_add_removed = 13;
+  int32 routines_moved = 14;
+  repeated .aiserver.v1.GrokBotTransferRoomRef rooms_unseated = 15;
+  int32 plugins_moved = 16;
+  int32 team_mcp_moved = 17;
+  .aiserver.v1.GrokBotTransferSlack slack = 18;
+  .aiserver.v1.GrokBotTransferTeamsInstall teams = 19;
+  repeated .aiserver.v1.GrokBotTransferWarning warnings = 20;
+  string plan_hash = 21;
+  .aiserver.v1.GrokBotTransferActorRole actor_role = 22;
+  bool notifies_source_admins = 23;
+  string organization_name = 24;
+}
+
+message GrokBotTransferPlanRef {
+  string agent_id = 1;
+  string plan_hash = 2;
+}
+
+message GrokBotTransferPreviewItem {
+  string agent_id = 1;
+  .aiserver.v1.GrokBotTransferOutcome refusal = 2;
+  string message = 3;
+  .aiserver.v1.GrokBotTransferPlan plan = 4;
+}
+
+message GrokBotTransferRoomRef {
+  string room_id = 1;
+  string name = 2;
+}
+
+message GrokBotTransferShareRow {
+  .aiserver.v1.GrokBotTransferRole role = 1;
+}
+
+message GrokBotTransferSlack {
+  bool linked = 1;
+  string slack_team_id = 2;
+  string workspace_name = 3;
+}
+
+message GrokBotTransferStatus {
+  string transfer_id = 1;
+  string agent_id = 2;
+  int32 source_team_id = 3;
+  int32 destination_team_id = 4;
+  .aiserver.v1.GrokBotTransferState state = 5;
+  string step = 6;
+  string error_code = 7;
+  int64 created_at_ms = 8;
+  int64 updated_at_ms = 9;
+  string bulk_operation_id = 10;
+  .aiserver.v1.GrokBotTransferActorRole actor_role = 11;
+  bool moved = 12;
+  bool resumable = 13;
+}
+
+message GrokBotTransferTeamRef {
+  int32 team_id = 1;
+  string name = 2;
+}
+
+message GrokBotTransferTeamsInstall {
+  bool installed = 1;
+  string tenant_id = 2;
+  bool destination_admin_grant_present = 3;
+}
+
+message GrokBotTransferUserRef {
+  int32 user_id = 1;
+  string name = 2;
+  string email = 3;
+  .aiserver.v1.GrokBotTransferRole role = 4;
+}
+
+message GrokBotTransferWarning {
+  .aiserver.v1.GrokBotTransferWarningKind kind = 1;
+  string message = 2;
+}

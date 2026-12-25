@@ -6,12 +6,12 @@
 - `shellcheck` on PATH (`apt install shellcheck`, `brew install shellcheck`); `make check` names it if missing.
 - `git` (tests shell out to it).
 - macOS needs GNU `mv` (`brew install coreutils`) for the loopback copy test.
-- `python3` 3.10+ on PATH for `make check` (workflow-shell, test-collection, SBOM LF, makefile-pins, changelog, per-step timings), `make release` (`scripts/make-sbom.py`, stdlib only, emits the CycloneDX SBOM and `THIRD-PARTY-LICENSES.txt`) and the timing summary of `make test`/`make race`/`make cross`. Each target names it if missing.
-- A C compiler for `make race` (nightly CI and `make release`, not per-push `make check`; the shipped binary stays `CGO_ENABLED=0`).
+- `python3` 3.10+ on PATH for `make check` (workflow-shell, test-collection, SBOM LF, makefile-pins, changelog, step timings), `make release` (`scripts/make-sbom.py`, stdlib only: CycloneDX SBOM and `THIRD-PARTY-LICENSES.txt`) and `make test`/`make race`/`make cross` timing summaries. Each target names it if missing.
+- C compiler for `make race` (nightly CI and `make release`, not per-push `make check`; shipped binaries stay `CGO_ENABLED=0`).
 
-Unit tests need no other services, code generation or network access.
+Unit tests need no external services, codegen or network.
 
-CI and releases support Linux and macOS on amd64 and arm64 as local hosts (README Install). Remote machines (`~/.sortie/<id>/`, `setup.sh`) require Linux x86_64: setup fetches linux/amd64 gauntlet/microagent/Zig assets and rejects other platforms. CI cross-compiles and vets Windows (`make cross`) without claiming local support or terminal/SSH-agent semantics.
+CI and releases support Linux/macOS (amd64/arm64) as local hosts (README Install). Remote machines (`~/.sortie/<id>/`, `setup.sh`) require Linux x86_64: setup fetches linux/amd64 gauntlet/microagent/Zig assets and rejects other platforms. CI cross-compiles and vets Windows (`make cross`) without claiming local support or terminal/SSH-agent semantics.
 
 ## Build and test
 
@@ -34,15 +34,15 @@ go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # bare form: no hermet
 TMPDIR=/tmp/sortie-test-tmp go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # …with TMPDIR outside the tree, like make
 ```
 
-The bare `go test` form works on Linux/macOS (default `TMPDIR` is already outside the tree) but is **not** equivalent to `make test-one`: it builds without the tailcat `ts_omit_*` tags, `-mod=readonly` and the pinned proxy/sumdb, reads your own `~/.gitconfig` (`commit.gpgSign` or a hook from `init.templateDir` fails tests) and `http_proxy` (unless `no_proxy` has `127.0.0.1`), and reuses cached results (no `-count=1`), so a bare pass can fail in CI and vice versa. Use `make test-one` when a result must match CI. It, `make test` and `make race` pass `-count=1`, so a cached pass cannot hide a failure or race between runs.
+Bare `go test` works on Linux/macOS (default `TMPDIR` is already outside the tree) but is **not** equivalent to `make test-one`/`make race`: it omits tailcat `ts_omit_*` tags, `-mod=readonly`, pinned proxy/sumdb, and `-count=1` (so cached passes can hide failures or races), and reads your `~/.gitconfig` (`commit.gpgSign` or `init.templateDir` hooks fail tests) and `http_proxy` (unless `no_proxy` includes `127.0.0.1`). Use `make test-one` (or `make race` after concurrent edits) when results must match CI; `make test-one`, `make test`, and `make race` all pass `-count=1`.
 
-`PKG` is required: without it `make test-one` fails with guidance instead of running the whole suite (use `make test`). `RUN` is a Go test regexp; omit it for the whole package. A `RUN` matching no test fails the target instead of passing with nothing run; check the name.
+`PKG` is required for `make test-one` (omitting it fails with guidance; use `make test` for the whole suite). `RUN` is an optional Go test regexp; a `RUN` matching no test fails instead of silently passing.
 
 ## Before a pull request
 
-`make check` also runs `scripts/check_test_collection.py`. A test behind a build tag that no gate builds runs nowhere yet passes every binary, so the guard compiles each test binary for linux/darwin/windows and requires every declared Test/Fuzz/Benchmark/Example to appear in a collected set (`go tool nm`) or have a reasoned allowlist entry there.
+`make check` runs `scripts/check_test_collection.py`, compiling test binaries for linux/darwin/windows and requiring every declared Test/Fuzz/Benchmark/Example to appear in a collected set (`go tool nm`) or a reasoned allowlist entry (catching orphaned build-tagged tests).
 
-Run `make check` (this host), plus `make cross` if you touched GOOS-specific code. Together they reproduce `.github/workflows/ci.yml` (`make check` on Linux/macOS and the cross vet/build job), except for the other operating system's tests. The nightly schedule job on main also runs `make race` (prints its wall time and any skips and keeps `.scratch/race-output.txt`, which CI uploads per run along with `test-output-<os>-<sha>` from each `make check` leg) and `make vuln` (pinned govulncheck from go.mod, reachable-CVE scan of the compiled set). After changing concurrent code, run `make race`, not a bare `go test -race …`: that lacks the Makefile's CI pins (tailcat build tags, `-mod=readonly`, proxy/sumdb, `TMPDIR`), so its result can differ from CI either way. Agent rules (flag/command doc rule, embedded-script rebuild, release sequence) live only in [AGENTS.md](AGENTS.md); keep them there.
+Run `make check` (host), plus `make cross` for GOOS-specific edits; together they match `.github/workflows/ci.yml` (`make check` on Linux/macOS and cross vet/build) except the other OS's tests. Nightly CI on main also runs `make race` (logs wall time/skips to `.scratch/race-output.txt`, uploaded alongside each `make check` leg's `test-output-<os>-<sha>`) and `make vuln` (pinned govulncheck from `go.mod`, reachable-CVE scan). Agent rules (flag/command doc rule, embedded-script rebuild, release sequence) live only in [AGENTS.md](AGENTS.md).
 
 ## Layout
 

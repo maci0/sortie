@@ -1,0 +1,18 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+
+
+message OnlineMetricsConfig {
+  bool enabled = 1;
+  int32 max_requests_tracked = 2;
+  int32 max_requests_tracked_mb = 3;
+  double max_request_retention_seconds = 4;
+  bool send_original_file_contents_for_initial_snapshot = 5;
+  bool send_full_added_lines_in_diff_changes = 6;
+  int32 num_commits_tracked = 7;
+  repeated int32 time_intervals_tracked_minutes = 8;
+  int32 too_big_file_size_bytes = 9;
+}

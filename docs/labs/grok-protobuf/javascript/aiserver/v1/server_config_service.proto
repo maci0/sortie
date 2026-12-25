@@ -1,0 +1,14 @@
+// Reconstructed from generated descriptors. File name guessed.
+syntax = "proto3";
+
+package aiserver.v1;
+
+import "aiserver/v1/server_config.proto";
+
+service ServerConfigService {
+  rpc GetServerConfig(.aiserver.v1.GetServerConfigRequest) returns (.aiserver.v1.GetServerConfigResponse);  // from worker
+  rpc ResolveNewRepoFlowBackendProbe(.aiserver.v1.ResolveNewRepoFlowBackendProbeRequest) returns (.aiserver.v1.ResolveNewRepoFlowBackendProbeResponse);  // from worker
+  rpc GetNewRepoFlowConfig(.aiserver.v1.GetNewRepoFlowConfigRequest) returns (.aiserver.v1.GetNewRepoFlowConfigResponse);  // from worker
+}
+
+

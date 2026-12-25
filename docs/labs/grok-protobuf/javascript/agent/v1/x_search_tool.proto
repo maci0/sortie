@@ -1,0 +1,45 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+
+message XSearchArgs {
+  string query = 1;
+  optional string from_date = 2;
+  optional string to_date = 3;
+  repeated string allowed_x_handles = 4 [packed = false];
+  repeated string excluded_x_handles = 5 [packed = false];
+}
+
+message XSearchCitation {
+  string url = 1;
+  string title = 2;
+}
+
+message XSearchError {
+  string error = 1;
+}
+
+message XSearchRejected {
+  string reason = 1;
+}
+
+message XSearchResult {
+  oneof result {
+    .agent.v1.XSearchSuccess success = 1;
+    .agent.v1.XSearchError error = 2;
+    .agent.v1.XSearchRejected rejected = 3;
+  }
+}
+
+message XSearchSuccess {
+  string answer = 1;
+  repeated .agent.v1.XSearchCitation citations = 2;
+}
+
+message XSearchToolCall {
+  .agent.v1.XSearchArgs args = 1;
+  .agent.v1.XSearchResult result = 2;
+}

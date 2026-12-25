@@ -1,0 +1,72 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+enum RecordScreenFailureKind {
+  RECORD_SCREEN_FAILURE_KIND_UNSPECIFIED = 0;
+  RECORD_SCREEN_FAILURE_KIND_INVALID_MODE = 1;
+  RECORD_SCREEN_FAILURE_KIND_STAGING_IO = 2;
+  RECORD_SCREEN_FAILURE_KIND_DISPLAY_UNAVAILABLE = 3;
+  RECORD_SCREEN_FAILURE_KIND_FFMPEG_START_FAILED = 4;
+  RECORD_SCREEN_FAILURE_KIND_NO_ACTIVE_RECORDING = 5;
+  RECORD_SCREEN_FAILURE_KIND_SAVE_IN_PROGRESS = 6;
+  RECORD_SCREEN_FAILURE_KIND_FFMPEG_STOP_FAILED = 7;
+  RECORD_SCREEN_FAILURE_KIND_PROXY_MISSING = 8;
+  RECORD_SCREEN_FAILURE_KIND_PROXY_INVALID = 9;
+  RECORD_SCREEN_FAILURE_KIND_RENDERER_UNAVAILABLE = 10;
+  RECORD_SCREEN_FAILURE_KIND_RENDER_FAILED = 11;
+  RECORD_SCREEN_FAILURE_KIND_ARTIFACT_WRITE_FAILED = 12;
+  RECORD_SCREEN_FAILURE_KIND_INTERNAL = 13;
+  RECORD_SCREEN_FAILURE_KIND_DESKTOP_HELD = 14;
+  RECORD_SCREEN_FAILURE_KIND_HOOK_REJECTED = 15;
+  RECORD_SCREEN_FAILURE_KIND_EXEC_FAILED = 16;
+}
+
+enum RecordingMode {
+  RECORDING_MODE_UNSPECIFIED = 0;
+  RECORDING_MODE_START_RECORDING = 1;
+  RECORDING_MODE_SAVE_RECORDING = 2;
+  RECORDING_MODE_DISCARD_RECORDING = 3;
+}
+
+enum RequestedFilePathRejectedReason {
+  REQUESTED_FILE_PATH_REJECTED_REASON_UNSPECIFIED = 0;
+  REQUESTED_FILE_PATH_REJECTED_REASON_SLASHES_NOT_ALLOWED = 1;
+}
+
+message RecordScreenArgs {
+  .agent.v1.RecordingMode mode = 1;
+  string tool_call_id = 2;
+  optional string save_as_filename = 3;
+  optional string desktop_lease_actor_id = 4;
+}
+
+message RecordScreenDiscardSuccess {
+}
+
+message RecordScreenFailure {
+  string error = 1;
+  .agent.v1.RecordScreenFailureKind kind = 2;
+}
+
+message RecordScreenResult {
+  oneof result {
+    .agent.v1.RecordScreenStartSuccess start_success = 1;
+    .agent.v1.RecordScreenSaveSuccess save_success = 2;
+    .agent.v1.RecordScreenDiscardSuccess discard_success = 3;
+    .agent.v1.RecordScreenFailure failure = 4;
+  }
+}
+
+message RecordScreenSaveSuccess {
+  string path = 1;
+  int64 recording_duration_ms = 2;
+  optional .agent.v1.RequestedFilePathRejectedReason requested_file_path_rejected_reason = 3;
+}
+
+message RecordScreenStartSuccess {
+  bool was_prior_recording_cancelled = 1;
+  bool was_save_as_filename_ignored = 2;
+}

@@ -1,0 +1,13 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+
+enum InAppNoticeSeverity {
+  IN_APP_NOTICE_SEVERITY_UNSPECIFIED = 0;
+  IN_APP_NOTICE_SEVERITY_INFO = 1;
+  IN_APP_NOTICE_SEVERITY_MINOR = 2;
+  IN_APP_NOTICE_SEVERITY_MAJOR = 3;
+}
+

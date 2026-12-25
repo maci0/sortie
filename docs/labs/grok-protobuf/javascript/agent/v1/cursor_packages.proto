@@ -1,0 +1,14 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+enum PackageType {
+  PACKAGE_TYPE_UNSPECIFIED = 0;
+  PACKAGE_TYPE_CURSOR_PROJECT = 1;
+  PACKAGE_TYPE_CURSOR_PERSONAL = 2;
+  PACKAGE_TYPE_CLAUDE_SKILL = 3;
+  PACKAGE_TYPE_CLAUDE_PLUGIN = 4;
+}
+

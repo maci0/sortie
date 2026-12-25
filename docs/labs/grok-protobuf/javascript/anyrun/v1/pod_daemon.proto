@@ -1,0 +1,12 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package anyrun.v1;
+
+
+enum RestartReason {
+  RESTART_REASON_UNSPECIFIED = 0;
+  RESTART_REASON_PROCESS_EXITED = 1;
+  RESTART_REASON_HEALTH_CHECK_FAILED = 2;
+}
+

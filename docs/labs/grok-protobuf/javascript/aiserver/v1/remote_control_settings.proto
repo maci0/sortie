@@ -1,0 +1,34 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+
+enum RemoteControlV2Scope {
+  REMOTE_CONTROL_V2_SCOPE_UNSPECIFIED = 0;
+  REMOTE_CONTROL_V2_SCOPE_OFF = 1;
+  REMOTE_CONTROL_V2_SCOPE_SELECTED_TEAMS = 2;
+  REMOTE_CONTROL_V2_SCOPE_ALL_TEAMS = 3;
+}
+
+message RemoteControlV2AdminSettings {
+  optional bool enabled = 1;
+  optional bool automatic_registration_enabled = 2;
+  optional .aiserver.v1.RemoteControlV2Scope enabled_scope = 3;
+  repeated int32 allowed_team_ids = 4;
+  optional .aiserver.v1.RemoteControlV2Scope automatic_registration_scope = 5;
+  repeated int32 automatic_registration_allowed_team_ids = 6;
+}
+
+message RemoteControlV2Policy {
+  optional bool enabled = 1;
+  optional bool automatic_registration_enabled = 2;
+  optional bool available = 3;
+  optional bool automatic_registration_released = 4;
+  optional string remote_control_denying_org_name = 5;
+  optional string automatic_registration_denying_org_name = 6;
+}
+
+message RemoteControlV2UserSettings {
+  optional bool automatic_registration_enabled = 2;
+}

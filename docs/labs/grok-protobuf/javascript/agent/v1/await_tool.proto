@@ -1,0 +1,58 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+
+message AwaitArgs {
+  string task_id = 1;
+  optional uint32 block_until_ms = 2;
+  optional string regex = 3;
+}
+
+message AwaitError {
+  string error = 1;
+}
+
+message AwaitResult {
+  oneof result {
+    .agent.v1.AwaitTaskComplete complete = 1;
+    .agent.v1.AwaitTaskStillRunning still_running = 2;
+    .agent.v1.AwaitError error = 3;
+    .agent.v1.AwaitSuccess success = 4;
+  }
+}
+
+message AwaitSuccess {
+  oneof await_result {
+    .agent.v1.AwaitTaskComplete complete = 1;
+    .agent.v1.AwaitTaskStillRunning still_running = 2;
+  }
+}
+
+message AwaitTaskComplete {
+  string task_id = 1;
+  uint64 runtime_ms = 2;
+  string output_file_path = 3;
+  uint64 output_length = 4;
+  bool regex_requested = 5;
+  optional string regex_match = 6;
+  optional sint32 exit_code = 7;
+  optional string wake_reason = 8;
+}
+
+message AwaitTaskStillRunning {
+  string task_id = 1;
+  uint64 runtime_ms = 2;
+  string output_file_path = 3;
+  uint64 output_length = 4;
+  bool regex_requested = 5;
+  optional string regex_match = 6;
+  optional string wake_reason = 7;
+}
+
+message AwaitToolCall {
+  .agent.v1.AwaitArgs args = 1;
+  .agent.v1.AwaitResult result = 2;
+}

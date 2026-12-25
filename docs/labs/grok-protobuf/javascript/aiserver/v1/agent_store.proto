@@ -1,0 +1,716 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+
+service AgentStoreService {
+  rpc ListAgentStores(.aiserver.v1.ListAgentStoresRequest) returns (.aiserver.v1.ListAgentStoresResponse);
+  rpc ListAgentStoreEntries(.aiserver.v1.ListAgentStoreEntriesRequest) returns (.aiserver.v1.ListAgentStoreEntriesResponse);
+  rpc ReadAgentStoreFile(.aiserver.v1.ReadAgentStoreFileRequest) returns (.aiserver.v1.ReadAgentStoreFileResponse) { option idempotency_level = NO_SIDE_EFFECTS; }
+  rpc WriteAgentStoreDocument(.aiserver.v1.WriteAgentStoreDocumentRequest) returns (.aiserver.v1.WriteAgentStoreDocumentResponse);
+  rpc SetAgentStoreDocumentVisibility(.aiserver.v1.SetAgentStoreDocumentVisibilityRequest) returns (.aiserver.v1.SetAgentStoreDocumentVisibilityResponse);
+  rpc MintAgentStoreToken(.aiserver.v1.MintAgentStoreTokenRequest) returns (.aiserver.v1.MintAgentStoreTokenResponse);
+  rpc GetWorkerStoreMode(.aiserver.v1.GetWorkerStoreModeRequest) returns (.aiserver.v1.GetWorkerStoreModeResponse);
+  rpc ListAgentStoreFiles(.aiserver.v1.ListAgentStoreFilesRequest) returns (.aiserver.v1.ListAgentStoreFilesResponse);
+  rpc ListAgentStoreDirectory(.aiserver.v1.ListAgentStoreDirectoryRequest) returns (.aiserver.v1.ListAgentStoreDirectoryResponse) { option idempotency_level = NO_SIDE_EFFECTS; }
+  rpc CheckAgentStoreVersions(.aiserver.v1.CheckAgentStoreVersionsRequest) returns (.aiserver.v1.CheckAgentStoreVersionsResponse);
+  rpc RecordAgentStoreListingVersionAudit(.aiserver.v1.RecordAgentStoreListingVersionAuditRequest) returns (.aiserver.v1.RecordAgentStoreListingVersionAuditResponse);
+  rpc PresignAgentStoreReads(.aiserver.v1.PresignAgentStoreReadsRequest) returns (.aiserver.v1.PresignAgentStoreReadsResponse);
+  rpc PresignAgentStoreWrites(.aiserver.v1.PresignAgentStoreWritesRequest) returns (.aiserver.v1.PresignAgentStoreWritesResponse);
+  rpc CompleteAgentStoreMultipartWrites(.aiserver.v1.CompleteAgentStoreMultipartWritesRequest) returns (.aiserver.v1.CompleteAgentStoreMultipartWritesResponse);
+  rpc AbortAgentStoreMultipartWrites(.aiserver.v1.AbortAgentStoreMultipartWritesRequest) returns (.aiserver.v1.AbortAgentStoreMultipartWritesResponse);
+  rpc AcquireAgentStoreFileLock(.aiserver.v1.AcquireAgentStoreFileLockRequest) returns (.aiserver.v1.AcquireAgentStoreFileLockResponse);
+  rpc RenewAgentStoreFileLock(.aiserver.v1.RenewAgentStoreFileLockRequest) returns (.aiserver.v1.RenewAgentStoreFileLockResponse);
+  rpc ReleaseAgentStoreFileLock(.aiserver.v1.ReleaseAgentStoreFileLockRequest) returns (.aiserver.v1.ReleaseAgentStoreFileLockResponse);
+  rpc GetAgentStoreFileLock(.aiserver.v1.GetAgentStoreFileLockRequest) returns (.aiserver.v1.GetAgentStoreFileLockResponse);
+  rpc DeleteAgentStoreFiles(.aiserver.v1.DeleteAgentStoreFilesRequest) returns (.aiserver.v1.DeleteAgentStoreFilesResponse);
+  rpc RmdirAgentStore(.aiserver.v1.RmdirAgentStoreRequest) returns (.aiserver.v1.RmdirAgentStoreResponse);
+  rpc UndeleteAgentStoreFiles(.aiserver.v1.UndeleteAgentStoreFilesRequest) returns (.aiserver.v1.UndeleteAgentStoreFilesResponse);
+  rpc ListAgentStoreTombstones(.aiserver.v1.ListAgentStoreTombstonesRequest) returns (.aiserver.v1.ListAgentStoreTombstonesResponse);
+  rpc ShareAgentStore(.aiserver.v1.ShareAgentStoreRequest) returns (.aiserver.v1.ShareAgentStoreResponse);
+  rpc UnshareAgentStore(.aiserver.v1.UnshareAgentStoreRequest) returns (.aiserver.v1.UnshareAgentStoreResponse);
+  rpc ListSharedAgentStores(.aiserver.v1.ListSharedAgentStoresRequest) returns (.aiserver.v1.ListSharedAgentStoresResponse);
+  rpc SeedAgentStoreFiles(.aiserver.v1.SeedAgentStoreFilesRequest) returns (.aiserver.v1.SeedAgentStoreFilesResponse);
+  rpc DiscardSeededAgentStore(.aiserver.v1.DiscardSeededAgentStoreRequest) returns (.aiserver.v1.DiscardSeededAgentStoreResponse);
+}
+
+enum AgentStoreDeleteFileStatus {
+  AGENT_STORE_DELETE_FILE_STATUS_UNSPECIFIED = 0;
+  AGENT_STORE_DELETE_FILE_STATUS_DELETED = 1;
+  AGENT_STORE_DELETE_FILE_STATUS_ALREADY_DELETED = 2;
+  AGENT_STORE_DELETE_FILE_STATUS_CONFLICT = 3;
+}
+
+enum AgentStoreDirectoryListingMode {
+  AGENT_STORE_DIRECTORY_LISTING_MODE_UNSPECIFIED = 0;
+  AGENT_STORE_DIRECTORY_LISTING_MODE_DIRECTORY_PAGE = 1;
+  AGENT_STORE_DIRECTORY_LISTING_MODE_COMPLETE_FLAT_STORE = 2;
+  AGENT_STORE_DIRECTORY_LISTING_MODE_COMPLETE_FLAT_SUBTREE = 3;
+}
+
+enum AgentStoreDocumentVisibility {
+  AGENT_STORE_DOCUMENT_VISIBILITY_UNSPECIFIED = 0;
+  AGENT_STORE_DOCUMENT_VISIBILITY_PRIVATE = 1;
+  AGENT_STORE_DOCUMENT_VISIBILITY_TEAM_VIEW = 2;
+  AGENT_STORE_DOCUMENT_VISIBILITY_PUBLIC = 3;
+}
+
+enum AgentStoreEntryKind {
+  AGENT_STORE_ENTRY_KIND_UNSPECIFIED = 0;
+  AGENT_STORE_ENTRY_KIND_DIRECTORY = 1;
+  AGENT_STORE_ENTRY_KIND_FILE = 2;
+}
+
+enum AgentStoreKind {
+  AGENT_STORE_KIND_UNSPECIFIED = 0;
+  AGENT_STORE_KIND_CLOUD = 1;
+  AGENT_STORE_KIND_LOCAL = 2;
+  AGENT_STORE_KIND_AUTOMATION = 3;
+  AGENT_STORE_KIND_USER = 4;
+  AGENT_STORE_KIND_TEAM = 5;
+  AGENT_STORE_KIND_NAMED_AGENT = 6;
+  AGENT_STORE_KIND_GROK_BOT = 7;
+}
+
+enum AgentStoreMultipartOperationFailureCode {
+  AGENT_STORE_MULTIPART_OPERATION_FAILURE_CODE_UNSPECIFIED = 0;
+  AGENT_STORE_MULTIPART_OPERATION_FAILURE_CODE_PRECONDITION_FAILED = 1;
+  AGENT_STORE_MULTIPART_OPERATION_FAILURE_CODE_UPLOAD_NOT_FOUND = 2;
+  AGENT_STORE_MULTIPART_OPERATION_FAILURE_CODE_INVALID_PARTS = 3;
+  AGENT_STORE_MULTIPART_OPERATION_FAILURE_CODE_CHECKSUM_MISMATCH = 4;
+  AGENT_STORE_MULTIPART_OPERATION_FAILURE_CODE_TRANSIENT = 5;
+  AGENT_STORE_MULTIPART_OPERATION_FAILURE_CODE_INTERNAL = 6;
+  AGENT_STORE_MULTIPART_OPERATION_FAILURE_CODE_RESTART_REQUIRED = 7;
+}
+
+enum AgentStoreShareVisibility {
+  AGENT_STORE_SHARE_VISIBILITY_UNSPECIFIED = 0;
+  AGENT_STORE_SHARE_VISIBILITY_TEAM = 2;
+  AGENT_STORE_SHARE_VISIBILITY_PUBLIC = 3;
+}
+
+enum AgentStoreSourceKind {
+  AGENT_STORE_SOURCE_KIND_UNSPECIFIED = 0;
+  AGENT_STORE_SOURCE_KIND_CLOUD = 1;
+  AGENT_STORE_SOURCE_KIND_LOCAL = 2;
+  AGENT_STORE_SOURCE_KIND_AUTOMATION = 3;
+  AGENT_STORE_SOURCE_KIND_USER = 4;
+  AGENT_STORE_SOURCE_KIND_TEAM = 5;
+  AGENT_STORE_SOURCE_KIND_NAMED_AGENT = 6;
+  AGENT_STORE_SOURCE_KIND_GROK_BOT = 7;
+}
+
+enum AgentStoreTombstoneMode {
+  AGENT_STORE_TOMBSTONE_MODE_UNSPECIFIED = 0;
+  AGENT_STORE_TOMBSTONE_MODE_INCLUDE = 1;
+  AGENT_STORE_TOMBSTONE_MODE_OMIT = 2;
+  AGENT_STORE_TOMBSTONE_MODE_SINCE = 3;
+}
+
+enum AgentStoreUndeleteFileStatus {
+  AGENT_STORE_UNDELETE_FILE_STATUS_UNSPECIFIED = 0;
+  AGENT_STORE_UNDELETE_FILE_STATUS_RESTORED = 1;
+  AGENT_STORE_UNDELETE_FILE_STATUS_NOT_DELETED = 2;
+  AGENT_STORE_UNDELETE_FILE_STATUS_CONFLICT = 3;
+  AGENT_STORE_UNDELETE_FILE_STATUS_UNRECOVERABLE = 4;
+  AGENT_STORE_UNDELETE_FILE_STATUS_TOO_LARGE = 5;
+}
+
+enum ListSharedAgentStoresScope {
+  LIST_SHARED_AGENT_STORES_SCOPE_UNSPECIFIED = 0;
+  LIST_SHARED_AGENT_STORES_SCOPE_MINE = 1;
+  LIST_SHARED_AGENT_STORES_SCOPE_TEAM = 2;
+}
+
+enum WorkerStoreMode {
+  WORKER_STORE_MODE_UNSPECIFIED = 0;
+  WORKER_STORE_MODE_SYNC = 1;
+  WORKER_STORE_MODE_FUSE = 2;
+}
+
+message AbortAgentStoreMultipartWritesRequest {
+  string store_id = 1;
+  repeated .aiserver.v1.AgentStoreMultipartWriteAbort uploads = 2;
+}
+
+message AbortAgentStoreMultipartWritesResponse {
+  repeated .aiserver.v1.AgentStoreMultipartAbortResult results = 1;
+}
+
+message AcquireAgentStoreFileLockRequest {
+  string store_id = 1;
+  string rel_path = 2;
+  .aiserver.v1.AgentStoreFileLockHolder holder = 3;
+  string acquisition_id = 4;
+  optional int64 ttl_seconds = 5;
+}
+
+message AcquireAgentStoreFileLockResponse {
+  bool acquired = 1;
+  optional string lock_token = 2;
+  optional .aiserver.v1.AgentStoreFileLockHolder current_holder = 3;
+  int64 expires_at_ms = 4;
+}
+
+message AgentStore {
+  string store_id = 1;
+  double created_at_ms = 4;
+  double updated_at_ms = 5;
+  repeated string repo_urls = 8 [packed = false];
+  repeated .aiserver.v1.SharedAgentStoreInfo shares = 9;
+  .aiserver.v1.AgentStoreKind kind = 10;
+  optional double last_file_write_at_ms = 11;
+  string source_id = 12;
+  optional string source_display_name = 13;
+  .aiserver.v1.AgentStoreSourceRef source = 14;
+}
+
+message AgentStoreConflictWriteInstruction {
+  string rel_path = 1;
+  string url = 2;
+  map<string, string> headers = 3;
+  int64 expires_at_ms = 4;
+  optional .aiserver.v1.AgentStoreMultipartWriteInstruction multipart = 5;
+}
+
+message AgentStoreDeleteFileEntry {
+  string rel_path = 1;
+  string base_etag = 2;
+  optional string mutation_id = 3;
+  bool delete_current = 4;
+}
+
+message AgentStoreDeleteFileResult {
+  string rel_path = 1;
+  .aiserver.v1.AgentStoreDeleteFileStatus status = 2;
+  string tombstone_etag = 3;
+  optional string current_etag = 4;
+}
+
+message AgentStoreDocumentOwnerView {
+  .aiserver.v1.AgentStoreDocumentVisibility visibility = 1;
+  bool can_share_to_team = 2;
+}
+
+message AgentStoreEntry {
+  string name = 1;
+  string relative_path = 2;
+  .aiserver.v1.AgentStoreEntryKind kind = 3;
+  optional int64 size_bytes = 4;
+  optional double updated_at_ms = 5;
+}
+
+message AgentStoreFileEntry {
+  string rel_path = 1;
+  string etag = 2;
+  int64 size_bytes = 3;
+  int64 last_modified_ms = 4;
+}
+
+message AgentStoreFileLockHolder {
+  string client_uuid = 1;
+  uint32 pid = 2;
+}
+
+message AgentStoreLockRedirect {
+  optional .aiserver.v1.AgentStoreFileLockHolder holder = 1;
+  string conflict_rel_path = 2;
+  int64 lock_expires_at_ms = 3;
+}
+
+message AgentStoreMount {
+  optional string mount_name = 1;
+  oneof target {
+    .aiserver.v1.AgentStoreSourceRef source = 2;
+    string store_id = 3;
+    string share_id = 4;
+  }
+  bool server_generated = 5;
+}
+
+message AgentStoreMultipartAbortResult {
+  uint32 input_index = 1;
+  string rel_path = 2;
+  oneof outcome {
+    .aiserver.v1.AgentStoreMultipartAbortSuccess success = 3;
+    .aiserver.v1.AgentStoreMultipartOperationFailure failure = 4;
+  }
+}
+
+message AgentStoreMultipartAbortSuccess {
+  bool already_finished = 1;
+}
+
+message AgentStoreMultipartOperationFailure {
+  .aiserver.v1.AgentStoreMultipartOperationFailureCode code = 1;
+}
+
+message AgentStoreMultipartUploadContext {
+  string upload_id = 1;
+  string store_id = 2;
+  string rel_path = 3;
+  int64 size_bytes = 4;
+  string sha = 5;
+  uint32 expected_part_count = 6;
+  oneof precondition {
+    string base_etag = 7;
+    bool expect_absent = 8;
+  }
+  string session_id = 9;
+}
+
+message AgentStoreMultipartUploadPartDescriptor {
+  uint32 part_number = 1;
+  int64 offset_bytes = 2;
+  int64 size_bytes = 3;
+  bytes checksum_sha256 = 4;
+}
+
+message AgentStoreMultipartUploadPartInstruction {
+  uint32 part_number = 1;
+  string url = 2;
+  map<string, string> headers = 3;
+  int64 offset_bytes = 4;
+  int64 size_bytes = 5;
+}
+
+message AgentStoreMultipartUploadedPart {
+  uint32 part_number = 1;
+  string etag = 2;
+  bytes checksum_sha256 = 3;
+}
+
+message AgentStoreMultipartWriteAbort {
+  .aiserver.v1.AgentStoreMultipartUploadContext context = 1;
+}
+
+message AgentStoreMultipartWriteCompletion {
+  .aiserver.v1.AgentStoreMultipartUploadContext context = 1;
+  repeated .aiserver.v1.AgentStoreMultipartUploadedPart parts = 2;
+}
+
+message AgentStoreMultipartWriteInstruction {
+  .aiserver.v1.AgentStoreMultipartUploadContext context = 1;
+  repeated .aiserver.v1.AgentStoreMultipartUploadPartInstruction parts = 2;
+  int64 part_urls_expires_at_ms = 3;
+}
+
+message AgentStoreMultipartWriteResult {
+  uint32 input_index = 1;
+  string rel_path = 2;
+  oneof outcome {
+    .aiserver.v1.AgentStoreMultipartWriteSuccess success = 3;
+    .aiserver.v1.AgentStoreMultipartOperationFailure failure = 4;
+  }
+}
+
+message AgentStoreMultipartWriteSuccess {
+  string etag = 1;
+}
+
+message AgentStoreReadInstruction {
+  string rel_path = 1;
+  string url = 2;
+  int64 expires_at_ms = 3;
+  string if_match = 5;
+}
+
+message AgentStoreSourceRef {
+  .aiserver.v1.AgentStoreSourceKind kind = 1;
+  string source_id = 2;
+}
+
+message AgentStoreTombstone {
+  string rel_path = 1;
+  string tombstone_etag = 2;
+  int64 deleted_at_ms = 3;
+}
+
+message AgentStoreUndeleteFileEntry {
+  string rel_path = 1;
+  string tombstone_etag = 2;
+  optional string mutation_id = 3;
+}
+
+message AgentStoreUndeleteFileResult {
+  string rel_path = 1;
+  .aiserver.v1.AgentStoreUndeleteFileStatus status = 2;
+  string restored_etag = 3;
+  optional string current_etag = 4;
+}
+
+message AgentStoreWriteFileEntry {
+  string rel_path = 1;
+  int64 size_bytes = 2;
+  string sha = 3;
+  oneof precondition {
+    string base_etag = 4;
+    bool expect_absent = 5;
+  }
+  repeated .aiserver.v1.AgentStoreMultipartUploadPartDescriptor multipart_parts = 6;
+}
+
+message AgentStoreWriteInstruction {
+  string rel_path = 1;
+  string url = 2;
+  map<string, string> headers = 3;
+  int64 expires_at_ms = 4;
+  optional .aiserver.v1.AgentStoreConflictWriteInstruction conflict = 5;
+  optional .aiserver.v1.AgentStoreLockRedirect lock_redirect = 6;
+  optional .aiserver.v1.AgentStoreMultipartWriteInstruction multipart = 7;
+  bool primary_precondition_failed = 8;
+}
+
+message CheckAgentStoreVersionsRequest {
+  message Entry {
+    string request_id = 1;
+    optional string store_id = 2;
+    optional string share_id = 3;
+    string token = 4;
+    string version = 5;
+    bool prefer_complete_flat_store = 6;
+  }
+  repeated .aiserver.v1.CheckAgentStoreVersionsRequest.Entry entries = 1;
+}
+
+message CheckAgentStoreVersionsResponse {
+  message Result {
+    string request_id = 1;
+    .aiserver.v1.CheckAgentStoreVersionsResponse.Status status = 2;
+    string version = 3;
+    int64 tombstone_watermark_ms = 4;
+    int64 tombstone_floor_ms = 5;
+  }
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_UNCHANGED = 1;
+    STATUS_CHANGED = 2;
+    STATUS_UNAUTHORIZED = 3;
+    STATUS_ERROR = 4;
+  }
+  repeated .aiserver.v1.CheckAgentStoreVersionsResponse.Result results = 1;
+}
+
+message CompleteAgentStoreMultipartWritesRequest {
+  string store_id = 1;
+  repeated .aiserver.v1.AgentStoreMultipartWriteCompletion completions = 2;
+}
+
+message CompleteAgentStoreMultipartWritesResponse {
+  repeated .aiserver.v1.AgentStoreMultipartWriteResult results = 1;
+}
+
+message DeleteAgentStoreFilesRequest {
+  optional string store_id = 1;
+  repeated .aiserver.v1.AgentStoreDeleteFileEntry files = 2;
+}
+
+message DeleteAgentStoreFilesResponse {
+  repeated .aiserver.v1.AgentStoreDeleteFileResult results = 1;
+}
+
+message DiscardSeededAgentStoreRequest {
+  string store_id = 1;
+}
+
+message DiscardSeededAgentStoreResponse {
+}
+
+message GetAgentStoreFileLockRequest {
+  string store_id = 1;
+  string rel_path = 2;
+}
+
+message GetAgentStoreFileLockResponse {
+  bool held = 1;
+  optional .aiserver.v1.AgentStoreFileLockHolder holder = 2;
+  int64 expires_at_ms = 3;
+}
+
+message GetWorkerStoreModeRequest {
+}
+
+message GetWorkerStoreModeResponse {
+  .aiserver.v1.WorkerStoreMode mode = 1;
+}
+
+message ListAgentStoreDirectoryRequest {
+  optional string store_id = 1;
+  optional string share_id = 2;
+  string relative_path = 3;
+  int32 page_size = 4;
+  string page_token = 5;
+  bool prefer_complete_flat_store = 6;
+  .aiserver.v1.AgentStoreTombstoneMode tombstone_mode = 7;
+  int64 tombstones_since_ms = 8;
+  string if_version_equal = 9;
+}
+
+message ListAgentStoreDirectoryResponse {
+  repeated .aiserver.v1.AgentStoreFileEntry files = 1;
+  repeated string subdirs = 2 [packed = false];
+  string next_page_token = 3;
+  .aiserver.v1.AgentStoreDirectoryListingMode mode = 4;
+  repeated .aiserver.v1.AgentStoreTombstone tombstones = 5;
+  repeated string removed_subdirs = 6 [packed = false];
+  bool listing_complete = 7;
+  int64 tombstone_watermark_ms = 8;
+  int64 tombstone_floor_ms = 9;
+  string version = 10;
+  bool not_modified = 11;
+}
+
+message ListAgentStoreEntriesRequest {
+  string store_id = 1;
+  string relative_path = 2;
+  optional string share_id = 3;
+}
+
+message ListAgentStoreEntriesResponse {
+  string normalized_relative_path = 1;
+  repeated .aiserver.v1.AgentStoreEntry entries = 2;
+}
+
+message ListAgentStoreFilesRequest {
+  string agent_id = 1;
+  optional string share_id = 2;
+  optional string store_id = 3;
+  .aiserver.v1.AgentStoreTombstoneMode tombstone_mode = 4;
+  int64 tombstones_since_ms = 5;
+}
+
+message ListAgentStoreFilesResponse {
+  repeated .aiserver.v1.AgentStoreFileEntry files = 1;
+  repeated .aiserver.v1.AgentStoreTombstone tombstones = 2;
+  bool listing_complete = 3;
+  int64 tombstone_watermark_ms = 4;
+  int64 tombstone_floor_ms = 5;
+}
+
+message ListAgentStoreTombstonesRequest {
+  string store_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListAgentStoreTombstonesResponse {
+  repeated .aiserver.v1.AgentStoreTombstone tombstones = 1;
+  string next_page_token = 2;
+}
+
+message ListAgentStoresRequest {
+  int32 n = 1;
+  optional string page_token = 5;
+}
+
+message ListAgentStoresResponse {
+  repeated .aiserver.v1.AgentStore stores = 1;
+  bool has_more = 2;
+  optional string next_page_token = 4;
+}
+
+message ListSharedAgentStoresRequest {
+  int32 limit = 1;
+  optional double created_before_ms = 2;
+  optional int32 owning_user_id = 3;
+  optional string search_query = 4;
+  optional .aiserver.v1.ListSharedAgentStoresScope scope = 5;
+  optional string created_before_share_id = 6;
+}
+
+message ListSharedAgentStoresResponse {
+  repeated .aiserver.v1.SharedAgentStoreListing listings = 1;
+  bool has_more = 2;
+  optional double next_created_before_ms = 3;
+  optional string next_created_before_share_id = 4;
+}
+
+message MintAgentStoreTokenRequest {
+  string agent_id = 1;
+  optional string share_id = 2;
+  optional string store_id = 3;
+  .aiserver.v1.AgentStoreSourceRef source = 4;
+}
+
+message MintAgentStoreTokenResponse {
+  string token = 1;
+  int64 expires_at_ms = 2;
+  repeated string agent_ids = 3 [packed = false];
+  repeated string store_ids = 4 [packed = false];
+}
+
+message PresignAgentStoreReadsRequest {
+  string agent_id = 1;
+  repeated string rel_paths = 2 [packed = false];
+  optional string share_id = 3;
+  optional string store_id = 4;
+  repeated string rel_path_etags = 5 [packed = false];
+}
+
+message PresignAgentStoreReadsResponse {
+  repeated .aiserver.v1.AgentStoreReadInstruction instructions = 1;
+}
+
+message PresignAgentStoreWritesRequest {
+  string agent_id = 1;
+  repeated .aiserver.v1.AgentStoreWriteFileEntry files = 2;
+  optional string store_id = 3;
+  optional string lock_token = 4;
+  optional string lock_client_uuid = 5;
+  bool supports_signed_content_length = 6;
+}
+
+message PresignAgentStoreWritesResponse {
+  repeated .aiserver.v1.AgentStoreWriteInstruction instructions = 1;
+}
+
+message ReadAgentStoreFileRequest {
+  string store_id = 1;
+  string relative_path = 2;
+  optional string share_id = 3;
+  optional uint32 content_byte_limit = 4;
+}
+
+message ReadAgentStoreFileResponse {
+  string content = 1;
+  optional .aiserver.v1.AgentStoreDocumentOwnerView document_owner_view = 2;
+  bool content_truncated = 3;
+}
+
+message RecordAgentStoreListingVersionAuditRequest {
+  optional string store_id = 1;
+  optional string share_id = 2;
+  string audited_version = 3;
+  string issued_version = 4;
+  bool prefer_complete_flat_store = 5;
+}
+
+message RecordAgentStoreListingVersionAuditResponse {
+}
+
+message ReleaseAgentStoreFileLockRequest {
+  string store_id = 1;
+  string rel_path = 2;
+  string lock_token = 3;
+}
+
+message ReleaseAgentStoreFileLockResponse {
+  bool released = 1;
+}
+
+message RenewAgentStoreFileLockRequest {
+  string store_id = 1;
+  string rel_path = 2;
+  string lock_token = 3;
+}
+
+message RenewAgentStoreFileLockResponse {
+  bool renewed = 1;
+  int64 expires_at_ms = 2;
+}
+
+message RmdirAgentStoreRequest {
+  optional string store_id = 1;
+  optional string share_id = 2;
+  string rel_path = 3;
+}
+
+message RmdirAgentStoreResponse {
+}
+
+message SeedAgentStoreFileEntry {
+  string rel_path = 1;
+  bytes content = 2;
+  string content_type = 3;
+}
+
+message SeedAgentStoreFilesRequest {
+  string store_id = 1;
+  repeated .aiserver.v1.SeedAgentStoreFileEntry files = 2;
+}
+
+message SeedAgentStoreFilesResponse {
+  repeated .aiserver.v1.SeededAgentStoreFile files = 1;
+}
+
+message SeededAgentStoreFile {
+  string rel_path = 1;
+  int64 size_bytes = 2;
+  string etag = 3;
+}
+
+message SetAgentStoreDocumentVisibilityRequest {
+  string store_id = 1;
+  string document_id = 2;
+  .aiserver.v1.AgentStoreDocumentVisibility visibility = 3;
+}
+
+message SetAgentStoreDocumentVisibilityResponse {
+  .aiserver.v1.AgentStoreDocumentVisibility visibility = 1;
+  string url = 2;
+}
+
+message ShareAgentStoreRequest {
+  string agent_id = 1;
+  string path_prefix = 2;
+  optional string store_id = 4;
+  .aiserver.v1.AgentStoreSourceRef source = 5;
+}
+
+message ShareAgentStoreResponse {
+  string share_id = 1;
+  string share_url = 2;
+}
+
+message SharedAgentStoreInfo {
+  string share_id = 1;
+  string path_prefix = 2;
+  .aiserver.v1.AgentStoreShareVisibility visibility = 3;
+  double created_at_ms = 4;
+  optional double revoked_at_ms = 5;
+}
+
+message SharedAgentStoreListing {
+  string share_id = 1;
+  string agent_id = 2;
+  string store_id = 3;
+  string path_prefix = 4;
+  .aiserver.v1.AgentStoreShareVisibility visibility = 5;
+  double created_at_ms = 6;
+  optional double revoked_at_ms = 7;
+  optional int32 owning_user_id = 8;
+  optional int32 owning_team_id = 9;
+  string owner_display_name = 10;
+  string store_kind = 11;
+  .aiserver.v1.AgentStoreKind kind = 12;
+  .aiserver.v1.AgentStoreSourceRef source = 13;
+}
+
+message UndeleteAgentStoreFilesRequest {
+  optional string store_id = 1;
+  repeated .aiserver.v1.AgentStoreUndeleteFileEntry files = 2;
+}
+
+message UndeleteAgentStoreFilesResponse {
+  repeated .aiserver.v1.AgentStoreUndeleteFileResult results = 1;
+}
+
+message UnshareAgentStoreRequest {
+  string share_id = 1;
+}
+
+message UnshareAgentStoreResponse {
+}
+
+message WriteAgentStoreDocumentRequest {
+  string store_id = 1;
+  string document_id = 2;
+  string source = 3;
+}
+
+message WriteAgentStoreDocumentResponse {
+  string etag = 1;
+  string title = 3;
+  string url = 4;
+}

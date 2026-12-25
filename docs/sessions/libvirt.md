@@ -4,9 +4,9 @@
 sortie libvirt
 ```
 
-The command prints a connection URI and serves it until you press Ctrl-C. Connect from another terminal with `virt-manager -c 'URI'` or `virsh -c 'URI' list --all`, or in virt-manager choose File, Add Connection, Custom URI. libvirt refuses a URI with a space or line break at the end. It needs Linux or macOS and installs nothing on the machines.
+Prints a connection URI and serves until Ctrl-C. Connect via `virt-manager -c 'URI'`, `virsh -c 'URI' list --all`, or virt-manager File → Add Connection → Custom URI (no trailing space/newline). Requires Linux or macOS; installs nothing remotely.
 
-Each saved session appears as a virtual machine with its name, or its ID if it has none. The domains report themselves as QEMU/KVM, whatever the machine is.
+Each saved session appears as a QEMU/KVM domain named by session name (or ID).
 
 | virt-manager | Meaning |
 |---|---|
@@ -19,26 +19,26 @@ CPU, memory and network graphs need a Linux machine. The host totals are the sum
 
 ## Text console
 
-The console opens the shell of `sortie ssh`, in the checkout for a Gauntlet session, on its own SSH connection. libvirt does not transmit the window size, so the terminal has 80 columns and 24 rows. Change that in the shell with `stty cols 160 rows 48`.
+Opens `sortie ssh` (in the checkout for Gauntlet) on its own SSH connection. libvirt does not forward window size (defaults to 80×24; resize in-shell with `stty cols 160 rows 48`).
 
 ## VNC
 
-The display is the VNC server with the lowest port from 5900 to 5999 on the machine that listens on 127.0.0.1 or all IPv4 addresses. Grok VMs run one with a desktop on port 5901, without a password. Sortie starts none on other machines. With TigerVNC installed there:
+Uses the lowest-port VNC server (5900–5999) listening on `127.0.0.1` or `0.0.0.0`. Grok VMs run a passwordless desktop on 5901; Sortie starts none elsewhere. With TigerVNC installed:
 
 ```sh
 sortie exec worker 'nohup Xvnc :1 -localhost -SecurityTypes None >/dev/null 2>&1 &'
 ```
 
-Without a password, every user of the machine can open the display. It appears within a few seconds. If the window is already open, select it under View, Consoles.
+Without a password, any user on the machine can connect. The display appears within seconds (in an open window: View → Consoles).
 
-Sortie speeds up the display of a server without a password. Photos and video arrive as JPEG and become exact once they rest, while text stays exact. A server with continuous updates, such as TigerVNC, sends changes without waiting for requests. For a round trip under 30 ms, the JPEG quality is higher. A server with a password, or one older than protocol 3.8, is passed through unchanged.
+For passwordless RFB ≥3.8 servers, Sortie accelerates display: photos/video stream as JPEG (higher quality when RTT <30 ms) and refine losslessly at rest while text stays exact; servers supporting continuous updates (e.g. TigerVNC) push changes without waiting for requests. Password-protected or <3.8 servers pass through unchanged.
 
-`sortie screenshot worker desktop.png` saves the current frame of the same display without virt-manager. It needs a server without a password, refuses an existing file and also runs on Windows. The frame is compressed without loss: 4.7 MB for the 1920x1200 desktop of a Grok VM with its photo wallpaper.
+`sortie screenshot worker desktop.png` captures a lossless PNG frame directly (no virt-manager, works on Windows too; requires a passwordless server and a new file; ~4.7 MB for Grok's 1920×1200 wallpaper desktop).
 
 ## Limits
 
-- Starting, stopping, deleting, editing and creating machines is refused. The error names the command to run, such as `sortie rm worker`.
-- Sortie connects to the machines only while a client is connected, and keeps one SSH connection to each. An open connection keeps a cloud agent from ending its unused machine. Disconnect or close virt-manager when you are done.
-- The socket is `$XDG_RUNTIME_DIR/sortie/libvirt.sock`, or `libvirt/libvirt.sock` in the [session store](local-state.md) without that variable. Only your user can connect.
+- Start/stop/delete/edit/create are refused with the equivalent Sortie command (e.g. `sortie rm worker`).
+- Connects only while a client is attached, keeping one SSH connection per machine (an open connection prevents cloud agents from retiring idle VMs; disconnect or close virt-manager when done).
+- Socket: `$XDG_RUNTIME_DIR/sortie/libvirt.sock`, else `libvirt/libvirt.sock` in the [session store](local-state.md); user-only access.
 
 [Sessions](README.md) · [Resource dashboard](stats.md) · [Documentation](../README.md)

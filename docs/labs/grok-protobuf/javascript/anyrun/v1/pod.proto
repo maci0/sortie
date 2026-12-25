@@ -1,0 +1,104 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package anyrun.v1;
+
+import "anyrun/v1/common.proto";
+import "anyrun/v1/errors.proto";
+
+enum ImagePullFailureCategory {
+  IMAGE_PULL_FAILURE_CATEGORY_UNSPECIFIED = 0;
+  IMAGE_PULL_FAILURE_CATEGORY_DENIED = 1;
+  IMAGE_PULL_FAILURE_CATEGORY_UNAUTHORIZED = 2;
+  IMAGE_PULL_FAILURE_CATEGORY_NOT_FOUND = 3;
+  IMAGE_PULL_FAILURE_CATEGORY_RATE_LIMITED = 4;
+  IMAGE_PULL_FAILURE_CATEGORY_UPSTREAM = 5;
+}
+
+enum InstallCommandStderr {
+  INSTALL_COMMAND_STDERR_UNSPECIFIED = 0;
+  INSTALL_COMMAND_STDERR_EMPTY = 1;
+  INSTALL_COMMAND_STDERR_PRINTED = 2;
+  INSTALL_COMMAND_STDERR_REPORTS_TIMEOUT = 3;
+}
+
+enum PodCreatingPhase {
+  POD_CREATING_PHASE_UNSPECIFIED = 0;
+  POD_CREATING_PHASE_CLONE = 1;
+  POD_CREATING_PHASE_BUILD = 2;
+  POD_CREATING_PHASE_POST_CREATE = 3;
+  POD_CREATING_PHASE_UPDATE_CONTENT = 4;
+  POD_CREATING_PHASE_POST_START = 5;
+  POD_CREATING_PHASE_QUEUED = 6;
+}
+
+message ContainerWaitFailure {
+  int64 exit_code = 1;
+  string message = 2;
+}
+
+message DockerBuildFailure {
+  int64 exit_code = 1;
+}
+
+message GuestSetupFailure {
+  .anyrun.v1.GuestSetupResult result = 1;
+}
+
+message ImagePullFailure {
+  .anyrun.v1.ImagePullFailureCategory category = 1;
+  bool retryable = 2;
+  optional int32 http_status = 3;
+  optional string repository = 4;
+}
+
+message InstallCommandFailure {
+  bool is_system = 1;
+  .anyrun.v1.InstallCommandStderr stderr = 2;
+  bool timed_out = 3;
+}
+
+message PodCreatingStatus {
+  .anyrun.v1.PodCreatingPhase phase = 1;
+  .anyrun.v1.PodStartupStep slow_step = 2;
+}
+
+message PodFailedStatus {
+  string reason = 1;
+  optional .anyrun.v1.PodFailureDetails failure_details = 2;
+  .anyrun.v1.ErrorReason error_reason = 3;
+}
+
+message PodFailureDetails {
+  oneof details {
+    .anyrun.v1.InstallCommandFailure install_command_failure = 1;
+    .anyrun.v1.DockerBuildFailure docker_build_failure = 2;
+    .anyrun.v1.ContainerWaitFailure container_wait_failure = 5;
+    .anyrun.v1.ImagePullFailure image_pull_failure = 6;
+    .anyrun.v1.GuestSetupFailure guest_setup_failure = 7;
+  }
+}
+
+message PodRunningStatus {
+  optional uint64 missed_heartbeat_deadline = 1;
+}
+
+message PodStartupStep {
+  string name = 1;
+  uint64 start_timestamp = 2;
+  string output_tail = 3;
+}
+
+message PodStatus {
+  oneof status {
+    .anyrun.v1.PodCreatingStatus creating = 1;
+    .anyrun.v1.PodRunningStatus running = 2;
+    .anyrun.v1.PodFailedStatus failed = 3;
+    .anyrun.v1.PodTerminatedStatus terminated = 4;
+  }
+}
+
+message PodTerminatedStatus {
+  string reason = 1;
+  optional uint32 exit_code = 2;
+}

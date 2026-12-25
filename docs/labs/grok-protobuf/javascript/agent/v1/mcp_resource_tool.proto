@@ -1,0 +1,17 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+import "agent/v1/mcp_exec.proto";
+
+
+message ListMcpResourcesToolCall {
+  .agent.v1.ListMcpResourcesExecArgs args = 1;
+  .agent.v1.ListMcpResourcesExecResult result = 2;
+}
+
+message ReadMcpResourceToolCall {
+  .agent.v1.ReadMcpResourceExecArgs args = 1;
+  .agent.v1.ReadMcpResourceExecResult result = 2;
+}

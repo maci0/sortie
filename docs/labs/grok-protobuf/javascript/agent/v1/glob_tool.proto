@@ -1,0 +1,36 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+
+message GlobToolArgs {
+  optional string target_directory = 1;
+  string glob_pattern = 2;
+}
+
+message GlobToolCall {
+  .agent.v1.GlobToolArgs args = 1;
+  .agent.v1.GlobToolResult result = 2;
+}
+
+message GlobToolError {
+  string error = 1;
+}
+
+message GlobToolResult {
+  oneof result {
+    .agent.v1.GlobToolSuccess success = 1;
+    .agent.v1.GlobToolError error = 2;
+  }
+}
+
+message GlobToolSuccess {
+  string pattern = 1;
+  string path = 2;
+  repeated string files = 3 [packed = false];
+  int32 total_files = 4;
+  bool client_truncated = 5;
+  bool ripgrep_truncated = 6;
+}

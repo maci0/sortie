@@ -1,0 +1,98 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package origin.v1;
+
+import "google/protobuf/timestamp.proto";
+
+enum ListHostedReposOrderBy {
+  LIST_HOSTED_REPOS_ORDER_BY_UNSPECIFIED = 0;
+  LIST_HOSTED_REPOS_ORDER_BY_NAME_ASC = 1;
+  LIST_HOSTED_REPOS_ORDER_BY_NAME_DESC = 2;
+  LIST_HOSTED_REPOS_ORDER_BY_LAST_PUSHED_DESC = 3;
+  LIST_HOSTED_REPOS_ORDER_BY_LAST_PUSHED_ASC = 4;
+  LIST_HOSTED_REPOS_ORDER_BY_ID_ASC = 5;
+  LIST_HOSTED_REPOS_ORDER_BY_ID_DESC = 6;
+}
+
+enum MirrorStatus {
+  MIRROR_STATUS_UNSPECIFIED = 0;
+  MIRROR_STATUS_TRANSITIONING_TO_INBOUND = 1;
+  MIRROR_STATUS_INBOUND = 2;
+  MIRROR_STATUS_OUTBOUND = 3;
+  MIRROR_STATUS_TRANSITIONING_INBOUND_TO_OUTBOUND = 4;
+  MIRROR_STATUS_TRANSITIONING_OUTBOUND_TO_INBOUND = 5;
+  MIRROR_STATUS_INITIAL_SYNC_PENDING = 6;
+}
+
+enum RepoKind {
+  REPO_KIND_UNSPECIFIED = 0;
+  REPO_KIND_STANDARD = 1;
+  REPO_KIND_CURSOR_MARKETPLACE = 2;
+  REPO_KIND_ORIGIN_NATIVE_CURSOR_MARKETPLACE = 3;
+  REPO_KIND_AGENT_TEMP = 4;
+}
+
+enum RepoVisibility {
+  REPO_VISIBILITY_UNSPECIFIED = 0;
+  REPO_VISIBILITY_INTERNAL = 1;
+  REPO_VISIBILITY_PRIVATE = 2;
+  REPO_VISIBILITY_PUBLIC = 3;
+}
+
+message ListHostedReposRequest {
+  uint32 page_size = 1;
+  string page_token = 2;
+  string search = 3;
+  .origin.v1.ListHostedReposOrderBy order_by = 4;
+  string namespace = 5;
+  bool include_github_mirror_info = 6;
+  bool apply_repository_picker_policy = 7;
+  bool include_external_collaborator_repos = 8;
+  bool viewer_scoped = 9;
+  repeated string namespaces = 10 [packed = false];
+}
+
+message ListHostedReposResponse {
+  repeated .origin.v1.RepoSummary repositories = 1;
+  string next_page_token = 2;
+  uint32 total_count = 3;
+  repeated .origin.v1.NamespaceRepoCount namespace_counts = 4;
+}
+
+message NamespaceRepoCount {
+  string namespace = 1;
+  uint32 count = 2;
+}
+
+message RepoGithubMirrorInfo {
+  string github_owner = 1;
+  string github_repo = 2;
+  string github_repo_url = 3;
+}
+
+message RepoSummary {
+  string org = 1;
+  string name = 2;
+  string clone_url = 3;
+  string default_branch = 4;
+  optional string github_node_id = 6;
+  optional string github_enterprise_id = 7;
+  string repo_uuid = 8;
+  .origin.v1.MirrorStatus mirror_status = 9;
+  optional .google.protobuf.Timestamp last_pushed_at = 10;
+  string forge_environment = 11;
+  string origin_namespace_id = 12;
+  bool allow_merge_commit = 13;
+  bool allow_squash_merge = 14;
+  .origin.v1.RepoVisibility visibility = 15;
+  optional .origin.v1.RepoGithubMirrorInfo github_mirror_info = 16;
+  optional .google.protobuf.Timestamp deleted_at = 17;
+  .origin.v1.RepoKind repo_kind = 18;
+  optional string owner_type = 19;
+  bool delete_branch_on_merge = 20;
+  optional .google.protobuf.Timestamp created_at = 21;
+  optional .google.protobuf.Timestamp updated_at = 22;
+  optional uint64 github_installation_id = 23;
+  bool delete_branch_on_close = 24;
+}

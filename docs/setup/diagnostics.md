@@ -7,22 +7,8 @@ sortie doctor --all --profile=shell
 sortie -o json doctor --all --backend=ssh --host=user@worker --profile=shell
 ```
 
-`--all` adds the other backends, every cloud address discovery method,
-worker prerequisites and optional local tools. Use `--provider=NAME` to check
-a provider executable and `--host=HOST` to probe a direct SSH server. The
-SSH probe uses your configured key and known hosts to check Linux
-x86_64, command availability and noninteractive sudo for worker profiles.
-Cloud checks use local files and configuration. Check account access,
-relay or ntfy reachability and VM-side rendezvous separately. Worker environment
-checks use the current shell; an env file supplied at launch can satisfy
-missing-key warnings.
+`--all` adds other backends, all cloud rendezvous methods, worker prerequisites, and optional local tools. `--provider=NAME` checks a provider binary; `--host=HOST` probes direct SSH (using your key and `known_hosts`) for Linux x86_64, required commands, and passwordless sudo for worker profiles. Cloud checks inspect local config/files only — verify account access, relay/ntfy reachability, and VM rendezvous separately. Worker env checks inspect the current shell; a launch `--env-file` can satisfy missing-key warnings.
 
-`sortie cache ls` lists downloaded Sortie, Gauntlet and Microagent release
-binaries for this platform. `sortie cache prune` previews the same
-entries; `--yes` rescans the cache and removes them. Paths are relative
-to the Sortie cache. With `-o json`, the result includes `action`,
-`dry_run`, `entries` and `removed`.
+`sortie cache ls` lists cached Sortie, Gauntlet, and Microagent release binaries for this platform (paths relative to Sortie cache); `cache prune` previews them and `--yes` rescans and removes them. `-o json` returns `action`, `dry_run`, `entries`, and `removed`.
 
-Pause local launches and updates before pruning because they may read cached releases.
-Pruning preserves partial downloads, session state, logs, locks and managed
-Nomad data. Sortie downloads removed binaries on demand.
+Pause launches and updates before pruning. Pruning preserves partial downloads, session state, logs, locks, and managed Nomad data; removed binaries redownload on demand.

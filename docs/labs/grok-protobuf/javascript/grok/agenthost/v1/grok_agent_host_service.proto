@@ -1,0 +1,74 @@
+// Reconstructed from generated descriptors. File name guessed.
+syntax = "proto3";
+
+package grok.agenthost.v1;
+
+import "grok/agenthost/v1/grok_agent_host.proto";
+
+service GrokAgentHostService {
+  rpc ForgetCredentialHelperTokens(.grok.agenthost.v1.ForgetCredentialHelperTokensRequest) returns (.grok.agenthost.v1.ForgetCredentialHelperTokensResponse);
+  rpc RunWorkflow(.grok.agenthost.v1.RunWorkflowRequest) returns (.grok.agenthost.v1.RunWorkflowResponse);
+  rpc WatchWorkflowRun(.grok.agenthost.v1.WatchWorkflowRunRequest) returns (stream .grok.agenthost.v1.WorkflowEvent);
+  rpc RespondWorkflowAsk(.grok.agenthost.v1.RespondWorkflowAskRequest) returns (.grok.agenthost.v1.RespondWorkflowAskResponse);
+  rpc StopWorkflowRun(.grok.agenthost.v1.StopWorkflowRunRequest) returns (.grok.agenthost.v1.StopWorkflowRunResponse);
+  rpc ValidateWorkflow(.grok.agenthost.v1.ValidateWorkflowRequest) returns (.grok.agenthost.v1.ValidateWorkflowResponse);
+  rpc ListWorkflowRuns(.grok.agenthost.v1.ListWorkflowRunsRequest) returns (.grok.agenthost.v1.ListWorkflowRunsResponse);
+  rpc StartExecuteRun(.grok.agenthost.v1.StartExecuteRunRequest) returns (.grok.agenthost.v1.StartExecuteRunResponse);
+  rpc StartWorkflow(.grok.agenthost.v1.StartWorkflowRequest) returns (.grok.agenthost.v1.StartWorkflowResponse);
+  rpc ListMemory(.grok.agenthost.v1.ListMemoryRequest) returns (.grok.agenthost.v1.ListMemoryResponse);
+  rpc ReadMemory(.grok.agenthost.v1.ReadMemoryRequest) returns (.grok.agenthost.v1.ReadMemoryResponse);
+  rpc ToggleMemory(.grok.agenthost.v1.ToggleMemoryRequest) returns (.grok.agenthost.v1.ToggleMemoryResponse);
+  rpc SetLaunchMemory(.grok.agenthost.v1.SetLaunchMemoryRequest) returns (.grok.agenthost.v1.SetLaunchMemoryResponse);
+  rpc ForgetMemory(.grok.agenthost.v1.ForgetMemoryRequest) returns (.grok.agenthost.v1.ForgetMemoryResponse);
+  rpc FlushMemory(.grok.agenthost.v1.FlushMemoryRequest) returns (.grok.agenthost.v1.FlushMemoryResponse);
+  rpc DreamMemory(.grok.agenthost.v1.DreamMemoryRequest) returns (.grok.agenthost.v1.DreamMemoryResponse);
+  rpc CancelMemoryDream(.grok.agenthost.v1.CancelMemoryDreamRequest) returns (.grok.agenthost.v1.CancelMemoryDreamResponse);
+  rpc RewriteMemory(.grok.agenthost.v1.RewriteMemoryRequest) returns (.grok.agenthost.v1.RewriteMemoryResponse);
+  rpc WatchMemoryDreams(.grok.agenthost.v1.WatchMemoryDreamsRequest) returns (stream .grok.agenthost.v1.MemoryDreamEvent);
+  rpc GetMemoryEnabled(.grok.agenthost.v1.GetMemoryEnabledRequest) returns (.grok.agenthost.v1.GetMemoryEnabledResponse);
+  rpc WatchHookActivity(.grok.agenthost.v1.WatchHookActivityRequest) returns (stream .grok.agenthost.v1.HookActivityEvent);
+  rpc GetTurnSummary(.grok.agenthost.v1.GetTurnSummaryRequest) returns (.grok.agenthost.v1.GetTurnSummaryResponse);
+  rpc GetPromptSuggestion(.grok.agenthost.v1.GetPromptSuggestionRequest) returns (.grok.agenthost.v1.GetPromptSuggestionResponse);
+  rpc GetSessionTitle(.grok.agenthost.v1.GetSessionTitleRequest) returns (.grok.agenthost.v1.GetSessionTitleResponse);
+  rpc GetRefreshedSessionTitle(.grok.agenthost.v1.GetRefreshedSessionTitleRequest) returns (.grok.agenthost.v1.GetRefreshedSessionTitleResponse);
+  rpc GetConversationRecap(.grok.agenthost.v1.GetConversationRecapRequest) returns (.grok.agenthost.v1.GetConversationRecapResponse);
+  rpc ImportLegacySession(stream .grok.agenthost.v1.ImportLegacySessionRequest) returns (.grok.agenthost.v1.ImportLegacySessionResponse);
+  rpc RestorePortableSession(.grok.agenthost.v1.RestorePortableSessionRequest) returns (.grok.agenthost.v1.RestorePortableSessionResponse);
+  rpc ListHooks(.grok.agenthost.v1.ListHooksRequest) returns (.grok.agenthost.v1.ListHooksResponse);
+  rpc SetSessionClientHooks(.grok.agenthost.v1.SetSessionClientHooksRequest) returns (.grok.agenthost.v1.SetSessionClientHooksResponse);
+  rpc SetSessionPermissionMode(.grok.agenthost.v1.SetSessionPermissionModeRequest) returns (.grok.agenthost.v1.SetSessionPermissionModeResponse);
+  rpc SetSessionDeliveryTools(.grok.agenthost.v1.SetSessionDeliveryToolsRequest) returns (.grok.agenthost.v1.SetSessionDeliveryToolsResponse);
+  rpc SetSessionAgents(.grok.agenthost.v1.SetSessionAgentsRequest) returns (.grok.agenthost.v1.SetSessionAgentsResponse);
+  rpc ReportInteractionShown(.grok.agenthost.v1.ReportInteractionShownRequest) returns (.grok.agenthost.v1.ReportInteractionShownResponse);
+  rpc SetProductAnalytics(.grok.agenthost.v1.SetProductAnalyticsRequest) returns (.grok.agenthost.v1.SetProductAnalyticsResponse);
+  rpc NoteCardAnswer(.grok.agenthost.v1.NoteCardAnswerRequest) returns (.grok.agenthost.v1.NoteCardAnswerResponse);
+  rpc SetCustomerTelemetry(.grok.agenthost.v1.SetCustomerTelemetryRequest) returns (.grok.agenthost.v1.SetCustomerTelemetryResponse);
+  rpc SetTraceUpload(.grok.agenthost.v1.SetTraceUploadRequest) returns (.grok.agenthost.v1.SetTraceUploadResponse);
+  rpc ReloadPlugins(.grok.agenthost.v1.ReloadPluginsRequest) returns (.grok.agenthost.v1.ReloadPluginsResponse);
+  rpc ChangeHooks(.grok.agenthost.v1.ChangeHooksRequest) returns (.grok.agenthost.v1.ChangeHooksResponse);
+  rpc RequestAutoCompaction(.grok.agenthost.v1.RequestAutoCompactionRequest) returns (.grok.agenthost.v1.RequestAutoCompactionResponse);
+  rpc ListMcpServers(.grok.agenthost.v1.ListMcpServersRequest) returns (.grok.agenthost.v1.ListMcpServersResponse);
+  rpc WatchMcpServers(.grok.agenthost.v1.WatchMcpServersRequest) returns (stream .grok.agenthost.v1.WatchMcpServersEvent);
+  rpc SignInMcpServer(.grok.agenthost.v1.SignInMcpServerRequest) returns (stream .grok.agenthost.v1.SignInMcpServerEvent);
+  rpc SetHostedMcpServerEnabled(.grok.agenthost.v1.SetHostedMcpServerEnabledRequest) returns (.grok.agenthost.v1.SetHostedMcpServerEnabledResponse);
+  rpc ReadMcpResource(.grok.agenthost.v1.ReadMcpResourceRequest) returns (.grok.agenthost.v1.ReadMcpResourceResponse);
+  rpc CallMcpTool(.grok.agenthost.v1.CallMcpToolRequest) returns (.grok.agenthost.v1.CallMcpToolResponse);
+  rpc WatchChildQueues(.grok.agenthost.v1.WatchChildQueuesRequest) returns (stream .grok.agenthost.v1.WatchChildQueuesEvent);
+  rpc SendChildMessage(.grok.agenthost.v1.SendChildMessageRequest) returns (.grok.agenthost.v1.SendChildMessageResponse);
+  rpc CancelChildMessage(.grok.agenthost.v1.CancelChildMessageRequest) returns (.grok.agenthost.v1.CancelChildMessageResponse);
+  rpc EditChildMessage(.grok.agenthost.v1.EditChildMessageRequest) returns (.grok.agenthost.v1.EditChildMessageResponse);
+  rpc HoldChildMessage(.grok.agenthost.v1.HoldChildMessageRequest) returns (.grok.agenthost.v1.HoldChildMessageResponse);
+  rpc ReorderChildMessages(.grok.agenthost.v1.ReorderChildMessagesRequest) returns (.grok.agenthost.v1.ReorderChildMessagesResponse);
+  rpc SendChildMessageNow(.grok.agenthost.v1.SendChildMessageNowRequest) returns (.grok.agenthost.v1.SendChildMessageNowResponse);
+  rpc WithdrawChildMessage(.grok.agenthost.v1.WithdrawChildMessageRequest) returns (.grok.agenthost.v1.WithdrawChildMessageResponse);
+  rpc GetChildMessage(.grok.agenthost.v1.GetChildMessageRequest) returns (.grok.agenthost.v1.GetChildMessageResponse);
+  rpc ListFeedbackDrafts(.grok.agenthost.v1.ListFeedbackDraftsRequest) returns (.grok.agenthost.v1.ListFeedbackDraftsResponse);
+  rpc GetFeedbackDraft(.grok.agenthost.v1.GetFeedbackDraftRequest) returns (.grok.agenthost.v1.GetFeedbackDraftResponse);
+  rpc SaveFeedbackDraft(.grok.agenthost.v1.SaveFeedbackDraftRequest) returns (.grok.agenthost.v1.SaveFeedbackDraftResponse);
+  rpc UpdateFeedbackDraft(.grok.agenthost.v1.UpdateFeedbackDraftRequest) returns (.grok.agenthost.v1.UpdateFeedbackDraftResponse);
+  rpc DeleteFeedbackDraft(.grok.agenthost.v1.DeleteFeedbackDraftRequest) returns (.grok.agenthost.v1.DeleteFeedbackDraftResponse);
+  rpc SetFeedbackEnabled(.grok.agenthost.v1.SetFeedbackEnabledRequest) returns (.grok.agenthost.v1.SetFeedbackEnabledResponse);
+  rpc RebindGoneSessionWorkspace(.grok.agenthost.v1.RebindGoneSessionWorkspaceRequest) returns (.grok.agenthost.v1.RebindGoneSessionWorkspaceResponse);
+}
+
+

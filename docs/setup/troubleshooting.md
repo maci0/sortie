@@ -1,19 +1,19 @@
 # Troubleshooting Sortie
 
-Start with the last error and the session ID, if one was printed. Check which stage failed before retrying a launch.
+Start from the last error and session ID (if printed) to identify the failing stage before retrying.
 
 | Symptom | What to check |
 | --- | --- |
-| The launch uses an unexpected backend, host or provider | Run `sortie config validate` and `sortie context show`. Compare the saved settings with your launch flags and the `SORTIE_BACKEND`, `SORTIE_HOST` and `SORTIE_PROVIDER` environment variables. See [configuration precedence](README.md#backend-contexts). |
-| SSH reports that it needs `--host` or has no usable key | Use the real endpoint in `--host=[user@]host[:port]`. Check `SORTIE_SSH_KEY` or the keys available through `ssh-add -l`. The server must authorize the matching public key. See [SSH setup](../backend/ssh.md). |
-| SSH refuses the host key | Verify the server fingerprint through a trusted channel and record the verified key in `~/.ssh/known_hosts` for the endpoint and port Sortie uses. See [SSH setup](../backend/ssh.md). |
-| The external provider executable is missing | Check that `sortie-provider-NAME` is executable and on the launcher's `PATH`. Use the same `NAME` in `sortie doctor --backend=provider --provider=NAME --profile=shell`. See [external providers](../backend/provider.md). |
-| A cloud launch stalls waiting for an address | Check provider provisioning and bootstrap output, then the selected [rendezvous channel](../rendezvous/README.md#if-launch-stalls). Run `sortie ps` before retrying so you can identify any session the first attempt left behind. |
-| A profile starts and exits or a session becomes unreachable | Run `sortie inspect ID` to confirm the target. Read `sortie logs ID` while the worker is reachable and `sortie logs --saved ID` if a copy exists locally. See [recovery](../recovery.md#first-steps) before removing the session. |
+| Unexpected backend, host or provider | Run `sortie config validate` and `sortie context show`; compare with flags and `SORTIE_BACKEND`/`SORTIE_HOST`/`SORTIE_PROVIDER` ([precedence](README.md#backend-contexts)). |
+| SSH needs `--host` or usable key | Pass real `--host=[user@]host[:port]`; check `SORTIE_SSH_KEY` or `ssh-add -l` and server authorization ([SSH setup](../backend/ssh.md)). |
+| SSH refuses host key | Verify server fingerprint via a trusted channel and add it to `~/.ssh/known_hosts` for the exact endpoint/port ([SSH setup](../backend/ssh.md)). |
+| External provider missing | Ensure `sortie-provider-NAME` is executable on `PATH`; check via `sortie doctor --backend=provider --provider=NAME --profile=shell` ([providers](../backend/provider.md)). |
+| Cloud launch stalls awaiting address | Check provider provisioning, bootstrap output, and [rendezvous](../rendezvous/README.md#if-launch-stalls); run `sortie ps` before retrying to spot leftover sessions. |
+| Profile exits or session unreachable | Run `sortie inspect ID`; read `sortie logs ID` (reachable) or `sortie logs --saved ID` (local). Follow [recovery](../recovery.md#first-steps) before removing. |
 
 ## Walk through an SSH preflight
 
-The capture uses a local build in a temporary home with no Sortie config, SSH key or configured host. Run these commands to check your own environment. With no configured SSH endpoint, this preflight stops before connecting to a server.
+Capture uses a local build in an empty temp home (no config, SSH key, or host), so preflight stops before connecting:
 
 ```sh
 sortie config validate
@@ -22,6 +22,6 @@ sortie doctor --backend=ssh --profile=shell
 
 ![Terminal capture of Sortie config validation and an SSH preflight with a missing key and host.](../assets/terminal/ssh-preflight.svg)
 
-1. **Read the config result.** The sample uses built-in defaults. A valid config can still lack the settings needed for a particular backend.
-2. **Read each failed check.** Git and the local directories pass. The SSH key and backend checks fail, so `doctor` exits 1.
-3. **Check your intended endpoint.** Once you have the key and verified host entry, run `sortie doctor --backend=ssh --host=user@worker --profile=shell` with your actual endpoint. Sortie then probes the server. See [diagnostics](diagnostics.md) for the scope of that probe.
+1. **Config result:** built-in defaults pass validation even when backend-specific settings are missing.
+2. **Failed checks:** Git and local dirs pass; missing SSH key and backend host fail (`doctor` exits 1).
+3. **Probe real endpoint:** once key and `known_hosts` exist, run `sortie doctor --backend=ssh --host=user@worker --profile=shell` to probe the server ([scope](diagnostics.md)).

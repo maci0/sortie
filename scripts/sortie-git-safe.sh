@@ -1,26 +1,17 @@
 #!/bin/sh
-# sortie-git-safe: run your own interactive git with sortie's hardened -c prefix, so a crafted .git/config
-# in an untrusted checkout cannot execute code, replace or delete your other files, or redirect a login.
-# The prefix: core.fsmonitor off, pager cat, hooks /dev/null, sshCommand batch-mode ssh, credential helper
-# cleared, no terminal codes in a login prompt, protocol.allow=user without ext:: or autocorrection to it,
-# fetch.bundleURI and diff.external cleared, attributes file /dev/null if the repo names one, git's own
-# signature programs, and core.unsetenvvars cleared, with which Git for Windows would hide the pins from
-# the programs git starts.
-# It adds a pin for each key the repo config sets for filter/textconv/merge drivers (except Git LFS's own
-# git-lfs filter-process), Git LFS extensions, transfers and storage, config hooks, aliases, core.gitProxy,
-# askpass, saved cookies, editors, rebase instruction formats, diff and merge tools, remote helpers and
-# patch suffixes given as a path, signing keys, trailers, archive formats, submodule update commands, help
-# viewers, browsers, web servers, git svn and mail commands. git before 2.31 ignores these pins, so there
-# it refuses a repo that needs one.
-# It also refuses a repo that sets remote.<name>.uploadpack or receivepack, gc.recentObjectsHook,
-# sendemail.smtpServerOption, include or includeIf, which cannot be pinned; a proxy, http.curloptResolve or
-# the server, port or TLS settings of send-email or imap-send, which decide where the user's login goes; or
-# core.worktree to a directory outside it.
-# internal/gitrepo applies the static prefix and driver pins to the tool's own
-# git calls. Submodule configs are not read: status, diff, log and show compare
-# only a submodule's commit, and fetch and pull skip submodules. Overriding that
-# (--ignore-submodules=none, --submodule=diff, --recurse-submodules) or running
-# another command that enters submodules uses their config unpinned.
+# sortie-git-safe: hardened interactive git wrapper blocking code execution, file overwrite/delete,
+# and credential redirection from crafted .git/config.
+# Static -c pins: fsmonitor=false, pager=cat, hooksPath=/dev/null, batch-mode sshCommand, empty
+# credential helper, credential.sanitizePrompt=true, protocol.allow=user (no ext:: or autocorrect),
+# empty fetch.bundleURI/diff.external/core.unsetenvvars, /dev/null attributesFile if repo-set,
+# and default signature programs.
+# Dynamic GIT_CONFIG_COUNT pins (refused on git <2.31 when needed): repo-configured filter/textconv/
+# merge drivers (keeping git-lfs filter-process), Git LFS extensions/transfers/storage, config hooks,
+# aliases, gitProxy, askpass, cookies, editors, rebase format, diff/merge tools, path remote helpers/
+# patch suffixes, signing keys, trailers, archives, submodule update, help/browser/web/svn/mail.
+# Refuses repos setting remote.*.uploadpack/receivepack, gc.recentObjectsHook, sendemail.smtpServerOption,
+# include/includeIf, proxy/http.curloptResolve, send-email/imap-send server/port/TLS, or external
+# core.worktree. Submodule configs are unpinned (default status/diff/log/show/fetch/pull skip them).
 # Usage: sortie-git-safe <git args...>
 set -eu
 real_git=$(command -v git) || { echo "sortie-git-safe: git not found on PATH" >&2; exit 127; }
@@ -32,10 +23,8 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
   *) devnull=/dev/null ;;
 esac
 
-# Strip the caller's env config (as internal/gitrepo's sanitizedGitEnv does): an
-# env-defined driver would escape the listing below, as would every repo driver
-# under GIT_CONFIG, the one file `git config` then reads and other commands do
-# not. A caller GIT_CONFIG_COUNT would collide with the pins.
+# Strip caller GIT_CONFIG_* env (matches internal/gitrepo) so env drivers cannot
+# escape listing or collide with our GIT_CONFIG_COUNT pins.
 env_list=$(env)
 while IFS= read -r line; do
   v=${line%%=*}
@@ -117,11 +106,9 @@ pin_lfs() {
   pin
 }
 
-# Pin the repo's own keys (local and worktree scope) that name a command, whatever the name in the
-# middle: git runs filter "a;b" or hook "a b" like any other. --name-only prints one key per line
-# and a key holds no newline, so a value can neither forge nor hide one. Pins ride the
-# GIT_CONFIG_COUNT env tier (command-tier precedence, above repo config, no split at "="), so the
-# caller's argv stays verbatim.
+# Pin local/worktree command keys via GIT_CONFIG_COUNT (command-tier precedence,
+# handles "=" in subsections, leaves caller argv verbatim); --name-only prevents
+# value-injected newlines.
 tab=$(printf '\t')
 i=0
 scopes=""

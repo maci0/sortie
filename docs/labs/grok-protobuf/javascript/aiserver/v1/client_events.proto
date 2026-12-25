@@ -1,0 +1,96 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+import "google/protobuf/timestamp.proto";
+
+enum ClientUsageActionEmphasis {
+  CLIENT_USAGE_ACTION_EMPHASIS_UNSPECIFIED = 0;
+  CLIENT_USAGE_ACTION_EMPHASIS_PRIMARY = 1;
+  CLIENT_USAGE_ACTION_EMPHASIS_SECONDARY = 2;
+}
+
+enum ClientUsageAttentionReason {
+  CLIENT_USAGE_ATTENTION_REASON_UNSPECIFIED = 0;
+  CLIENT_USAGE_ATTENTION_REASON_TOP_UP_PAYMENT_FAILED = 1;
+}
+
+enum ClientUsageExhaustedReason {
+  CLIENT_USAGE_EXHAUSTED_REASON_UNSPECIFIED = 0;
+  CLIENT_USAGE_EXHAUSTED_REASON_LIMIT_REACHED = 1;
+  CLIENT_USAGE_EXHAUSTED_REASON_MONTHLY_LIMIT_REACHED = 2;
+  CLIENT_USAGE_EXHAUSTED_REASON_ADDITIONAL_USAGE_OFF = 3;
+  CLIENT_USAGE_EXHAUSTED_REASON_CREDITS_USED = 4;
+  CLIENT_USAGE_EXHAUSTED_REASON_FREE_USAGE_USED = 5;
+  CLIENT_USAGE_EXHAUSTED_REASON_TOP_UP_PAYMENT_FAILED = 6;
+}
+
+enum ClientUsageOkReason {
+  CLIENT_USAGE_OK_REASON_UNSPECIFIED = 0;
+  CLIENT_USAGE_OK_REASON_CREDITS_ADDED = 1;
+  CLIENT_USAGE_OK_REASON_RESET_GRANTED = 2;
+  CLIENT_USAGE_OK_REASON_RESET_USED = 3;
+  CLIENT_USAGE_OK_REASON_PLAN_UPGRADED = 4;
+}
+
+message ClientEvent {
+  string event_id = 1;
+  .google.protobuf.Timestamp created_at = 2;
+  .google.protobuf.Timestamp expires_at = 3;
+  .aiserver.v1.ClientEventRecipient recipient = 4;
+  oneof payload {
+    .aiserver.v1.ClientUsageEvent usage = 100;
+  }
+}
+
+message ClientEventRecipient {
+  optional string cursor_auth_id = 1;
+  optional string xai_user_id = 2;
+  optional string x_user_id = 3;
+  .aiserver.v1.ClientEventWorkspace workspace = 4;
+}
+
+message ClientEventWorkspace {
+  optional int32 cursor_team_id = 1;
+  optional string xai_team_id = 2;
+  bool personal = 3;
+}
+
+message ClientUsageAction {
+  string key = 1;
+  optional string url = 2;
+  string label = 3;
+  .aiserver.v1.ClientUsageActionEmphasis emphasis = 4;
+  bool disabled = 5;
+}
+
+message ClientUsageApproachingLimit {
+  uint32 threshold_percent = 1;
+  .google.protobuf.Timestamp resets_at = 2;
+}
+
+message ClientUsageAttention {
+  .aiserver.v1.ClientUsageAttentionReason reason = 1;
+}
+
+message ClientUsageEvent {
+  repeated .aiserver.v1.ClientUsageAction actions = 1;
+  string title = 2;
+  string body = 3;
+  oneof status {
+    .aiserver.v1.ClientUsageOk ok = 10;
+    .aiserver.v1.ClientUsageApproachingLimit approaching = 11;
+    .aiserver.v1.ClientUsageExhausted exhausted = 12;
+    .aiserver.v1.ClientUsageAttention attention = 13;
+  }
+}
+
+message ClientUsageExhausted {
+  .aiserver.v1.ClientUsageExhaustedReason reason = 1;
+  .google.protobuf.Timestamp resets_at = 2;
+}
+
+message ClientUsageOk {
+  .aiserver.v1.ClientUsageOkReason reason = 1;
+}

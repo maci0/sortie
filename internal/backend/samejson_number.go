@@ -9,16 +9,10 @@ import (
 // approximate (see normalizeJSONNumber).
 const expClamp = int64(1) << 62
 
-// normalizeJSONNumber renders a JSON number (already validated by
-// encoding/json) canonically (sign, digits without leading/trailing zeros,
-// adjusted decimal exponent) so equal values compare byte-equal ("1e2" ==
-// "100" == "100.0", "-0" == "0"; any zero is "0"), in time linear in the
-// spelling, never the exponent. Digits never become a value, so cannot
-// overflow; the exponent saturates at 1<<62 (checked before each multiply,
-// so a 19+ digit exponent cannot wrap negative). Equality is exact except
-// for two values whose exponents reach the clamp and differ only past it
-// (documents are capped at 4 MiB; grok env values never approach that; see
-// the fuzz oracle ceiling note).
+// normalizeJSONNumber canonicalizes a validated JSON number (sign, trimmed
+// digits, adjusted decimal exponent) in O(len(s)) time so equal values match
+// byte-for-byte ("1e2" == "100.0", "-0" == "0"). Exponent saturates at 1<<62
+// before overflow.
 func normalizeJSONNumber(s string) (string, bool) {
 	neg := false
 	if strings.HasPrefix(s, "-") {

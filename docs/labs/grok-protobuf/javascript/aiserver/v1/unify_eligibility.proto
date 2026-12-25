@@ -1,0 +1,63 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+
+enum UnifyEligibilityReason {
+  UNIFY_ELIGIBILITY_REASON_UNSPECIFIED = 0;
+  UNIFY_ELIGIBILITY_REASON_BLOCKLISTED = 1;
+  UNIFY_ELIGIBILITY_REASON_ENTERPRISE = 2;
+  UNIFY_ELIGIBILITY_REASON_REQUEST_BASED_PRICING = 3;
+  UNIFY_ELIGIBILITY_REASON_OUTSTANDING_INVOICE = 4;
+  UNIFY_ELIGIBILITY_REASON_STRIPE_CREDIT_BALANCE = 5;
+  UNIFY_ELIGIBILITY_REASON_UNSAFE_SUBSCRIPTION_STATUS = 7;
+  UNIFY_ELIGIBILITY_REASON_ALIPAY_PAYMENT_METHOD = 8;
+  UNIFY_ELIGIBILITY_REASON_SSO = 9;
+}
+
+enum UnifyPendingMergeState {
+  UNIFY_PENDING_MERGE_STATE_UNSPECIFIED = 0;
+  UNIFY_PENDING_MERGE_STATE_IN_PROGRESS = 1;
+  UNIFY_PENDING_MERGE_STATE_DELAYED = 2;
+}
+
+message GetUnifyEligibilityRequest {
+  oneof subject {
+    .aiserver.v1.IndividualUnifyEligibilitySubject individual = 1;
+    int32 cursor_team_id = 2;
+  }
+}
+
+message GetUnifyEligibilityResponse {
+  bool eligible = 1;
+  .aiserver.v1.UnifyEligibilityReason reason = 2;
+  string user_facing_message = 3;
+  repeated .aiserver.v1.UnifyEligibilityReason reasons = 4;
+  bool can_opt_in_to_new_pricing = 5;
+  string outstanding_invoice_url = 7;
+  optional .aiserver.v1.UnifyPendingMerge pending_merge = 8;
+  optional .aiserver.v1.UnifyFreeUpgradeCard free_upgrade_card = 9;
+}
+
+message GetUnifyPendingMergeRequest {
+}
+
+message GetUnifyPendingMergeResponse {
+  optional .aiserver.v1.UnifyPendingMerge pending_merge = 1;
+  bool pending_merge_unread = 2;
+}
+
+message IndividualUnifyEligibilitySubject {
+  bool free_upgrade_card = 1;
+}
+
+message UnifyFreeUpgradeCard {
+  bool grok_step_skip_enabled = 1;
+  bool found_grok_account_modal_enabled = 2;
+  bool account_step_grok_check_enabled = 3;
+}
+
+message UnifyPendingMerge {
+  .aiserver.v1.UnifyPendingMergeState state = 1;
+}

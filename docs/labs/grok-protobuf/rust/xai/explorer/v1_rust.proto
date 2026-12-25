@@ -1,0 +1,18 @@
+// Read from the decode functions of the Rust binary, 2.0.25. File name guessed.
+syntax = "proto3";
+
+package xai.explorer.v1;
+
+
+// service Agent: CreateBtrfsWorktree, DeleteBtrfsWorktree, MountOverlayWorktree, UnmountOverlayWorktree. Request fields unknown.
+
+message CreateBtrfsWorktreeResponse {
+  string snapshot_path = 1;
+  string worktree_path = 2;
+  bool bind_mounted = 3;
+}
+
+message DeleteBtrfsWorktreeResponse {
+  bool used_btrfs_delete = 1;
+}
+

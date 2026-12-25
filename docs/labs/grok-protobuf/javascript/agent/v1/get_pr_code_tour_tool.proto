@@ -1,0 +1,48 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+
+message GetPrCodeTourArgs {
+  string tool_call_id = 1;
+  optional string revision_id = 2;
+  optional string section_id = 3;
+  optional string head_sha = 4;
+  optional string pr_url = 5;
+}
+
+message GetPrCodeTourError {
+  string error = 1;
+}
+
+message GetPrCodeTourResult {
+  oneof result {
+    .agent.v1.GetPrCodeTourSuccess success = 1;
+    .agent.v1.GetPrCodeTourError error = 2;
+  }
+}
+
+message GetPrCodeTourSuccess {
+  repeated .agent.v1.PrCodeTourRevisionSnapshot revisions = 1;
+  optional string section_id = 2;
+}
+
+message GetPrCodeTourToolCall {
+  .agent.v1.GetPrCodeTourArgs args = 1;
+  .agent.v1.GetPrCodeTourResult result = 2;
+}
+
+message PrCodeTourRevisionSnapshot {
+  string revision_id = 1;
+  string status = 2;
+  string head_sha = 3;
+  string feedback = 4;
+  int64 updated_at_ms = 5;
+  bool is_current = 6;
+  string markdown = 7;
+  string source = 8;
+  string pr_url = 9;
+  string edited_by_bc_id = 10;
+}

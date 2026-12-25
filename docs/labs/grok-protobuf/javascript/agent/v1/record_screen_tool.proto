@@ -1,0 +1,12 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+import "agent/v1/record_screen_exec.proto";
+
+
+message RecordScreenToolCall {
+  .agent.v1.RecordScreenArgs args = 1;
+  .agent.v1.RecordScreenResult result = 2;
+}

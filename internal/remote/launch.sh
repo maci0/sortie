@@ -44,11 +44,8 @@ if ! cd "$D"; then
   rm -f "$D/running"
   exit 1
 fi
-# The env file is docker --env-file format: KEY=VALUE lines, no quoting, # comments. The launcher
-# validated every key; values are taken verbatim and never put on argv, where secrets would show.
-# Exported in the subshell only, after the command is fixed in the positional parameters (which no
-# key can name), so a key such as D or ARGS cannot change what runs. The loop overwrites its own variable,
-# hence a name no env file uses.
+# Export validated KEY=VALUE env file in subshell after fixing command in "$@"
+# (never on argv; env keys cannot override D/ARGS; loop var avoids collision).
 env_args=()
 [ -r "$D/env" ] && env_args=(--env-file "$D/env")
 if [ -n "$IMAGE" ]; then

@@ -1,0 +1,59 @@
+// Reconstructed from generated descriptors. File name guessed.
+syntax = "proto3";
+
+package agent.v1;
+
+
+service AgentHostSurfaceTestHooks {
+  rpc EmitAuthRefresh(.agent.v1.DebugEmitAgentHostSurfaceAuthRefreshRequest) returns (.agent.v1.DebugEmitAgentHostSurfaceAuthRefreshResponse);
+  rpc InvokeKind(.agent.v1.DebugInvokeAgentHostSurfaceKindRequest) returns (.agent.v1.DebugInvokeAgentHostSurfaceKindResponse);
+  rpc ClaimDurableSubagentInvocation(.agent.v1.DebugClaimDurableSubagentInvocationRequest) returns (.agent.v1.DebugClaimDurableSubagentInvocationResponse);
+  rpc ReadDurableSubagentInvocation(.agent.v1.DebugReadDurableSubagentInvocationRequest) returns (.agent.v1.DebugReadDurableSubagentInvocationResponse);
+}
+
+
+message DebugClaimDurableSubagentInvocationRequest {
+  string parent_session_id = 1;
+  string root_session_id = 2;
+  string parent_tool_call_id = 3;
+  string proposed_child_session_id = 4;
+}
+
+message DebugClaimDurableSubagentInvocationResponse {
+  string claim_kind = 1;
+  string child_session_id = 2;
+  string invocation_kind = 3;
+  optional string error = 4;
+}
+
+message DebugEmitAgentHostSurfaceAuthRefreshRequest {
+  string session_id = 1;
+  string reason = 2;
+}
+
+message DebugEmitAgentHostSurfaceAuthRefreshResponse {
+  bool delivered = 1;
+}
+
+message DebugInvokeAgentHostSurfaceKindRequest {
+  string session_id = 1;
+  string kind = 2;
+}
+
+message DebugInvokeAgentHostSurfaceKindResponse {
+  bool denied = 1;
+  optional string error_code = 2;
+  optional string error_message = 3;
+}
+
+message DebugReadDurableSubagentInvocationRequest {
+  string parent_session_id = 1;
+  string root_session_id = 2;
+  string parent_tool_call_id = 3;
+}
+
+message DebugReadDurableSubagentInvocationResponse {
+  bool found = 1;
+  string child_session_id = 2;
+  string invocation_kind = 3;
+}

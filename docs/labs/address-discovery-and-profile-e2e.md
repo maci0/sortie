@@ -12,19 +12,19 @@ A cloud VM reports its tailcat address to a random ntfy.sh topic (`internal/ntfy
 | Grok agent store (`/cursor/stores`, FUSE) | blocked | n/a | n/a |
 | tailcat key generated on the launcher | works | n/a: the address is known before boot | address fixed from the start |
 
-**Git ref.** Grok writes a GitHub App installation token into the VM's `~/.gitconfig` as `url.<token-url>.insteadOf` rules for every GitHub URL form, so a plain script pushes without the model. `git commit-tree` of the empty tree with message `tailcat=<address>`, pushed to `refs/sortie/probe-test`, was read back through `GET /repos/{repo}/git/ref/sortie/probe-test` and the commit API, then deleted with `DELETE /repos/{repo}/git/refs/sortie/probe-test`. The token is in the config key name, so `git config --get-regexp` prints it. It expired one hour after issue. The repo's workload can read it too, so a hostile workload could still post a fake address (T2 unchanged). Antigravity VMs were not checked for push credentials.
+**Git ref.** Grok writes a GitHub App installation token into `~/.gitconfig` as `url.<token-url>.insteadOf` rules for every GitHub URL form, letting a script push model-free. `git commit-tree` of the empty tree (`tailcat=<address>`) pushed to `refs/sortie/probe-test` was read via `GET /repos/{repo}/git/ref/sortie/probe-test` + commit API and deleted via `DELETE /repos/{repo}/git/refs/sortie/probe-test`. The token lives in the config key name (`git config --get-regexp` prints it) and expired after 1h; workloads can read it too (T2 unchanged). Antigravity VMs were not checked for push credentials.
 
-**Agent store.** The VM mounts `cursor-agent-store` at `/cursor/stores` (`self`, `user/canvases`) and can write there. `ListAgentStoreFiles`, `ReadAgentStoreFile` and `MintAgentStoreToken` all answered `Agent store sync is not enabled`, an account-side setting.
+**Agent store.** VM mounts `cursor-agent-store` at `/cursor/stores` (`self`, `user/canvases`, writable), but `ListAgentStoreFiles`, `ReadAgentStoreFile`, and `MintAgentStoreToken` all returned `Agent store sync is not enabled` (account setting).
 
-**Launcher-generated key.** `tailcat genkey --key=FILE --fixed-region` on the launcher printed the address. `tailcat serve --key=FILE --ssh-authorized-keys=... ssh` on the VM listened on that exact address, and `tailcat ssh ubuntu@<address>` reached it. The relay region is picked near the launcher (Tokyo, region 304, in the test), not near the VM. Delivering the key needs the boot terminal in the Grok environment, which stores a private key with Cursor; the [secrets rule](../../AGENTS.md) allows secret upload only over SSH. Overlapping launches for one repo get no boot terminal, so they would still need a rendezvous.
+**Launcher-generated key.** `tailcat genkey --key=FILE --fixed-region` locally printed the address; `tailcat serve --key=FILE --ssh-authorized-keys=... ssh` on the VM served that exact address and `tailcat ssh ubuntu@<address>` connected. Relay region pins near the launcher (Tokyo, region 304), not the VM. Delivering the key requires a Grok boot terminal storing a private key with Cursor, violating the SSH-only [secrets rule](../../AGENTS.md); overlapping launches on one repo still need a rendezvous.
 
-**Built** as `--rendezvous=gitref` (opt-in; ntfy stayed the default then). See [docs/rendezvous/gitref.md](../rendezvous/gitref.md).
+**Built** as `--rendezvous=gitref` (opt-in; ntfy stayed default then). See [docs/rendezvous/gitref.md](../rendezvous/gitref.md).
 
 ## Replacing ntfy as the default
 
-Researched and tested 2026-12-23, after launches from one busy host slowed down and then failed.
+Researched and tested 2026-12-23 after launches from one busy host slowed and failed.
 
-**Cause.** [ntfy.sh allows](https://docs.ntfy.sh/publish/#limitations) each IP address 60 requests at once, refilled at one per 5 seconds, and 250 messages a day. Its server counts polls as requests. Sortie polled every 5 seconds per launch, so one launch used the whole refill and two at once exceeded it. ntfy.sh [bans repeat offenders](https://docs.ntfy.sh/config/#banning-bad-actors-fail2ban) with fail2ban. Its ban checker reported this host banned for repeated rate-limit violations, and ports 80 and 443 of ntfy.sh timed out from it while other sites answered. The host's event files show the median time from provisioning to a started session:
+**Cause.** [ntfy.sh limits](https://docs.ntfy.sh/publish/#limitations) each IP to 60 burst requests (refill 1/5s) and 250 messages/day, counting polls; Sortie's 5s poll per launch consumed the full refill for one launch and exceeded it with two. Repeat violations trigger [fail2ban](https://docs.ntfy.sh/config/#banning-bad-actors-fail2ban); the ban checker confirmed this host was banned (ports 80/443 to ntfy.sh timed out while other sites answered). Event-file median provisioning-to-start times:
 
 | Day | Launches | Median |
 |---|---|---|
@@ -32,9 +32,9 @@ Researched and tested 2026-12-23, after launches from one busy host slowed down 
 | 2026-12-22 | 32 | 536 s |
 | 2026-12-23 | 132 | 164 s |
 
-The events record no failure reasons, so how many failed launches the ban caused is unknown.
+Event files omit failure reasons, so ban-caused failure count is unknown.
 
-**Alternatives.** Seventeen channels were compared from their documentation.
+**Alternatives** (17 channels compared from docs):
 
 | Channel | Finding |
 |---|---|
@@ -45,28 +45,28 @@ The events record no failure reasons, so how many failed launches the ban caused
 | [iroh public relays](https://docs.iroh.computer/iroh-services/relays/public) | For development and hobby use only |
 | Public MQTT brokers, webhook.site, patchbay.pub, Piping Server, magic-wormhole's mailbox, Nostr relays | Terms, captchas, quotas, no answer, or run by volunteers for another purpose |
 
-**Built** as [`--rendezvous=tailcat`](../rendezvous/tailcat.md), the default until `boot` replaced it on Grok. `boot` uses it too and no longer needs ntfy. Between two processes on one host over the public relays, the listener was up in 1.3 s and a report took about 0.5 s.
+**Built** as [`--rendezvous=tailcat`](../rendezvous/tailcat.md), default until `boot` replaced it on Grok (`boot` uses it too, removing ntfy). Locally over public relays, listener startup took 1.3 s and a report ~0.5 s.
 
-Five Grok VMs tested it while ntfy.sh still blocked the host. Two launches on the default were ready in 39 and 37 s. The first `boot` launch installed its terminal and was ready through the agent in 44 s. After the build, two `boot` launches started at once, beside the second default one, were ready in 19 and 21 s, with SSH up 7 and 8 s after power-on. No Antigravity VM was tried.
+Tested on 5 Grok VMs while ntfy.sh still blocked the host: 2 default launches ready in 39 and 37 s; first `boot` launch installed its terminal and finished via agent in 44 s; post-build, 2 simultaneous `boot` launches alongside the second default finished in 19 and 21 s (SSH up 7 and 8 s after power-on). No Antigravity VM tested.
 
 ## k0s worker
 
-Two fresh Ubuntu 24.04 libvirt VMs on the default network: a controller-only k0s v1.37.3+k0s.0 (same pinned binary and SHA-256 as `profile_k0s.sh`) and a worker started with `sortie run -d --backend=ssh --host=ubuntu@<worker> --env-file=k0s.env k0s`.
+Two fresh Ubuntu 24.04 libvirt VMs on default network: controller-only k0s v1.37.3+k0s.0 (same pinned binary/SHA-256 as `profile_k0s.sh`) + worker via `sortie run -d --backend=ssh --host=ubuntu@<worker> --env-file=k0s.env k0s`.
 
-- The worker went `Ready` in about 80 s; a busybox pod scheduled on it resolved `kubernetes.default.svc.cluster.local`.
-- Before the fix, `sortie rm` left kube-proxy, kube-router, coredns, metrics-server and konnectivity running. On a rerun, k0s died by SIGPIPE writing to the log pipe `rm` had closed, and its orphaned containerd held `/run/lock/sortie-k0s-worker.lock` (seen in `/proc/locks`).
-- After the fix (fc8527b, [k0s profile](../profiles/k0s.md)), `rm` stopped the worker and ran `k0s reset`: no k0s, containerd, pause, kube-proxy, kube-router or coredns process remained, both data dirs were removed and the lock was free. kube-proxy's iptables rules stay until reboot.
+- Worker `Ready` in ~80 s; busybox pod resolved `kubernetes.default.svc.cluster.local`.
+- Pre-fix: `sortie rm` left kube-proxy, kube-router, coredns, metrics-server, and konnectivity running; on rerun, k0s died via SIGPIPE on the closed log pipe and orphaned containerd held `/run/lock/sortie-k0s-worker.lock` (`/proc/locks`).
+- Post-fix (`fc8527b`, [k0s profile](../profiles/k0s.md)): `rm` stopped the worker and ran `k0s reset`, leaving zero k0s/containerd/pause/kube-proxy/kube-router/coredns processes, removing both data dirs, and freeing the lock (kube-proxy iptables stay until reboot).
 
 ## Geekbench
 
-Fresh Grok VMs, `sortie run -d --backend=grok geekbench`, unlicensed.
+Fresh Grok VMs, `sortie run -d --backend=grok geekbench` (unlicensed).
 
-- Before the fix: Geekbench 6.7.1 exited 255 in Object Detection after 234,923 `munmap(): Cannot allocate memory` lines, with 15 GB free, at `vm.max_map_count` 65530. At 262144 it finished, but the profile refused the run: unlicensed Geekbench prints only its browser.geekbench.com URL, never scores, and that page sits behind a Cloudflare challenge.
-- After the fix (caadaac, [Geekbench profile](../profiles/geekbench.md)), session 20261211-171833: exit 0, `raised vm.max_map_count from 65530 to 262144 for Geekbench`, no `munmap` errors, empty `errors` with `result_url` https://browser.geekbench.com/v6/cpu/19585974, and the limit back at 65530 after the run.
+- Pre-fix: Geekbench 6.7.1 exited 255 in Object Detection after 234,923 `munmap(): Cannot allocate memory` lines (15 GB free, `vm.max_map_count` 65530). At 262144 it finished, but the profile failed because unlicensed Geekbench prints only a Cloudflare-gated browser.geekbench.com URL without scores.
+- Post-fix (`caadaac`, [Geekbench profile](../profiles/geekbench.md), session `20261211-171833`): exit 0, `raised vm.max_map_count from 65530 to 262144 for Geekbench`, 0 `munmap` errors, empty `errors`, `result_url` https://browser.geekbench.com/v6/cpu/19585974, limit restored to 65530.
 
 ## Grok secrets API
 
-Captured on 2026-12-12 from the Grok dashboard (`grok.com/dashboard/cloud-agents/secrets/personal`, which proxies `grok.com/dashboard/api/background-composer/<kebab-name>`), then replayed against `https://api2.cursor.sh/aiserver.v1.DashboardService/<Method>` with the grok CLI's own bearer token (`backend.rpc`), as JSON Connect calls. All four returned 200; the probe secrets were revoked and the final list was empty. None of these methods is in the grok CLI binary (agent-host 2.0.15), and `BackgroundComposerService/ListBackgroundComposerSecrets` returns 404.
+Captured 2026-12-12 from `grok.com/dashboard/cloud-agents/secrets/personal` (proxying `grok.com/dashboard/api/background-composer/<kebab-name>`) and replayed as JSON Connect calls against `https://api2.cursor.sh/aiserver.v1.DashboardService/<Method>` using the grok CLI bearer token (`backend.rpc`). All four returned 200; probe secrets were revoked leaving an empty list. None exist in grok CLI `agent-host` 2.0.15; `BackgroundComposerService/ListBackgroundComposerSecrets` returns 404.
 
 | Method | Request body | Response |
 |---|---|---|

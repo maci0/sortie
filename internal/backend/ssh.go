@@ -41,11 +41,7 @@ func parseHost(spec string) (user, addr string, err error) {
 	if spec == "" {
 		return "", "", fmt.Errorf("the ssh backend needs --host=[user@]host[:port]")
 	}
-	// NFC the whole spec before splitting, so the user is normalized like
-	// the host: SSH compares user names byte-for-byte, and an NFD login
-	// (e + U+0301 from macOS input) would dial a different account than
-	// the NFC spelling. No '@' or ':' decomposition exists, so the split
-	// points cannot move.
+	// NFC before splitting (safe for '@'/':') so SSH usernames match NFC spellings.
 	spec = norm.NFC.String(spec)
 	host := spec
 	if i := strings.LastIndex(spec, "@"); i >= 0 {
@@ -100,17 +96,9 @@ func parseHost(spec string) (user, addr string, err error) {
 	if host == "" || !utf8.ValidString(host) || strings.HasPrefix(host, ".") || strings.Contains(host, "..") {
 		return "", "", fmt.Errorf("--host: bad host name")
 	}
-	// NFC before folding: macOS/IDNA inputs may arrive NFD, while
-	// known_hosts/DNS compare the NFC (A-label) form byte-for-byte. Non-ASCII
-	// hosts fold via IDNA2008 (idna.Lookup), not strings.ToLower, which
-	// mangles Turkish İ (U+0130) into "i̇" (i + combining dot), not a valid
-	// label. IP literals canonicalize via net.IP (IPv6 hex is case-insensitive).
+	// NFC then IDNA2008-fold (strings.ToLower mangles Turkish İ) or net.IP canonicalize.
 	host = norm.NFC.String(host)
-	// IDNA mapping is lossy for invisible runes hasHostControl misses and for
-	// case-foldable compatibility forms: two U-labels can map to one A-label
-	// (K folds to k, a dropped joiner vanishes). The round-trip refuses an
-	// input whose ToUnicode(A-label) differs from its NFC form (not a valid
-	// U-label), which would alias two spellings onto one known_hosts identity.
+	// Reject lossy IDNA inputs whose ToUnicode(A-label) != NFC (prevents known_hosts aliasing).
 	if ip := net.ParseIP(host); ip != nil {
 		host = ip.String()
 	} else if isASCIIHost(host) {
@@ -129,11 +117,9 @@ func parseHost(spec string) (user, addr string, err error) {
 	return user, net.JoinHostPort(host, port), nil
 }
 
-// hasHostControl refuses in hosts and SSH usernames what session fields refuse (textbound.HasControl,
-// variation selectors) and every other Unicode Cf rune. IDNA silently drops invisibles:
-// "bo<U+034F>x.example" and "bo<U+FE00>x.example" both map to box.example, "bo<U+180B>cher.example" to
-// bocher.example. Refusing them keeps identities distinct, including usernames, which have no A-label
-// round-trip. Legitimate combining marks pass (NFD é = e+U+0301).
+// hasHostControl rejects textbound.HasControl, variation selectors, and all
+// Unicode Cf runes (which IDNA silently drops, aliasing hosts/usernames);
+// legitimate combining marks (e.g. NFD é) pass.
 func hasHostControl(r rune) bool {
 	s := string(r)
 	return unicode.Is(unicode.Cf, r) || textbound.HasControl(s) || textbound.HasVariationSelector(s)

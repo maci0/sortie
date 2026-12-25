@@ -1,0 +1,14 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package anyrun.v1;
+
+
+enum SnapshotState {
+  SNAPSHOT_STATE_UNSPECIFIED = 0;
+  SNAPSHOT_STATE_CREATING = 1;
+  SNAPSHOT_STATE_READY = 2;
+  SNAPSHOT_STATE_FAILED = 3;
+  SNAPSHOT_STATE_FINALIZING = 4;
+}
+

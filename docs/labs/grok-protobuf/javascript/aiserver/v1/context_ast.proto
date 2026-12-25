@@ -1,0 +1,44 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+
+
+message ContainerTree {
+  string relative_workspace_path = 1;
+  repeated .aiserver.v1.ContainerTreeNode nodes = 2;
+}
+
+message ContainerTreeNode {
+  message Blob {
+    optional string value = 1;
+  }
+  message Container {
+    string doc_string = 1;
+    string header = 2;
+    string trailer = 3;
+    repeated .aiserver.v1.ContainerTreeNode children = 5;
+    repeated .aiserver.v1.ContainerTreeNode.Reference references = 6;
+    double score = 7;
+  }
+  message Reference {
+    string value = 1;
+    string relative_workspace_path = 2;
+  }
+  message Symbol {
+    string doc_string = 1;
+    string value = 2;
+    repeated .aiserver.v1.ContainerTreeNode.Reference references = 6;
+    double score = 7;
+  }
+  oneof node {
+    .aiserver.v1.ContainerTreeNode.Container container = 1;
+    .aiserver.v1.ContainerTreeNode.Blob blob = 2;
+    .aiserver.v1.ContainerTreeNode.Symbol symbol = 3;
+  }
+}
+
+message ContextAST {
+  repeated .aiserver.v1.ContainerTree files = 1;
+}

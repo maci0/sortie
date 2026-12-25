@@ -1,0 +1,29 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+
+message SendToUserArgs {
+  string message = 1;
+}
+
+message SendToUserError {
+  string error = 1;
+}
+
+message SendToUserResult {
+  oneof result {
+    .agent.v1.SendToUserSuccess success = 1;
+    .agent.v1.SendToUserError error = 2;
+  }
+}
+
+message SendToUserSuccess {
+}
+
+message SendToUserToolCall {
+  .agent.v1.SendToUserArgs args = 1;
+  .agent.v1.SendToUserResult result = 2;
+}

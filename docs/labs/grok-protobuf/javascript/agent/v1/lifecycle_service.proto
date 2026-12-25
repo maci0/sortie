@@ -1,0 +1,20 @@
+// Reconstructed from generated descriptors. File name guessed.
+syntax = "proto3";
+
+package agent.v1;
+
+import "agent/v1/private_worker_bridge_external.proto";
+
+service LifecycleService {
+  rpc ResetInstance(.agent.v1.Empty) returns (.agent.v1.Empty);  // from worker
+  rpc RenewInstance(.agent.v1.Empty) returns (.agent.v1.Empty);  // from worker
+  rpc ClaimWorker(.agent.v1.ClaimWorkerRequest) returns (.agent.v1.Empty);  // from worker
+  rpc ReleaseWorker(.agent.v1.ReleaseWorkerRequest) returns (.agent.v1.Empty);  // from worker
+  rpc OpenDesktopSession(.agent.v1.OpenDesktopSessionRequest) returns (.agent.v1.OpenDesktopSessionResponse);  // from worker
+  rpc PrefetchCursorServer(.agent.v1.PrefetchCursorServerRequest) returns (.agent.v1.PrefetchCursorServerResponse);  // from worker
+  rpc StartCursorServer(.agent.v1.StartCursorServerRequest) returns (.agent.v1.StartCursorServerResponse);  // from worker
+  rpc OpenCursorServerConnection(.agent.v1.OpenCursorServerConnectionRequest) returns (.agent.v1.OpenCursorServerConnectionResponse);  // from worker
+  rpc ServeAgentStores(.agent.v1.ServeAgentStoresRequest) returns (.agent.v1.ServeAgentStoresResponse);  // from worker
+}
+
+

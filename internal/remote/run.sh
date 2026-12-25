@@ -8,14 +8,8 @@ export PATH="$D/bin:$PATH" MICROAGENT_CONFIG="$D/microagent.toml"
 # status and release the VM. Commands get the default action.
 interrupted=''
 trap 'interrupted=1' INT
-# One-shot guard: a replay (direct invocation, or setup.sh retried after tmux
-# died) must not run gauntlet twice (duplicate commits, pushes and review
-# passes). The marker is claimed atomically (noclobber) before gauntlet
-# starts; a second execution, live or finished, is a no-op. A stale marker
-# from a killed run blocks only a manual relaunch: nothing re-runs run.sh
-# after a kill. The claim is synced so a VM crash cannot roll it back while
-# gauntlet's pushes survive. A sync failure is loud but proceeds: the
-# unsynced claim still guards a plain replay, only not a crash replay.
+# One-shot guard: atomic noclobber claim (synced so crashes cannot replay pushes;
+# sync failure warns and proceeds) prevents re-running gauntlet.
 if [ -e "$D/exit-code" ] || ! (set -o noclobber; : > "$D/running") 2>/dev/null; then
   exit 0
 fi
@@ -84,13 +78,8 @@ else
 fi
 # Another Ctrl-C would kill the commands below and lose the status.
 trap '' INT
-# exit-code is how `wait` learns the result: a failed write is loud (the run
-# counts as not-exited), never a silent missing file `wait` reports as "gone".
-# Temp + rename publishes it whole or not at all (a torn > write would read
-# as "finished" to setup.sh's guard and misparse in wait). The syncs keep a
-# VM crash from rolling exit-code back while gauntlet's pushes survive,
-# which would make a setup retry re-run it. The release touch is synced so
-# it cannot vanish on crash after the run that created it is gone.
+# Publish exit-code atomically (temp + fsync + rename + dir fsync) so `wait` never
+# sees torn/rolled-back status; sync release marker too. Failed write fails loud.
 if ! {
   printf '%s\n' "$code" > "$D/.exit-code.tmp.$$" &&
     { sync "$D/.exit-code.tmp.$$" 2>/dev/null || sync; } &&
@@ -109,10 +98,7 @@ if [ -n "$CLOUD" ] && [ -z "$KEEP" ]; then
   echo "VM release requested. The agent ends its turn at its next check and the provider recycles the VM after that."
 fi
 trap - INT # or the shell and everything started in it would ignore Ctrl-C
-# Keep the pane open in a shell: $SHELL (the user's login shell) when
-# executable, else $BASH (the running bash's absolute path). Not $0: that is
-# this script, which would hit its one-shot guard and close the pane. Not a
-# bare name: it would re-resolve on the $D/bin-prepended, musl-minimal PATH.
+# Keep pane open with $SHELL (if executable) else $BASH (never $0 or bare name).
 if [ -n "${SHELL:-}" ] && [ -x "${SHELL}" ]; then
   exec "${SHELL}" || { echo "sortie: failed to exec shell ${SHELL}" >&2; exit 1; }
 fi

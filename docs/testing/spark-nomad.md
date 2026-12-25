@@ -1,40 +1,21 @@
 # Nomad GPU scheduling on spark1
 
-Verified over SSH on 2026-12-12 with Linux arm64, an NVIDIA GB10, NVIDIA driver
-580.196.07, and Nomad 2.1.1. Each run used a temporary, unprivileged Nomad
-server and client bound to loopback. The only task was
-a read-only `/usr/bin/nvidia-smi` query via `raw_exec`. It ran no GPU
-compute and allocated no GPU memory. The vLLM container was left alone.
+Verified over SSH on 2026-12-12 (Linux arm64, NVIDIA GB10, driver 580.196.07, Nomad 2.1.1) using a temp unprivileged loopback Nomad server/client and a read-only `raw_exec` `/usr/bin/nvidia-smi` query (no GPU compute/memory allocation; existing vLLM container untouched).
 
 ## Stock NVIDIA plugin
 
-- [1.0.0](https://releases.hashicorp.com/nomad-device-nvidia/1.0.0/) publishes
-  a Linux arm64 archive. The checksum-verified binary loaded, but
-  `DeviceInfoByIndex()` returned `nvml: Not Supported`.
-- [1.1.0](https://releases.hashicorp.com/nomad-device-nvidia/1.1.0/) publishes
-  only Linux amd64. The Linux arm64 build from the official
-  [v1.1.0 source](https://github.com/hashicorp/nomad-device-nvidia/tree/v1.1.0)
-  loaded, but fingerprinting failed because NVML reported that device memory
-  info was unsupported. Nomad reported `missing devices` and placed no
-  allocation with either stock plugin.
+- [1.0.0](https://releases.hashicorp.com/nomad-device-nvidia/1.0.0/) (published Linux arm64, checksum-verified): loaded, but `DeviceInfoByIndex()` returned `nvml: Not Supported`.
+- [1.1.0](https://releases.hashicorp.com/nomad-device-nvidia/1.1.0/) (amd64-only release; built arm64 from official [v1.1.0 source](https://github.com/hashicorp/nomad-device-nvidia/tree/v1.1.0), unsigned commit `e0db224e1a77c40fc48a402b2ce275ed8cb88ebf`, `git fsck --strict` clean): loaded, but fingerprinting failed because NVML reported device memory info unsupported. Both stock plugins left Nomad reporting `missing devices`.
 
-The source checkout matched the official tag and GitHub commit
-`e0db224e1a77c40fc48a402b2ce275ed8cb88ebf` and passed `git fsck --strict`.
-The upstream commit is unsigned. The Nomad archive matched Sortie's pinned
-SHA-256, and each locally built plugin's SHA-256 matched after SSH transfer.
+Nomad archive matched Sortie's pinned SHA-256; locally built plugin SHA-256 matched after SSH transfer.
 
 ## Placement by detected metadata
 
-A separate cluster published the GPU name and UUID returned by the host's
-read-only query as `meta.gpu_name` and `meta.gpu_uuid`. The task group
-required equality on both fields. The task exited 0 and reported the same
-GB10 UUID. The job requested no device and the allocation listed zero
-assigned devices.
+A separate cluster published read-only host-queried `meta.gpu_name` and `meta.gpu_uuid`; matching both exited 0 with the same GB10 UUID, requesting/assigning 0 devices.
 
 ## Experimental device assignment
 
-Apply [gb10.patch](../../scripts/e2e-nomad/gb10.patch) in a temporary checkout
-of the official 1.1.0 commit, then build with an arm64 cross compiler.
+Apply [gb10.patch](../../scripts/e2e-nomad/gb10.patch) to commit 1.1.0 and cross-compile for arm64:
 
 ```sh
 test "$(git rev-parse HEAD)" = e0db224e1a77c40fc48a402b2ce275ed8cb88ebf || exit 1
@@ -43,32 +24,15 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=1 CC=aarch64-linux-gnu-gcc \
   go build -mod=readonly -trimpath -o /absolute/path/to/temp/plugins/nomad-device-nvidia ./cmd
 ```
 
-The patch leaves the device memory, BAR1 memory, and memory clock fingerprint
-fields nil only when the respective NVML call returns `ERROR_NOT_SUPPORTED`.
-Nomad omits those attributes. The patch preserves other error handling and
-the plugin's existing identity and health reporting.
+The patch leaves device memory, BAR1 memory, and memory clock fingerprint fields nil only on NVML `ERROR_NOT_SUPPORTED` (omitted by Nomad), preserving all other error handling, identity, and health reporting.
 
-The patched plugin advertised the real GB10 UUID as healthy. A batch job
-requesting one `nvidia/gpu` completed with exit code 0. The allocation's
-assigned device UUID matched both the node fingerprint and the task output.
-
-The health flag is the upstream plugin's default for fingerprinted devices.
-The test verified device assignment within the temporary cluster. `raw_exec`
-uses host device access, so the result provides no evidence of device access
-isolation or exclusive access relative to vLLM.
+Patched plugin advertised the real GB10 UUID as healthy (upstream default); a batch job requesting one `nvidia/gpu` exited 0 with matching assigned/fingerprinted/task UUID. Because `raw_exec` uses host device access, this does not prove device isolation or exclusivity vs vLLM.
 
 ### Experimental device statistics
 
-The stats path keeps measurements from successful NVML calls, skips optional
-metrics when NVML returns `ERROR_NOT_SUPPORTED`, and propagates other errors.
-Unsupported metrics are absent from the API, including the memory summary
-when framebuffer usage or capacity is unavailable. Real zero readings are
-preserved. Power draw is converted from milliwatts to whole watts and
-reported without a maximum-power denominator.
+Stats keep successful NVML readings (including true zeros), omit optional metrics on `ERROR_NOT_SUPPORTED` (including memory summary if framebuffer usage/capacity is unavailable), propagate other errors, and convert power from mW to whole W without a max-power denominator.
 
-The [Nomad client stats API](https://developer.hashicorp.com/nomad/api-docs/client#read-stats)
-returned these GB10 values in `DeviceStats` at 08:48:04 UTC. Its device key
-matched the fingerprint and the assigned device.
+[Nomad client stats API](https://developer.hashicorp.com/nomad/api-docs/client#read-stats) `DeviceStats` at 08:48:04 UTC (device key matching fingerprint/assignment):
 
 | API metric | Value |
 | --- | ---: |
@@ -79,11 +43,4 @@ matched the fingerprint and the assigned device.
 | Encoder utilization | 0% |
 | Decoder utilization | 0% |
 
-Framebuffer memory state, BAR1 buffer state, and the three ECC counters were
-absent. The scheduled read-only query exited 0 and reported 48 °C, 13.26 W,
-and 0% GPU utilization. The patched upstream `go test -mod=readonly ./...`
-suite passed.
-
-The agents were stopped and temporary binaries, configurations, and state
-were removed. No persistent plugin installation or host setup changes were
-needed.
+Framebuffer memory, BAR1 buffer, and three ECC counters were absent. Scheduled query exited 0 (48 °C, 13.26 W, 0% GPU util); patched upstream `go test -mod=readonly ./...` passed. All agents and temporary artifacts were cleaned up with no persistent host changes.

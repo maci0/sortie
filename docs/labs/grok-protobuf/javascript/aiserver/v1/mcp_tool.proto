@@ -1,0 +1,384 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+import "agent/v1/mcp.proto";
+import "agent/v1/mcp_exec.proto";
+import "aiserver/v1/dashboard.proto";
+import "aiserver/v1/mcp.proto";
+import "google/protobuf/struct.proto";
+
+service McpToolService {
+  rpc ListMcpTools(.aiserver.v1.ListMcpToolsRequest) returns (.aiserver.v1.ListMcpToolsResponse);
+  rpc CallMcpTool(.aiserver.v1.CallMcpToolRequest) returns (stream .aiserver.v1.CallMcpToolResponse);
+  rpc RespondToMcpElicitation(.aiserver.v1.RespondToMcpElicitationRequest) returns (.aiserver.v1.RespondToMcpElicitationResponse);
+  rpc MigrateMcpOAuthGrant(.aiserver.v1.MigrateMcpOAuthGrantRequest) returns (.aiserver.v1.MigrateMcpOAuthGrantResponse);
+  rpc SetMcpServerPlacement(.aiserver.v1.SetMcpServerPlacementRequest) returns (.aiserver.v1.SetMcpServerPlacementResponse);
+  rpc AddMcpServer(.aiserver.v1.AddMcpServerRequest) returns (.aiserver.v1.AddMcpServerResponse);
+  rpc UpdateMcpServer(.aiserver.v1.UpdateMcpServerRequest) returns (.aiserver.v1.UpdateMcpServerResponse);
+  rpc DeleteMcpServer(.aiserver.v1.DeleteMcpServerRequest) returns (.aiserver.v1.DeleteMcpServerResponse);
+  rpc SetMcpServerEnabled(.aiserver.v1.SetMcpServerEnabledRequest) returns (.aiserver.v1.SetMcpServerEnabledResponse);
+}
+
+enum AddMcpServerRefusalReason {
+  ADD_MCP_SERVER_REFUSAL_REASON_UNSPECIFIED = 0;
+  ADD_MCP_SERVER_REFUSAL_REASON_NAME_TAKEN = 1;
+  ADD_MCP_SERVER_REFUSAL_REASON_URL_TAKEN = 2;
+  ADD_MCP_SERVER_REFUSAL_REASON_URL_PROVIDED = 3;
+  ADD_MCP_SERVER_REFUSAL_REASON_TEAM_POLICY = 4;
+  ADD_MCP_SERVER_REFUSAL_REASON_TEAM_CLIENT_PLACEMENT = 5;
+  ADD_MCP_SERVER_REFUSAL_REASON_LIMIT_REACHED = 6;
+}
+
+enum AddMcpServerSurface {
+  ADD_MCP_SERVER_SURFACE_UNSPECIFIED = 0;
+  ADD_MCP_SERVER_SURFACE_CUSTOMIZE = 1;
+  ADD_MCP_SERVER_SURFACE_CUSTOMIZE_MOVE_LOCAL = 2;
+  ADD_MCP_SERVER_SURFACE_AUTOMATIONS = 3;
+  ADD_MCP_SERVER_SURFACE_DASHBOARD = 4;
+  ADD_MCP_SERVER_SURFACE_GROK_BOT = 5;
+}
+
+enum McpLocalOverride {
+  MCP_LOCAL_OVERRIDE_UNSPECIFIED = 0;
+  MCP_LOCAL_OVERRIDE_NONE = 1;
+  MCP_LOCAL_OVERRIDE_OWNER = 2;
+  MCP_LOCAL_OVERRIDE_TEAM_ADMIN = 3;
+}
+
+enum McpLocalOverrideChange {
+  MCP_LOCAL_OVERRIDE_CHANGE_UNSPECIFIED = 0;
+  MCP_LOCAL_OVERRIDE_CHANGE_SET = 1;
+  MCP_LOCAL_OVERRIDE_CHANGE_CLEAR = 2;
+}
+
+enum McpPlacement {
+  MCP_PLACEMENT_UNSPECIFIED = 0;
+  MCP_PLACEMENT_SERVER = 1;
+  MCP_PLACEMENT_CLIENT = 2;
+  MCP_PLACEMENT_UNDECIDED = 3;
+}
+
+enum McpPlacementProbe {
+  MCP_PLACEMENT_PROBE_UNSPECIFIED = 0;
+  MCP_PLACEMENT_PROBE_NONE = 1;
+  MCP_PLACEMENT_PROBE_SERVER_CAPABLE = 2;
+  MCP_PLACEMENT_PROBE_UNREACHABLE = 3;
+  MCP_PLACEMENT_PROBE_INCONCLUSIVE = 4;
+}
+
+enum McpPlacementRequestSource {
+  MCP_PLACEMENT_REQUEST_SOURCE_UNSPECIFIED = 0;
+  MCP_PLACEMENT_REQUEST_SOURCE_MANUAL = 1;
+  MCP_PLACEMENT_REQUEST_SOURCE_CLIENT_PROBE = 2;
+}
+
+enum McpPlacementSource {
+  MCP_PLACEMENT_SOURCE_UNSPECIFIED = 0;
+  MCP_PLACEMENT_SOURCE_EXPLICIT = 1;
+  MCP_PLACEMENT_SOURCE_TEAM_DEFAULT = 2;
+  MCP_PLACEMENT_SOURCE_PROBE = 3;
+  MCP_PLACEMENT_SOURCE_MANUAL = 4;
+  MCP_PLACEMENT_SOURCE_LOGIN = 5;
+  MCP_PLACEMENT_SOURCE_CLIENT_PROBE = 6;
+  MCP_PLACEMENT_SOURCE_NONE = 7;
+  MCP_PLACEMENT_SOURCE_LOCAL_OVERRIDE = 8;
+}
+
+enum McpRowKind {
+  MCP_ROW_KIND_UNSPECIFIED = 0;
+  MCP_ROW_KIND_PLUGIN = 1;
+  MCP_ROW_KIND_CUSTOM = 2;
+  MCP_ROW_KIND_TEAM = 3;
+}
+
+enum McpToolCaller {
+  MCP_TOOL_CALLER_UNSPECIFIED = 0;
+  MCP_TOOL_CALLER_IDE = 1;
+  MCP_TOOL_CALLER_GLASS = 2;
+  MCP_TOOL_CALLER_AGENT_HOST_LOCAL_LOOP = 3;
+}
+
+message AddMcpServerAdded {
+  int64 server_id = 1;
+  string name = 2;
+}
+
+message AddMcpServerRefused {
+  .aiserver.v1.AddMcpServerRefusalReason reason = 1;
+  string message = 2;
+  string existing_server_name = 3;
+}
+
+message AddMcpServerRequest {
+  string name = 1;
+  string server_config_json = 2;
+  .aiserver.v1.AddMcpServerSurface surface = 3;
+}
+
+message AddMcpServerResponse {
+  oneof result {
+    .aiserver.v1.AddMcpServerAdded added = 1;
+    .aiserver.v1.AddMcpServerRefused refused = 2;
+  }
+}
+
+message CallMcpToolOutcome {
+  oneof outcome {
+    .agent.v1.McpResult result = 1;
+    .aiserver.v1.NotReachableFromBackend not_reachable = 2;
+    .aiserver.v1.McpToolNeedsAuth needs_auth = 3;
+    .aiserver.v1.McpToolNotRoutable not_routable = 4;
+    .aiserver.v1.McpToolNotDialed not_dialed = 5;
+  }
+}
+
+message CallMcpToolRequest {
+  string server_identifier = 1;
+  string tool_name = 2;
+  .google.protobuf.Struct args = 3;
+  string account_key = 4;
+  string tool_call_id = 5;
+  string conversation_id = 6;
+  .aiserver.v1.McpToolCaller caller = 7;
+  string device_tag = 8;
+  bool client_approved = 9;
+  optional string mcp_config_json = 10;
+}
+
+message CallMcpToolResponse {
+  oneof event {
+    .aiserver.v1.McpToolCallProgress progress = 1;
+    .aiserver.v1.McpElicitationRequest elicitation_request = 2;
+    .aiserver.v1.CallMcpToolOutcome outcome = 3;
+    .aiserver.v1.McpElicitationClosed elicitation_closed = 4;
+  }
+}
+
+message DeleteMcpServerRequest {
+  int64 server_id = 1;
+  .aiserver.v1.AddMcpServerSurface surface = 2;
+}
+
+message DeleteMcpServerResponse {
+  bool signed_out = 1;
+  string sign_in_kept_for = 2;
+}
+
+message ListMcpToolsRequest {
+  repeated string server_identifiers = 1 [packed = false];
+  optional string mcp_config_json = 2;
+  repeated string held_row_server_identifiers = 3 [packed = false];
+}
+
+message ListMcpToolsResponse {
+  message Server {
+    string server_identifier = 1;
+    string status = 2;
+    repeated .agent.v1.McpToolDefinition tools = 3;
+    string account_label = 4;
+    string row_server_identifier = 5;
+    .aiserver.v1.McpServedBy served_by = 6;
+    .aiserver.v1.McpPlacement placement = 7;
+    string url = 8;
+    .aiserver.v1.McpPlacementSource placement_source = 9;
+    .aiserver.v1.McpPlacementProbe placement_probe = 10;
+    string placement_probe_reason = 11;
+    bool overridden_declared_placement = 12;
+    .aiserver.v1.McpRowKind row_kind = 13;
+    optional bool viewer_can_decide = 14;
+    optional string instructions = 15;
+    optional string plugin = 16;
+    optional string marketplace = 17;
+    optional string plugin_db_id = 18;
+    optional string marketplace_id = 19;
+    string display_name = 20;
+    optional string grok_connector_id = 21;
+    .aiserver.v1.McpLocalOverride local_override = 22;
+    .aiserver.v1.McpConnectorStatus connector_status = 23;
+    bool migration_candidate = 24;
+  }
+  repeated .aiserver.v1.ListMcpToolsResponse.Server servers = 1;
+  repeated string gone_row_server_identifiers = 2 [packed = false];
+}
+
+message McpElicitationClosed {
+  string request_id = 1;
+}
+
+message McpElicitationRequest {
+  string request_id = 1;
+  string message = 2;
+  string requested_schema_json = 3;
+}
+
+message McpElicitationResponse {
+  enum Action {
+    ACTION_UNSPECIFIED = 0;
+    ACTION_ACCEPT = 1;
+    ACTION_DECLINE = 2;
+    ACTION_CANCEL = 3;
+  }
+  .aiserver.v1.McpElicitationResponse.Action action = 1;
+  .google.protobuf.Struct content = 2;
+}
+
+message McpToolCallProgress {
+  double progress = 1;
+  optional double total = 2;
+  optional string message = 3;
+}
+
+message McpToolNeedsAuth {
+  .aiserver.v1.McpServedBy served_by = 1;
+  string detail = 2;
+}
+
+message McpToolNotDialed {
+  .aiserver.v1.McpPlacement placement = 1;
+  string detail = 2;
+}
+
+message McpToolNotRoutable {
+  .aiserver.v1.McpServedBy served_by = 1;
+  string detail = 2;
+}
+
+message McpToolServiceNotImplemented {
+  string method = 1;
+}
+
+message MigrateMcpOAuthGrantRequest {
+  string server_url = 1;
+  string refresh_token = 2;
+  .aiserver.v1.McpOAuthStoredClientInfo client_information = 3;
+}
+
+message MigrateMcpOAuthGrantResponse {
+  message InvalidGrant {
+    string detail = 1;
+  }
+  message Migrated {
+    bool row_placed_on_server = 1;
+  }
+  message PersistFailed {
+    string detail = 1;
+    bool answer_held = 2;
+  }
+  message ProviderError {
+    string detail = 1;
+  }
+  message RejectedClientPlaced {
+  }
+  message RejectedGrokRow {
+  }
+  message RejectedNotEligible {
+    string reason = 1;
+  }
+  message ReuseDetected {
+    string detail = 1;
+  }
+  message ServerCopyKept {
+    bool row_placed_on_server = 1;
+  }
+  oneof outcome {
+    .aiserver.v1.MigrateMcpOAuthGrantResponse.Migrated migrated = 1;
+    .aiserver.v1.MigrateMcpOAuthGrantResponse.ServerCopyKept server_copy_kept = 2;
+    .aiserver.v1.MigrateMcpOAuthGrantResponse.InvalidGrant invalid_grant = 3;
+    .aiserver.v1.MigrateMcpOAuthGrantResponse.ReuseDetected reuse_detected = 4;
+    .aiserver.v1.MigrateMcpOAuthGrantResponse.ProviderError provider_error = 5;
+    .aiserver.v1.MigrateMcpOAuthGrantResponse.RejectedGrokRow rejected_grok_row = 6;
+    .aiserver.v1.McpToolServiceNotImplemented not_implemented = 7;
+    .aiserver.v1.MigrateMcpOAuthGrantResponse.PersistFailed persist_failed = 8;
+    .aiserver.v1.MigrateMcpOAuthGrantResponse.RejectedClientPlaced rejected_client_placed = 9;
+    .aiserver.v1.MigrateMcpOAuthGrantResponse.RejectedNotEligible rejected_not_eligible = 10;
+  }
+}
+
+message NotReachableFromBackend {
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    REASON_DNS = 1;
+    REASON_CONNECTION_REFUSED = 2;
+    REASON_TLS = 3;
+    REASON_TIMEOUT = 4;
+    REASON_HTTP_5XX = 5;
+    REASON_OTHER = 6;
+  }
+  .aiserver.v1.NotReachableFromBackend.Reason reason = 1;
+  string detail = 2;
+}
+
+message RespondToMcpElicitationRequest {
+  string tool_call_id = 1;
+  string request_id = 2;
+  .aiserver.v1.McpElicitationResponse response = 3;
+}
+
+message RespondToMcpElicitationResponse {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_ACCEPTED = 1;
+    STATUS_NOT_FOUND = 2;
+    STATUS_ALREADY_RESOLVED = 3;
+    STATUS_NOT_IMPLEMENTED = 4;
+  }
+  .aiserver.v1.RespondToMcpElicitationResponse.Status status = 1;
+}
+
+message SetMcpServerEnabledRequest {
+  int64 server_id = 1;
+  bool enabled = 2;
+  .aiserver.v1.AddMcpServerSurface surface = 3;
+}
+
+message SetMcpServerEnabledResponse {
+}
+
+message SetMcpServerPlacementRequest {
+  string server_identifier = 1;
+  .aiserver.v1.McpPlacement placement = 2;
+  .aiserver.v1.McpPlacementRequestSource source = 3;
+  .aiserver.v1.McpLocalOverrideChange local_override = 4;
+}
+
+message SetMcpServerPlacementResponse {
+  message PreconditionFailed {
+    string detail = 1;
+  }
+  message RejectedDeclaredPlacement {
+  }
+  message RejectedGrokRow {
+  }
+  message Updated {
+    .aiserver.v1.McpPlacement placement = 1;
+  }
+  oneof outcome {
+    .aiserver.v1.SetMcpServerPlacementResponse.Updated updated = 1;
+    .aiserver.v1.SetMcpServerPlacementResponse.PreconditionFailed precondition_failed = 2;
+    .aiserver.v1.SetMcpServerPlacementResponse.RejectedDeclaredPlacement rejected_declared_placement = 3;
+    .aiserver.v1.SetMcpServerPlacementResponse.RejectedGrokRow rejected_grok_row = 4;
+    .aiserver.v1.McpToolServiceNotImplemented not_implemented = 5;
+  }
+}
+
+message UpdateMcpServerRequest {
+  int64 server_id = 1;
+  string name = 2;
+  string server_config_json = 3;
+  .aiserver.v1.AddMcpServerSurface surface = 4;
+}
+
+message UpdateMcpServerResponse {
+  oneof result {
+    .aiserver.v1.UpdateMcpServerUpdated updated = 1;
+    .aiserver.v1.AddMcpServerRefused refused = 2;
+  }
+}
+
+message UpdateMcpServerUpdated {
+  int64 server_id = 1;
+  string name = 2;
+  bool signed_out = 3;
+}

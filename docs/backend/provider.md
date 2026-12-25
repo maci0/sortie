@@ -11,15 +11,15 @@ sortie inspect labbox
 sortie ssh labbox
 ```
 
-Sortie invokes the executable's `provision` command with a session ID, SSH public key and any repeated `--provider-opt=KEY=VALUE` settings. The provider returns a machine handle and TCP SSH address. A handle has at most 256 bytes, no space, `/`, `@` or `;`, and no leading `-`: Sortie refuses any other and cannot release its machine. Sortie records the handle, verifies the returned host key or uses known_hosts, then runs the profile over SSH.
+Sortie runs `provision` with a session ID, SSH public key, and any `--provider-opt=KEY=VALUE` pairs; the provider returns a machine handle (≤256 bytes, no spaces, `/`, `@`, `;`, or leading `-`; others are refused and cannot be released) and TCP SSH address. Sortie records the handle, verifies the returned host key (or uses `known_hosts`), and runs the profile over SSH.
 
-`sortie status ID` calls the provider's `status HANDLE`. Removal calls `release HANDLE` to delete the machine. Providers must reuse the machine when provisioning the same session again and accept release after deletion. Sortie stops a release after 10 minutes, or 2 minutes into the cleanup of a failed launch, and keeps the session, so run `sortie rm` again. Set a reusable provider name with `SORTIE_PROVIDER` or a [context](../setup/README.md). [Protocol, request fields and response limits](../project/architecture.md#external-providers)
+`sortie status ID` calls `status HANDLE`; removal calls `release HANDLE`. Providers must be idempotent on `provision` for the same session and accept `release` after deletion. Sortie aborts `release` after 10 minutes (2 minutes during failed-launch cleanup) and keeps the session so `sortie rm` can be retried. Set a reusable provider via `SORTIE_PROVIDER` or a [context](../setup/README.md). [Protocol, request fields and response limits](../project/architecture.md#external-providers)
 
 ## Cloud-init
 
-After connecting, Sortie waits for a running cloud-init to finish, so its package installs do not collide with uploads, setup scripts or the profile. The wait counts toward the startup limit. If cloud-init reports a fatal error, Sortie warns and continues. Machines without cloud-init are not delayed. Do not let user data reboot the machine: that ends the launch.
+After connecting, Sortie waits for any running cloud-init to finish (counting toward the startup limit) so package installs do not collide with uploads, setup scripts, or the profile; fatal cloud-init errors warn and continue, and machines without cloud-init are not delayed. Do not let user data reboot the machine (ends the launch).
 
-A provider can use cloud-init to authorize Sortie's public key and set a host key it can return. This `provision` step needs `jq` and `ssh-keygen`; replace the marked lines with your vendor's API:
+A provider can use cloud-init to authorize Sortie's public key and set a returnable host key (`jq` and `ssh-keygen`; replace the marked lines with your vendor API):
 
 ```bash
 #!/usr/bin/env bash
@@ -42,10 +42,10 @@ jq -cn --arg handle "$handle" --arg addr "$addr" --rawfile public "$tmp/host.pub
   '{handle: $handle, addr: $addr, user: "ubuntu", host_key: ($public | rtrimstr("\n") | rtrimstr(" "))}'
 ```
 
-`user` is the image's default login. The user data holds the machine's private host key, so keep it out of logs. Many vendors also expose user data to every process on the machine: put no other secrets in it. To accept your own user data, take a path such as `--provider-opt=user-data=./cloud.yaml`, not its contents. For steps that do not need to run at boot, use `sortie run --setup=FILE` with any backend.
+`user` is the image's default login. User data contains the machine's private host key (keep it out of logs), and many vendors expose user data to all processes on the machine (put no other secrets in it). To accept custom user data, pass a path like `--provider-opt=user-data=./cloud.yaml`, not its contents. For non-boot steps on any backend, use `sortie run --setup=FILE`.
 
 ## Before release
 
-Use only a trusted provider executable. Keep it installed while its sessions exist. Pass provider-specific settings before the profile, for example `--provider-opt=region=west` if supported. Options appear on the command line, so keep credentials in the provider’s own configuration. No cloud rendezvous is used.
+Use only a trusted provider executable and keep it installed while its sessions exist. Pass `--provider-opt=KEY=VALUE` before the profile (e.g. `--provider-opt=region=west`); options appear on argv, so keep credentials in the provider's own config. No cloud rendezvous is used.
 
-Collect files with `sortie cp` before `sortie rm labbox`. Unlike a plain [SSH session](ssh.md), removal asks the provider to release the machine. Preview targets with `sortie rm --dry-run labbox`.
+Collect files with `sortie cp` before `sortie rm labbox`. Unlike plain [SSH](ssh.md), removal asks the provider to release the machine; preview with `sortie rm --dry-run labbox`.

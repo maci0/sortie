@@ -6,11 +6,8 @@ set -euo pipefail
 # shellcheck source=/dev/null # vars is rendered per session by sortie
 . "$(dirname "$0")/vars"
 
-# A rerun (launch retry after an ambiguous failure) must converge, not start gauntlet twice
-# (duplicate commits, pushes, review passes): a live tmux session or a finished run's exit-code
-# means this session already launched. The guard precedes the tool probes so missing tools (or
-# a PATH the retry shell stripped) cannot fail a converged no-op. Without tmux on PATH only
-# exit-code decides; a live run then falls through and fails loudly on the missing tool.
+# Converge on rerun before tool probes: existing exit-code or live tmux session
+# means this session already launched.
 if [ -e "$D/exit-code" ] || { command -v tmux >/dev/null && tmux has-session -t "=sortie-$ID" 2>/dev/null; }; then
   exit 0
 fi
@@ -61,11 +58,7 @@ esac
 # rewrites github.com URLs to a short-lived token, and the alias matches none of those rewrites.
 GIT_SSH="ssh -i $D/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$D/known_hosts -o HostKeyAlias=github.com -o HostName=github.com -o User=git"
 if [ ! -d "$WORKDIR/.git" ]; then
-  # Clone into a per-process temp, then publish: two racing setup.sh runs
-  # cloning straight to $WORKDIR make the loser fail ("destination path
-  # already exists") and its rollback wipes the winner's checkout. The temp
-  # is in $D (same filesystem as $WORKDIR on every backend); the trap
-  # removes it on failure.
+  # Clone to a per-process temp in $D (same FS), then publish atomically (trap cleans up).
   clone_tmp=$(mktemp -d "$D/clone-XXXXXX")
   trap 'rm -rf "$clone_tmp"' EXIT
   if [ -n "$HAVE_KEY" ]; then
@@ -73,17 +66,9 @@ if [ ! -d "$WORKDIR/.git" ]; then
   else
     git clone -q --branch "$BRANCH" "https://github.com/$REPO.git" "$clone_tmp/repo"
   fi
-  # Publish only if still absent: a racer that won keeps its checkout (same
-  # repo/branch) and ours is discarded. mkdir claims $WORKDIR atomically
-  # (one racer wins); the clone's top-level entries move in .git first, so
-  # a racing reader converges on the winner as soon as it lands. mv -T
-  # treats the destination as a file, never a directory to move into: a
-  # racer that broke a stale claim and published first would otherwise see
-  # our tree nested at $WORKDIR/.git/.git and $WORKDIR/<dir>/<dir> (junk
-  # its run could commit). The marker inside .git is ours alone, so a
-  # replacement checkout stops our entry moves instead of mixing trees.
-  # The loser polls ~1s for the winner's .git; only a still-absent .git
-  # (debris from a clone killed halfway) is cleared for one claim retry.
+  # Publish only if absent: atomic mkdir claims $WORKDIR; move .git first with
+  # mv -T (prevents nested .git/.git) guarded by our marker inside .git. Losers
+  # poll ~1s for .git and retry once only if debris remains without .git.
   if [ ! -d "$WORKDIR/.git" ]; then
     mkdir -p "$(dirname "$WORKDIR")"
     publish_clone() {
@@ -216,10 +201,7 @@ if [ -n "$zig_v" ]; then
     # sha256sum and shasum share the "<hash>  <file>" format. No --quiet: BSD shasum -c
     # rejects unknown options.
     echo "$sha  $zig_tar" | sha256 -c -
-    # One xz pass serves both listing gates and the extraction: -J on each would un-xz
-    # the whole tree three times. The spool sits beside $zig_tmpdir, on the filesystem
-    # that holds the install. xz is optional: absent from PATH or failing, tar -J reads
-    # the tarball on each pass instead of failing an install that used to work.
+    # Decompress once beside $zig_tmpdir for both listing gates + extract (fall back to tar -J if xz missing).
     zig_src=$zig_tar
     zig_j=J
     if command -v xz >/dev/null; then
@@ -233,13 +215,8 @@ if [ -n "$zig_v" ]; then
         echo "xz -dc failed; unpacking the Zig tarball with tar -J on each pass" >&2
       fi
     fi
-    # Listing gate before extraction: a poisoned index entry naming another
-    # ziglang.org object passes the checksum yet could carry absolute/parent
-    # members or a link whose target escapes $zig_tmpdir (tar without GNU's
-    # guard writes later members through it). Refuse those; internal
-    # relative links stay allowed. Links need the verbose listing (tar -t
-    # shows them as plain paths). --strip-components=1 maps pkg/a/b to a/b,
-    # so a target resolves against pkg/a and anything reaching pkg/.. escapes.
+    # Pre-extract gate (verbose listing for link targets): reject absolute/.. paths
+    # or links escaping pkg/ (under --strip-components=1); internal relative links allowed.
     bad_entry=""
     zig_listing=$(tar -t"$zig_j"f "$zig_src")
     while IFS= read -r entry; do

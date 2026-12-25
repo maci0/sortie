@@ -1,0 +1,12 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+import "agent/v1/conversation_search_exec.proto";
+
+
+message SearchConversationsToolCall {
+  .agent.v1.ConversationSearchArgs args = 1;
+  .agent.v1.ConversationSearchResult result = 2;
+}

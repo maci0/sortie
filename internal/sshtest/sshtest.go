@@ -122,11 +122,8 @@ func (s *Server) serve(conn net.Conn, cfg *ssh.ServerConfig) {
 		return
 	}
 	go ssh.DiscardRequests(reqs) // answers keepalives with false, which still counts as alive
-	// done closes when the client disconnects (chans exhausted). Session
-	// kill watchers use it because per-channel reqs does not close promptly
-	// on hangup; without it a session waiting on its child would deadlock
-	// cleanup (the child keeps writing to a channel nobody closes). Real
-	// sshd kills the child on hangup, so the double must too.
+	// done closes on client disconnect so session kill watchers reap children
+	// promptly (per-channel reqs does not close fast enough on hangup).
 	done := make(chan struct{})
 	var wg sync.WaitGroup
 	var acceptWg sync.WaitGroup
@@ -208,12 +205,8 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan
 		cmd.Env = []string{"HOME=" + s.Home, "PATH=" + os.Getenv("PATH"), "SHELL=/bin/bash"}
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = ch, ch, ch.Stderr()
 		setPgid(cmd)
-		// Kill the child's group when the channel closes, like sshd on
-		// hangup: a grandchild inherits ch as stdout/stderr, so killing only
-		// bash leaves it pinning the copy goroutines (and Wait).
-		// killMu orders the kill against cmd.Wait: a hangup-woken watcher can
-		// run after Wait reaped the child, when the kernel may already have
-		// handed the pid (or its process group) to another process.
+		// Kill child's process group on hangup (reaps grandchildren holding stdout/stderr);
+		// killMu serializes kill against cmd.Wait to prevent PID-reuse kills.
 		var killMu sync.Mutex
 		reaped := false
 		killTree := func() {
@@ -253,11 +246,7 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan
 			wg.Wait()
 		}
 		if err != nil {
-			// sshd sends 255 for a command that reported no status.
-			// ExitCode is -1 for a signal-killed command and can exceed a
-			// byte on Windows; converting -1 straight to the wire's uint32
-			// field would report 4294967295, which no shell produces and
-			// sortie's client refuses to exit with.
+			// Map negative/out-of-range exit codes (signal kill or Windows) to 255 like sshd.
 			status = 255
 			if ee, ok := errors.AsType[*exec.ExitError](err); ok {
 				if code := ee.ExitCode(); code >= 0 && code <= 255 {

@@ -1,0 +1,29 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+import "agent/v1/mcp_exec.proto";
+
+
+message McpToolCall {
+  .agent.v1.McpArgs args = 1;
+  .agent.v1.McpToolResult result = 2;
+  optional string description = 3;
+}
+
+message McpToolError {
+  string error = 1;
+  string read_tool_def_reminder = 2;
+  repeated .agent.v1.SystemReminder system_reminders = 3;
+}
+
+message McpToolResult {
+  oneof result {
+    .agent.v1.McpSuccess success = 1;
+    .agent.v1.McpToolError error = 2;
+    .agent.v1.McpRejected rejected = 3;
+    .agent.v1.McpPermissionDenied permission_denied = 4;
+  }
+  .agent.v1.McpResult client_result = 1000;
+}

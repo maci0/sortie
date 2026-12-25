@@ -63,6 +63,7 @@ See [supervision](sessions/supervision.md#detached-deadlines-and-ports) for a ti
 - [Antigravity Kubernetes trial](labs/antigravity-kubernetes.md)
 - [Grok dashboard API](labs/grok-dashboard-api.md): dashboard routes and which the grok CLI login reaches
 - [Grok sidebar and machine API](labs/grok-sidebar-api.md): live agent status and VM files without SSH
+- [Protobuf definitions in the Grok CLI](labs/grok-protobuf-api.md): all services and messages, and how they were extracted ([`.proto` files](labs/grok-protobuf/README.md))
 - [What a Grok launch leaves to the agent](labs/grok-launch-determinism.md)
 - [Launch prompts for Grok agents](labs/grok-hold-prompt.md)
 - [Token and cache use of Grok agents](labs/grok-token-usage.md)

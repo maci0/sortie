@@ -1,0 +1,20 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+
+
+message RemoteAgentHostFrame {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_REQUEST = 1;
+    KIND_RESPONSE = 2;
+    KIND_ERROR = 3;
+  }
+  string id = 1;
+  string method = 2;
+  bytes data = 3;
+  .aiserver.v1.RemoteAgentHostFrame.Kind kind = 4;
+  string error = 5;
+}

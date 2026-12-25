@@ -1,0 +1,368 @@
+// Read from the decode functions of the Rust binary, 2.0.25. File name guessed.
+syntax = "proto3";
+
+package grok.memory.v1;
+
+
+service MemoryService {
+  // rpc AckExport(AckExportRequest) returns (?)
+  // rpc Capture(CaptureRequest) returns (CaptureResponse)
+  // rpc Changes(ChangesRequest) returns (?)
+  // rpc CommitImport(CommitImportRequest) returns (?)
+  // rpc DeleteAll(DeleteAllRequest) returns (DeleteAllResponse)
+  // rpc DeleteExport(DeleteExportRequest) returns (?)
+  // rpc Dream(DreamRequest) returns (?)
+  // rpc Edit(EditRequest) returns (EditResponse)
+  // rpc Flush(FlushRequest) returns (?)
+  // rpc Forget(ForgetRequest) returns (ForgetResponse)
+  // rpc GetExport(GetExportRequest) returns (?)
+  // rpc GetOp(GetOpRequest) returns (?)
+  // rpc GetSettings(GetSettingsRequest) returns (?)
+  // rpc List(ListRequest) returns (?)
+  // rpc ListTrash(ListTrashRequest) returns (?)
+  // rpc MoveStore(MoveStoreRequest) returns (MoveStoreResponse)
+  // rpc Note(NoteRequest) returns (NoteResponse)
+  // rpc Open(OpenRequest) returns (?)
+  // rpc Read(ReadRequest) returns (?)
+  // rpc Restore(RestoreRequest) returns (RestoreResponse)
+  // rpc Rewrite(RewriteRequest) returns (?)
+  // rpc Search(SearchRequest) returns (?)
+  // rpc SetPreference(SetPreferenceRequest) returns (?)
+  // rpc StartExport(StartExportRequest) returns (?)
+  // rpc StartImport(StartImportRequest) returns (?)
+}
+
+message StoreRef {
+  int32 scope = 1;  // int32, uint32 or enum
+  string repo = 2;
+}
+
+message StoreRevision {
+  StoreRef store = 1;
+  uint64 revision = 2;  // or int64
+}
+
+message RequestMeta {
+  uint64 epoch = 1;  // or int64
+  string session_id = 2;
+  string idempotency_key = 3;
+  string client_version = 4;
+  int32 surface = 5;  // int32, uint32 or enum
+}
+
+message ResponseMeta {
+  uint64 epoch = 1;  // or int64
+}
+
+message FileEntry {
+  StoreRef store = 1;
+  string path = 2;
+  int32 kind = 3;  // int32, uint32 or enum
+  string title = 4;
+  string description = 5;
+  string content_hash = 6;
+  int32 size = 7;  // int32, uint32 or enum
+  uint64 updated_at = 8;  // or int64
+  bool pending_edit = 9;
+  uint64 hand_edited_at = 10;  // or int64
+}
+
+message Op {
+  ResponseMeta meta = 1;
+  string op_id = 2;
+  int32 state = 3;  // int32, uint32 or enum
+  string message = 4;
+  uint64 revision = 5;  // or int64
+  int32 topics_changed = 6;  // int32, uint32 or enum
+  int32 observations_consumed = 7;  // int32, uint32 or enum
+}
+
+message Bundle {
+  ResponseMeta meta = 1;
+  string bundle_id = 2;
+  int32 state = 3;  // int32, uint32 or enum
+  int32 schema_version = 4;  // int32, uint32 or enum
+  string manifest_hash = 5;
+  uint64 size = 6;  // or int64
+  oneof location {
+    string location_7 = 7;  // variant name unknown
+    string location_8 = 8;  // variant name unknown
+  }
+  uint64 expires_at = 9;  // or int64
+}
+
+message ImportReceipt {
+  ResponseMeta meta = 1;
+  string bundle_id = 2;
+  repeated string imported_hashes = 3;
+  uint64 new_epoch = 4;  // or int64
+}
+
+message Settings {
+  ResponseMeta meta = 1;
+  int32 backend = 2;  // int32, uint32 or enum
+  int32 preference = 3;  // int32, uint32 or enum
+  bool remote_available = 4;
+  bool admin_forced_local = 5;
+  bool user_opted_out = 6;
+  int32 pending = 7;  // int32, uint32 or enum
+  Budget budget = 8;
+  int32 api_version = 9;  // int32, uint32 or enum
+}
+
+message Budget {
+  uint64 tokens_used_24h = 1;  // or int64
+  uint64 tokens_cap_24h = 2;  // or int64
+  bool paused = 3;
+}
+
+message EditRequest {
+  RequestMeta meta = 1;
+  StoreRef store = 2;
+  string path = 3;
+  string old_text = 4;
+  string new_text = 5;
+  string expected_content_hash = 6;
+  int32 origin = 7;  // int32, uint32 or enum
+}
+
+message ListRequest {
+  RequestMeta meta = 1;
+  repeated StoreRef stores = 2;
+  string prefix = 3;
+  string cursor = 4;
+  int32 page_size = 5;  // int32, uint32 or enum
+}
+
+message NoteRequest {
+  RequestMeta meta = 1;
+  int32 kind = 2;  // int32, uint32 or enum
+  StoreRef store = 3;
+  string text = 4;
+  string target_path = 5;
+  repeated string keywords = 6;
+  int32 origin = 7;  // int32, uint32 or enum
+}
+
+message OpenRequest {
+  RequestMeta meta = 1;
+  string repo = 2;
+  repeated StoreRevision known = 3;
+}
+
+message ReadRequest {
+  RequestMeta meta = 1;
+  StoreRef store = 2;
+  string path = 3;
+  int32 offset = 4;  // int32, uint32 or enum
+  int32 limit = 5;  // int32, uint32 or enum
+}
+
+message DreamRequest {
+  RequestMeta meta = 1;
+  StoreRef store = 2;
+}
+
+message EditResponse {
+  ResponseMeta meta = 1;
+  FileEntry entry = 2;
+  uint64 revision = 3;  // or int64
+}
+
+message FlushRequest {
+  RequestMeta meta = 1;
+  int32 through_turn = 2;  // int32, uint32 or enum
+  int32 deadline_ms = 3;  // int32, uint32 or enum
+  string repo = 4;
+}
+
+message GetOpRequest {
+  RequestMeta meta = 1;
+  string op_id = 2;
+}
+
+message NoteResponse {
+  ResponseMeta meta = 1;
+  StoreRef store = 2;
+  string inbox_path = 3;
+  uint64 revision = 4;  // or int64
+  bool processing_paused = 5;
+}
+
+message ForgetRequest {
+  RequestMeta meta = 1;
+  StoreRef store = 2;
+  string path = 3;
+  string expected_content_hash = 4;
+  int32 origin = 5;  // int32, uint32 or enum
+}
+
+message SearchRequest {
+  RequestMeta meta = 1;
+  repeated StoreRef stores = 2;
+  string pattern = 3;
+  string path_glob = 4;
+  bool case_insensitive = 5;
+  int32 context_lines = 6;  // int32, uint32 or enum
+  int32 max_results = 7;  // int32, uint32 or enum
+}
+
+message CaptureRequest {
+  RequestMeta meta = 1;
+  string repo = 2;
+  int32 turn_from = 3;  // int32, uint32 or enum
+  int32 turn_to = 4;  // int32, uint32 or enum
+  bytes transcript = 5;
+  string transcript_format = 6;
+  repeated string files_touched = 7;
+  bool cancelled = 8;
+  bool condensed = 9;
+}
+
+message ChangesRequest {
+  RequestMeta meta = 1;
+  StoreRef store = 2;
+  uint64 since_revision = 3;  // or int64
+  string cursor = 4;
+  int32 page_size = 5;  // int32, uint32 or enum
+}
+
+message ForgetResponse {
+  ResponseMeta meta = 1;
+  string trash_id = 2;
+  uint64 purge_at = 3;  // or int64
+  uint64 revision = 4;  // or int64
+}
+
+message RestoreRequest {
+  RequestMeta meta = 1;
+  string trash_id = 2;
+}
+
+message RewriteRequest {
+  RequestMeta meta = 1;
+  string raw_text = 2;
+  string context_summary = 3;
+}
+
+message CaptureResponse {
+  ResponseMeta meta = 1;
+  string job_id = 2;
+  int32 disposition = 3;  // int32, uint32 or enum
+}
+
+message RestoreResponse {
+  ResponseMeta meta = 1;
+  FileEntry entry = 2;
+  uint64 revision = 3;  // or int64
+}
+
+message AckExportRequest {
+  RequestMeta meta = 1;
+  string bundle_id = 2;
+  string device_id = 3;
+}
+
+message DeleteAllRequest {
+  RequestMeta meta = 1;
+  repeated StoreRef stores = 2;
+  bool all_stores = 3;
+}
+
+message GetExportRequest {
+  RequestMeta meta = 1;
+  string bundle_id = 2;
+}
+
+message ListTrashRequest {
+  RequestMeta meta = 1;
+  repeated StoreRef stores = 2;
+  string cursor = 3;
+}
+
+message MoveStoreRequest {
+  RequestMeta meta = 1;
+  string from_repo = 2;
+  string to_repo = 3;
+  bool merge_if_exists = 4;
+}
+
+message DeleteAllResponse {
+  ResponseMeta meta = 1;
+  int32 files_deleted = 2;  // int32, uint32 or enum
+}
+
+message MoveStoreResponse {
+  ResponseMeta meta = 1;
+  StoreRevision result = 2;
+}
+
+message GetSettingsRequest {
+  RequestMeta meta = 1;
+}
+
+message StartExportRequest {
+  RequestMeta meta = 1;
+  repeated StoreRef stores = 2;
+  bool all_stores = 3;
+}
+
+message StartImportRequest {
+  RequestMeta meta = 1;
+  int32 mode = 2;  // int32, uint32 or enum
+  uint64 size = 3;  // or int64
+  string manifest_hash = 4;
+}
+
+message CommitImportRequest {
+  RequestMeta meta = 1;
+  string bundle_id = 2;
+}
+
+message DeleteExportRequest {
+  RequestMeta meta = 1;
+  string bundle_id = 2;
+}
+
+message SetPreferenceRequest {
+  RequestMeta meta = 1;
+  int32 preference = 2;  // int32, uint32 or enum
+}
+
+message BundleManifest {
+  int32 schema_version = 1;  // int32, uint32 or enum
+  repeated BundleStore stores = 2;
+}
+
+message BundleStore {
+  StoreRef store = 1;
+  repeated BundleFileEntry files = 2;
+  repeated BundleTombstone tombstones = 3;
+  string store_hash = 4;
+}
+
+message BundleFileEntry {
+  string path = 1;
+  int32 kind = 2;  // int32, uint32 or enum
+  string content_hash = 3;
+  uint64 size = 4;  // or int64
+  int32 origin = 5;  // int32, uint32 or enum
+  uint64 created_at = 6;  // or int64
+  uint64 updated_at = 7;  // or int64
+  int32 note_kind = 8;  // int32, uint32 or enum
+  string note_target = 9;
+  string base_content_hash = 10;
+}
+
+message BundleTombstone {
+  string path = 1;
+  int32 kind = 2;  // int32, uint32 or enum
+  string content_hash = 3;
+  uint64 created_at = 4;  // or int64
+  int32 reason = 5;  // int32, uint32 or enum
+}
+
+message BundleFileContent {
+  bytes content = 1;
+}
+

@@ -99,12 +99,8 @@ func userCacheDir() (string, error) {
 	return filepath.Join(home, ".cache"), nil
 }
 
-// agyLog is the CLI log of a session's agy, where refusals show reliably
-// (the TUI redraws over its error lines in the pane). The cache root
-// mirrors cli.cacheDir's XDG_CACHE_HOME rule (ASCII-trimmed, blank is
-// unset) and its refusals: a relative XDG_CACHE_HOME or missing home
-// errors instead of routing the log to the temp dir, where status would
-// read the wrong file and report Unknown for a refused agent.
+// agyLog returns the CLI log path (where refusals persist past TUI redraws),
+// mirroring cli.cacheDir's XDG_CACHE_HOME/HOME validation.
 func agyLog(s *session.Session) (string, error) {
 	d, err := sortieCacheDir()
 	if err != nil {
@@ -173,11 +169,7 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 	outW := textbound.NewBoundedWriter(&out, textbound.ErrorSnippetBytes)
 	c.Stdout, c.Stderr = outW, outW
 	if err := c.Run(); err != nil {
-		// A rerun (ambiguous launch failure, double-launch) finds its own
-		// session live and tmux refuses the duplicate name. That session
-		// carries this run's prompt, so convergence is success: failing
-		// would leak the first agent against the plan limit. Verified via
-		// has-session (adoptLaunchedSession), not the error text.
+		// Duplicate session name on rerun: converge via has-session if live.
 		if adoptLaunchedSession(ctx, s) {
 			return nil
 		}
@@ -198,11 +190,8 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 	return nil
 }
 
-// adoptLaunchedSession reports whether tmux holds this launch's session
-// after new-session failed. It retries has-session on fresh timeout
-// contexts: against a cold tmux server new-session can fail yet create
-// the session racily, and the launch ctx may already be spent. At most 3
-// tries (tmuxTimeout each via tmux()); proven absence (exit 1) stops early.
+// adoptLaunchedSession checks up to 3 times (fresh tmuxTimeout each) whether
+// tmux created the session racily despite new-session failing; exit 1 stops early.
 func adoptLaunchedSession(ctx context.Context, s *session.Session) bool {
 	for range 3 {
 		actx, cancel := context.WithTimeout(ctx, tmuxTimeout)
@@ -240,10 +229,7 @@ func trustAgyWorkspace(ctx context.Context, dir string) error {
 	if err != nil {
 		return fmt.Errorf("agy settings %s: %w", disp, textbound.RedactFSErr(err))
 	}
-	// Re-marshalling decoded values would corrupt ones this launch does not
-	// own (encoding/json turns invalid UTF-8 into U+FFFD, numbers go via
-	// float64): keep raw json.RawMessage values, splice only the trusted
-	// entry, and refuse non-UTF-8 files rather than rewrite them lossily.
+	// Preserve foreign keys/numbers via json.RawMessage; reject non-UTF-8 files.
 	if !utf8.Valid(b) {
 		return fmt.Errorf("agy settings %s: not valid UTF-8", disp)
 	}
@@ -446,14 +432,9 @@ func agyLogTail(s *session.Session) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, maxAgyLogBytes))
 }
 
-// Release closes the local CLI. That does not end the remote turn: the
-// agent ends it on seeing the release file rm writes, or by itself when
-// nobody connected (orphanAfter).
-//
-// The agy log is removed only after the tmux session is gone: Status
-// classifies Refused/Failed from it, so deleting it first would leave a
-// failed release (broken tmux) as Unknown with the refusal record gone. A
-// stale log from a failed release is harmless: Status checks has-session first.
+// Release closes the local CLI (remote agent ends at release file or orphanAfter)
+// and deletes the agy log only after tmux confirms absence so failed releases keep
+// refusal evidence.
 func (agy) Release(ctx context.Context, s *session.Session) error {
 	if err := tmux(ctx, s, "has-session", "-t", "="+tmuxName(s)); err != nil {
 		if !tmuxAbsent(err) {

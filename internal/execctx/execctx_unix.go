@@ -1,12 +1,7 @@
 //go:build unix
 
-// Unix command execution whose cancellation kills the whole process group.
-//
-// exec.CommandContext's default Cancel kills only the direct child. Helpers
-// that git, gh and grok spawn (credential helpers, transport processes)
-// inherit the captured-output pipes; on timeout or Ctrl-C they would outlive
-// the child and block the cancelled call until they exit. Signalling the
-// child's own process group on cancel reaps the tree together.
+// Unix command execution that SIGKILLs the child's process group on cancel,
+// reaping helper grandchildren (git/gh/grok) that inherit output pipes.
 package execctx
 
 import (
@@ -15,11 +10,8 @@ import (
 	"syscall"
 )
 
-// Command is exec.CommandContext with process-group cancellation: the child
-// starts in a new process group, which ctx cancellation or deadline SIGKILLs.
-// A grandchild that starts its own session (a daemon such as a tmux server)
-// leaves the group and survives, so do not use this for commands that
-// daemonize; waitBound still bounds Run's wait on the pipes it inherited.
+// Command runs name in its own process group, SIGKILLed on ctx cancel/deadline.
+// Daemons creating a new session (e.g. tmux server) survive; waitBound still caps pipe wait.
 func Command(ctx context.Context, name string, arg ...string) *exec.Cmd {
 	c := exec.CommandContext(ctx, name, arg...)
 	c.WaitDelay = waitBound

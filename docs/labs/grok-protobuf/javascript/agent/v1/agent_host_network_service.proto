@@ -1,0 +1,13 @@
+// Reconstructed from generated descriptors. File name guessed.
+syntax = "proto3";
+
+package agent.v1;
+
+import "agent/v1/agent_host_network.proto";
+
+service AgentHostNetworkService {
+  rpc OpenAgentHostNetworkRelay(.agent.v1.OpenAgentHostNetworkRelayRequest) returns (stream .agent.v1.AgentHostNetworkRelayEvent);
+  rpc CarryAgentHostNetworkCall(stream .agent.v1.AgentHostNetworkCallClientFrame) returns (stream .agent.v1.AgentHostNetworkCallDaemonFrame);
+}
+
+

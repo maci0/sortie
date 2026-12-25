@@ -23,15 +23,15 @@ Authorization: Bearer API_KEY
 
 Hit rate: `cacheReadTokens / (cacheReadTokens + cacheWriteTokens + inputTokens)`.
 
-The counters only grow, and every wake-up after one prompt belongs to the same run. To see whether one wake-up hit the cache, read the totals before and after it. If `cacheWriteTokens` or `inputTokens` grew by about the size of the conversation, the cache had expired. If `cacheReadTokens` did, it was a hit.
+Counters are monotonic and all wake-ups after one prompt share a run. Compare totals before and after a wake-up: growth in `cacheWriteTokens`/`inputTokens` ≈ conversation size indicates cache expiry; growth in `cacheReadTokens` indicates a cache hit.
 
 ## What it takes
 
-- **An API key, created in the browser.** The v1 usage endpoint rejected Sortie's Grok login with `401 Invalid User API Key`. Minting a key headlessly is blocked: `DashboardService/CreateGrokApiKey` on `api2.cursor.sh` returned `401 Not authenticated` to the same session token that `GetMe` accepts, because key creation wants the browser's `castle_request_token` and an interactive-session assurance the stored JWT lacks. Create a user key under [API Keys](https://grok.com/dashboard/api-keys) and export it as `CURSOR_API_KEY`.
-- **The agent ID.** `agent` in the [session record](../sessions/local-state.md).
-- **A reading before removal.** `sortie rm` deletes the conversation; it saves a last reading to local history first when a key is set.
+- **Browser-created API key (`CURSOR_API_KEY`):** v1 usage rejects Sortie's Grok login (`401 Invalid User API Key`), and headless minting via `DashboardService/CreateGrokApiKey` returns `401 Not authenticated` (needs browser `castle_request_token` + interactive assurance). Create a user key under [API Keys](https://grok.com/dashboard/api-keys).
+- **Agent ID:** `agent` in the [session record](../sessions/local-state.md).
+- **Pre-removal read:** `sortie rm` deletes the conversation, saving a final reading to local history first when `CURSOR_API_KEY` is set.
 
-Check one agent first. The endpoint has not been read with a valid key here. It may report zeros, as the account's older event list ended on 2026-10-17 (below). `sortie usage ID` sends the same request. This keeps the key out of the process table:
+Not yet verified with a live key (may return zeros — account's older event list stopped on 2026-10-17). Equivalent manual check keeping the key off argv:
 
 ```sh
 printf 'Authorization: Bearer %s' "$CURSOR_API_KEY" |
@@ -62,16 +62,16 @@ printf 'Authorization: Bearer %s' "$CURSOR_API_KEY" |
 
 ## Estimate from conversations
 
-The conversations of 38 agents were counted with the published [Grok-2 tokenizer](https://huggingface.co/xai-org/grok-2). Grok reports the model only as `default`. OpenAI's `o200k_base` gave medians within 6%. A thinking block counts as the start of a model step, and each step reads everything before it. Medians per VM:
+Counted 38 agent conversations with the [Grok-2 tokenizer](https://huggingface.co/xai-org/grok-2) (Grok reports model as `default`; OpenAI `o200k_base` medians agreed within 6%; each thinking block starts a step reading all prior context). Medians per VM:
 
 | | Model steps | Input | Output |
 |---|---:|---:|---:|
 | Setup | 5 | 57,000 | 2,900 |
 | Hold, per hour | 3.5 | 75,000 | 260 |
 
-These are lower bounds. Grok's system prompt and tool list are not in the conversation, and 123 of 475 file reads lacked their contents. Hits and misses cannot be told apart. The first step after a long wait probably misses, the steps seconds after it probably hit.
+Lower bounds: excludes system prompt, tool list, and 123/475 file reads missing contents; hits vs misses indistinguishable (1st step after a long wait likely misses; immediate follow-up steps likely hit).
 
-- **Hold.** Grok moved the 58-minute wait to the background after 20 to 50 minutes. The agent then answered once, opened the output file when the wait ended, often checked Sortie's marker files and started the next wait.
-- **Setup.** The prompt was 1,500 tokens. Grok's `environment-info` tool returned about 9,000, half of the conversation at the first wait. Agents also read the account's memory and preference files. The prompt asks for none of that.
+- **Hold:** Grok backgrounded the 58-min wait after 20–50 min; agent answered once, read output on completion, often checked marker files, and started the next wait.
+- **Setup:** prompt was 1,500 tokens; `environment-info` returned ~9,000 (half the conversation at first wait), plus unrequested reads of account memory/preferences.
 
 [What a Grok launch leaves to the agent](grok-launch-determinism.md) · [Grok dashboard API](grok-dashboard-api.md) · [Grok backend](../backend/grok.md) · [Documentation](../README.md)

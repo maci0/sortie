@@ -1,0 +1,293 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+import "agent/v1/mcp.proto";
+import "agent/v1/shell_exec.proto";
+import "agent/v1/utils.proto";
+import "google/protobuf/struct.proto";
+
+enum McpPolicyBlockedReason {
+  MCP_POLICY_BLOCKED_REASON_UNSPECIFIED = 0;
+  MCP_POLICY_BLOCKED_REASON_MCP_SERVERS_OFF = 1;
+  MCP_POLICY_BLOCKED_REASON_MCP_ALLOWLIST = 2;
+  MCP_POLICY_BLOCKED_REASON_CLOUD_AGENT_ALLOWLIST = 3;
+  MCP_POLICY_BLOCKED_REASON_DENYLIST = 4;
+  MCP_POLICY_BLOCKED_REASON_APPLIES_TO = 5;
+  MCP_POLICY_BLOCKED_REASON_TOOL_ACCESS = 6;
+}
+
+enum McpRefreshPolicy {
+  MCP_REFRESH_POLICY_UNSPECIFIED = 0;
+  MCP_REFRESH_POLICY_FORCE_IF_MISSING = 1;
+  MCP_REFRESH_POLICY_FORCE = 2;
+}
+
+enum McpServerTransport {
+  MCP_SERVER_TRANSPORT_UNSPECIFIED = 0;
+  MCP_SERVER_TRANSPORT_STDIO = 1;
+  MCP_SERVER_TRANSPORT_HTTP = 2;
+}
+
+message ListMcpResourcesError {
+  string error = 1;
+}
+
+message ListMcpResourcesExecArgs {
+  optional string server = 1;
+}
+
+message ListMcpResourcesExecResult {
+  message McpResource {
+    string uri = 1;
+    optional string name = 2;
+    optional string description = 3;
+    optional string mime_type = 4;
+    string server = 5;
+    map<string, string> annotations = 6;
+  }
+  oneof result {
+    .agent.v1.ListMcpResourcesSuccess success = 1;
+    .agent.v1.ListMcpResourcesError error = 2;
+    .agent.v1.ListMcpResourcesRejected rejected = 3;
+  }
+}
+
+message ListMcpResourcesRejected {
+  string reason = 1;
+}
+
+message ListMcpResourcesSuccess {
+  repeated .agent.v1.ListMcpResourcesExecResult.McpResource resources = 1;
+}
+
+message McpAppDocument {
+  string uri = 1;
+  string mime_type = 2;
+  string text = 3;
+  optional string meta_json = 4;
+}
+
+message McpApproved {
+}
+
+message McpArgs {
+  string name = 1;
+  map<string, .google.protobuf.Value> args = 2;
+  string tool_call_id = 3;
+  string provider_identifier = 4;
+  string tool_name = 5;
+  optional .agent.v1.SmartModeApproval smart_mode_approval = 6;
+  bool smart_mode_approval_only = 7;
+  bool skip_approval = 8;
+  string server_identifier = 9;
+  repeated .agent.v1.McpSymbolicPathArgument symbolic_path_arguments = 10;
+  bool arguments_repaired = 11;
+  bool refuse_saved_secrets = 12;
+  bool smart_mode_classifier_allowed = 1000;
+  optional .agent.v1.ShellHookApprovalRequirement hook_approval_requirement = 1001;
+}
+
+message McpError {
+  string error = 1;
+  optional bool needs_auth = 2;
+  optional .agent.v1.McpRecovery recovery = 3;
+  optional int32 http_status = 4;
+  optional uint32 retry_after_ms = 5;
+  optional bool not_dialed = 6;
+  optional string bearer_error = 7;
+  optional .agent.v1.McpPolicyBlockedReason policy_blocked_reason = 8;
+  repeated .agent.v1.McpUrlElicitation url_elicitations = 9;
+}
+
+message McpImageContent {
+  bytes data = 1;
+  string mime_type = 2;
+}
+
+message McpPermissionDenied {
+  string error = 1;
+  bool is_readonly = 2;
+}
+
+message McpRecovery {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_CHANGED = 1;
+    OUTCOME_REMOVED = 2;
+    OUTCOME_UNCHANGED = 3;
+    OUTCOME_REFRESH_FAILED = 4;
+  }
+  .agent.v1.McpRecovery.Outcome outcome = 1;
+  optional string fresh_input_schema_json = 2;
+  repeated string available_tools = 3 [packed = false];
+}
+
+message McpRejected {
+  string reason = 1;
+  bool is_readonly = 2;
+  .agent.v1.ApprovalDecline decline = 1000;
+}
+
+message McpResult {
+  oneof result {
+    .agent.v1.McpSuccess success = 1;
+    .agent.v1.McpError error = 2;
+    .agent.v1.McpRejected rejected = 3;
+    .agent.v1.McpPermissionDenied permission_denied = 4;
+    .agent.v1.McpToolNotFound tool_not_found = 5;
+    .agent.v1.McpServerNotFound server_not_found = 6;
+    .agent.v1.McpApproved approved = 7;
+  }
+  .agent.v1.McpResult client_result = 1000;
+  optional string failure_replacement = 1001;
+}
+
+message McpRuleSubject {
+  .agent.v1.McpServerTransport transport = 1;
+  optional string value = 2;
+}
+
+message McpRuleSubjectsRequest {
+  repeated string command_patterns = 1 [packed = false];
+  repeated string server_url_patterns = 2 [packed = false];
+}
+
+message McpServerNotFound {
+  string name = 1;
+  repeated string available_servers = 2 [packed = false];
+}
+
+message McpStateError {
+  string error = 1;
+}
+
+message McpStateExecArgs {
+  repeated string server_identifiers = 1 [packed = false];
+  bool kick_only = 2;
+  optional .agent.v1.McpRefreshPolicy refresh_policy = 3;
+  optional .agent.v1.McpRuleSubjectsRequest rule_subjects = 4;
+}
+
+message McpStateExecResult {
+  oneof result {
+    .agent.v1.McpStateSuccess success = 1;
+    .agent.v1.McpStateError error = 2;
+    .agent.v1.McpStateRejected rejected = 3;
+  }
+}
+
+message McpStateRejected {
+  string reason = 1;
+}
+
+message McpStateServer {
+  string server_name = 1;
+  string server_identifier = 2;
+  optional string plugin = 3;
+  optional string marketplace = 4;
+  repeated .agent.v1.McpToolDefinition tools = 5;
+  repeated .agent.v1.McpInstructions instructions = 6;
+  optional string status = 7;
+  optional string error_message = 8;
+  optional bool pending_sign_in = 9;
+  optional .agent.v1.McpServerTransport transport = 10;
+  optional string account_label = 11;
+  optional .agent.v1.McpRuleSubject rule_subject = 12;
+}
+
+message McpStateSuccess {
+  repeated .agent.v1.McpStateServer servers = 1;
+}
+
+message McpSuccess {
+  repeated .agent.v1.McpToolResultContentItem content = 1;
+  bool is_error = 2;
+  .google.protobuf.Struct structured_content = 3;
+  repeated .agent.v1.SystemReminder system_reminders = 4;
+  .google.protobuf.Struct result_meta = 5;
+  .agent.v1.McpAppDocument mcp_app_document = 6;
+}
+
+message McpSymbolicPathArgument {
+  string path = 1;
+  string sha256 = 2;
+  int64 size_bytes = 3;
+}
+
+message McpTextContent {
+  string text = 1;
+  optional .agent.v1.OutputLocation output_location = 2;
+}
+
+message McpToolNotFound {
+  string name = 1;
+  repeated string available_tools = 2 [packed = false];
+  optional .agent.v1.McpRecovery recovery = 3;
+}
+
+message McpToolResultContentItem {
+  oneof content {
+    .agent.v1.McpTextContent text = 1;
+    .agent.v1.McpImageContent image = 2;
+  }
+}
+
+message McpUrlElicitation {
+  string elicitation_id = 1;
+  string url = 2;
+  string message = 3;
+  string host = 4;
+}
+
+message ReadMcpResourceError {
+  string uri = 1;
+  string error = 2;
+}
+
+message ReadMcpResourceExecArgs {
+  string server = 1;
+  string uri = 2;
+  optional string download_path = 3;
+  string tool_call_id = 4;
+  optional .agent.v1.SmartModeApproval smart_mode_approval = 5;
+}
+
+message ReadMcpResourceExecResult {
+  oneof result {
+    .agent.v1.ReadMcpResourceSuccess success = 1;
+    .agent.v1.ReadMcpResourceError error = 2;
+    .agent.v1.ReadMcpResourceRejected rejected = 3;
+    .agent.v1.ReadMcpResourceNotFound not_found = 4;
+  }
+}
+
+message ReadMcpResourceNotFound {
+  string uri = 1;
+}
+
+message ReadMcpResourceRejected {
+  string uri = 1;
+  string reason = 2;
+  .agent.v1.ApprovalDecline decline = 1000;
+}
+
+message ReadMcpResourceSuccess {
+  string uri = 1;
+  optional string name = 2;
+  optional string description = 3;
+  optional string mime_type = 4;
+  oneof content {
+    string text = 5;
+    bytes blob = 6;
+  }
+  map<string, string> annotations = 7;
+  optional string download_path = 8;
+  optional .agent.v1.OutputLocation output_location = 9;
+  optional string meta_json = 10;
+}
+
+message SystemReminder {
+  string body = 1;
+}

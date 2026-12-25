@@ -1,0 +1,541 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+import "agent/v1/agent_host_agent_store.proto";
+import "agent/v1/agent_host_plugins.proto";
+import "agent/v1/canvas_diagnostics_exec.proto";
+import "agent/v1/conversation_search_exec.proto";
+import "agent/v1/exec.proto";
+import "agent/v1/mcp_allowlist_precheck_exec.proto";
+import "agent/v1/mcp_exec.proto";
+import "agent/v1/request_context_exec.proto";
+import "agent/v1/requested_model.proto";
+import "agent/v1/sandbox.proto";
+import "agent/v1/subagent_exec.proto";
+import "agent/v1/subagents.proto";
+import "aiserver/v1/utils.proto";
+
+enum AgentExecApprovalMode {
+  AGENT_EXEC_APPROVAL_MODE_UNSPECIFIED = 0;
+  AGENT_EXEC_APPROVAL_MODE_UNRESTRICTED = 1;
+  AGENT_EXEC_APPROVAL_MODE_ALLOWLIST = 2;
+  AGENT_EXEC_APPROVAL_MODE_ASK_EVERY_TIME = 3;
+}
+
+enum AgentHostDurableSubagentInvocationKind {
+  AGENT_HOST_DURABLE_SUBAGENT_INVOCATION_KIND_UNSPECIFIED = 0;
+  AGENT_HOST_DURABLE_SUBAGENT_INVOCATION_KIND_STARTED = 1;
+  AGENT_HOST_DURABLE_SUBAGENT_INVOCATION_KIND_CHECKPOINTED = 2;
+  AGENT_HOST_DURABLE_SUBAGENT_INVOCATION_KIND_COMPLETED = 3;
+}
+
+enum AgentHostHttpProtocol {
+  AGENT_HOST_HTTP_PROTOCOL_UNSPECIFIED = 0;
+  AGENT_HOST_HTTP_PROTOCOL_HTTP2 = 1;
+  AGENT_HOST_HTTP_PROTOCOL_HTTP1_SSE = 2;
+}
+
+enum AgentReadBoundary {
+  AGENT_READ_BOUNDARY_UNSPECIFIED = 0;
+  AGENT_READ_BOUNDARY_SYSTEM = 1;
+  AGENT_READ_BOUNDARY_WORKSPACE = 2;
+}
+
+message AgentExecPermissions {
+  repeated string allow = 1 [packed = false];
+  repeated string deny = 2 [packed = false];
+  .agent.v1.AgentExecApprovalMode approval_mode = 3;
+  optional .agent.v1.AgentReadBoundary read_boundary = 4;
+  optional string user_sandbox_data_folder_name = 5;
+  .agent.v1.SandboxPolicy user_configured_policy = 6;
+  optional bool dashboard_terminal_allowlist_overridden_by_permissions_file = 7;
+  optional bool smart_allowlist_enabled = 8;
+  repeated string smart_allowlist_denylist = 9 [packed = false];
+  optional bool prompt_workspace_writes = 10;
+  .agent.v1.SandboxPolicy team_admin_policy = 11;
+  bool replace_lists = 12;
+  optional bool auto_mode = 1000;
+}
+
+message AgentHostDurableSubagentInvocationRecord {
+  string parent_session_id = 1;
+  string root_session_id = 2;
+  string parent_tool_call_id = 3;
+  string child_session_id = 4;
+  .agent.v1.AgentHostDurableSubagentInvocationKind kind = 5;
+  .agent.v1.AgentHostSurfaceCloudSubagentRunResult outcome = 6;
+}
+
+message AgentHostMcpHttpServer {
+  string url = 1;
+  map<string, string> headers = 2;
+}
+
+message AgentHostMcpServer {
+  string name = 1;
+  oneof transport {
+    .agent.v1.AgentHostMcpStdioServer stdio = 2;
+    .agent.v1.AgentHostMcpHttpServer http = 3;
+  }
+  optional uint32 tool_timeout_ms = 4;
+  map<string, uint32> tool_timeouts_ms = 5;
+}
+
+message AgentHostMcpStdioServer {
+  string command = 1;
+  repeated string args = 2 [packed = false];
+  map<string, string> env = 3;
+  optional uint32 startup_timeout_ms = 4;
+}
+
+message AgentHostSurfaceAgentStoreRequest {
+  oneof operation {
+    .agent.v1.AgentHostAgentStoreExtraEnvArgs extra_env = 1;
+    .agent.v1.AgentHostAgentStoreSkillRootsArgs skill_roots = 2;
+    .agent.v1.AgentHostAgentStoreConflictNoticeSyncAndPeekArgs conflict_notice_sync_and_peek = 3;
+    .agent.v1.AgentHostAgentStoreConflictNoticePeekArgs conflict_notice_peek = 4;
+    .agent.v1.AgentHostAgentStoreConflictNoticeAckArgs conflict_notice_ack = 5;
+    .agent.v1.AgentHostAgentStoreConflictNoticeReleaseArgs conflict_notice_release = 6;
+    .agent.v1.AgentHostAgentStoreConflictNoticeNoteDeferredArgs conflict_notice_note_deferred = 7;
+    .agent.v1.AgentHostAgentStoreApplySubagentMountsArgs apply_subagent_mounts = 8;
+    .agent.v1.AgentHostAgentStoreClearSubagentMountsArgs clear_subagent_mounts = 9;
+    .agent.v1.AgentHostAgentStoreFlushSubagentArgs flush_subagent = 10;
+    .agent.v1.AgentHostAgentStoreScopePathsArgs scope_paths = 11;
+  }
+}
+
+message AgentHostSurfaceAgentStoreResult {
+  oneof result {
+    .agent.v1.AgentHostAgentStoreExtraEnvResult extra_env = 1;
+    .agent.v1.AgentHostAgentStoreSkillRootsResult skill_roots = 2;
+    .agent.v1.AgentHostAgentStoreConflictNoticeResult conflict_notice = 3;
+    .agent.v1.AgentHostAgentStoreApplySubagentMountsResult apply_subagent_mounts = 4;
+    .agent.v1.AgentHostAgentStoreClearSubagentMountsResult clear_subagent_mounts = 5;
+    .agent.v1.AgentHostAgentStoreFlushSubagentResult flush_subagent = 6;
+    .agent.v1.AgentHostAgentStoreScopePathsResult scope_paths = 7;
+  }
+}
+
+message AgentHostSurfaceAuthRefreshRequest {
+  string reason = 1;
+}
+
+message AgentHostSurfaceCallbackCancel {
+  string callback_id = 1;
+}
+
+message AgentHostSurfaceCallbackError {
+  string message = 1;
+  string code = 2;
+}
+
+message AgentHostSurfaceCallbackInvocation {
+  string callback_id = 1;
+  string session_id = 2;
+  string target_client_instance_id = 3;
+  optional string root_session_id = 4;
+  oneof kind {
+    .agent.v1.AgentHostSurfacePermissionsPullRequest permissions_pull = 12;
+    .agent.v1.AgentHostSurfaceConversationSearchRequest conversation_search = 14;
+    .agent.v1.AgentHostSurfaceFileChangeNotify file_change_notify = 15;
+    .agent.v1.AgentHostSurfaceHookRequest hook = 16;
+    .agent.v1.AgentHostSurfaceGitRequest git = 17;
+    .agent.v1.AgentHostSurfaceCanvasRequest canvas = 18;
+    .agent.v1.AgentHostSurfacePluginsRequest agent_host_plugins = 19;
+    .agent.v1.AgentHostSurfaceAgentStoreRequest agent_host_agent_store = 20;
+    .agent.v1.AgentHostSurfaceMcpWriterRequest mcp_writer = 21;
+    .agent.v1.AgentHostSurfaceCloudSubagentRequest cloud_subagent = 22;
+    .agent.v1.AgentHostSurfaceSavedModelParametersRequest saved_model_parameters = 24;
+    .agent.v1.AgentHostSurfaceRequiredGlobalCommandsRequest required_global_commands = 25;
+    .agent.v1.AgentHostSurfaceFindSubagentRequest find_subagent = 26;
+    .agent.v1.AgentHostSurfaceRequestContextRequest request_context = 27;
+    .agent.v1.AgentHostSurfaceHttpProtocolSettingsRequest http_protocol_settings = 28;
+    .agent.v1.AgentHostSurfaceClientHookRunRequest client_hook_run = 1000;
+    .agent.v1.AgentHostSurfaceClientHookEventNotify client_hook_event = 1001;
+    .agent.v1.AgentHostSurfaceMcpElicitationCompleteNotify mcp_elicitation_complete = 1002;
+  }
+}
+
+message AgentHostSurfaceCanvasRequest {
+  .agent.v1.CanvasDiagnosticsArgs args = 1;
+}
+
+message AgentHostSurfaceCanvasResult {
+  .agent.v1.CanvasDiagnosticsResult result = 1;
+}
+
+message AgentHostSurfaceChannelEvent {
+  oneof event {
+    .agent.v1.AgentHostSurfaceCallbackInvocation invocation = 1;
+    .agent.v1.AgentHostSurfaceChannelHeartbeat heartbeat = 2;
+    .agent.v1.AgentHostSurfaceAuthRefreshRequest auth_refresh = 3;
+    .agent.v1.AgentHostSurfaceCallbackCancel callback_cancel = 4;
+  }
+}
+
+message AgentHostSurfaceChannelHeartbeat {
+  uint64 epoch_ms = 1;
+}
+
+message AgentHostSurfaceClientHookEventNotify {
+  string call_json = 1;
+}
+
+message AgentHostSurfaceClientHookRunRequest {
+  string call_json = 1;
+  uint32 timeout_ms = 2;
+}
+
+message AgentHostSurfaceClientHookRunResult {
+  string reply_json = 1;
+}
+
+message AgentHostSurfaceCloudSubagentAborted {
+  optional string error = 1;
+}
+
+message AgentHostSurfaceCloudSubagentBackground {
+  .agent.v1.SubagentBackgroundReason background_reason = 1;
+  optional string transcript_path = 2;
+  optional string final_message = 3;
+  optional int32 tool_call_count = 4;
+}
+
+message AgentHostSurfaceCloudSubagentCompleted {
+  optional string final_message = 1;
+  optional int32 tool_call_count = 2;
+}
+
+message AgentHostSurfaceCloudSubagentCreateOrResume {
+  .agent.v1.SubagentArgs args = 1;
+}
+
+message AgentHostSurfaceCloudSubagentCreateOrResumeResult {
+  string agent_id = 1;
+}
+
+message AgentHostSurfaceCloudSubagentFailed {
+  string error = 1;
+}
+
+message AgentHostSurfaceCloudSubagentRequest {
+  oneof operation {
+    .agent.v1.AgentHostSurfaceCloudSubagentCreateOrResume create_or_resume = 1;
+    .agent.v1.AgentHostSurfaceCloudSubagentRun run = 2;
+  }
+}
+
+message AgentHostSurfaceCloudSubagentResult {
+  oneof result {
+    .agent.v1.AgentHostSurfaceCloudSubagentCreateOrResumeResult create_or_resume = 1;
+    .agent.v1.AgentHostSurfaceCloudSubagentRunResult run = 2;
+  }
+}
+
+message AgentHostSurfaceCloudSubagentRun {
+  string agent_id = 1;
+  .agent.v1.SubagentArgs args = 2;
+}
+
+message AgentHostSurfaceCloudSubagentRunResult {
+  oneof outcome {
+    .agent.v1.AgentHostSurfaceCloudSubagentCompleted completed = 1;
+    .agent.v1.AgentHostSurfaceCloudSubagentBackground background = 2;
+    .agent.v1.AgentHostSurfaceCloudSubagentAborted aborted = 3;
+    .agent.v1.AgentHostSurfaceCloudSubagentFailed failed = 4;
+  }
+}
+
+message AgentHostSurfaceConfiguredHookSteps {
+  repeated string steps = 1 [packed = false];
+}
+
+message AgentHostSurfaceConversationSearchRequest {
+  .agent.v1.ConversationSearchArgs args = 1;
+}
+
+message AgentHostSurfaceConversationSearchResult {
+  .agent.v1.ConversationSearchResult result = 1;
+}
+
+message AgentHostSurfaceFileChangeNotify {
+  string path = 1;
+  optional string before = 2;
+  optional string after = 3;
+  string tool_call_id = 4;
+}
+
+message AgentHostSurfaceFindSubagentRequest {
+}
+
+message AgentHostSurfaceFindSubagentResult {
+}
+
+message AgentHostSurfaceGitRequest {
+  oneof request {
+    .aiserver.v1.GetDiffRequest git_diff = 1;
+  }
+}
+
+message AgentHostSurfaceGitResult {
+  oneof result {
+    .aiserver.v1.GetDiffResponse git_diff = 1;
+  }
+}
+
+message AgentHostSurfaceGlobalCommand {
+  string name = 1;
+  string content = 2;
+}
+
+message AgentHostSurfaceHookNoOpinion {
+}
+
+message AgentHostSurfaceHookRequest {
+  string step = 1;
+  .agent.v1.ExecuteHookRequest request = 2;
+  optional string request_json = 3;
+}
+
+message AgentHostSurfaceHookResult {
+  .agent.v1.ExecuteHookResponse response = 1;
+  optional string response_json = 2;
+  optional .agent.v1.AgentHostSurfaceHookNoOpinion no_opinion = 1000;
+}
+
+message AgentHostSurfaceHttpProtocolKillSwitchRequest {
+}
+
+message AgentHostSurfaceHttpProtocolKillSwitchResult {
+  bool enabled = 1;
+}
+
+message AgentHostSurfaceHttpProtocolPersistRequest {
+  .agent.v1.AgentHostHttpProtocol protocol = 1;
+}
+
+message AgentHostSurfaceHttpProtocolPersistResult {
+}
+
+message AgentHostSurfaceHttpProtocolSettingsRequest {
+  oneof operation {
+    .agent.v1.AgentHostSurfaceHttpProtocolKillSwitchRequest read_kill_switch = 1;
+    .agent.v1.AgentHostSurfaceHttpProtocolPersistRequest persist = 2;
+  }
+}
+
+message AgentHostSurfaceHttpProtocolSettingsResult {
+  oneof result {
+    .agent.v1.AgentHostSurfaceHttpProtocolKillSwitchResult read_kill_switch = 1;
+    .agent.v1.AgentHostSurfaceHttpProtocolPersistResult persist = 2;
+  }
+}
+
+message AgentHostSurfaceMcpElicitationCompleteNotify {
+  string server_name = 1;
+  string elicitation_id = 2;
+}
+
+message AgentHostSurfaceMcpServer {
+  string identifier = 1;
+  string instructions = 2;
+  repeated .agent.v1.AgentHostSurfaceMcpTool tools = 3;
+  bool third_party = 4;
+  optional string configured_name = 5;
+}
+
+message AgentHostSurfaceMcpTool {
+  string name = 1;
+  string description = 2;
+  string input_schema_json = 3;
+  optional string annotations_json = 4;
+  optional string meta_json = 5;
+}
+
+message AgentHostSurfaceMcpWriterRequest {
+  oneof operation {
+    .agent.v1.McpArgs mcp = 1;
+    .agent.v1.ListMcpResourcesExecArgs list_mcp_resources = 2;
+    .agent.v1.ReadMcpResourceExecArgs read_mcp_resource = 3;
+    .agent.v1.McpAllowlistPrecheckArgs mcp_allowlist_precheck = 4;
+    .agent.v1.McpStateExecArgs mcp_state = 5;
+    .agent.v1.McpArgs served_mcp = 6;
+  }
+}
+
+message AgentHostSurfaceMcpWriterResult {
+  oneof result {
+    .agent.v1.McpResult mcp = 1;
+    .agent.v1.ListMcpResourcesExecResult list_mcp_resources = 2;
+    .agent.v1.ReadMcpResourceExecResult read_mcp_resource = 3;
+    .agent.v1.McpAllowlistPrecheckResult mcp_allowlist_precheck = 4;
+    .agent.v1.McpStateExecResult mcp_state = 5;
+    .agent.v1.McpResult served_mcp = 6;
+  }
+}
+
+message AgentHostSurfacePermissionsPullRequest {
+}
+
+message AgentHostSurfacePermissionsSnapshot {
+  .agent.v1.AgentExecPermissions permissions = 1;
+}
+
+message AgentHostSurfacePluginsRequest {
+  oneof operation {
+    .agent.v1.AgentHostPluginsSnapshotArgs snapshot = 1;
+    .agent.v1.AgentHostPluginsReloadArgs reload = 2;
+  }
+}
+
+message AgentHostSurfacePluginsResult {
+  oneof result {
+    .agent.v1.AgentHostPluginsSnapshotResult snapshot = 1;
+    .agent.v1.AgentHostPluginsReloadResult reload = 2;
+  }
+}
+
+message AgentHostSurfaceRequestContextRequest {
+  .agent.v1.RequestContextArgs args = 1;
+}
+
+message AgentHostSurfaceRequestContextResult {
+  .agent.v1.RequestContext request_context = 1;
+}
+
+message AgentHostSurfaceRequiredGlobalCommandsRequest {
+  string subagent_type = 1;
+  optional string root_session_id = 2;
+}
+
+message AgentHostSurfaceRequiredGlobalCommandsResult {
+  repeated .agent.v1.AgentHostSurfaceGlobalCommand commands = 1;
+}
+
+message AgentHostSurfaceSavedModelParametersRequest {
+  string model_id = 1;
+  optional bool max_mode = 2;
+  optional string root_session_id = 3;
+}
+
+message AgentHostSurfaceSavedModelParametersResult {
+  repeated .agent.v1.RequestedModel.ModelParameterValue parameters = 1;
+}
+
+message NotifyAgentHostAgentStoreSkillsChangedRequest {
+  string client_instance_id = 1;
+}
+
+message NotifyAgentHostAgentStoreSkillsChangedResponse {
+  bool accepted = 1;
+  optional string rejection_reason = 2;
+}
+
+message NotifyAgentHostClientQuittingRequest {
+  string client_instance_id = 1;
+  optional bool end_owned_work = 2;
+}
+
+message NotifyAgentHostClientQuittingResponse {
+  bool accepted = 1;
+  optional string rejection_reason = 2;
+}
+
+message NotifyAgentHostSkillsChangedRequest {
+  string client_instance_id = 1;
+  repeated string paths = 2 [packed = false];
+}
+
+message NotifyAgentHostSkillsChangedResponse {
+}
+
+message OpenAgentHostSurfaceChannelRequest {
+  string client_instance_id = 1;
+  repeated string workspace_paths = 2 [packed = false];
+  repeated string handled_kinds = 3 [packed = false];
+  repeated string hook_steps = 4 [packed = false];
+  .agent.v1.AgentHostSurfaceConfiguredHookSteps configured_hook_steps = 5;
+  optional uint32 hook_deadline_ms = 1000;
+}
+
+message PushAgentHostSessionMcpServersRequest {
+  string session_id = 1;
+  string client_instance_id = 2;
+  repeated .agent.v1.AgentHostMcpServer servers = 3;
+}
+
+message PushAgentHostSessionMcpServersResponse {
+  bool accepted = 1;
+}
+
+message PushAgentHostSessionPermissionsRequest {
+  string session_id = 1;
+  string client_instance_id = 2;
+  .agent.v1.AgentExecPermissions permissions = 3;
+}
+
+message PushAgentHostSessionPermissionsResponse {
+  bool accepted = 1;
+}
+
+message PushAgentHostSurfaceHookStepsRequest {
+  string client_instance_id = 1;
+  .agent.v1.AgentHostSurfaceConfiguredHookSteps configured_hook_steps = 2;
+}
+
+message PushAgentHostSurfaceHookStepsResponse {
+  bool accepted = 1;
+  optional string rejection_reason = 2;
+}
+
+message PushAgentHostSurfaceMcpServersRequest {
+  string client_instance_id = 1;
+  repeated .agent.v1.AgentHostSurfaceMcpServer servers = 2;
+}
+
+message PushAgentHostSurfaceMcpServersResponse {
+  bool accepted = 1;
+  optional string rejection_reason = 2;
+  repeated string left_out = 3 [packed = false];
+}
+
+message PushAgentHostSurfaceTeamSettingsRequest {
+  string client_instance_id = 1;
+  uint64 sign_in_issued_at_ms = 2;
+  optional bytes team_admin_settings = 3;
+  optional bytes team_repos = 4;
+}
+
+message PushAgentHostSurfaceTeamSettingsResponse {
+  bool accepted = 1;
+  optional string rejection_reason = 2;
+}
+
+message RespondAgentHostSurfaceCallbackRequest {
+  string callback_id = 1;
+  string client_instance_id = 2;
+  oneof result {
+    .agent.v1.AgentHostSurfacePermissionsSnapshot permissions = 12;
+    .agent.v1.AgentHostSurfaceConversationSearchResult conversation_search = 13;
+    .agent.v1.AgentHostSurfaceHookResult hook = 14;
+    .agent.v1.AgentHostSurfaceGitResult git = 15;
+    .agent.v1.AgentHostSurfaceCanvasResult canvas = 16;
+    .agent.v1.AgentHostSurfacePluginsResult agent_host_plugins = 17;
+    .agent.v1.AgentHostSurfaceAgentStoreResult agent_host_agent_store = 18;
+    .agent.v1.AgentHostSurfaceMcpWriterResult mcp_writer = 19;
+    .agent.v1.AgentHostSurfaceCloudSubagentResult cloud_subagent = 20;
+    .agent.v1.AgentHostSurfaceSavedModelParametersResult saved_model_parameters = 22;
+    .agent.v1.AgentHostSurfaceRequiredGlobalCommandsResult required_global_commands = 23;
+    .agent.v1.AgentHostSurfaceFindSubagentResult find_subagent = 24;
+    .agent.v1.AgentHostSurfaceRequestContextResult request_context = 25;
+    .agent.v1.AgentHostSurfaceHttpProtocolSettingsResult http_protocol_settings = 26;
+    .agent.v1.AgentHostSurfaceCallbackError error = 99;
+    .agent.v1.AgentHostSurfaceClientHookRunResult client_hook_run = 1000;
+  }
+}
+
+message RespondAgentHostSurfaceCallbackResponse {
+  bool accepted = 1;
+}

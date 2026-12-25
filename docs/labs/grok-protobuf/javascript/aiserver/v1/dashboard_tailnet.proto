@@ -1,0 +1,221 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+
+
+message ActiveTailnet {
+  oneof choice {
+    bool personal = 1;
+    int32 team_id = 2;
+  }
+  bool chosen = 3;
+  string personal_account_key = 4;
+  string magic_dns_suffix = 5;
+}
+
+message DiscoverTeamTailnetSuffixRequest {
+  int32 team_id = 1;
+  bool start = 2;
+  optional string shared_device_credential = 3;
+}
+
+message DiscoverTeamTailnetSuffixResponse {
+  string sign_in_url = 1;
+  string magic_dns_suffix = 2;
+  string failure_reason = 3;
+  string tailnet_name = 4;
+}
+
+message GetPersonalTailnetExitNodeRequest {
+}
+
+message GetPersonalTailnetExitNodeResponse {
+  bool available = 1;
+  repeated .aiserver.v1.TailnetExitNodeOffer exit_nodes = 2;
+  string node_id = 3;
+  string node_name = 4;
+}
+
+message GetTeamTailnetRequest {
+  int32 team_id = 1;
+  bool all_teams = 2;
+}
+
+message GetTeamTailnetResponse {
+  bool enabled = 1;
+  string magic_dns_suffix = 2;
+  int64 enabled_at_ms = 3;
+  bool available = 4;
+  bool can_manage = 5;
+  optional int32 member_device_count = 8;
+  repeated .aiserver.v1.TeamTailnetTeamView teams = 10;
+  bool company_ca_available = 11;
+  repeated .aiserver.v1.TeamTailnetCompanyCa company_cas = 12;
+  repeated string magic_dns_suffixes = 13 [packed = false];
+  bool multiple_available = 14;
+  .aiserver.v1.ActiveTailnet active = 15;
+  map<string, string> tailnet_names = 16;
+  .aiserver.v1.TeamTailnetBoxAccess box_access = 17;
+  optional bool allow_unlabeled = 18;
+  .aiserver.v1.TeamTailnetExitNodes exit_nodes = 19;
+  .aiserver.v1.TeamTailnetSharedDevices shared_devices = 20;
+  .aiserver.v1.TeamTailnetCompanyCas previous_company_cas = 22;
+  bool company_ca_read_only = 23;
+  .aiserver.v1.PersonalTailnetCompanyCas personal_cas = 24;
+}
+
+message ListTeamTailnetExitNodesRequest {
+  int32 team_id = 1;
+  string magic_dns_suffix = 2;
+}
+
+message ListTeamTailnetExitNodesResponse {
+  repeated .aiserver.v1.TailnetExitNodeOffer exit_nodes = 1;
+}
+
+message PersonalTailnetCompanyCas {
+  repeated .aiserver.v1.TeamTailnetCompanyCa company_cas = 1;
+  .aiserver.v1.TeamTailnetCompanyCas previous_company_cas = 2;
+}
+
+message SetActiveTailnetRequest {
+  oneof choice {
+    bool personal = 1;
+    int32 team_id = 2;
+  }
+  string personal_account_key = 3;
+  string magic_dns_suffix = 4;
+}
+
+message SetActiveTailnetResponse {
+}
+
+message SetPersonalTailnetExitNodeRequest {
+  string node_id = 1;
+}
+
+message SetPersonalTailnetExitNodeResponse {
+}
+
+message TailnetExitNodeOffer {
+  string node_id = 1;
+  string name = 2;
+  bool online = 3;
+}
+
+message TeamTailnetBoxAccess {
+  repeated string magic_dns_suffixes = 1 [packed = false];
+}
+
+message TeamTailnetCompanyCa {
+  string subject = 1;
+  string sha256_fingerprint = 2;
+  int64 not_after_ms = 3;
+}
+
+message TeamTailnetCompanyCas {
+  repeated .aiserver.v1.TeamTailnetCompanyCa company_cas = 1;
+}
+
+message TeamTailnetExitNode {
+  string magic_dns_suffix = 1;
+  string node_id = 2;
+  string node_name = 3;
+  repeated string cidrs = 4 [packed = false];
+}
+
+message TeamTailnetExitNodes {
+  repeated .aiserver.v1.TeamTailnetExitNode exit_nodes = 1;
+}
+
+message TeamTailnetSharedDevices {
+  repeated string magic_dns_suffixes = 1 [packed = false];
+}
+
+message TeamTailnetTeamView {
+  int32 team_id = 1;
+  string team_name = 2;
+  bool enabled = 3;
+  string magic_dns_suffix = 4;
+  int64 enabled_at_ms = 5;
+  bool available = 6;
+  bool can_manage = 7;
+  optional int32 member_device_count = 10;
+  bool company_ca_available = 12;
+  repeated .aiserver.v1.TeamTailnetCompanyCa company_cas = 13;
+  repeated string magic_dns_suffixes = 14 [packed = false];
+  bool multiple_available = 15;
+  map<string, string> tailnet_names = 16;
+  .aiserver.v1.TeamTailnetBoxAccess box_access = 17;
+  optional bool allow_unlabeled = 18;
+  .aiserver.v1.TeamTailnetExitNodes exit_nodes = 19;
+  .aiserver.v1.TeamTailnetSharedDevices shared_devices = 20;
+  .aiserver.v1.TeamTailnetCompanyCas previous_company_cas = 22;
+  bool company_ca_read_only = 23;
+}
+
+message UpdatePersonalTailnetCompanyCaRequest {
+  string add_bundle = 1;
+  repeated string remove_sha256_fingerprints = 2 [packed = false];
+  bool preview = 3;
+  bool restore_previous = 4;
+}
+
+message UpdatePersonalTailnetCompanyCaResponse {
+  .aiserver.v1.PersonalTailnetCompanyCas personal_cas = 1;
+}
+
+message UpdateTeamTailnetBoxAccessRequest {
+  int32 team_id = 1;
+  string magic_dns_suffix = 2;
+  bool enabled = 3;
+}
+
+message UpdateTeamTailnetBoxAccessResponse {
+}
+
+message UpdateTeamTailnetCompanyCaRequest {
+  int32 team_id = 1;
+  string company_ca_bundle = 2;
+  bool preview = 3;
+  bool restore_previous = 4;
+}
+
+message UpdateTeamTailnetCompanyCaResponse {
+  repeated .aiserver.v1.TeamTailnetCompanyCa company_cas = 1;
+  bool moves_tailnet_ca = 2;
+}
+
+message UpdateTeamTailnetExitNodeRequest {
+  int32 team_id = 1;
+  string magic_dns_suffix = 2;
+  string node_id = 3;
+  string node_name = 4;
+  repeated string cidrs = 5 [packed = false];
+}
+
+message UpdateTeamTailnetExitNodeResponse {
+}
+
+message UpdateTeamTailnetRequest {
+  int32 team_id = 1;
+  bool enabled = 2;
+  string magic_dns_suffix = 3;
+  bool consent = 4;
+  repeated string magic_dns_suffixes = 5 [packed = false];
+  optional bool allow_unlabeled = 6;
+}
+
+message UpdateTeamTailnetResponse {
+}
+
+message UpdateTeamTailnetSharedDeviceRequest {
+  int32 team_id = 1;
+  string magic_dns_suffix = 2;
+  string credential = 3;
+}
+
+message UpdateTeamTailnetSharedDeviceResponse {
+}

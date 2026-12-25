@@ -1,0 +1,110 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+enum AgentHostCCPluginSourceType {
+  AGENT_HOST_CC_PLUGIN_SOURCE_TYPE_UNSPECIFIED = 0;
+  AGENT_HOST_CC_PLUGIN_SOURCE_TYPE_MARKETPLACE = 1;
+  AGENT_HOST_CC_PLUGIN_SOURCE_TYPE_GITHUB = 2;
+  AGENT_HOST_CC_PLUGIN_SOURCE_TYPE_URL = 3;
+  AGENT_HOST_CC_PLUGIN_SOURCE_TYPE_LOCAL = 4;
+}
+
+enum AgentHostPluginLoadFailureErrorType {
+  AGENT_HOST_PLUGIN_LOAD_FAILURE_ERROR_TYPE_UNSPECIFIED = 0;
+  AGENT_HOST_PLUGIN_LOAD_FAILURE_ERROR_TYPE_CLONE = 1;
+  AGENT_HOST_PLUGIN_LOAD_FAILURE_ERROR_TYPE_INSTALL = 2;
+  AGENT_HOST_PLUGIN_LOAD_FAILURE_ERROR_TYPE_PARSE = 3;
+  AGENT_HOST_PLUGIN_LOAD_FAILURE_ERROR_TYPE_MANIFEST = 4;
+  AGENT_HOST_PLUGIN_LOAD_FAILURE_ERROR_TYPE_TIMEOUT = 5;
+  AGENT_HOST_PLUGIN_LOAD_FAILURE_ERROR_TYPE_UNKNOWN = 6;
+}
+
+enum AgentHostPluginSource {
+  AGENT_HOST_PLUGIN_SOURCE_UNSPECIFIED = 0;
+  AGENT_HOST_PLUGIN_SOURCE_CLAUDE_PLUGIN = 1;
+  AGENT_HOST_PLUGIN_SOURCE_CURSOR_FIRST_PARTY = 2;
+  AGENT_HOST_PLUGIN_SOURCE_CURSOR_THIRD_PARTY = 3;
+  AGENT_HOST_PLUGIN_SOURCE_USER_LOCAL = 4;
+  AGENT_HOST_PLUGIN_SOURCE_EXTENSION = 5;
+}
+
+message AgentHostCCPluginSourceInfo {
+  string name = 1;
+  .agent.v1.AgentHostCCPluginSourceType source_type = 2;
+  optional string marketplace = 3;
+  optional string github_repo = 4;
+  optional string git_url = 5;
+  optional string local_path = 6;
+  optional string version = 7;
+  string raw = 8;
+}
+
+message AgentHostCursorPluginSourceInfo {
+  string name = 1;
+  string version = 2;
+  optional string plugin_db_id = 3;
+  map<string, string> configured_variables = 4;
+  optional string marketplace = 5;
+  optional string marketplace_db_id = 6;
+  optional bool is_team_required = 7;
+}
+
+message AgentHostExtensionPluginSourceInfo {
+  string name = 1;
+  string local_path = 2;
+  string extension_id = 3;
+}
+
+message AgentHostPluginDescriptor {
+  .agent.v1.AgentHostPluginIdentifier identifier = 1;
+  string install_path = 2;
+  optional string load_error = 3;
+  optional string display_name = 4;
+  optional string version = 5;
+  optional string description = 6;
+  optional string author_name = 7;
+  map<string, string> configured_variables = 8;
+}
+
+message AgentHostPluginIdentifier {
+  .agent.v1.AgentHostPluginSource source = 1;
+  oneof source_info {
+    .agent.v1.AgentHostCCPluginSourceInfo claude_plugin = 2;
+    .agent.v1.AgentHostCursorPluginSourceInfo cursor_marketplace = 3;
+    .agent.v1.AgentHostUserLocalPluginSourceInfo user_local = 4;
+    .agent.v1.AgentHostExtensionPluginSourceInfo extension = 5;
+  }
+}
+
+message AgentHostPluginLoadFailure {
+  string plugin_name = 1;
+  optional string plugin_id = 2;
+  optional string plugin_db_id = 3;
+  optional string marketplace_name = 4;
+  string error_message = 5;
+  .agent.v1.AgentHostPluginLoadFailureErrorType error_type = 6;
+}
+
+message AgentHostPluginsReloadArgs {
+}
+
+message AgentHostPluginsReloadResult {
+  .agent.v1.AgentHostPluginsSnapshotResult snapshot = 1;
+}
+
+message AgentHostPluginsSnapshotArgs {
+}
+
+message AgentHostPluginsSnapshotResult {
+  repeated .agent.v1.AgentHostPluginDescriptor plugins = 1;
+  bool incomplete = 2;
+  repeated .agent.v1.AgentHostPluginLoadFailure failures = 3;
+}
+
+message AgentHostUserLocalPluginSourceInfo {
+  string name = 1;
+  string local_path = 2;
+}

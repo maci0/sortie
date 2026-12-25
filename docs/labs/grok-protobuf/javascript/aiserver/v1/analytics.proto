@@ -1,0 +1,218 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+import "google/protobuf/struct.proto";
+
+service AnalyticsService {
+  rpc TrackEvents(.aiserver.v1.TrackEventsRequest) returns (.aiserver.v1.TrackEventsResponse);
+  rpc Batch(.aiserver.v1.BatchRequest) returns (.aiserver.v1.BatchResponse);
+  rpc BootstrapStatsig(.aiserver.v1.BootstrapStatsigRequest) returns (.aiserver.v1.BootstrapStatsigResponse);
+  rpc GetFirstWindowStatsigDecision(.aiserver.v1.GetFirstWindowStatsigDecisionRequest) returns (.aiserver.v1.GetFirstWindowStatsigDecisionResponse);
+  rpc LogStatsigExposures(.aiserver.v1.LogStatsigExposuresRequest) returns (.aiserver.v1.LogStatsigExposuresResponse);
+  rpc SubmitLogs(.aiserver.v1.SubmitLogsRequest) returns (.aiserver.v1.SubmitLogsResponse);
+  rpc IngestConversation(.aiserver.v1.IngestConversationRequest) returns (.aiserver.v1.IngestConversationResponse);
+  rpc UploadIssueTrace(.aiserver.v1.UploadIssueTraceRequest) returns (.aiserver.v1.UploadIssueTraceResponse);
+  rpc DownloadIssueTraces(.aiserver.v1.DownloadIssueTracesRequest) returns (.aiserver.v1.DownloadIssueTracesResponse);
+}
+
+enum ClientLogLevel {
+  CLIENT_LOG_LEVEL_UNSPECIFIED = 0;
+  CLIENT_LOG_LEVEL_INFO = 1;
+  CLIENT_LOG_LEVEL_DEBUG = 2;
+  CLIENT_LOG_LEVEL_WARN = 3;
+  CLIENT_LOG_LEVEL_ERROR = 4;
+}
+
+enum ClientOS {
+  CLIENT_OS_UNSPECIFIED = 0;
+  CLIENT_OS_WINDOWS = 1;
+  CLIENT_OS_MACOS = 2;
+  CLIENT_OS_LINUX = 3;
+  CLIENT_OS_IOS = 4;
+  CLIENT_OS_ANDROID = 5;
+}
+
+enum StatsigCustomerViewMode {
+  STATSIG_CUSTOMER_VIEW_MODE_UNSPECIFIED = 0;
+  STATSIG_CUSTOMER_VIEW_MODE_PERSONAL = 1;
+  STATSIG_CUSTOMER_VIEW_MODE_ENTERPRISE = 2;
+}
+
+enum StatsigExposureKind {
+  STATSIG_EXPOSURE_KIND_UNSPECIFIED = 0;
+  STATSIG_EXPOSURE_KIND_FEATURE_GATE = 1;
+  STATSIG_EXPOSURE_KIND_EXPERIMENT = 2;
+  STATSIG_EXPOSURE_KIND_DYNAMIC_CONFIG = 3;
+  STATSIG_EXPOSURE_KIND_LAYER_PARAMETER = 4;
+}
+
+message AnalyticsContext {
+  optional .aiserver.v1.ClientInfo client = 1;
+}
+
+message AnalyticsEvent {
+  string event_name = 1;
+  map<string, .aiserver.v1.EventData> event_data = 2;
+  int64 timestamp = 3;
+}
+
+message BatchEvent {
+  string event = 1;
+  .google.protobuf.Struct properties = 2;
+  int64 timestamp = 3;
+  optional string user_id = 4;
+  optional string anonymous_id = 5;
+  optional string message_id = 6;
+  optional .aiserver.v1.AnalyticsContext context = 7;
+}
+
+message BatchRequest {
+  repeated .aiserver.v1.BatchEvent events = 1;
+}
+
+message BatchResponse {
+}
+
+message BootstrapStatsigRequest {
+  message NameFilter {
+    repeated string gates = 1 [packed = false];
+    repeated string configs = 2 [packed = false];
+    repeated string layers = 3 [packed = false];
+  }
+  optional bool ignore_dev_status = 1;
+  optional .aiserver.v1.ClientOS operating_system = 2;
+  optional string device_model = 3;
+  optional string os_version = 4;
+  optional string form_factor = 5;
+  optional string stable_id = 6;
+  optional string client_channel = 7;
+  optional string bundle_id = 8;
+  optional string mobile_app_store_country = 9;
+  optional string native_build = 10;
+  optional string ota_update_id = 11;
+  optional string ota_runtime_version = 12;
+  optional bool ota_embedded_launch = 13;
+  optional string previous_response_hash = 14;
+  .aiserver.v1.BootstrapStatsigRequest.NameFilter name_filter = 15;
+  optional string grok_build_version = 16;
+  optional string grok_build_channel = 17;
+  optional string sign_in_email = 18;
+  optional .aiserver.v1.StatsigCustomerViewMode customer_view_mode = 19;
+}
+
+message BootstrapStatsigResponse {
+  string config = 1;
+  uint64 generated_at_ms = 2;
+}
+
+message ClientInfo {
+  optional string os = 1;
+  optional string arch = 2;
+  optional string os_version = 3;
+  optional string version = 4;
+  optional string layout = 5;
+  optional string glass_renderer = 6;
+}
+
+message ClientLogEntry {
+  .aiserver.v1.ClientLogLevel level = 1;
+  string message = 2;
+  map<string, string> metadata = 3;
+  int64 timestamp = 4;
+  optional string error_message = 5;
+  optional string error_stack = 6;
+  string key = 7;
+}
+
+message DownloadIssueTracesRequest {
+  string token = 1;
+  int32 limit = 2;
+}
+
+message DownloadIssueTracesResponse {
+  bytes data = 1;
+  int32 total_traces = 2;
+  int64 total_bytes = 3;
+}
+
+message EventData {
+  oneof data {
+    string string_value = 1;
+    int64 int_value = 2;
+    bool bool_value = 3;
+    double double_value = 4;
+  }
+}
+
+message GetFirstWindowStatsigDecisionRequest {
+  optional .aiserver.v1.ClientOS operating_system = 1;
+}
+
+message GetFirstWindowStatsigDecisionResponse {
+  string variant = 1;
+  string reason = 2;
+}
+
+message IngestConversationRequest {
+  string conversation_id = 1;
+  string transcript = 2;
+  optional string transcript_json = 3;
+  optional string mode = 4;
+  optional string model = 5;
+  int64 last_updated_at = 6;
+}
+
+message IngestConversationResponse {
+  bool success = 1;
+  optional string summary = 2;
+  optional string detailed_summary = 3;
+  optional string error_message = 4;
+}
+
+message LogStatsigExposuresRequest {
+  repeated .aiserver.v1.StatsigExposure exposures = 1;
+  optional bool ignore_dev_status = 2;
+  optional .aiserver.v1.ClientOS operating_system = 3;
+  optional string grok_build_version = 4;
+  optional string grok_build_channel = 5;
+}
+
+message LogStatsigExposuresResponse {
+}
+
+message StatsigExposure {
+  string name = 1;
+  .aiserver.v1.StatsigExposureKind kind = 2;
+  optional string parameter = 3;
+}
+
+message SubmitLogsRequest {
+  repeated .aiserver.v1.ClientLogEntry logs = 1;
+}
+
+message SubmitLogsResponse {
+  bool success = 1;
+  optional string error_message = 2;
+  uint32 logs_processed = 3;
+  uint32 logs_dropped = 4;
+}
+
+message TrackEventsRequest {
+  repeated .aiserver.v1.AnalyticsEvent events = 1;
+}
+
+message TrackEventsResponse {
+}
+
+message UploadIssueTraceRequest {
+  string token = 1;
+  string payload = 2;
+  string payload_hash = 3;
+}
+
+message UploadIssueTraceResponse {
+  string event_id = 1;
+  int64 size = 2;
+}

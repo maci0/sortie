@@ -1,0 +1,34 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+
+message GetMcpToolsAgentResult {
+  oneof result {
+    .agent.v1.GetMcpToolsSuccess success = 1;
+    .agent.v1.GetMcpToolsError error = 2;
+  }
+}
+
+message GetMcpToolsArgs {
+  optional string server = 1;
+  optional string tool_name = 2;
+  optional string pattern = 3;
+  string tool_call_id = 4;
+}
+
+message GetMcpToolsError {
+  string error = 1;
+}
+
+message GetMcpToolsSuccess {
+  string content = 1;
+  optional string output_file_path = 2;
+}
+
+message GetMcpToolsToolCall {
+  .agent.v1.GetMcpToolsArgs args = 1;
+  .agent.v1.GetMcpToolsAgentResult result = 2;
+}

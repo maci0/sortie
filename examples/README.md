@@ -1,6 +1,6 @@
 # Compose profile examples
 
-Each manifest targets one workload on an existing SSH worker. Start from the repository root and preview the file for the profile you want.
+Each manifest targets one workload on an existing SSH worker. From the repo root, preview the manifest you want:
 
 ```sh
 sortie help compose
@@ -8,9 +8,9 @@ sortie help profile buildkit
 sortie compose --file examples/buildkit.yaml config
 ```
 
-Replace `worker.example.invalid` with your SSH target before applying a manifest. Read the [profile reference](../docs/profiles/README.md) for prerequisites and port forwarding. Stage workspace files on the worker before running BuildKit, Dev Container or Ray. Review the Dev Container configuration and its Compose files for port bindings and lifecycle commands.
+Replace `worker.example.invalid` with your SSH target before applying. See the [profile reference](../docs/profiles/README.md) for prerequisites and port forwarding. Stage workspace files on the worker before running BuildKit, Dev Container or Ray. Review Dev Container config and its Compose files for port bindings and lifecycle commands.
 
-Four manifests refer to files in `../sortie-example-env/`. Create that directory outside the checkout and give each file owner-only permissions. Write one literal `NAME=VALUE` line per setting.
+Four manifests reference `../sortie-example-env/`. Create it outside the checkout with owner-only permissions and one literal `NAME=VALUE` line per setting:
 
 | File | Setting |
 | --- | --- |
@@ -19,4 +19,4 @@ Four manifests refer to files in `../sortie-example-env/`. Create that directory
 | `postgres.env` | `POSTGRES_PASSWORD` for PostgreSQL |
 | `vllm.env` | `VLLM_MODEL` with an existing worker model path |
 
-Compose resolves these paths from the invoking directory and requires the files even for a preview. Keep passwords and tokens in the private files. Use `sortie port` to reach a profile's loopback listener over SSH.
+Compose resolves paths from the invoking directory and requires these files even for preview. Keep secrets in those private files; use `sortie port` for loopback listeners over SSH.

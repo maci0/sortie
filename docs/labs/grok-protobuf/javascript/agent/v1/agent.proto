@@ -1,0 +1,1817 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+import "agent/v1/ai_attribution_tool.proto";
+import "agent/v1/apply_agent_diff_tool.proto";
+import "agent/v1/ask_question_tool.proto";
+import "agent/v1/await_tool.proto";
+import "agent/v1/blame_by_file_path_tool.proto";
+import "agent/v1/cloud_canvas_tool.proto";
+import "agent/v1/communicate_update_tool.proto";
+import "agent/v1/computer_use_tool.proto";
+import "agent/v1/connect_scm_tool.proto";
+import "agent/v1/coordinator_tools.proto";
+import "agent/v1/create_plan_tool.proto";
+import "agent/v1/delete_tool.proto";
+import "agent/v1/edit_pr_labels_tool.proto";
+import "agent/v1/edit_tool.proto";
+import "agent/v1/execute_tool.proto";
+import "agent/v1/fetch_cloud_agent_data_tool.proto";
+import "agent/v1/fetch_tool.proto";
+import "agent/v1/generate_image_tool.proto";
+import "agent/v1/generate_video_tool.proto";
+import "agent/v1/get_mcp_tools_tool.proto";
+import "agent/v1/get_pr_code_tour_tool.proto";
+import "agent/v1/glob_tool.proto";
+import "agent/v1/goal_tool.proto";
+import "agent/v1/grep_tool.proto";
+import "agent/v1/hook_additional_context.proto";
+import "agent/v1/ls_tool.proto";
+import "agent/v1/mcp.proto";
+import "agent/v1/mcp_auth_tool.proto";
+import "agent/v1/mcp_resource_tool.proto";
+import "agent/v1/mcp_tool.proto";
+import "agent/v1/pr_management_tool.proto";
+import "agent/v1/read_lints_tool.proto";
+import "agent/v1/read_tool.proto";
+import "agent/v1/record_ci_investigation_findings_tool.proto";
+import "agent/v1/record_screen_tool.proto";
+import "agent/v1/reflect_tool.proto";
+import "agent/v1/replace_env_tool.proto";
+import "agent/v1/report_bug_tool.proto";
+import "agent/v1/report_bugfix_results_tool.proto";
+import "agent/v1/request_context_exec.proto";
+import "agent/v1/requested_model.proto";
+import "agent/v1/search_conversations_tool.proto";
+import "agent/v1/selected_context.proto";
+import "agent/v1/semsearch_tool.proto";
+import "agent/v1/send_feedback_tool.proto";
+import "agent/v1/send_final_summary_tool.proto";
+import "agent/v1/send_message_tool.proto";
+import "agent/v1/send_to_user_tool.proto";
+import "agent/v1/setup_vm_environment_tool.proto";
+import "agent/v1/shell_exec.proto";
+import "agent/v1/shell_tool.proto";
+import "agent/v1/start_grind_execution_tool.proto";
+import "agent/v1/start_grind_planning_tool.proto";
+import "agent/v1/subagents.proto";
+import "agent/v1/switch_mode_tool.proto";
+import "agent/v1/system_prompt.proto";
+import "agent/v1/todo_tool.proto";
+import "agent/v1/update_pr_code_tour_tool.proto";
+import "agent/v1/web_fetch_tool.proto";
+import "agent/v1/web_search_tool.proto";
+import "agent/v1/write_shell_stdin_tool.proto";
+import "agent/v1/x_search_tool.proto";
+
+enum AdminSettingApprovalTier {
+  ADMIN_SETTING_APPROVAL_TIER_UNSPECIFIED = 0;
+  ADMIN_SETTING_APPROVAL_TIER_AUTO = 1;
+  ADMIN_SETTING_APPROVAL_TIER_WEB_SESSION = 2;
+  ADMIN_SETTING_APPROVAL_TIER_EXCLUDED = 3;
+}
+
+enum AdminSettingDiffChange {
+  ADMIN_SETTING_DIFF_CHANGE_UNSPECIFIED = 0;
+  ADMIN_SETTING_DIFF_CHANGE_CHANGED = 1;
+  ADMIN_SETTING_DIFF_CHANGE_ADDED = 2;
+  ADMIN_SETTING_DIFF_CHANGE_REMOVED = 3;
+}
+
+enum AdminSettingInterfaceType {
+  ADMIN_SETTING_INTERFACE_TYPE_UNSPECIFIED = 0;
+  ADMIN_SETTING_INTERFACE_TYPE_SCALAR = 1;
+  ADMIN_SETTING_INTERFACE_TYPE_CONFIG_PATCH = 2;
+  ADMIN_SETTING_INTERFACE_TYPE_COLLECTION = 3;
+}
+
+enum AgentMode {
+  AGENT_MODE_UNSPECIFIED = 0;
+  AGENT_MODE_AGENT = 1;
+  AGENT_MODE_ASK = 2;
+  AGENT_MODE_PLAN = 3;
+  AGENT_MODE_DEBUG = 4;
+  AGENT_MODE_TRIAGE = 5;
+  AGENT_MODE_MULTITASK = 7;
+  AGENT_MODE_CUSTOM = 8;
+}
+
+enum BackgroundTaskKind {
+  BACKGROUND_TASK_KIND_UNSPECIFIED = 0;
+  BACKGROUND_TASK_KIND_SHELL = 1;
+  BACKGROUND_TASK_KIND_SUBAGENT = 2;
+  BACKGROUND_TASK_KIND_EXECUTE = 1000;
+}
+
+enum BackgroundTaskNotificationContext {
+  BACKGROUND_TASK_NOTIFICATION_CONTEXT_UNSPECIFIED = 0;
+  BACKGROUND_TASK_NOTIFICATION_CONTEXT_USER_DRIVEN_INTERACTIVE_CHILD = 1;
+}
+
+enum BackgroundTaskStatus {
+  BACKGROUND_TASK_STATUS_UNSPECIFIED = 0;
+  BACKGROUND_TASK_STATUS_SUCCESS = 1;
+  BACKGROUND_TASK_STATUS_ERROR = 2;
+  BACKGROUND_TASK_STATUS_ABORTED = 3;
+}
+
+enum CompactionTrigger {
+  COMPACTION_TRIGGER_UNSPECIFIED = 0;
+  COMPACTION_TRIGGER_AUTO = 1;
+}
+
+enum CustomModeSource {
+  CUSTOM_MODE_SOURCE_UNSPECIFIED = 0;
+  CUSTOM_MODE_SOURCE_AGENT_SKILL = 1;
+  CUSTOM_MODE_SOURCE_PLUGIN_SKILL = 2;
+  CUSTOM_MODE_SOURCE_REPO_SKILL = 3;
+  CUSTOM_MODE_SOURCE_MANAGED_SKILL = 4;
+}
+
+enum EstimatedCostSource {
+  ESTIMATED_COST_SOURCE_UNSPECIFIED = 0;
+  ESTIMATED_COST_SOURCE_CATALOG = 1;
+  ESTIMATED_COST_SOURCE_USAGE = 2;
+}
+
+enum ModelFinishReason {
+  MODEL_FINISH_REASON_UNSPECIFIED = 0;
+  MODEL_FINISH_REASON_STOP = 1;
+  MODEL_FINISH_REASON_LENGTH = 2;
+  MODEL_FINISH_REASON_CONTENT_FILTER = 3;
+  MODEL_FINISH_REASON_TOOL_CALLS = 4;
+  MODEL_FINISH_REASON_ERROR = 5;
+  MODEL_FINISH_REASON_OTHER = 6;
+}
+
+enum PostRequestPromptButtonAction {
+  POST_REQUEST_PROMPT_BUTTON_ACTION_UNSPECIFIED = 0;
+  POST_REQUEST_PROMPT_BUTTON_ACTION_UPDATE_CLIENT = 1;
+}
+
+enum ReplyAudience {
+  REPLY_AUDIENCE_UNSPECIFIED = 0;
+  REPLY_AUDIENCE_USER = 1;
+  REPLY_AUDIENCE_AGENT = 2;
+}
+
+enum ResponseComparisonDisplayOrder {
+  RESPONSE_COMPARISON_DISPLAY_ORDER_UNSPECIFIED = 0;
+  RESPONSE_COMPARISON_DISPLAY_ORDER_PARENT_FIRST = 1;
+  RESPONSE_COMPARISON_DISPLAY_ORDER_ALTERNATE_FIRST = 2;
+}
+
+enum ResponseComparisonSkipReason {
+  RESPONSE_COMPARISON_SKIP_REASON_UNSPECIFIED = 0;
+  RESPONSE_COMPARISON_SKIP_REASON_ALTERNATE_TOOL_CALL = 1;
+  RESPONSE_COMPARISON_SKIP_REASON_INFERENCE_ERROR = 2;
+  RESPONSE_COMPARISON_SKIP_REASON_TIMEOUT = 3;
+  RESPONSE_COMPARISON_SKIP_REASON_CANCELLED = 4;
+}
+
+enum SimulatedMsgReason {
+  SIMULATED_MSG_REASON_UNSPECIFIED = 0;
+  SIMULATED_MSG_REASON_PLAN_EXECUTION = 1;
+  SIMULATED_MSG_REASON_COMMIT_REMINDER = 2;
+  SIMULATED_MSG_REASON_BACKGROUND_TASK_COMPLETION = 3;
+  SIMULATED_MSG_REASON_DIFF_TAB_COMMIT = 4;
+  SIMULATED_MSG_REASON_DIFF_TAB_COMMIT_AND_PUSH = 5;
+  SIMULATED_MSG_REASON_DIFF_TAB_PUSH = 6;
+  SIMULATED_MSG_REASON_DIFF_TAB_CREATE_PR = 7;
+  SIMULATED_MSG_REASON_DIFF_TAB_FIX_MERGE_CONFLICTS = 8;
+  SIMULATED_MSG_REASON_USER_SENT_TO_SUBAGENT = 9;
+  SIMULATED_MSG_REASON_USER_INTERRUPTED_SUBAGENT = 10;
+  SIMULATED_MSG_REASON_USER_QUEUED_TO_SUBAGENT = 11;
+  SIMULATED_MSG_REASON_BABYSIT_PR_IN_CLOUD = 12;
+  SIMULATED_MSG_REASON_CI_PANEL_INVESTIGATE_FAILURE = 13;
+  SIMULATED_MSG_REASON_MULTITASK = 14;
+  SIMULATED_MSG_REASON_BUILD_IN_PARALLEL = 15;
+  SIMULATED_MSG_REASON_MULTITASK_SPLIT_PRS = 16;
+  SIMULATED_MSG_REASON_APPLY_LOCALLY = 17;
+  SIMULATED_MSG_REASON_CHECKOUT_BRANCH = 18;
+  SIMULATED_MSG_REASON_DIFF_TAB_UPDATE_BRANCH = 19;
+  SIMULATED_MSG_REASON_PR_TAB_BUGBOT_FIX = 20;
+  SIMULATED_MSG_REASON_RUN_BUGBOT_REVIEW = 22;
+  SIMULATED_MSG_REASON_RUN_SECURITY_REVIEW = 23;
+  SIMULATED_MSG_REASON_FSD_APPLY_FINDING = 24;
+  SIMULATED_MSG_REASON_FSD_UNDO_FINDING = 25;
+  SIMULATED_MSG_REASON_FSD_START = 26;
+  SIMULATED_MSG_REASON_FSD_PR_INTERRUPT = 27;
+  SIMULATED_MSG_REASON_SUBSCRIPTION = 28;
+  SIMULATED_MSG_REASON_DIFF_TAB_CREATE_BRANCH = 29;
+  SIMULATED_MSG_REASON_AGENT_STORE_CONFLICT = 30;
+  SIMULATED_MSG_REASON_GOAL_CONTINUATION = 31;
+  SIMULATED_MSG_REASON_PROJECT_KICKOFF = 32;
+  SIMULATED_MSG_REASON_MARKDOWN_PROMPT_BUTTON = 33;
+  SIMULATED_MSG_REASON_USER_QUICK_ACTION = 34;
+  SIMULATED_MSG_REASON_INTERACTION_RESPONSE = 35;
+  SIMULATED_MSG_REASON_DESKTOP_CONTROL = 36;
+}
+
+enum SubagentDispatchTool {
+  SUBAGENT_DISPATCH_TOOL_UNSPECIFIED = 0;
+  SUBAGENT_DISPATCH_TOOL_TASK = 1;
+  SUBAGENT_DISPATCH_TOOL_CREATE_AGENT = 2;
+  SUBAGENT_DISPATCH_TOOL_SEND_TO_AGENT = 3;
+  SUBAGENT_DISPATCH_TOOL_CREATE_PROJECT = 4;
+}
+
+enum SubagentRunStatus {
+  SUBAGENT_RUN_STATUS_UNSPECIFIED = 0;
+  SUBAGENT_RUN_STATUS_RUNNING = 1;
+  SUBAGENT_RUN_STATUS_BACKGROUNDED = 2;
+  SUBAGENT_RUN_STATUS_SUCCESS = 3;
+  SUBAGENT_RUN_STATUS_ERROR = 4;
+  SUBAGENT_RUN_STATUS_ABORTED = 5;
+}
+
+enum SubscriptionSource {
+  SUBSCRIPTION_SOURCE_UNSPECIFIED = 0;
+  SUBSCRIPTION_SOURCE_SLACK = 1;
+  SUBSCRIPTION_SOURCE_GITHUB = 2;
+  SUBSCRIPTION_SOURCE_LINEAR = 3;
+  SUBSCRIPTION_SOURCE_ORIGIN = 4;
+  SUBSCRIPTION_SOURCE_FACTORY = 5;
+  SUBSCRIPTION_SOURCE_BITBUCKET = 6;
+}
+
+enum ThinkingStyle {
+  THINKING_STYLE_UNSPECIFIED = 0;
+  THINKING_STYLE_DEFAULT = 1;
+  THINKING_STYLE_CODEX = 2;
+  THINKING_STYLE_GPT5 = 3;
+}
+
+enum TurnInterruptReason {
+  TURN_INTERRUPT_REASON_UNSPECIFIED = 0;
+  TURN_INTERRUPT_REASON_CANCELLED = 1;
+  TURN_INTERRUPT_REASON_MAX_STEPS = 2;
+}
+
+enum TurnRunStatus {
+  TURN_RUN_STATUS_UNSPECIFIED = 0;
+  TURN_RUN_STATUS_RUNNING = 1;
+  TURN_RUN_STATUS_COMPLETED = 2;
+  TURN_RUN_STATUS_FAILED = 3;
+  TURN_RUN_STATUS_INTERRUPTED = 4;
+}
+
+message ActiveBranchChange {
+  string path = 1;
+  string branch_name = 2;
+}
+
+message AdminSettingApprovalCard {
+  string setting_key = 1;
+  string setting_label = 2;
+  .agent.v1.AdminSettingInterfaceType interface_type = 3;
+  .agent.v1.AdminSettingApprovalTier approval_tier = 4;
+  string summary = 5;
+  repeated .agent.v1.AdminSettingDiffRow rows = 6;
+  int64 expires_at_ms = 7;
+  optional .agent.v1.AdminSettingApprovalOffer approval_offer = 8;
+  string team_name = 9;
+}
+
+message AdminSettingApprovalOffer {
+  int64 ttl_ms = 1;
+}
+
+message AdminSettingDiffRow {
+  string label = 1;
+  optional string before = 2;
+  optional string after = 3;
+  .agent.v1.AdminSettingDiffChange change = 4;
+}
+
+message AgentConversationTurn {
+  .agent.v1.UserMessage user_message = 1;
+  repeated .agent.v1.ConversationStep steps = 2;
+  optional string request_id = 3;
+}
+
+message AgentConversationTurnStructure {
+  bytes user_message = 1;
+  repeated bytes steps = 2 [packed = false];
+  optional string request_id = 3;
+  optional string encrypted_model = 4;
+  optional uint32 dynamic_tool_count = 5;
+  repeated uint32 send_message_step_indices = 6;
+  optional string routed_model_display_name = 7;
+  repeated .agent.v1.SubagentDispatchStep subagent_dispatch_steps = 8;
+  repeated string dynamic_tool_names = 9 [packed = false];
+  optional string user_message_id = 10;
+  optional .agent.v1.LongReasoningReminderState long_reasoning_reminder = 11;
+  bool long_reasoning_reminder_exposure_logged = 12;
+  repeated uint32 assistant_text_step_indices = 13;
+  optional bool assistant_text_steps_recorded = 14;
+  repeated uint32 app_secrets_request_step_indices = 15;
+  repeated uint32 preference_change_step_indices = 16;
+  optional .agent.v1.TurnRunRecord run = 17;
+  optional string thread_id = 18;
+  repeated uint32 unfolded_step_indices = 19;
+  optional .agent.v1.ConversationTurnRecord record = 1000;
+  repeated uint32 compaction_step_counts = 1001;
+  repeated .agent.v1.RelayedAgentMessage relayed_messages = 1002;
+}
+
+message AgentRunRequest {
+  .agent.v1.ConversationStateStructure conversation_state = 1;
+  .agent.v1.ConversationAction action = 2;
+  .agent.v1.ModelDetails model_details = 3;
+  .agent.v1.McpTools mcp_tools = 4;
+  optional string conversation_id = 5;
+  optional .agent.v1.McpFileSystemOptions mcp_file_system_options = 6;
+  optional .agent.v1.SkillOptions skill_options = 7;
+  optional string custom_system_prompt = 8;
+  optional .agent.v1.RequestedModel requested_model = 9;
+  optional string subagent_type_name = 11;
+  optional bool exclude_workspace_context = 12;
+  optional string harness = 13;
+  repeated .agent.v1.RequestedModel selected_subagent_models = 14;
+  repeated .agent.v1.ModelDetails selected_subagent_model_details = 15;
+  optional string conversation_group_id = 16;
+  repeated .agent.v1.PreFetchedBlob pre_fetched_blobs = 17;
+  optional string dev_raw_model_slug = 18;
+  optional bool client_supports_inline_images = 19;
+  repeated .agent.v1.SubagentModelOverride subagent_model_overrides = 20;
+  optional bool can_create_cloud_subagents = 21;
+  optional bool suppress_subagent_progress_update_tool = 22;
+  optional bool client_supports_send_to_user = 23;
+  optional string computer_use_coordinate_mode = 24;
+  optional string run_id = 25;
+  optional string agent_session_id = 26;
+  optional bool client_supports_routed_model_update = 28;
+  optional .agent.v1.SystemPromptSpec system_prompt_spec = 29;
+  optional .agent.v1.ClientLlmGatewayCredential client_llm_gateway_credential = 30;
+  optional bool client_supports_preview_card = 31;
+  optional bool started_as_new_project = 32;
+  optional bool first_project_onboarding = 33;
+  optional uint32 next_interaction_query_id = 34;
+  optional .agent.v1.VoiceCallNotes voice_call_notes = 35;
+  optional string transcript_parent_conversation_id = 36;
+  optional bool emit_model_call_usage = 37;
+  optional .agent.v1.RunLimits run_limits = 38;
+  optional string output_schema_json = 39;
+}
+
+message AskQuestionInteractionQuery {
+  .agent.v1.AskQuestionArgs args = 1;
+  string tool_call_id = 2;
+  optional .agent.v1.AdminSettingApprovalCard admin_setting_approval = 3;
+}
+
+message AskQuestionInteractionResponse {
+  .agent.v1.AskQuestionResult result = 1;
+}
+
+message AssistantMessage {
+  string text = 1;
+  optional uint64 started_at_ms = 2;
+  optional uint64 completed_at_ms = 3;
+  optional uint64 started_at_us = 1000;
+  optional uint64 completed_at_us = 1001;
+}
+
+message AsyncAskQuestionCompletionAction {
+  string original_tool_call_id = 1;
+  .agent.v1.AskQuestionArgs original_args = 2;
+  .agent.v1.AskQuestionResult result = 3;
+  .agent.v1.RequestContext request_context = 4;
+  optional bool during_voice_call = 5;
+  optional bool voice_calls_read_utterances = 6;
+}
+
+message AttachedVideoUnavailable {
+  repeated string video_paths = 1 [packed = false];
+}
+
+message BackgroundShellAction {
+  string tool_call_id = 1;
+}
+
+message BackgroundShellEnd {
+  .agent.v1.BackgroundTaskStatus status = 1;
+  oneof end {
+    int32 exit_code = 2;
+    string signal = 3;
+  }
+  optional uint64 duration_ms = 4;
+  optional uint64 completed_at_ms = 5;
+  optional uint64 completed_at_us = 6;
+}
+
+message BackgroundSubagentAction {
+  string tool_call_id = 1;
+}
+
+message BackgroundTaskCompletion {
+  string task_id = 1;
+  .agent.v1.BackgroundTaskKind kind = 2;
+  .agent.v1.BackgroundTaskStatus status = 3;
+  string title = 4;
+  optional string detail = 5;
+  optional string output_path = 6;
+  optional string thread_id = 7;
+  .agent.v1.BackgroundTaskCompletionReason reason = 8;
+  optional string subagent_id = 9;
+  optional string tool_call_id = 10;
+  .agent.v1.BackgroundTaskNotificationContext notification_context = 11;
+  optional uint64 completed_at_ms = 12;
+  bool record_only = 13;
+  optional .agent.v1.SubagentStatePointer subagent_state = 14;
+  optional uint64 duration_ms = 1000;
+  oneof shell_end {
+    int32 exit_code = 1001;
+    string signal = 1002;
+  }
+  optional string description = 1003;
+  optional uint64 completed_at_us = 1004;
+}
+
+message BackgroundTaskCompletionAction {
+  repeated .agent.v1.BackgroundTaskCompletion completions = 1;
+  optional string system_reminder = 2;
+  .agent.v1.RequestContext request_context = 3;
+}
+
+message CancelAction {
+  string reason = 1;
+  optional .agent.v1.InterruptedPendingToolCallResolutions interrupted_pending_tool_call_resolutions = 3;
+}
+
+message CancelSubagentAction {
+  string subagent_id = 1;
+}
+
+message ClientLlmGatewayCredential {
+  string bearer_token = 1;
+}
+
+message CloudSubagentInheritedContext {
+  optional string automation_run_bc_id = 1;
+  optional string inline_mcp_config_json = 3;
+  bool resolved = 4;
+  bytes inline_mcp_config_blob_id = 5;
+  repeated string team_mcp_server_names = 6 [packed = false];
+}
+
+message CloudSubagentReference {
+  string bc_id = 1;
+  optional string transcript_path = 2;
+}
+
+message CommunicateUpdateHistoryEntry {
+  string step = 1;
+  uint32 message_index = 3;
+}
+
+message CommunicateUpdateTurnState {
+  repeated .agent.v1.CommunicateUpdateHistoryEntry history = 1;
+  optional string final_summary = 2;
+  optional string completed_subtitle = 3;
+}
+
+message CompactionRequest {
+  .agent.v1.CompactionTrigger trigger = 1;
+}
+
+message ContextInjectionCancelled {
+}
+
+message ContextInjectionDelivered {
+  int32 step = 1;
+  string delivery_batch_id = 2;
+  int64 delivered_at_ms = 3;
+}
+
+message ContextInjectionQueued {
+}
+
+message ContextInjectionQueuedForNextTurn {
+}
+
+message ContextInjectionRejected {
+  string reason = 1;
+}
+
+message ContextInjectionState {
+  oneof state {
+    .agent.v1.ContextInjectionQueued queued = 1;
+    .agent.v1.ContextInjectionDelivered delivered = 2;
+    .agent.v1.ContextInjectionQueuedForNextTurn queued_for_next_turn = 3;
+    .agent.v1.ContextInjectionCancelled cancelled = 4;
+    .agent.v1.ContextInjectionRejected rejected = 5;
+  }
+}
+
+message ContextInjectionStateUpdate {
+  string injection_id = 1;
+  .agent.v1.ContextInjectionState state = 2;
+}
+
+message ConversationAction {
+  oneof action {
+    .agent.v1.UserMessageAction user_message_action = 1;
+    .agent.v1.ResumeAction resume_action = 2;
+    .agent.v1.CancelAction cancel_action = 3;
+    .agent.v1.SummarizeAction summarize_action = 4;
+    .agent.v1.ShellCommandAction shell_command_action = 5;
+    .agent.v1.StartPlanAction start_plan_action = 6;
+    .agent.v1.ExecutePlanAction execute_plan_action = 7;
+    .agent.v1.AsyncAskQuestionCompletionAction async_ask_question_completion_action = 8;
+    .agent.v1.CancelSubagentAction cancel_subagent_action = 10;
+    .agent.v1.BackgroundTaskCompletionAction background_task_completion_action = 12;
+    .agent.v1.BackgroundShellAction background_shell_action = 13;
+    .agent.v1.BackgroundSubagentAction background_subagent_action = 14;
+    .agent.v1.SubscriptionNotificationAction subscription_notification_action = 16;
+    .agent.v1.GoalContinuationAction goal_continuation_action = 18;
+    .agent.v1.InjectContextAction inject_context_action = 19;
+  }
+  optional string triggering_auth_id = 11;
+  optional .agent.v1.TriggeringUserInfo triggering_user_info = 15;
+  optional .agent.v1.RequestContextPartReferences request_context_parts = 17;
+}
+
+message ConversationHistory {
+  repeated .agent.v1.ConversationHistoryMessage messages = 1;
+  optional bool replace_user_info = 2;
+}
+
+message ConversationHistoryAssistantContent {
+  oneof content {
+    .agent.v1.ConversationHistoryTextContent text = 1;
+    .agent.v1.ConversationHistoryReasoningContent reasoning = 2;
+    .agent.v1.ConversationHistoryRedactedReasoningContent redacted_reasoning = 3;
+    .agent.v1.ConversationHistoryToolCall tool_call = 4;
+  }
+}
+
+message ConversationHistoryAssistantMessage {
+  repeated .agent.v1.ConversationHistoryAssistantContent content = 1;
+}
+
+message ConversationHistoryImageContent {
+  string data = 1;
+  optional string mime_type = 2;
+}
+
+message ConversationHistoryMessage {
+  oneof message {
+    .agent.v1.ConversationHistoryUserMessage user = 1;
+    .agent.v1.ConversationHistoryAssistantMessage assistant = 2;
+    .agent.v1.ConversationHistoryToolMessage tool = 3;
+  }
+}
+
+message ConversationHistoryReasoningContent {
+  string text = 1;
+  optional string signature = 2;
+}
+
+message ConversationHistoryRedactedReasoningContent {
+  string data = 1;
+}
+
+message ConversationHistoryTextContent {
+  string text = 1;
+}
+
+message ConversationHistoryToolCall {
+  string tool_call_id = 1;
+  string tool_name = 2;
+  string args_json = 3;
+}
+
+message ConversationHistoryToolMessage {
+  string tool_call_id = 1;
+  string tool_name = 2;
+  repeated .agent.v1.ConversationHistoryToolResultContent content = 3;
+  optional bool is_error = 4;
+  repeated .agent.v1.HookAdditionalContext hook_additional_contexts = 5;
+}
+
+message ConversationHistoryToolResultContent {
+  oneof content {
+    .agent.v1.ConversationHistoryTextContent text = 1;
+    .agent.v1.ConversationHistoryImageContent image = 2;
+  }
+}
+
+message ConversationHistoryUserContent {
+  oneof content {
+    .agent.v1.ConversationHistoryTextContent text = 1;
+    .agent.v1.ConversationHistoryImageContent image = 2;
+  }
+}
+
+message ConversationHistoryUserMessage {
+  repeated .agent.v1.ConversationHistoryUserContent content = 1;
+}
+
+message ConversationPlan {
+  string plan = 1;
+}
+
+message ConversationState {
+  repeated string root_prompt_messages_json = 1 [packed = false];
+  repeated .agent.v1.TodoItem todos = 3;
+  repeated string pending_tool_calls = 4 [packed = false];
+  .agent.v1.ConversationTokenDetails token_details = 5;
+  optional .agent.v1.ConversationSummary summary = 6;
+  optional .agent.v1.ConversationPlan plan = 7;
+  repeated .agent.v1.ConversationTurn turns = 8;
+  optional .agent.v1.ConversationSummaryArchive summary_archive = 9;
+  map<string, .agent.v1.FileState> file_states = 10;
+  repeated .agent.v1.ConversationSummaryArchive summary_archives = 11;
+  map<string, .agent.v1.PlanRegistryEntry> plans = 12;
+  repeated .agent.v1.CommunicateUpdateHistoryEntry communicate_update_history = 13;
+  optional string communicate_update_final_summary = 14;
+  optional string communicate_update_completed_subtitle = 15;
+  map<string, .agent.v1.CommunicateUpdateTurnState> communicate_update_states_by_parent_tool_call_id = 16;
+}
+
+message ConversationStateStructure {
+  repeated bytes root_prompt_messages_json = 1 [packed = false];
+  repeated bytes todos = 3 [packed = false];
+  repeated string pending_tool_calls = 4 [packed = false];
+  .agent.v1.ConversationTokenDetails token_details = 5;
+  optional bytes summary = 6;
+  optional bytes plan = 7;
+  repeated bytes turns = 8 [packed = false];
+  repeated string previous_workspace_uris = 9 [packed = false];
+  optional .agent.v1.AgentMode mode = 10;
+  optional bytes summary_archive = 11;
+  map<string, bytes> file_states = 12;
+  repeated bytes summary_archives = 13 [packed = false];
+  repeated .agent.v1.StepTiming turn_timings = 14;
+  map<string, .agent.v1.FileStateStructure> file_states_v2 = 15;
+  map<string, .agent.v1.SubagentPersistedState> subagent_states = 16;
+  uint32 self_summary_count = 17;
+  repeated string read_paths = 18 [packed = false];
+  optional string active_branch_name = 19;
+  map<string, .agent.v1.PlanRegistryEntry> plans = 20;
+  repeated .agent.v1.TrackedGitRepo tracked_git_repo_branches = 21;
+  optional string agent_type = 22;
+  repeated .agent.v1.CommunicateUpdateHistoryEntry communicate_update_history = 23;
+  map<string, string> subagent_threads = 24;
+  optional string communicate_update_final_summary = 25;
+  optional uint64 conversation_started_timestamp_ms = 26;
+  optional string conversation_started_time_zone = 27;
+  optional string communicate_update_completed_subtitle = 28;
+  map<string, .agent.v1.CommunicateUpdateTurnState> communicate_update_states_by_parent_tool_call_id = 29;
+  map<string, .agent.v1.SubagentRunState> subagent_runs_by_parent_tool_call_id = 30;
+  map<string, bytes> subagent_state_refs = 31;
+  optional .agent.v1.GoalState goal_state = 32;
+  optional bool is_root_project_conversation = 33;
+  repeated string completed_ask_question_tool_call_ids = 34 [packed = false];
+  repeated string durable_skill_blocks = 35 [packed = false];
+  optional string durable_custom_mode_id = 36;
+  optional uint32 message_count_at_last_compaction = 37;
+  repeated string recent_user_message_ids = 38 [packed = false];
+  optional uint32 recent_user_message_ids_older_turn_count = 39;
+  optional .agent.v1.TurnTelemetryState turn_telemetry = 40;
+  repeated string mentioned_agent_ids = 42 [packed = false];
+  repeated .agent.v1.VoiceCallUtterance voice_call_utterances = 43;
+  optional .agent.v1.VoiceCallPendingAnswer voice_call_pending_answer = 44;
+  repeated string voice_call_time_task_ids = 45 [packed = false];
+  bool writes_voice_call_utterances = 46;
+  optional bool voice_calls_read_utterances = 47;
+  optional string user_time_zone = 49;
+  optional string project_coordinator_system_section = 50;
+  optional bool project_coordinator_system_section_communication_rules = 51;
+  optional .agent.v1.TurnRunRecord last_run = 52;
+  map<string, .agent.v1.ThreadSummary> thread_summaries = 53;
+  repeated .agent.v1.ThreadReply recent_thread_replies = 54;
+  optional bool turns_cleared = 55;
+  optional uint32 project_prompt_turn_count = 56;
+  map<string, .agent.v1.BackgroundShellEnd> background_shell_ends_by_tool_call_id = 1000;
+}
+
+message ConversationStep {
+  oneof message {
+    .agent.v1.AssistantMessage assistant_message = 1;
+    .agent.v1.ToolCall tool_call = 2;
+    .agent.v1.ThinkingMessage thinking_message = 3;
+  }
+}
+
+message ConversationSummary {
+  string summary = 1;
+}
+
+message ConversationSummaryArchive {
+  repeated bytes summarized_messages = 1 [packed = false];
+  string summary = 2;
+  uint32 window_tail = 3;
+  bytes summary_message = 4;
+}
+
+message ConversationTokenDetails {
+  uint32 used_tokens = 1;
+  uint32 max_tokens = 2;
+  optional .agent.v1.PromptTokenBreakdownSnapshot breakdown = 3;
+  optional .agent.v1.PromptContextUsageTree prompt_context_usage_tree = 4;
+}
+
+message ConversationTurn {
+  oneof turn {
+    .agent.v1.AgentConversationTurn agent_conversation_turn = 1;
+    .agent.v1.ShellConversationTurn shell_conversation_turn = 2;
+  }
+}
+
+message ConversationTurnRecord {
+  optional string client_prompt_id = 1;
+  optional string model_id = 2;
+  optional .agent.v1.TurnEndedUpdate usage = 3;
+  optional uint64 elapsed_ms = 4;
+  optional bytes settled = 5;
+  repeated .agent.v1.RequestedModel.ModelParameterValue model_parameters = 6;
+}
+
+message ConversationTurnStructure {
+  oneof turn {
+    .agent.v1.AgentConversationTurnStructure agent_conversation_turn = 1;
+    .agent.v1.ShellConversationTurnStructure shell_conversation_turn = 2;
+  }
+}
+
+message CustomModeDescriptor {
+  string id = 1;
+  string label = 2;
+  optional string description = 3;
+  optional string icon = 4;
+  optional string color = 5;
+  .agent.v1.CustomModeSource source = 6;
+  optional string source_path = 7;
+  optional string source_hash = 8;
+  optional string managed_skill_id = 9;
+  optional string plugin_id = 10;
+  optional string plugin_snapshot_token = 11;
+}
+
+message CustomModeExitIntent {
+  .agent.v1.AgentMode next_mode = 1;
+  .agent.v1.SubmittedExitedCustomMode exited_mode = 2;
+}
+
+message CustomModeIntent {
+  oneof intent {
+    .agent.v1.SubmittedCustomMode enter = 1;
+    .agent.v1.CustomModeExitIntent exit = 2;
+  }
+}
+
+message EstimatedCost {
+  double raw_cost_cents = 1;
+  double charged_cents = 2;
+  .agent.v1.EstimatedCostSource source = 3;
+}
+
+message ExecutePlanAction {
+  .agent.v1.RequestContext request_context = 1;
+  optional .agent.v1.ConversationPlan plan = 2;
+  optional string plan_file_uri = 3;
+  optional string plan_file_content = 4;
+  .agent.v1.AgentMode execution_mode = 5;
+  optional string kickoff_message_id = 6;
+  optional string plan_id = 7;
+  optional string plan_file_path = 8;
+  optional bool during_voice_call = 9;
+  optional bool voice_calls_read_utterances = 10;
+}
+
+message ExecutePlanInfo {
+  string plan_id = 1;
+  string plan_title = 2;
+}
+
+message FeedbackRequestCategory {
+  string id = 1;
+  string label = 2;
+}
+
+message FeedbackRequestCategoryGroup {
+  string id = 1;
+  string prompt = 2;
+  repeated .agent.v1.FeedbackRequestCategory categories = 3;
+}
+
+message FeedbackRequestUpdate {
+  string request_id = 1;
+  optional string canonical_model_name = 2;
+  repeated .agent.v1.FeedbackRequestCategory categories = 3;
+  repeated .agent.v1.FeedbackRequestCategoryGroup category_groups = 4;
+  bool show_form_immediately = 5;
+  optional string title = 6;
+  optional string negative_title = 7;
+  optional string comment_placeholder = 8;
+}
+
+message FileState {
+  optional string content = 1;
+  optional string initial_content = 2;
+}
+
+message FileStateStructure {
+  optional bytes content = 1;
+  optional bytes initial_content = 2;
+}
+
+message GoalContinuationAction {
+  repeated .agent.v1.HookAdditionalContext hook_additional_contexts = 1000;
+}
+
+message GoalState {
+  string conversation_id = 1;
+  string goal_id = 2;
+  string objective = 3;
+  .agent.v1.GoalStatus status = 4;
+  uint32 idle_continuations_without_tool_calls = 5;
+  optional uint64 active_duration_ms = 6;
+  optional uint64 last_accrued_at_ms = 7;
+  uint32 continuation_count = 8;
+  optional string agent_session_id = 9;
+  optional int64 context_tokens_added = 11;
+}
+
+message GrokBotNudgeUpdate {
+  string job = 1;
+  string description = 2;
+  uint32 show_number = 3;
+}
+
+message HeartbeatUpdate {
+}
+
+message InjectContextAction {
+  string injection_id = 1;
+  string expected_run_id = 2;
+  oneof payload {
+    .agent.v1.UserContextInjection user_context = 3;
+    .agent.v1.SystemContextInjection system_context = 4;
+  }
+  optional bool withdraw = 1000;
+}
+
+message InteractionQuery {
+  uint32 id = 1;
+  oneof query {
+    .agent.v1.WebSearchRequestQuery web_search_request_query = 2;
+    .agent.v1.AskQuestionInteractionQuery ask_question_interaction_query = 3;
+    .agent.v1.SwitchModeRequestQuery switch_mode_request_query = 4;
+    .agent.v1.CreatePlanRequestQuery create_plan_request_query = 7;
+    .agent.v1.SetupVmEnvironmentArgs setup_vm_environment_args = 8;
+    .agent.v1.WebFetchRequestQuery web_fetch_request_query = 9;
+    .agent.v1.PrManagementRequestQuery pr_management_request_query = 10;
+    .agent.v1.McpAuthRequestQuery mcp_auth_request_query = 11;
+    .agent.v1.GenerateImageRequestQuery generate_image_request_query = 12;
+    .agent.v1.ReplaceEnvArgs replace_env_args = 13;
+    .agent.v1.ConnectScmRequestQuery connect_scm_request_query = 14;
+  }
+}
+
+message InteractionResponse {
+  uint32 id = 1;
+  oneof result {
+    .agent.v1.WebSearchRequestResponse web_search_request_response = 2;
+    .agent.v1.AskQuestionInteractionResponse ask_question_interaction_response = 3;
+    .agent.v1.SwitchModeRequestResponse switch_mode_request_response = 4;
+    .agent.v1.CreatePlanRequestResponse create_plan_request_response = 7;
+    .agent.v1.SetupVmEnvironmentResult setup_vm_environment_result = 8;
+    .agent.v1.WebFetchRequestResponse web_fetch_request_response = 9;
+    .agent.v1.PrManagementResult pr_management_result = 10;
+    .agent.v1.McpAuthRequestResponse mcp_auth_request_response = 11;
+    .agent.v1.GenerateImageRequestResponse generate_image_request_response = 12;
+    .agent.v1.ReplaceEnvResult replace_env_result = 13;
+    .agent.v1.ConnectScmRequestResponse connect_scm_request_response = 14;
+    .agent.v1.SendMessageReply send_message_reply_response = 15;
+  }
+}
+
+message InteractionResponseMetadata {
+  string interaction_id = 1;
+  optional .agent.v1.InteractionResponse response = 2;
+  repeated string skipped_question_ids = 3 [packed = false];
+}
+
+message InteractionUpdate {
+  oneof message {
+    .agent.v1.TextDeltaUpdate text_delta = 1;
+    .agent.v1.ToolCallStartedUpdate tool_call_started = 2;
+    .agent.v1.ToolCallCompletedUpdate tool_call_completed = 3;
+    .agent.v1.ThinkingDeltaUpdate thinking_delta = 4;
+    .agent.v1.ThinkingCompletedUpdate thinking_completed = 5;
+    .agent.v1.UserMessageAppendedUpdate user_message_appended = 6;
+    .agent.v1.PartialToolCallUpdate partial_tool_call = 7;
+    .agent.v1.TokenDeltaUpdate token_delta = 8;
+    .agent.v1.SummaryUpdate summary = 9;
+    .agent.v1.SummaryStartedUpdate summary_started = 10;
+    .agent.v1.SummaryCompletedUpdate summary_completed = 11;
+    .agent.v1.ShellOutputDeltaUpdate shell_output_delta = 12;
+    .agent.v1.HeartbeatUpdate heartbeat = 13;
+    .agent.v1.TurnEndedUpdate turn_ended = 14;
+    .agent.v1.ToolCallDeltaUpdate tool_call_delta = 15;
+    .agent.v1.StepStartedUpdate step_started = 16;
+    .agent.v1.StepCompletedUpdate step_completed = 17;
+    .agent.v1.PostRequestPromptUpdate post_request_prompt = 19;
+    .agent.v1.ActiveBranchChange active_branch_change = 20;
+    .agent.v1.FeedbackRequestUpdate feedback_request = 21;
+    .agent.v1.ResponseComparisonUpdate response_comparison = 22;
+    .agent.v1.ContextInjectionStateUpdate context_injection_state = 23;
+    .agent.v1.RoutedModelUpdate routed_model = 24;
+    .agent.v1.GrokBotNudgeUpdate grok_bot_nudge = 26;
+    .agent.v1.ToolRequestsListedUpdate tool_requests_listed = 27;
+    .agent.v1.ThinkingNoteUpdate thinking_note = 28;
+    .agent.v1.VoiceCallUtterance voice_call_utterance = 30;
+    .agent.v1.ModelCallCompletedUpdate model_call_completed = 31;
+  }
+  optional uint64 message_started_at_ms = 25;
+  optional uint64 message_started_at_us = 1001;
+}
+
+message InterruptedPendingToolCallResolution {
+  string tool_call_id = 1;
+  oneof resolution {
+    .agent.v1.ShellResult shell_result = 2;
+    .agent.v1.TaskResult task_result = 3;
+  }
+}
+
+message InterruptedPendingToolCallResolutions {
+  repeated .agent.v1.InterruptedPendingToolCallResolution resolutions = 1;
+}
+
+message LocalProjectDetails {
+  string project_id = 1;
+}
+
+message LongReasoningReminderState {
+  uint32 remaining_delay_calls = 1;
+}
+
+message MessageSender {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_AGENT = 1;
+    KIND_VOICE_CALL = 2;
+    KIND_MAIN_BOT = 3;
+    KIND_PROJECT = 4;
+    KIND_PROJECT_SLACK = 5;
+    KIND_PROJECT_TEAMMATE = 6;
+  }
+  .agent.v1.MessageSender.Kind kind = 1;
+  string id = 2;
+  string display_name = 3;
+}
+
+message ModelCallCompletedUpdate {
+  string model_call_id = 1;
+  int64 input_tokens = 2;
+  int64 output_tokens = 3;
+  int64 cache_read_tokens = 4;
+  int64 cache_write_tokens = 5;
+  optional int64 reasoning_tokens = 6;
+}
+
+message ModelDetails {
+  string model_id = 1;
+  optional .agent.v1.ThinkingDetails thinking_details = 2;
+  string display_model_id = 3;
+  string display_name = 4;
+  string display_name_short = 5;
+  repeated string aliases = 6 [packed = false];
+  optional bool max_mode = 7;
+  oneof credentials {
+    .agent.v1.ApiKeyCredentials api_key_credentials = 8;
+    .agent.v1.AzureCredentials azure_credentials = 9;
+    .agent.v1.BedrockCredentials bedrock_credentials = 10;
+  }
+}
+
+message NewCloudVmTarget {
+  optional string environment_build_id = 1;
+  optional string base_branch = 2;
+  optional string environment_id = 4;
+  optional string repo_url = 5;
+}
+
+message PartialToolCallUpdate {
+  string call_id = 1;
+  .agent.v1.ToolCall tool_call = 2;
+  string args_text_delta = 3;
+  string model_call_id = 4;
+}
+
+message PeerSideChatMessage {
+  string side_chat_bc_id = 1;
+  string counterpart_label = 2;
+  optional string counterpart_root_bc_id = 3;
+}
+
+message PlanRegistryEntry {
+  string id = 1;
+  string path = 2;
+}
+
+message PostRequestPromptUpdate {
+  string title = 1;
+  string message = 2;
+  string button_label = 3;
+  string button_url = 4;
+  .agent.v1.PostRequestPromptButtonAction button_action = 5;
+}
+
+message PreFetchedBlob {
+  bytes id = 1;
+  bytes value = 2;
+}
+
+message PreparedTaskSubagent {
+  string subagent_id = 1;
+  string subagent_type_name = 2;
+  .agent.v1.SubagentType subagent_type = 3;
+  string analytics_subagent_type = 4;
+  string resolved_model_id = 5;
+  bool effective_readonly = 6;
+  bool use_ask_mode_for_subagent = 7;
+  .agent.v1.ConversationStateStructure conversation_state = 8;
+  .agent.v1.ConversationAction initial_action = 9;
+  uint32 initial_turns_count = 10;
+  string subagent_request_id = 11;
+  string tool_call_id = 12;
+  bool is_resume = 13;
+  optional string parent_request_id = 14;
+  optional string root_parent_request_id = 15;
+  string task_prompt = 16;
+  string task_description = 17;
+  optional .agent.v1.SelectedContext selected_context = 18;
+  optional string plugin = 19;
+  optional string marketplace = 20;
+  string parent_model_name = 21;
+  .agent.v1.TaskToolCallArgsProto raw_args = 22;
+  .agent.v1.SubagentCredentials subagent_credentials = 23;
+  optional string result_suffix = 25;
+  bool enable_execute_hook_exec = 26;
+  repeated string configured_steps = 27 [packed = false];
+  bool readonly_shell_enabled = 28;
+  string tool_name = 29;
+  optional int64 prepared_timestamp_unix_ms = 30;
+  optional string plugin_id = 31;
+  optional string marketplace_id = 32;
+  optional string subagent_source = 33;
+  optional string cloud_subagent_bc_id = 34;
+  optional string provider_tool_name = 35;
+  optional .agent.v1.CloudSubagentInheritedContext inherited_context = 36;
+  optional string usage_uuid = 37;
+  repeated .agent.v1.RequestedModel.ModelParameterValue resolved_model_parameters = 38;
+  optional .agent.v1.VoiceCallNotes voice_call_notes = 39;
+  bool parent_typed_subagents_in_background = 40;
+}
+
+message ProjectDetails {
+  optional string name = 1;
+  optional .agent.v1.ProjectSubagentDetails subagent = 2;
+  optional .agent.v1.ProjectSideChatDetails side_chat = 3;
+  optional string init_description = 4;
+  optional .agent.v1.LocalProjectDetails local = 5;
+}
+
+message ProjectSideChatDetails {
+  string store_dir = 1;
+}
+
+message ProjectSubagentDetails {
+  optional string store_dir = 2;
+}
+
+message PromptContextNode {
+  string id = 1;
+  optional string parent_id = 2;
+  string kind = 3;
+  string label = 4;
+  string category_id = 5;
+  uint32 estimated_tokens = 6;
+  uint32 character_count = 7;
+  bool content_available = 9;
+  optional .agent.v1.PromptContextSourceRef source = 11;
+  optional string inline_content = 12;
+}
+
+message PromptContextSourceRef {
+  string source_type = 1;
+  uint32 message_index = 3;
+  string content_path = 4;
+  uint32 start_offset = 5;
+  uint32 end_offset = 6;
+}
+
+message PromptContextUsageTree {
+  uint32 schema_version = 1;
+  repeated .agent.v1.PromptContextNode nodes = 2;
+}
+
+message PromptTokenBreakdownCategory {
+  string id = 1;
+  string label = 2;
+  uint32 estimated_tokens = 3;
+  optional uint32 character_count = 4;
+}
+
+message PromptTokenBreakdownSnapshot {
+  uint32 total_used_tokens = 1;
+  uint32 max_tokens = 2;
+  repeated .agent.v1.PromptTokenBreakdownCategory categories = 3;
+}
+
+message RelayedAgentMessage {
+  string message_id = 1;
+  .agent.v1.MessageSender sender = 2;
+  string target_session_id = 3;
+  string text = 4;
+  optional string tool_call_id = 5;
+  uint32 step_count = 6;
+  uint64 sent_at_ms = 7;
+  bool steered = 8;
+}
+
+message ResponseComparisonCompleted {
+}
+
+message ResponseComparisonSkipped {
+  .agent.v1.ResponseComparisonSkipReason reason = 1;
+}
+
+message ResponseComparisonStarted {
+  .agent.v1.ResponseComparisonDisplayOrder display_order = 1;
+  string parent_invocation_id = 2;
+  string alternate_invocation_id = 3;
+  string parent_response = 4;
+  string comparison_config_id = 5;
+  string alternate_model_id = 6;
+}
+
+message ResponseComparisonTextDelta {
+  string text = 1;
+}
+
+message ResponseComparisonUpdate {
+  string comparison_id = 1;
+  oneof event {
+    .agent.v1.ResponseComparisonStarted started = 2;
+    .agent.v1.ResponseComparisonTextDelta text_delta = 3;
+    .agent.v1.ResponseComparisonCompleted completed = 4;
+    .agent.v1.ResponseComparisonSkipped skipped = 5;
+  }
+}
+
+message ResumeAction {
+  .agent.v1.RequestContext request_context = 2;
+}
+
+message RoutedModelUpdate {
+  string display_name = 1;
+}
+
+message RunLimits {
+  optional uint32 max_steps = 1;
+  optional uint64 max_output_tokens = 2;
+  optional uint32 used_steps = 3;
+  optional uint64 used_output_tokens = 4;
+}
+
+message SameMachineTarget {
+}
+
+message SelfHostedPoolTarget {
+  optional string pool = 1;
+  repeated .agent.v1.SelfHostedWorkerLabel labels = 2;
+}
+
+message SelfHostedWorkerLabel {
+  string key = 1;
+  string value = 2;
+}
+
+message SelfHostedWorkerTarget {
+  string worker_id = 1;
+}
+
+message SetActiveBranchArgs {
+  string path = 1;
+  string branch_name = 2;
+}
+
+message SetActiveBranchError {
+  string error = 1;
+}
+
+message SetActiveBranchResult {
+  oneof result {
+    .agent.v1.SetActiveBranchSuccess success = 1;
+    .agent.v1.SetActiveBranchError error = 2;
+  }
+}
+
+message SetActiveBranchSuccess {
+}
+
+message SetActiveBranchToolCall {
+  .agent.v1.SetActiveBranchArgs args = 1;
+  .agent.v1.SetActiveBranchResult result = 2;
+}
+
+message ShellCommand {
+  string command = 1;
+}
+
+message ShellCommandAction {
+  .agent.v1.ShellCommand shell_command = 1;
+  string exec_id = 2;
+}
+
+message ShellConversationTurn {
+  .agent.v1.ShellCommand shell_command = 1;
+  .agent.v1.ShellOutput shell_output = 2;
+}
+
+message ShellConversationTurnStructure {
+  bytes shell_command = 1;
+  bytes shell_output = 2;
+  bytes conversation_state_blob_id = 1000;
+}
+
+message ShellOutput {
+  string stdout = 1;
+  string stderr = 2;
+  int32 exit_code = 3;
+}
+
+message ShellOutputDeltaUpdate {
+  oneof event {
+    .agent.v1.ShellStreamStdout stdout = 1;
+    .agent.v1.ShellStreamStderr stderr = 2;
+    .agent.v1.ShellStreamExit exit = 3;
+    .agent.v1.ShellStreamStart start = 4;
+  }
+}
+
+message StartPlanAction {
+  .agent.v1.UserMessage user_message = 1;
+  .agent.v1.RequestContext request_context = 2;
+  bool is_spec = 3;
+}
+
+message StepCompletedUpdate {
+  uint64 step_id = 1;
+  int64 step_duration_ms = 2;
+}
+
+message StepStartedUpdate {
+  uint64 step_id = 1;
+}
+
+message StepTiming {
+  uint64 duration_ms = 1;
+  uint64 timestamp_ms = 2;
+}
+
+message SubagentCredentials {
+  oneof credentials {
+    .agent.v1.ApiKeyCredentials api_key_credentials = 1;
+    .agent.v1.AzureCredentials azure_credentials = 2;
+    .agent.v1.BedrockCredentials bedrock_credentials = 3;
+  }
+}
+
+message SubagentDispatchStep {
+  uint32 step_index = 1;
+  string tool_call_id = 2;
+  .agent.v1.SubagentDispatchTool tool = 3;
+  bool backgrounded = 4;
+}
+
+message SubagentModelOverride {
+  string subagent_type = 1;
+  oneof selection {
+    .agent.v1.RequestedModel model = 2;
+    bool inherit = 3;
+    bool disabled = 4;
+  }
+}
+
+message SubagentPersistedState {
+  .agent.v1.ConversationStateStructure conversation_state = 1;
+  uint64 created_timestamp_ms = 2;
+  uint64 last_used_timestamp_ms = 3;
+  .agent.v1.SubagentType subagent_type = 4;
+  optional string model_id = 5;
+  .agent.v1.SubagentExecutionEnvironment environment = 6;
+  optional .agent.v1.CloudSubagentReference cloud_subagent = 7;
+  optional string first_class_bc_id = 8;
+  optional string cloud_requested_environment_build_id = 9;
+  optional .agent.v1.TargetMachine machine = 10;
+  optional .agent.v1.AttachedVideoUnavailable attached_video_unavailable = 11;
+}
+
+message SubagentRunState {
+  string parent_tool_call_id = 1;
+  optional string subagent_id = 2;
+  .agent.v1.SubagentExecutionEnvironment environment = 3;
+  .agent.v1.SubagentRunStatus status = 4;
+  optional string title = 5;
+  optional string detail = 6;
+  optional string transcript_path = 7;
+  optional string output_path = 8;
+  optional uint64 completed_timestamp_ms = 9;
+  optional .agent.v1.BackgroundTaskCompletionReason completion_reason = 10;
+  optional string model_id = 1000;
+}
+
+message SubagentStatePointer {
+  string subagent_id = 1;
+  bytes blob_id = 2;
+  bool recorded_by_parent_turn = 3;
+}
+
+message SubmittedCustomMode {
+  string id = 1;
+  string label = 2;
+  .agent.v1.CustomModeSource source = 5;
+  optional string source_path = 6;
+  optional string source_hash = 7;
+  optional string managed_skill_id = 10;
+  optional string plugin_id = 11;
+  optional string plugin_snapshot_token = 12;
+}
+
+message SubmittedExitedCustomMode {
+  string id = 1;
+  string label = 2;
+}
+
+message SubscriptionEventDisplay {
+  optional string display_label = 1;
+  optional string resource_url = 2;
+  optional string subscription_id = 3;
+  optional string headline_action = 5;
+  optional string headline_subject = 6;
+}
+
+message SubscriptionNotificationAction {
+  repeated .agent.v1.UserMessage notifications = 1;
+  .agent.v1.RequestContext request_context = 2;
+  optional bool send_to_interaction_listener = 3;
+}
+
+message SummarizeAction {
+}
+
+message SummaryCompletedUpdate {
+  optional string hook_message = 1;
+  optional bool failed = 2;
+  optional bool fallback = 3;
+}
+
+message SummaryStartedUpdate {
+  optional uint64 estimated_tokens = 1000;
+  optional uint64 context_window = 1001;
+}
+
+message SummaryUpdate {
+  string summary = 1;
+}
+
+message SystemContextInjection {
+  string producer = 1;
+  string content = 2;
+}
+
+message TargetMachine {
+  oneof machine {
+    .agent.v1.SameMachineTarget same_machine = 1;
+    .agent.v1.NewCloudVmTarget new_cloud_vm = 2;
+    .agent.v1.SelfHostedWorkerTarget self_hosted_worker = 3;
+    .agent.v1.SelfHostedPoolTarget self_hosted_pool = 4;
+  }
+}
+
+message TaskArgs {
+  string description = 1;
+  string prompt = 2;
+  .agent.v1.SubagentType subagent_type = 3;
+  optional string model = 4;
+  optional string resume = 5;
+  optional string agent_id = 6;
+  repeated string attachments = 7 [packed = false];
+  .agent.v1.TaskMode mode = 8;
+  repeated string responding_to_message_ids = 9 [packed = false];
+  .agent.v1.SubagentExecutionEnvironment environment = 10;
+  optional .agent.v1.TargetMachine machine = 11;
+}
+
+message TaskError {
+  string error = 1;
+  optional string agent_id = 1000;
+}
+
+message TaskResult {
+  oneof result {
+    .agent.v1.TaskSuccess success = 1;
+    .agent.v1.TaskError error = 2;
+  }
+}
+
+message TaskSuccess {
+  repeated .agent.v1.ConversationStep conversation_steps = 1;
+  optional string agent_id = 2;
+  bool is_background = 3;
+  optional uint64 duration_ms = 4;
+  optional string result_suffix = 5;
+  .agent.v1.SubagentBackgroundReason background_reason = 6;
+  optional string transcript_path = 7;
+}
+
+message TaskToolCall {
+  .agent.v1.TaskArgs args = 1;
+  .agent.v1.TaskResult result = 2;
+  optional string cloud_agent_bc_id = 3;
+}
+
+message TaskToolCallArgsProto {
+  string description = 1;
+  string prompt = 2;
+  optional string model = 3;
+  string subagent_type = 4;
+  optional string resume = 5;
+  optional bool readonly = 6;
+  optional bool run_in_background = 7;
+  repeated string attachments = 8 [packed = false];
+  .agent.v1.SubagentExecutionEnvironment environment = 9;
+  optional string cloud_base_branch = 10;
+  optional string cloud_requested_environment_build_id = 11;
+  optional .agent.v1.TargetMachine machine = 12;
+  optional bool interrupt = 13;
+}
+
+message TaskToolCallDelta {
+  .agent.v1.InteractionUpdate interaction_update = 1;
+}
+
+message TextDeltaUpdate {
+  string text = 1;
+  bool is_server_notice = 2;
+}
+
+message ThinkingCompletedUpdate {
+  int32 thinking_duration_ms = 1;
+  optional bool narration = 2;
+}
+
+message ThinkingDeltaUpdate {
+  string text = 1;
+  optional .agent.v1.ThinkingStyle thinking_style = 2;
+}
+
+message ThinkingDetails {
+}
+
+message ThinkingMessage {
+  string text = 1;
+  uint32 duration_ms = 2;
+  optional uint64 started_at_ms = 3;
+  optional uint64 completed_at_ms = 4;
+  optional bool narration = 5;
+  optional uint64 started_at_us = 1000;
+  optional uint64 completed_at_us = 1001;
+}
+
+message ThinkingNoteUpdate {
+  string text = 1;
+  optional string worker_id = 2;
+  optional bool clear = 3;
+}
+
+message ThreadReply {
+  string message_id = 1;
+  string root_id = 2;
+}
+
+message ThreadSummary {
+  uint32 reply_count = 1;
+  uint64 last_reply_at_ms = 2;
+  string preview = 3;
+  repeated string participant_ids = 4 [packed = false];
+  uint64 created_at_ms = 5;
+}
+
+message TokenDeltaUpdate {
+  int32 tokens = 1;
+}
+
+message ToolCall {
+  oneof tool {
+    .agent.v1.ShellToolCall shell_tool_call = 1;
+    .agent.v1.DeleteToolCall delete_tool_call = 3;
+    .agent.v1.GlobToolCall glob_tool_call = 4;
+    .agent.v1.GrepToolCall grep_tool_call = 5;
+    .agent.v1.ReadToolCall read_tool_call = 8;
+    .agent.v1.UpdateTodosToolCall update_todos_tool_call = 9;
+    .agent.v1.ReadTodosToolCall read_todos_tool_call = 10;
+    .agent.v1.EditToolCall edit_tool_call = 12;
+    .agent.v1.LsToolCall ls_tool_call = 13;
+    .agent.v1.ReadLintsToolCall read_lints_tool_call = 14;
+    .agent.v1.McpToolCall mcp_tool_call = 15;
+    .agent.v1.SemSearchToolCall sem_search_tool_call = 16;
+    .agent.v1.CreatePlanToolCall create_plan_tool_call = 17;
+    .agent.v1.WebSearchToolCall web_search_tool_call = 18;
+    .agent.v1.TaskToolCall task_tool_call = 19;
+    .agent.v1.ListMcpResourcesToolCall list_mcp_resources_tool_call = 20;
+    .agent.v1.ReadMcpResourceToolCall read_mcp_resource_tool_call = 21;
+    .agent.v1.ApplyAgentDiffToolCall apply_agent_diff_tool_call = 22;
+    .agent.v1.AskQuestionToolCall ask_question_tool_call = 23;
+    .agent.v1.FetchToolCall fetch_tool_call = 24;
+    .agent.v1.SwitchModeToolCall switch_mode_tool_call = 25;
+    .agent.v1.GenerateImageToolCall generate_image_tool_call = 28;
+    .agent.v1.RecordScreenToolCall record_screen_tool_call = 29;
+    .agent.v1.ComputerUseToolCall computer_use_tool_call = 30;
+    .agent.v1.WriteShellStdinToolCall write_shell_stdin_tool_call = 31;
+    .agent.v1.ReflectToolCall reflect_tool_call = 32;
+    .agent.v1.SetupVmEnvironmentToolCall setup_vm_environment_tool_call = 33;
+    .agent.v1.TruncatedToolCall truncated_tool_call = 34;
+    .agent.v1.StartGrindExecutionToolCall start_grind_execution_tool_call = 35;
+    .agent.v1.StartGrindPlanningToolCall start_grind_planning_tool_call = 36;
+    .agent.v1.WebFetchToolCall web_fetch_tool_call = 37;
+    .agent.v1.ReportBugfixResultsToolCall report_bugfix_results_tool_call = 38;
+    .agent.v1.AiAttributionToolCall ai_attribution_tool_call = 39;
+    .agent.v1.PrManagementToolCall pr_management_tool_call = 40;
+    .agent.v1.McpAuthToolCall mcp_auth_tool_call = 41;
+    .agent.v1.AwaitToolCall await_tool_call = 42;
+    .agent.v1.BlameByFilePathToolCall blame_by_file_path_tool_call = 43;
+    .agent.v1.GetMcpToolsToolCall get_mcp_tools_tool_call = 44;
+    .agent.v1.ReportBugToolCall report_bug_tool_call = 45;
+    .agent.v1.SetActiveBranchToolCall set_active_branch_tool_call = 46;
+    .agent.v1.CommunicateUpdateToolCall communicate_update_tool_call = 48;
+    .agent.v1.SendFinalSummaryToolCall send_final_summary_tool_call = 49;
+    .agent.v1.ReplaceEnvToolCall replace_env_tool_call = 51;
+    .agent.v1.EditPrLabelsToolCall edit_pr_labels_tool_call = 52;
+    .agent.v1.RecordCiInvestigationFindingsToolCall record_ci_investigation_findings_tool_call = 53;
+    .agent.v1.SendMessageToolCall send_message_tool_call = 55;
+    .agent.v1.FetchCloudAgentDataToolCall fetch_cloud_agent_data_tool_call = 56;
+    .agent.v1.SendToUserToolCall send_to_user_tool_call = 58;
+    .agent.v1.ConnectScmToolCall connect_scm_tool_call = 68;
+    .agent.v1.SearchConversationsToolCall search_conversations_tool_call = 69;
+    .agent.v1.CreateGoalToolCall create_goal_tool_call = 70;
+    .agent.v1.UpdateGoalToolCall update_goal_tool_call = 71;
+    .agent.v1.GetAgentStatusToolCall get_agent_status_tool_call = 73;
+    .agent.v1.SendToAgentToolCall send_to_agent_tool_call = 74;
+    .agent.v1.ReadAgentTranscriptToolCall read_agent_transcript_tool_call = 75;
+    .agent.v1.CreateAgentToolCall create_agent_tool_call = 76;
+    .agent.v1.StopAgentToolCall stop_agent_tool_call = 77;
+    .agent.v1.WriteCanvasToolCall write_canvas_tool_call = 79;
+    .agent.v1.ReadCanvasToolCall read_canvas_tool_call = 80;
+    .agent.v1.GenerateVideoToolCall generate_video_tool_call = 81;
+    .agent.v1.XSearchToolCall x_search_tool_call = 82;
+    .agent.v1.GetPrCodeTourToolCall get_origin_pr_code_tour_tool_call = 83;
+    .agent.v1.UpdatePrCodeTourToolCall update_origin_pr_code_tour_tool_call = 84;
+    .agent.v1.ListTrackedTasksToolCall list_tracked_tasks_tool_call = 85;
+    .agent.v1.CreateTrackedTasksToolCall create_tracked_tasks_tool_call = 86;
+    .agent.v1.UpdateTrackedTasksToolCall update_tracked_tasks_tool_call = 87;
+    .agent.v1.DeleteTrackedTasksToolCall delete_tracked_tasks_tool_call = 88;
+    .agent.v1.UpdateTrackedTaskStatusesToolCall update_tracked_task_statuses_tool_call = 89;
+    .agent.v1.CreateProjectToolCall create_project_tool_call = 90;
+    .agent.v1.UpdateTrackedTaskTagsToolCall update_tracked_task_tags_tool_call = 91;
+    .agent.v1.StopProjectUpdatesToolCall stop_project_updates_tool_call = 93;
+    .agent.v1.StartProjectUpdatesToolCall start_project_updates_tool_call = 94;
+    .agent.v1.ManageAccessToolCall manage_access_tool_call = 95;
+    .agent.v1.ExecuteToolCall execute_tool_call = 1000;
+    .agent.v1.SendFeedbackToolCall send_feedback_tool_call = 1004;
+  }
+  repeated .agent.v1.HookAdditionalContext hook_additional_contexts = 54;
+  optional string tool_call_id = 57;
+  optional uint64 started_at_ms = 59;
+  optional uint64 completed_at_ms = 60;
+  optional uint64 started_at_us = 1005;
+  optional uint64 completed_at_us = 1006;
+}
+
+message ToolCallCompletedUpdate {
+  string call_id = 1;
+  .agent.v1.ToolCall tool_call = 2;
+  string model_call_id = 3;
+}
+
+message ToolCallDelta {
+  oneof delta {
+    .agent.v1.ShellToolCallDelta shell_tool_call_delta = 1;
+    .agent.v1.TaskToolCallDelta task_tool_call_delta = 2;
+    .agent.v1.EditToolCallDelta edit_tool_call_delta = 3;
+    .agent.v1.ReplaceEnvToolCallDelta replace_env_tool_call_delta = 4;
+  }
+}
+
+message ToolCallDeltaUpdate {
+  string call_id = 1;
+  .agent.v1.ToolCallDelta tool_call_delta = 2;
+  string model_call_id = 3;
+}
+
+message ToolCallStartedUpdate {
+  string call_id = 1;
+  .agent.v1.ToolCall tool_call = 2;
+  string model_call_id = 3;
+}
+
+message ToolRequestsListedUpdate {
+  uint32 call_count = 1;
+}
+
+message TrackedGitRepo {
+  string repo_path = 1;
+  string branch_name = 2;
+}
+
+message TriggeringUserInfo {
+  optional string auth_id = 1;
+  optional int32 user_id = 2;
+  optional string followup_id = 3;
+  optional bool typed_by_person = 4;
+  optional string verified_session_type = 5;
+  optional string auth_session_id = 6;
+}
+
+message TruncatedToolCall {
+  bytes original_step_blob_id = 1;
+  .agent.v1.TruncatedToolCallArgs args = 2;
+  .agent.v1.TruncatedToolCallResult result = 3;
+  uint32 original_step_size_bytes = 4;
+  .agent.v1.ToolCall preview = 5;
+}
+
+message TruncatedToolCallArgs {
+}
+
+message TruncatedToolCallError {
+  string error = 1;
+}
+
+message TruncatedToolCallResult {
+  oneof result {
+    .agent.v1.TruncatedToolCallSuccess success = 1;
+    .agent.v1.TruncatedToolCallError error = 2;
+  }
+}
+
+message TruncatedToolCallSuccess {
+}
+
+message TurnEndedUpdate {
+  optional int64 input_tokens = 1;
+  optional int64 output_tokens = 2;
+  optional int64 cache_read_tokens = 3;
+  optional int64 cache_write_tokens = 4;
+  optional int64 reasoning_tokens = 5;
+  optional uint64 ended_at_ms = 6;
+  optional .agent.v1.EstimatedCost estimated_cost = 7;
+  .agent.v1.ModelFinishReason finish_reason = 1000;
+  repeated .agent.v1.TurnModelUsage model_usage = 1001;
+}
+
+message TurnModelUsage {
+  string model_id = 1;
+  int64 input_tokens = 2;
+  int64 output_tokens = 3;
+  int64 cache_read_tokens = 4;
+  int64 cache_write_tokens = 5;
+  int64 reasoning_tokens = 6;
+}
+
+message TurnRunRecord {
+  string run_id = 1;
+  .agent.v1.TurnRunStatus status = 2;
+  uint64 started_at_ms = 3;
+  optional uint64 finished_at_ms = 4;
+  uint32 attempt_count = 5;
+  optional .agent.v1.TurnInterruptReason interrupt_reason = 6;
+  optional uint64 started_at_us = 1000;
+  optional uint64 finished_at_us = 1001;
+}
+
+message TurnTelemetryState {
+  uint32 completed_turn_count_capped = 1;
+  optional uint64 last_completed_turn_timestamp_ms = 2;
+  optional uint64 last_non_sharing_commit_timestamp_ms = 3;
+  optional uint64 privacy_recorded_since_ms = 4;
+  optional uint32 privacy_recorded_root_prompt_count = 5;
+  optional uint64 privacy_recorded_root_prompt_tail = 6;
+}
+
+message UserContextInjection {
+  .agent.v1.UserMessage user_message = 1;
+  .agent.v1.RequestContext request_context = 2;
+}
+
+message UserDisplayInfo {
+  int32 user_id = 1;
+  optional string display_name = 2;
+  optional string email = 3;
+  optional string profile_picture_url = 4;
+}
+
+message UserMessage {
+  message SimulatedMessageMetadata {
+    optional string title = 1;
+    optional string task_id = 2;
+    optional string fsd_finding_action = 3;
+    optional string url = 4;
+    optional .agent.v1.SubscriptionSource subscription_source = 5;
+    optional .agent.v1.SubscriptionEventDisplay subscription_event_display = 6;
+    optional .agent.v1.InteractionResponseMetadata interaction_response = 7;
+    optional string tool_call_id = 8;
+    optional .agent.v1.PeerSideChatMessage peer_side_chat = 9;
+  }
+  string text = 1;
+  string message_id = 2;
+  optional .agent.v1.SelectedContext selected_context = 3;
+  .agent.v1.AgentMode mode = 4;
+  optional bool is_simulated_msg = 5;
+  optional string best_of_n_group_id = 6;
+  optional bool try_use_best_of_n_promotion = 7;
+  optional string rich_text = 8;
+  optional .agent.v1.SimulatedMsgReason simulated_msg_reason = 9;
+  bytes conversation_state_blob_id = 10;
+  optional string subagent_system_reminder = 11;
+  optional .agent.v1.TriggeringUserInfo triggering_user_info = 13;
+  optional .agent.v1.ExecutePlanInfo execute_plan_info = 14;
+  optional .agent.v1.UserMessage.SimulatedMessageMetadata simulated_message_metadata = 15;
+  optional string prompt_reference_id = 16;
+  optional string thread_id = 17;
+  optional bytes text_blob_id = 18;
+  optional bytes rich_text_blob_id = 19;
+  repeated .agent.v1.HookAdditionalContext hook_additional_contexts = 21;
+  optional .agent.v1.CustomModeIntent custom_mode_intent = 22;
+  optional .agent.v1.ProjectDetails project_details = 23;
+  optional bool turn_steer = 24;
+  optional uint64 started_at_ms = 25;
+  optional uint64 completed_at_ms = 26;
+  optional string sent_by_agent_id = 27;
+  optional bool sent_by_voice_call = 28;
+  optional .agent.v1.MessageSender sender = 29;
+  optional string forked_context = 30;
+  optional string reply_to = 31;
+  optional .agent.v1.ReplyAudience reply_audience = 32;
+  optional string reply_to_tool_call_id = 33;
+  optional bool during_voice_call = 34;
+  optional bool inherits_voice_call = 35;
+  optional bool voice_calls_read_utterances = 36;
+  optional string summarized_tool_call_id = 37;
+  optional string sender_time_zone = 38;
+  optional string reply_quote = 39;
+  optional bool system_written_kickoff = 40;
+  optional string voice_call_id = 41;
+  optional bool sent_by_grok_bot = 42;
+  optional string attached_context = 1000;
+  optional bool verbatim = 1001;
+  repeated .agent.v1.BackgroundTaskCompletion background_shell_completions = 1002;
+  optional uint64 started_at_us = 1003;
+  optional uint64 completed_at_us = 1004;
+}
+
+message UserMessageAction {
+  .agent.v1.UserMessage user_message = 1;
+  .agent.v1.RequestContext request_context = 2;
+  optional bool send_to_interaction_listener = 3;
+  repeated .agent.v1.UserMessage prepend_user_messages = 4;
+  optional .agent.v1.InterruptedPendingToolCallResolutions interrupted_pending_tool_call_resolutions = 6;
+  optional .agent.v1.ConversationHistory conversation_history = 7;
+  optional .agent.v1.ConversationHistory trailing_conversation_history = 8;
+  optional .agent.v1.CompactionRequest compaction_request = 1000;
+}
+
+message UserMessageAppendedUpdate {
+  .agent.v1.UserMessage user_message = 1;
+}
+
+message VoiceCallPendingAnswer {
+  repeated string message_ids = 1 [packed = false];
+  bool reads_utterances = 2;
+  bool ended_on_send = 3;
+  string reopened_terminal_id = 4;
+  optional string call_id = 5;
+}
+
+message VoiceCallUtterance {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_SEND = 1;
+    KIND_TERMINAL = 2;
+  }
+  string id = 1;
+  .agent.v1.VoiceCallUtterance.Kind kind = 2;
+  string text = 3;
+  repeated string answers_message_ids = 4 [packed = false];
+  bool failed = 5;
+}

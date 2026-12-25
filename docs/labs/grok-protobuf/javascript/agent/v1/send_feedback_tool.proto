@@ -1,0 +1,43 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+
+message SendFeedbackArgs {
+  string title = 1;
+  string details = 2;
+  optional string product_area = 3;
+  string type = 4;
+  optional string task_category = 5;
+  optional string failure_mode = 6;
+  optional string draft_id = 7;
+  string tool_call_id = 8;
+}
+
+message SendFeedbackError {
+  string error = 1;
+}
+
+message SendFeedbackRejected {
+  string reason = 1;
+}
+
+message SendFeedbackResult {
+  oneof result {
+    .agent.v1.SendFeedbackSuccess success = 1;
+    .agent.v1.SendFeedbackError error = 2;
+    .agent.v1.SendFeedbackRejected rejected = 3;
+  }
+}
+
+message SendFeedbackSuccess {
+  string draft_id = 1;
+  string output = 2;
+}
+
+message SendFeedbackToolCall {
+  .agent.v1.SendFeedbackArgs args = 1;
+  .agent.v1.SendFeedbackResult result = 2;
+}

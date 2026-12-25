@@ -1,0 +1,12 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+import "agent/v1/background_shell_exec.proto";
+
+
+message WriteShellStdinToolCall {
+  .agent.v1.WriteShellStdinArgs args = 1;
+  .agent.v1.WriteShellStdinResult result = 2;
+}

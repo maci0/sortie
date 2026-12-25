@@ -1,0 +1,175 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+
+enum RsiLoop {
+  RSI_LOOP_UNSPECIFIED = 0;
+  RSI_LOOP_TICK = 1;
+  RSI_LOOP_META = 2;
+  RSI_LOOP_FOLLOWUP = 3;
+}
+
+enum RsiOpenStatus {
+  RSI_OPEN_STATUS_UNSPECIFIED = 0;
+  RSI_OPEN_STATUS_DELIVERED = 1;
+  RSI_OPEN_STATUS_DUPLICATE = 2;
+  RSI_OPEN_STATUS_UNAVAILABLE = 3;
+  RSI_OPEN_STATUS_REFUSED = 4;
+}
+
+enum RsiRecordKind {
+  RSI_RECORD_KIND_UNSPECIFIED = 0;
+  RSI_RECORD_KIND_CONTROL = 1;
+  RSI_RECORD_KIND_BREAKER = 2;
+  RSI_RECORD_KIND_TICK = 3;
+  RSI_RECORD_KIND_META_RUN = 4;
+  RSI_RECORD_KIND_HARNESS = 5;
+  RSI_RECORD_KIND_JUDGEMENT = 6;
+  RSI_RECORD_KIND_SNAPSHOT = 7;
+  RSI_RECORD_KIND_DAY = 8;
+  RSI_RECORD_KIND_REPLY = 9;
+}
+
+message AppendRsiRecordRequest {
+  int32 team_id = 1;
+  .aiserver.v1.RsiRepo repo = 2;
+  .aiserver.v1.RsiRecordKind kind = 3;
+  string record_key = 4;
+  string day = 5;
+  string body_json = 6;
+}
+
+message AppendRsiRecordResponse {
+  string id = 1;
+  bool created = 2;
+}
+
+message GetRsiAdminStatusInternalRequest {
+}
+
+message GetRsiAdminStatusInternalResponse {
+  .aiserver.v1.RsiRepo repo = 1;
+  string control_config_json = 2;
+  string control_refusal = 3;
+  string control_error = 4;
+  repeated .aiserver.v1.RsiAdminLoop loops = 5;
+  repeated .aiserver.v1.RsiAdminRecord records = 6;
+}
+
+message GetRsiRecordRequest {
+  int32 team_id = 1;
+  .aiserver.v1.RsiRepo repo = 2;
+  .aiserver.v1.RsiRecordKind kind = 3;
+  string record_key = 4;
+}
+
+message GetRsiRecordResponse {
+  .aiserver.v1.RsiRecord record = 1;
+}
+
+message GetRsiSnapshotRequest {
+  int32 team_id = 1;
+  .aiserver.v1.RsiRepo repo = 2;
+  string day = 3;
+}
+
+message GetRsiSnapshotResponse {
+  string snapshot_json = 1;
+  string day_json = 2;
+  string snapshot_updated_at = 3;
+}
+
+message ListRsiRecordsRequest {
+  int32 team_id = 1;
+  .aiserver.v1.RsiRepo repo = 2;
+  .aiserver.v1.RsiRecordKind kind = 3;
+  string day_from = 4;
+  string day_to = 5;
+  int32 page_size = 6;
+  string page_token = 7;
+  bool include_body = 8;
+}
+
+message ListRsiRecordsResponse {
+  repeated .aiserver.v1.RsiRecord records = 1;
+  string next_page_token = 2;
+}
+
+message OpenRsiPullRequestRequest {
+  int32 team_id = 1;
+  .aiserver.v1.RsiRepo repo = 2;
+  string tick_id = 3;
+  string fp12 = 4;
+  string sha = 5;
+  string title = 6;
+  string body = 7;
+}
+
+message OpenRsiPullRequestResponse {
+  .aiserver.v1.RsiOpenStatus status = 1;
+  string refusal = 2;
+  bool auto_merge = 3;
+}
+
+message RsiAdminLoop {
+  .aiserver.v1.RsiLoop loop = 1;
+  string schedule_id = 2;
+  bool launch_enabled = 3;
+  bool schedule_found = 4;
+  bool paused = 5;
+  string note = 6;
+  repeated string next_fire_times = 7 [packed = false];
+  repeated .aiserver.v1.RsiAdminScheduleRun recent_runs = 8;
+}
+
+message RsiAdminRecord {
+  .aiserver.v1.RsiRecordKind kind = 1;
+  string record_key = 2;
+  string day = 3;
+  string writer_bc_id = 4;
+  string updated_at = 5;
+  string summary_json = 6;
+}
+
+message RsiAdminScheduleRun {
+  string workflow_id = 1;
+  string scheduled_at = 2;
+}
+
+message RsiRecord {
+  string id = 1;
+  .aiserver.v1.RsiRecordKind kind = 2;
+  string record_key = 3;
+  string day = 4;
+  string writer_bc_id = 5;
+  string created_at = 6;
+  string updated_at = 7;
+  string body_json = 8;
+}
+
+message RsiRepo {
+  string org = 1;
+  string name = 2;
+}
+
+message RunRsiLoopNowInternalRequest {
+  .aiserver.v1.RsiLoop loop = 1;
+}
+
+message RunRsiLoopNowInternalResponse {
+  string workflow_id = 1;
+  string outcome = 2;
+  string slot = 3;
+  string bc_id = 4;
+}
+
+message SetRsiLoopPausedInternalRequest {
+  .aiserver.v1.RsiLoop loop = 1;
+  bool paused = 2;
+}
+
+message SetRsiLoopPausedInternalResponse {
+  .aiserver.v1.RsiAdminLoop loop = 1;
+}

@@ -1,0 +1,1456 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package grok.agenthost.v1;
+
+import "agent/v1/agent.proto";
+import "agent/v1/agent_host.proto";
+import "agent/v1/agent_host_surface.proto";
+import "agent/v1/requested_model.proto";
+import "agent/v1/shell_exec.proto";
+import "agent/v1/subagents.proto";
+
+enum CardDecisionReason {
+  CARD_DECISION_REASON_UNSPECIFIED = 0;
+  CARD_DECISION_REASON_YOLO = 1;
+  CARD_DECISION_REASON_POLICY_ALLOW = 2;
+  CARD_DECISION_REASON_POLICY_DENY = 3;
+  CARD_DECISION_REASON_POLICY_ASK = 4;
+  CARD_DECISION_REASON_BASH_COMMAND_GATE_ASK = 5;
+  CARD_DECISION_REASON_SHELL_FILE_GATE_ASK = 6;
+  CARD_DECISION_REASON_AUTO_FAST_PATH = 7;
+  CARD_DECISION_REASON_AUTO_CLASSIFIER_ALLOW = 8;
+  CARD_DECISION_REASON_AUTO_CLASSIFIER_DENY = 9;
+  CARD_DECISION_REASON_AUTO_CLASSIFIER_TIMEOUT = 10;
+  CARD_DECISION_REASON_AUTO_CLASSIFIER_UNAVAILABLE = 11;
+  CARD_DECISION_REASON_AUTO_DENIAL_LIMIT = 12;
+  CARD_DECISION_REASON_SANDBOX_AUTO = 13;
+  CARD_DECISION_REASON_PERSISTED_GRANT = 14;
+  CARD_DECISION_REASON_SESSION_GRANT = 15;
+  CARD_DECISION_REASON_STATIC_ALLOWLIST = 16;
+  CARD_DECISION_REASON_SAFE_COMMAND = 17;
+  CARD_DECISION_REASON_SESSION_DENY = 18;
+  CARD_DECISION_REASON_PROMPT_DENY = 19;
+  CARD_DECISION_REASON_PROMPT_ALLOW = 20;
+  CARD_DECISION_REASON_NEEDS_USER = 21;
+  CARD_DECISION_REASON_BASH_REQUEST_FLOOR = 22;
+  CARD_DECISION_REASON_OPAQUE_SHELL = 23;
+  CARD_DECISION_REASON_HOOK_ASK = 24;
+  CARD_DECISION_REASON_REQUESTER_GONE = 25;
+  CARD_DECISION_REASON_NON_INTERACTIVE_UNVERIFIED_SHELL = 26;
+}
+
+enum CardPromptOutcome {
+  CARD_PROMPT_OUTCOME_UNSPECIFIED = 0;
+  CARD_PROMPT_OUTCOME_ALLOW_ONCE = 1;
+  CARD_PROMPT_OUTCOME_ALLOW_ALWAYS = 2;
+  CARD_PROMPT_OUTCOME_ALLOW_EDITS_FOR_SESSION = 3;
+  CARD_PROMPT_OUTCOME_ALLOW_ALWAYS_BASH = 4;
+  CARD_PROMPT_OUTCOME_ALLOW_ALWAYS_BASH_GLOB = 5;
+  CARD_PROMPT_OUTCOME_ALLOW_ALWAYS_DOMAIN = 6;
+  CARD_PROMPT_OUTCOME_ALLOW_ALWAYS_MCP_TOOL = 7;
+  CARD_PROMPT_OUTCOME_ALLOW_ALWAYS_MCP_SERVER = 8;
+  CARD_PROMPT_OUTCOME_REJECT_ONCE = 9;
+  CARD_PROMPT_OUTCOME_REJECT_ALWAYS_BASH = 10;
+  CARD_PROMPT_OUTCOME_REJECT_ALWAYS_MCP_TOOL = 11;
+  CARD_PROMPT_OUTCOME_REJECT_ALWAYS_DOMAIN = 12;
+  CARD_PROMPT_OUTCOME_CANCELLED = 13;
+  CARD_PROMPT_OUTCOME_FOLLOWUP = 14;
+  CARD_PROMPT_OUTCOME_ERROR = 15;
+  CARD_PROMPT_OUTCOME_ENABLE_ALWAYS_APPROVE = 16;
+}
+
+enum ChildMessageArrival {
+  CHILD_MESSAGE_ARRIVAL_UNSPECIFIED = 0;
+  CHILD_MESSAGE_ARRIVAL_STEERED = 1;
+  CHILD_MESSAGE_ARRIVAL_QUEUED = 2;
+  CHILD_MESSAGE_ARRIVAL_AFTER_TASK = 3;
+}
+
+enum ChildMessageDelivery {
+  CHILD_MESSAGE_DELIVERY_UNSPECIFIED = 0;
+  CHILD_MESSAGE_DELIVERY_STEER = 1;
+  CHILD_MESSAGE_DELIVERY_QUEUE = 2;
+  CHILD_MESSAGE_DELIVERY_NOW = 3;
+}
+
+enum ChildMessageNowResult {
+  CHILD_MESSAGE_NOW_RESULT_UNSPECIFIED = 0;
+  CHILD_MESSAGE_NOW_RESULT_INTERRUPTED = 1;
+  CHILD_MESSAGE_NOW_RESULT_NEXT = 2;
+  CHILD_MESSAGE_NOW_RESULT_GONE = 3;
+  CHILD_MESSAGE_NOW_RESULT_STEERED = 4;
+}
+
+enum ChildMessageRefusal {
+  CHILD_MESSAGE_REFUSAL_UNSPECIFIED = 0;
+  CHILD_MESSAGE_REFUSAL_NEEDS_RESUME = 1;
+  CHILD_MESSAGE_REFUSAL_TOO_LONG = 2;
+}
+
+enum ChildMessageWithdrawal {
+  CHILD_MESSAGE_WITHDRAWAL_UNSPECIFIED = 0;
+  CHILD_MESSAGE_WITHDRAWAL_WITHDRAWN = 1;
+  CHILD_MESSAGE_WITHDRAWAL_DELIVERED = 2;
+  CHILD_MESSAGE_WITHDRAWAL_NOT_FOUND = 3;
+  CHILD_MESSAGE_WITHDRAWAL_DROPPED = 4;
+}
+
+enum ChildQueueDelivery {
+  CHILD_QUEUE_DELIVERY_UNSPECIFIED = 0;
+  CHILD_QUEUE_DELIVERY_QUEUED = 1;
+  CHILD_QUEUE_DELIVERY_AFTER_TASK = 2;
+}
+
+enum ClientFrontEnd {
+  CLIENT_FRONT_END_UNSPECIFIED = 0;
+  CLIENT_FRONT_END_TUI = 1;
+  CLIENT_FRONT_END_HEADLESS = 2;
+  CLIENT_FRONT_END_STDIO = 3;
+}
+
+enum CustomerTelemetryCompression {
+  CUSTOMER_TELEMETRY_COMPRESSION_UNSPECIFIED = 0;
+  CUSTOMER_TELEMETRY_COMPRESSION_NONE = 1;
+  CUSTOMER_TELEMETRY_COMPRESSION_GZIP = 2;
+  CUSTOMER_TELEMETRY_COMPRESSION_ZSTD = 3;
+}
+
+enum CustomerTelemetryExporter {
+  CUSTOMER_TELEMETRY_EXPORTER_UNSPECIFIED = 0;
+  CUSTOMER_TELEMETRY_EXPORTER_OTLP = 1;
+  CUSTOMER_TELEMETRY_EXPORTER_CONSOLE = 2;
+}
+
+enum CustomerTelemetryProtocol {
+  CUSTOMER_TELEMETRY_PROTOCOL_UNSPECIFIED = 0;
+  CUSTOMER_TELEMETRY_PROTOCOL_HTTP_PROTOBUF = 1;
+  CUSTOMER_TELEMETRY_PROTOCOL_HTTP_JSON = 2;
+  CUSTOMER_TELEMETRY_PROTOCOL_GRPC = 3;
+}
+
+enum CustomerTelemetryTemporality {
+  CUSTOMER_TELEMETRY_TEMPORALITY_UNSPECIFIED = 0;
+  CUSTOMER_TELEMETRY_TEMPORALITY_DELTA = 1;
+  CUSTOMER_TELEMETRY_TEMPORALITY_CUMULATIVE = 2;
+}
+
+enum HookPermissionMode {
+  HOOK_PERMISSION_MODE_UNSPECIFIED = 0;
+  HOOK_PERMISSION_MODE_DEFAULT = 1;
+  HOOK_PERMISSION_MODE_PLAN = 2;
+  HOOK_PERMISSION_MODE_AUTO = 3;
+  HOOK_PERMISSION_MODE_BYPASS_PERMISSIONS = 4;
+}
+
+enum HooksOutcomeStatus {
+  HOOKS_OUTCOME_STATUS_UNSPECIFIED = 0;
+  HOOKS_OUTCOME_STATUS_SUCCESS = 1;
+  HOOKS_OUTCOME_STATUS_VALIDATION_ERROR = 2;
+  HOOKS_OUTCOME_STATUS_CONFIRMATION_REQUIRED = 3;
+  HOOKS_OUTCOME_STATUS_NOT_FOUND = 4;
+  HOOKS_OUTCOME_STATUS_INTERNAL_ERROR = 5;
+  HOOKS_OUTCOME_STATUS_UNSUPPORTED = 6;
+}
+
+enum ImportLegacySessionOutcome {
+  IMPORT_LEGACY_SESSION_OUTCOME_UNSPECIFIED = 0;
+  IMPORT_LEGACY_SESSION_OUTCOME_SEEDED = 1;
+  IMPORT_LEGACY_SESSION_OUTCOME_ALREADY_NATIVE = 2;
+  IMPORT_LEGACY_SESSION_OUTCOME_SUPPRESSED_BY_DELETION = 3;
+}
+
+enum LaunchMemory {
+  LAUNCH_MEMORY_UNSPECIFIED = 0;
+  LAUNCH_MEMORY_HIDDEN = 1;
+  LAUNCH_MEMORY_STORE = 2;
+  LAUNCH_MEMORY_ENGINE = 3;
+}
+
+enum LegacyImportModelContextSource {
+  LEGACY_IMPORT_MODEL_CONTEXT_SOURCE_UNSPECIFIED = 0;
+  LEGACY_IMPORT_MODEL_CONTEXT_SOURCE_MODEL_CONTEXT = 1;
+  LEGACY_IMPORT_MODEL_CONTEXT_SOURCE_VISIBLE_TURNS = 2;
+}
+
+enum McpHostedBy {
+  MCP_HOSTED_BY_UNSPECIFIED = 0;
+  MCP_HOSTED_BY_CURSOR = 1;
+  MCP_HOSTED_BY_GROK = 2;
+}
+
+enum McpProjectFile {
+  MCP_PROJECT_FILE_UNSPECIFIED = 0;
+  MCP_PROJECT_FILE_PROJECT_CONFIG = 1;
+  MCP_PROJECT_FILE_CLAUDE_PROJECT = 2;
+  MCP_PROJECT_FILE_CURSOR_PROJECT = 3;
+  MCP_PROJECT_FILE_MCP_JSON = 4;
+}
+
+enum McpServerScope {
+  MCP_SERVER_SCOPE_UNSPECIFIED = 0;
+  MCP_SERVER_SCOPE_USER = 1;
+  MCP_SERVER_SCOPE_PROJECT = 2;
+}
+
+enum McpSignInFailure {
+  MCP_SIGN_IN_FAILURE_UNSPECIFIED = 0;
+  MCP_SIGN_IN_FAILURE_NOT_FOUND = 1;
+  MCP_SIGN_IN_FAILURE_HOSTED = 2;
+  MCP_SIGN_IN_FAILURE_NOT_OAUTH = 3;
+  MCP_SIGN_IN_FAILURE_TIMED_OUT = 4;
+  MCP_SIGN_IN_FAILURE_PORT_UNAVAILABLE = 5;
+  MCP_SIGN_IN_FAILURE_REFUSED = 6;
+  MCP_SIGN_IN_FAILURE_SERVER_FAILED = 7;
+}
+
+enum McpSkipReason {
+  MCP_SKIP_REASON_UNSPECIFIED = 0;
+  MCP_SKIP_REASON_DISABLED_IN_CONFIG = 1;
+  MCP_SKIP_REASON_LISTED_IN_DISABLED_MCP_SERVERS = 2;
+  MCP_SKIP_REASON_VENDOR_MCPS_OFF = 3;
+  MCP_SKIP_REASON_SETUP_REQUIRED = 4;
+  MCP_SKIP_REASON_INVALID_SETUP = 5;
+  MCP_SKIP_REASON_INVALID_ENTRY = 6;
+  MCP_SKIP_REASON_UNTRUSTED_FOLDER = 7;
+  MCP_SKIP_REASON_ORG_BLOCKED = 8;
+  MCP_SKIP_REASON_NAME_TAKEN = 9;
+  MCP_SKIP_REASON_HOSTED_REPLACES = 10;
+  MCP_SKIP_REASON_DISABLED_IN_ACCOUNT = 11;
+}
+
+enum McpUserFile {
+  MCP_USER_FILE_UNSPECIFIED = 0;
+  MCP_USER_FILE_USER_CONFIG = 1;
+  MCP_USER_FILE_MANAGED_CONFIG = 2;
+  MCP_USER_FILE_REQUIREMENTS = 3;
+  MCP_USER_FILE_CLAUDE_USER = 4;
+  MCP_USER_FILE_CURSOR_USER = 5;
+}
+
+enum MemoryDisabledReason {
+  MEMORY_DISABLED_REASON_UNSPECIFIED = 0;
+  MEMORY_DISABLED_REASON_SESSION_TOGGLE = 1;
+  MEMORY_DISABLED_REASON_CONFIG_OPT_OUT = 2;
+  MEMORY_DISABLED_REASON_PROCESS_DISABLED = 3;
+  MEMORY_DISABLED_REASON_ROLLOUT_RESTRICTED = 4;
+  MEMORY_DISABLED_REASON_NOT_CONFIGURED = 5;
+}
+
+enum MemoryDreamOutcome {
+  MEMORY_DREAM_OUTCOME_UNSPECIFIED = 0;
+  MEMORY_DREAM_OUTCOME_COMPLETED = 1;
+  MEMORY_DREAM_OUTCOME_NO_WORK = 2;
+  MEMORY_DREAM_OUTCOME_BUSY = 3;
+  MEMORY_DREAM_OUTCOME_RECOVERED = 4;
+  MEMORY_DREAM_OUTCOME_RETRY_REQUIRED = 5;
+  MEMORY_DREAM_OUTCOME_FAILED = 6;
+  MEMORY_DREAM_OUTCOME_SHADOW = 7;
+  MEMORY_DREAM_OUTCOME_CANCELLED = 8;
+  MEMORY_DREAM_OUTCOME_DISABLED = 9;
+}
+
+enum MemoryErrorReason {
+  MEMORY_ERROR_REASON_UNSPECIFIED = 0;
+  MEMORY_ERROR_REASON_STALE = 1;
+  MEMORY_ERROR_REASON_BACKEND_CHANGED = 2;
+  MEMORY_ERROR_REASON_DISABLED = 3;
+  MEMORY_ERROR_REASON_POLICY_DENIED = 4;
+  MEMORY_ERROR_REASON_LOCKED = 5;
+  MEMORY_ERROR_REASON_NOT_FOUND = 6;
+  MEMORY_ERROR_REASON_BUDGET_EXCEEDED = 7;
+  MEMORY_ERROR_REASON_UNAVAILABLE = 8;
+  MEMORY_ERROR_REASON_INVALID_ARGUMENT = 9;
+  MEMORY_ERROR_REASON_ALREADY_EXISTS = 10;
+  MEMORY_ERROR_REASON_READ_ONLY = 11;
+}
+
+enum MemoryFileKind {
+  MEMORY_FILE_KIND_UNSPECIFIED = 0;
+  MEMORY_FILE_KIND_TOPIC = 1;
+  MEMORY_FILE_KIND_INBOX = 2;
+}
+
+enum MemoryFlushOutcome {
+  MEMORY_FLUSH_OUTCOME_UNSPECIFIED = 0;
+  MEMORY_FLUSH_OUTCOME_FLUSHED = 1;
+  MEMORY_FLUSH_OUTCOME_RETRY_REQUIRED = 2;
+  MEMORY_FLUSH_OUTCOME_FAILED = 3;
+  MEMORY_FLUSH_OUTCOME_TIMED_OUT = 4;
+  MEMORY_FLUSH_OUTCOME_DISABLED = 5;
+  MEMORY_FLUSH_OUTCOME_BUSY = 6;
+}
+
+enum MemoryForgetRefusal {
+  MEMORY_FORGET_REFUSAL_UNSPECIFIED = 0;
+  MEMORY_FORGET_REFUSAL_MEMORY_DISABLED = 1;
+  MEMORY_FORGET_REFUSAL_NOT_DELETABLE = 2;
+  MEMORY_FORGET_REFUSAL_CHANGED = 3;
+  MEMORY_FORGET_REFUSAL_DREAM_RUNNING = 4;
+  MEMORY_FORGET_REFUSAL_FAILED = 5;
+}
+
+enum MemoryOpState {
+  MEMORY_OP_STATE_UNSPECIFIED = 0;
+  MEMORY_OP_STATE_PENDING = 1;
+  MEMORY_OP_STATE_RUNNING = 2;
+  MEMORY_OP_STATE_SUCCEEDED = 3;
+  MEMORY_OP_STATE_NO_WORK = 4;
+  MEMORY_OP_STATE_FAILED = 5;
+}
+
+enum MemoryStoreScope {
+  MEMORY_STORE_SCOPE_UNSPECIFIED = 0;
+  MEMORY_STORE_SCOPE_GLOBAL = 1;
+  MEMORY_STORE_SCOPE_REPO = 2;
+}
+
+enum PortableRestoreCause {
+  PORTABLE_RESTORE_CAUSE_UNSPECIFIED = 0;
+  PORTABLE_RESTORE_CAUSE_PRIVACY_UNKNOWN = 1;
+  PORTABLE_RESTORE_CAUSE_PRIVACY_FORBIDS = 2;
+  PORTABLE_RESTORE_CAUSE_LOGIN_MISSING = 3;
+  PORTABLE_RESTORE_CAUSE_STORE_REFUSED = 4;
+  PORTABLE_RESTORE_CAUSE_STORE_UNREACHABLE = 5;
+  PORTABLE_RESTORE_CAUSE_STORE_TIMEOUT = 6;
+  PORTABLE_RESTORE_CAUSE_OTHER = 7;
+}
+
+enum ProductAnalytics {
+  PRODUCT_ANALYTICS_UNSPECIFIED = 0;
+  PRODUCT_ANALYTICS_OFF = 1;
+  PRODUCT_ANALYTICS_SESSION = 2;
+  PRODUCT_ANALYTICS_FULL = 3;
+}
+
+enum ReloadedMcpServers {
+  RELOADED_MCP_SERVERS_UNSPECIFIED = 0;
+  RELOADED_MCP_SERVERS_UNCHANGED = 1;
+  RELOADED_MCP_SERVERS_REFRESHED = 2;
+}
+
+enum SessionPermissionMode {
+  SESSION_PERMISSION_MODE_UNSPECIFIED = 0;
+  SESSION_PERMISSION_MODE_ASK = 1;
+  SESSION_PERMISSION_MODE_AUTO = 2;
+  SESSION_PERMISSION_MODE_ALWAYS_APPROVE = 3;
+}
+
+message AgentRowChanged {
+  .grok.agenthost.v1.WorkflowAgentRow row = 1;
+}
+
+message AskClosed {
+  string ask_id = 1;
+  string answer = 2;
+}
+
+message AskOpened {
+  string ask_id = 1;
+  string kind = 2;
+  string message = 3;
+}
+
+message CallMcpToolRequest {
+  string session_id = 1;
+  string server = 2;
+  string tool = 3;
+  string arguments_json = 4;
+}
+
+message CallMcpToolResponse {
+  string content_json = 1;
+  bool is_error = 2;
+}
+
+message CancelChildMessageRequest {
+  string session_id = 1;
+  string child_session_id = 2;
+  string turn_id = 3;
+}
+
+message CancelChildMessageResponse {
+  bool cancelled = 1;
+}
+
+message CancelMemoryDreamRequest {
+  string session_id = 1;
+}
+
+message CancelMemoryDreamResponse {
+}
+
+message ChangeHooksRequest {
+  string session_id = 1;
+  oneof change {
+    .grok.agenthost.v1.ReloadHooks reload = 2;
+    .grok.agenthost.v1.ToggleHooks disable = 3;
+    .grok.agenthost.v1.ToggleHooks enable = 4;
+    .grok.agenthost.v1.HooksTrust trust = 5;
+    .grok.agenthost.v1.HookPathChange path = 6;
+  }
+}
+
+message ChangeHooksResponse {
+  .grok.agenthost.v1.HooksOutcomeStatus status = 1;
+  string message = 2;
+}
+
+message ChildMessageRefused {
+  .grok.agenthost.v1.ChildMessageRefusal reason = 1;
+  string message = 2;
+}
+
+message ChildMessageSent {
+  string turn_id = 1;
+  .grok.agenthost.v1.ChildMessageArrival arrival = 2;
+  .grok.agenthost.v1.ChildMessageNowResult now = 3;
+}
+
+message ChildQueueEntry {
+  string turn_id = 1;
+  .agent.v1.MessageSender sender = 2;
+  .grok.agenthost.v1.ChildQueueDelivery delivery = 3;
+  string text = 4;
+  bool held = 5;
+  string message_id = 6;
+}
+
+message ChildQueueSnapshot {
+  string child_session_id = 1;
+  repeated .grok.agenthost.v1.ChildQueueEntry entries = 2;
+}
+
+message ChildQueueWatchReady {
+}
+
+message CursorCliSessionSource {
+  string store_db_path = 1;
+  repeated string workspace_paths = 2 [packed = false];
+}
+
+message CustomerTelemetryGates {
+  bool user_prompts = 1;
+  bool tool_details = 2;
+  bool assistant_responses = 3;
+  bool tool_content = 4;
+}
+
+message CustomerTelemetryHeader {
+  string name = 1;
+  string value = 2;
+}
+
+message CustomerTelemetryIdentity {
+  optional string user_id = 1;
+  optional string email = 2;
+  optional string organization_id = 3;
+  optional string team_id = 4;
+  optional string deployment_id = 5;
+}
+
+message CustomerTelemetryResource {
+  string service_version = 1;
+  string client_version = 2;
+  string app_entrypoint = 3;
+  string release_line = 4;
+  optional string release_channel = 5;
+  optional string terminal_type = 6;
+}
+
+message CustomerTelemetrySignal {
+  .grok.agenthost.v1.CustomerTelemetryExporter exporter = 1;
+  .grok.agenthost.v1.CustomerTelemetryProtocol protocol = 2;
+  string endpoint = 3;
+  repeated .grok.agenthost.v1.CustomerTelemetryHeader headers = 4;
+  optional string ca_certificate_path = 5;
+  optional string client_certificate_path = 6;
+  optional string client_key_path = 7;
+  .grok.agenthost.v1.CustomerTelemetryCompression compression = 8;
+  uint32 timeout_ms = 9;
+  uint32 interval_ms = 10;
+}
+
+message DeleteFeedbackDraftRequest {
+  string session_id = 1;
+  string draft_id = 2;
+}
+
+message DeleteFeedbackDraftResponse {
+  string result_json = 1;
+}
+
+message DreamMemoryRequest {
+  string session_id = 1;
+  optional .agent.v1.RequestedModel requested_model = 2;
+}
+
+message DreamMemoryResponse {
+  .grok.agenthost.v1.MemoryDreamResult result = 2;
+}
+
+message EditChildMessageRequest {
+  string session_id = 1;
+  string child_session_id = 2;
+  string turn_id = 3;
+  string text = 4;
+}
+
+message EditChildMessageResponse {
+  oneof outcome {
+    bool edited = 1;
+    .grok.agenthost.v1.ChildMessageRefused refused = 2;
+  }
+}
+
+message FlushMemoryRequest {
+  string session_id = 1;
+}
+
+message FlushMemoryResponse {
+  uint32 captured_through = 2;
+  bool complete = 3;
+  optional .grok.agenthost.v1.MemoryFailure failure = 4;
+  .grok.agenthost.v1.MemoryFlushOutcome outcome = 5;
+}
+
+message ForgetCredentialHelperTokensRequest {
+}
+
+message ForgetCredentialHelperTokensResponse {
+}
+
+message ForgetMemoryRequest {
+  string session_id = 1;
+  string expected_content_hash = 3;
+  optional .grok.agenthost.v1.MemoryStoreRef store = 4;
+  string store_path = 5;
+}
+
+message ForgetMemoryResponse {
+  optional .grok.agenthost.v1.MemoryFailure failure = 2;
+  optional .grok.agenthost.v1.MemoryForgetRefusal refusal = 3;
+  bool was_already_forgotten = 4;
+}
+
+message GetChildMessageRequest {
+  string session_id = 1;
+  string child_session_id = 2;
+  string turn_id = 3;
+}
+
+message GetChildMessageResponse {
+  .grok.agenthost.v1.ChildQueueEntry entry = 1;
+}
+
+message GetConversationRecapRequest {
+  string session_id = 1;
+}
+
+message GetConversationRecapResponse {
+  string recap = 1;
+}
+
+message GetFeedbackDraftRequest {
+  string session_id = 1;
+  string draft_id = 2;
+}
+
+message GetFeedbackDraftResponse {
+  string result_json = 1;
+}
+
+message GetMemoryEnabledRequest {
+  string session_id = 1;
+}
+
+message GetMemoryEnabledResponse {
+  bool enabled = 1;
+}
+
+message GetPromptSuggestionRequest {
+  string session_id = 1;
+}
+
+message GetPromptSuggestionResponse {
+  string suggestion = 1;
+  string model = 2;
+  string request_id = 3;
+}
+
+message GetRefreshedSessionTitleRequest {
+  string session_id = 1;
+}
+
+message GetRefreshedSessionTitleResponse {
+  string title = 1;
+}
+
+message GetSessionTitleRequest {
+  string session_id = 1;
+  string first_prompt = 2;
+}
+
+message GetSessionTitleResponse {
+  string title = 1;
+}
+
+message GetTurnSummaryRequest {
+  string session_id = 1;
+}
+
+message GetTurnSummaryResponse {
+  string summary = 1;
+}
+
+message GrokCliSessionSource {
+  uint64 total_bytes = 1;
+  string sha256_digest = 2;
+}
+
+message HoldChildMessageRequest {
+  string session_id = 1;
+  string child_session_id = 2;
+  string turn_id = 3;
+  bool held = 4;
+}
+
+message HoldChildMessageResponse {
+  bool applied = 1;
+}
+
+message HookActivityEvent {
+  uint64 event_id = 1;
+  string session_id = 2;
+  string daemon_instance_id = 3;
+  oneof activity {
+    .grok.agenthost.v1.HookLoadErrors load_errors = 11;
+    .grok.agenthost.v1.HookRunStarted started = 12;
+  }
+}
+
+message HookLoadErrors {
+  repeated string load_errors = 1 [packed = false];
+}
+
+message HookNames {
+  repeated string hook_names = 1 [packed = false];
+}
+
+message HookPathChange {
+  oneof path {
+    string add = 1;
+    string remove = 2;
+  }
+}
+
+message HookRunStarted {
+  string event_name = 1;
+  optional string tool_name = 2;
+  uint32 count = 3;
+}
+
+message HooksTrust {
+  bool trusted = 1;
+}
+
+message ImportLegacySessionChunk {
+  bytes data = 1;
+}
+
+message ImportLegacySessionHeader {
+  string session_id = 1;
+  string client_instance_id = 2;
+  bool storage_admitted = 3;
+  oneof source {
+    .grok.agenthost.v1.CursorCliSessionSource cursor_cli = 4;
+    .grok.agenthost.v1.GrokCliSessionSource grok_cli = 5;
+  }
+}
+
+message ImportLegacySessionRequest {
+  oneof frame {
+    .grok.agenthost.v1.ImportLegacySessionHeader header = 1;
+    .grok.agenthost.v1.ImportLegacySessionChunk chunk = 2;
+  }
+}
+
+message ImportLegacySessionResponse {
+  string session_id = 1;
+  .grok.agenthost.v1.ImportLegacySessionOutcome outcome = 2;
+  repeated string imported_session_ids = 3 [packed = false];
+  repeated string import_notes = 4 [packed = false];
+  .grok.agenthost.v1.LegacyImportModelContextSource model_context_source = 5;
+  string model_context_fallback_reason = 6;
+  .grok.agenthost.v1.LegacyImportReport report = 7;
+}
+
+message LegacyImportReport {
+  uint32 model_context_items_skipped = 1;
+  uint32 model_context_items_normalized = 2;
+  uint32 orphan_tool_results_dropped = 3;
+  uint32 duplicate_tool_results_dropped = 4;
+  uint32 duplicate_tool_calls_dropped = 5;
+  uint32 interrupted_tool_calls_closed = 6;
+  uint32 images_omitted = 7;
+  uint32 system_prompts_dropped = 8;
+  uint32 child_model_context_fallbacks = 9;
+  uint32 interrupted_tool_calls_answered = 10;
+  uint32 pending_tool_calls_left = 11;
+  uint32 children_without_task_call = 12;
+  uint32 children_over_size_limit = 13;
+  uint32 children_under_skipped_parent = 14;
+  uint32 children_past_depth_limit = 15;
+  uint32 children_past_count_limit = 16;
+  uint32 unreadable_sibling_stores = 17;
+}
+
+message ListFeedbackDraftsRequest {
+  string session_id = 1;
+}
+
+message ListFeedbackDraftsResponse {
+  string listing_json = 1;
+}
+
+message ListHooksRequest {
+  string session_id = 1;
+}
+
+message ListHooksResponse {
+  string listing_json = 1;
+}
+
+message ListMcpServersRequest {
+  string session_id = 1;
+  bool refresh = 2;
+}
+
+message ListMcpServersResponse {
+  repeated .grok.agenthost.v1.McpServerEntry servers = 1;
+  bool startup_finished = 2;
+}
+
+message ListMemoryRequest {
+  string session_id = 1;
+}
+
+message ListMemoryResponse {
+  .grok.agenthost.v1.MemoryListing listing = 2;
+}
+
+message ListWorkflowRunsRequest {
+  string parent_session_id = 1;
+}
+
+message ListWorkflowRunsResponse {
+  repeated .grok.agenthost.v1.WorkflowRunSnapshot runs = 1;
+  string grok_service_version = 2;
+  repeated string features = 3 [packed = false];
+  repeated string launchable = 4 [packed = false];
+}
+
+message LogLine {
+  string message = 1;
+}
+
+message McpHostedSource {
+  .grok.agenthost.v1.McpHostedBy hosted_by = 1;
+  string account_label = 2;
+}
+
+message McpMdmRequirementsSource {
+}
+
+message McpPluginSource {
+  string plugin_name = 1;
+  string path = 2;
+  .grok.agenthost.v1.McpServerScope scope = 3;
+  string workspace_path = 4;
+}
+
+message McpProjectFileSource {
+  .grok.agenthost.v1.McpProjectFile file = 1;
+  string path = 2;
+  string workspace_path = 3;
+}
+
+message McpResourceContents {
+  string uri = 1;
+  optional string mime_type = 2;
+  oneof body {
+    string text = 3;
+    string blob = 4;
+  }
+  optional string meta_json = 5;
+}
+
+message McpServerEntry {
+  string name = 1;
+  .grok.agenthost.v1.McpServerSource source = 2;
+  oneof state {
+    .grok.agenthost.v1.McpServerStarting starting = 3;
+    .grok.agenthost.v1.McpServerReady ready = 4;
+    .grok.agenthost.v1.McpServerNeedsSignIn needs_sign_in = 5;
+    .grok.agenthost.v1.McpServerFailed failed = 6;
+    .grok.agenthost.v1.McpServerSkipped skipped = 7;
+  }
+  string server_identifier = 8;
+}
+
+message McpServerFailed {
+  string error = 1;
+}
+
+message McpServerNeedsSignIn {
+}
+
+message McpServerReady {
+  repeated .grok.agenthost.v1.McpServerTool tools = 1;
+}
+
+message McpServerSkipped {
+  .grok.agenthost.v1.McpSkipReason reason = 1;
+  string detail = 2;
+}
+
+message McpServerSource {
+  oneof kind {
+    .grok.agenthost.v1.McpUserFileSource user_file = 1;
+    .grok.agenthost.v1.McpProjectFileSource project_file = 2;
+    .grok.agenthost.v1.McpPluginSource plugin = 3;
+    .grok.agenthost.v1.McpMdmRequirementsSource mdm_requirements = 4;
+    .grok.agenthost.v1.McpHostedSource hosted = 5;
+  }
+}
+
+message McpServerStarting {
+}
+
+message McpServerTool {
+  string name = 1;
+  string description = 2;
+  bool enabled = 3;
+}
+
+message McpServersChanged {
+}
+
+message McpServersSnapshot {
+  uint32 total = 1;
+  uint32 connected = 2;
+  bool startup_finished = 3;
+}
+
+message McpServersStartup {
+  uint32 total = 1;
+  uint32 connected = 2;
+  bool startup_finished = 3;
+}
+
+message McpSignInFailed {
+  .grok.agenthost.v1.McpSignInFailure reason = 1;
+  string message = 2;
+}
+
+message McpSignInOpenUrl {
+  string url = 1;
+}
+
+message McpSignInSucceeded {
+}
+
+message McpUserFileSource {
+  .grok.agenthost.v1.McpUserFile file = 1;
+  string path = 2;
+}
+
+message MemoryDreamCompleted {
+  .grok.agenthost.v1.MemoryDreamResult result = 2;
+}
+
+message MemoryDreamEvent {
+  oneof event {
+    .grok.agenthost.v1.MemoryDreamQueued queued = 1;
+    .grok.agenthost.v1.MemoryDreamStarted started = 2;
+    .grok.agenthost.v1.MemoryDreamCompleted completed = 3;
+    .grok.agenthost.v1.MemoryDreamWatchReady ready = 4;
+  }
+}
+
+message MemoryDreamQueued {
+}
+
+message MemoryDreamResult {
+  .grok.agenthost.v1.MemoryOpState state = 1;
+  uint32 topics_changed = 2;
+  uint32 observations_consumed = 3;
+  optional .grok.agenthost.v1.MemoryFailure failure = 4;
+  .grok.agenthost.v1.MemoryDreamOutcome outcome = 5;
+}
+
+message MemoryDreamStarted {
+  optional uint32 observation_count = 1;
+}
+
+message MemoryDreamWatchReady {
+}
+
+message MemoryFailure {
+  .grok.agenthost.v1.MemoryErrorReason reason = 1;
+  string message = 2;
+}
+
+message MemoryFileEntry {
+  .grok.agenthost.v1.MemoryStoreRef store = 1;
+  string path = 2;
+  .grok.agenthost.v1.MemoryFileKind kind = 3;
+  string title = 4;
+  string description = 5;
+  string content_hash = 6;
+  uint32 size = 7;
+  int64 updated_at = 8;
+}
+
+message MemoryListing {
+  repeated .grok.agenthost.v1.MemoryFileEntry entries = 1;
+  bool enabled = 2;
+  optional .grok.agenthost.v1.MemoryDisabledReason disabled_reason = 3;
+  bool capture_enabled = 4;
+  bool dream_enabled = 5;
+  repeated .grok.agenthost.v1.MemoryStoreIndex indexes = 6;
+}
+
+message MemoryStoreIndex {
+  .grok.agenthost.v1.MemoryStoreRef store = 1;
+  string index_markdown = 4;
+  uint32 total_topics = 5;
+  uint32 listed_topics = 6;
+}
+
+message MemoryStoreRef {
+  .grok.agenthost.v1.MemoryStoreScope scope = 1;
+  string repo = 2;
+}
+
+message NoteCardAnswerRequest {
+  string tool_call_id = 1;
+  .grok.agenthost.v1.CardPromptOutcome prompt_outcome = 2;
+  .grok.agenthost.v1.CardDecisionReason decision_reason = 3;
+}
+
+message NoteCardAnswerResponse {
+}
+
+message PhaseEntered {
+  string title = 1;
+}
+
+message PortableRestoreCauseDetail {
+  .grok.agenthost.v1.PortableRestoreCause cause = 1;
+}
+
+message ReadMcpResourceRequest {
+  string session_id = 1;
+  string server = 2;
+  string uri = 3;
+}
+
+message ReadMcpResourceResponse {
+  repeated .grok.agenthost.v1.McpResourceContents contents = 1;
+}
+
+message ReadMemoryRequest {
+  string session_id = 1;
+  .grok.agenthost.v1.MemoryStoreRef store = 2;
+  string path = 3;
+  uint32 offset = 4;
+  uint32 limit = 5;
+}
+
+message ReadMemoryResponse {
+  .grok.agenthost.v1.MemoryFileEntry entry = 2;
+  string content = 3;
+  uint32 first_line = 4;
+  uint32 total_lines = 5;
+}
+
+message RebindGoneSessionWorkspaceRequest {
+  string session_id = 1;
+  repeated string workspace_paths = 2 [packed = false];
+}
+
+message RebindGoneSessionWorkspaceResponse {
+}
+
+message ReloadHooks {
+}
+
+message ReloadPluginsRequest {
+  string session_id = 1;
+}
+
+message ReloadPluginsResponse {
+  uint32 plugin_count = 1;
+  uint32 hooks_reloaded = 2;
+  .grok.agenthost.v1.ReloadedMcpServers mcp_servers = 3;
+  uint32 skill_count = 4;
+}
+
+message ReorderChildMessagesRequest {
+  string session_id = 1;
+  string child_session_id = 2;
+  repeated string turn_ids = 3 [packed = false];
+}
+
+message ReorderChildMessagesResponse {
+}
+
+message ReportInteractionShownRequest {
+  string session_id = 1;
+  string interaction_id = 2;
+}
+
+message ReportInteractionShownResponse {
+}
+
+message RequestAutoCompactionRequest {
+  string session_id = 1;
+}
+
+message RequestAutoCompactionResponse {
+}
+
+message RespondWorkflowAskRequest {
+  string run_id = 1;
+  string ask_id = 2;
+  oneof answer {
+    .grok.agenthost.v1.WorkflowAskResume resume = 10;
+    uint32 raise_budget = 11;
+    .grok.agenthost.v1.WorkflowAskStop stop = 12;
+    string text = 13;
+  }
+}
+
+message RespondWorkflowAskResponse {
+  .grok.agenthost.v1.WorkflowRunSnapshot snapshot = 1;
+}
+
+message RestorePortableSessionRequest {
+  string cwd = 2;
+  string client_instance_id = 3;
+  string session_id = 4;
+}
+
+message RestorePortableSessionResponse {
+  string session_id = 1;
+  repeated string warnings = 2 [packed = false];
+  string last_head_commit = 3;
+  string last_head_branch = 4;
+  bool restored = 5;
+  .grok.agenthost.v1.PortableRestoreCause unchecked_cause = 6;
+}
+
+message RewriteMemoryRequest {
+  string session_id = 1;
+  string raw_text = 2;
+  string context_summary = 3;
+  optional .agent.v1.RequestedModel requested_model = 4;
+}
+
+message RewriteMemoryResponse {
+  string rewritten = 1;
+}
+
+message RunCompleted {
+  string status = 1;
+  optional string result_json = 2;
+}
+
+message RunWorkflowRequest {
+  string name = 1;
+  string source = 2;
+  string args_json = 3;
+  string objective = 4;
+  optional uint32 agent_budget = 5;
+  optional string model_id = 6;
+  string parent_session_id = 7;
+  string client_instance_id = 8;
+  repeated string workspace_paths = 9 [packed = false];
+  string cwd = 10;
+  string scratch_dir = 11;
+  .agent.v1.AgentExecPermissions child_permissions = 12;
+  string source_kind = 13;
+}
+
+message RunWorkflowResponse {
+  string run_id = 1;
+  string display_name = 2;
+  uint32 live_children_cap = 3;
+  .grok.agenthost.v1.WorkflowRunSnapshot snapshot = 4;
+}
+
+message SaveFeedbackDraftRequest {
+  string session_id = 1;
+  string input_json = 2;
+}
+
+message SaveFeedbackDraftResponse {
+  string result_json = 1;
+}
+
+message SendChildMessageNowRequest {
+  string session_id = 1;
+  string child_session_id = 2;
+  string turn_id = 3;
+}
+
+message SendChildMessageNowResponse {
+  .grok.agenthost.v1.ChildMessageNowResult result = 1;
+}
+
+message SendChildMessageRequest {
+  string session_id = 1;
+  string child_session_id = 2;
+  string text = 3;
+  string message_id = 4;
+  .grok.agenthost.v1.ChildMessageDelivery delivery = 5;
+}
+
+message SendChildMessageResponse {
+  oneof outcome {
+    .grok.agenthost.v1.ChildMessageSent sent = 1;
+    .grok.agenthost.v1.ChildMessageRefused refused = 2;
+  }
+}
+
+message SetCustomerTelemetryRequest {
+  .grok.agenthost.v1.CustomerTelemetrySignal logs = 1;
+  .grok.agenthost.v1.CustomerTelemetrySignal metrics = 2;
+  .grok.agenthost.v1.CustomerTelemetryGates gates = 3;
+  .grok.agenthost.v1.CustomerTelemetryTemporality temporality = 4;
+  bool metrics_include_session_id = 5;
+  bool metrics_include_version = 6;
+  .grok.agenthost.v1.CustomerTelemetryResource resource = 7;
+  .grok.agenthost.v1.CustomerTelemetryIdentity identity = 8;
+}
+
+message SetCustomerTelemetryResponse {
+  repeated string emitted_events = 1 [packed = false];
+}
+
+message SetFeedbackEnabledRequest {
+  bool enabled = 1;
+}
+
+message SetFeedbackEnabledResponse {
+}
+
+message SetHostedMcpServerEnabledRequest {
+  string session_id = 1;
+  string server_identifier = 2;
+  bool enabled = 3;
+}
+
+message SetHostedMcpServerEnabledResponse {
+}
+
+message SetLaunchMemoryRequest {
+  string session_id = 1;
+  .grok.agenthost.v1.LaunchMemory launch_memory = 2;
+}
+
+message SetLaunchMemoryResponse {
+}
+
+message SetProductAnalyticsRequest {
+  string account = 1;
+  .grok.agenthost.v1.ProductAnalytics analytics = 2;
+  optional string host_client_name = 3;
+  optional string host_client_version = 4;
+  optional string release_channel = 5;
+  optional bool dev_build = 6;
+  optional string experiment_id = 7;
+  optional string experiment_arm = 8;
+  optional string deployment_id = 9;
+  optional string anonymous_id = 10;
+}
+
+message SetProductAnalyticsResponse {
+  repeated string emitted_events = 1 [packed = false];
+}
+
+message SetSessionAgentsRequest {
+  string session_id = 1;
+  repeated .agent.v1.CustomSubagent agents = 2;
+}
+
+message SetSessionAgentsResponse {
+}
+
+message SetSessionClientHooksRequest {
+  string session_id = 1;
+  string client_hooks_json = 2;
+  string client_instance_id = 1000;
+}
+
+message SetSessionClientHooksResponse {
+}
+
+message SetSessionDeliveryToolsRequest {
+  string session_id = 1;
+  repeated string delivery_tools = 2 [packed = false];
+}
+
+message SetSessionDeliveryToolsResponse {
+}
+
+message SetSessionPermissionModeRequest {
+  string session_id = 1;
+  .grok.agenthost.v1.SessionPermissionMode configured_mode = 2;
+  .grok.agenthost.v1.HookPermissionMode hook_permission_mode = 3;
+  optional bool can_present_permission_prompt = 4;
+  optional bool auto_review = 6;
+  optional .grok.agenthost.v1.ClientFrontEnd client_front_end = 7;
+}
+
+message SetSessionPermissionModeResponse {
+}
+
+message SetTraceUploadRequest {
+  bool enabled = 1;
+}
+
+message SetTraceUploadResponse {
+}
+
+message SignInMcpServerEvent {
+  oneof event {
+    .grok.agenthost.v1.McpSignInOpenUrl open_url = 1;
+    .grok.agenthost.v1.McpSignInSucceeded signed_in = 2;
+    .grok.agenthost.v1.McpSignInFailed failed = 3;
+  }
+}
+
+message SignInMcpServerRequest {
+  string session_id = 1;
+  string server_name = 2;
+}
+
+message StartExecuteRunRequest {
+  string session_id = 1;
+  string module = 2;
+  string args_json = 3;
+  string objective = 4;
+  optional uint32 agent_budget = 5;
+  string launch_id = 6;
+  string model_id = 7;
+  string module_path = 8;
+  .agent.v1.AgentHostTurnOptions turn_options = 9;
+  .agent.v1.AgentHostRequestedModel requested_model = 11;
+}
+
+message StartExecuteRunResponse {
+  string run_id = 1;
+  string task_id = 2;
+  bool already_started = 3;
+  .grok.agenthost.v1.WorkflowRunSnapshot snapshot = 4;
+}
+
+message StartWorkflowRequest {
+  string session_id = 1;
+  string module = 2;
+  string module_path = 3;
+  string args_json = 4;
+  string launch_id = 5;
+  .agent.v1.AgentHostRequestedModel requested_model = 6;
+  .agent.v1.AgentHostTurnOptions turn_options = 7;
+}
+
+message StartWorkflowResponse {
+  .agent.v1.ShellResult shell_result = 1;
+  bool already_started = 2;
+}
+
+message StatusChanged {
+  string from = 1;
+  string to = 2;
+  optional string reason = 3;
+}
+
+message StopWorkflowRunRequest {
+  string run_id = 1;
+  optional string reason = 2;
+}
+
+message StopWorkflowRunResponse {
+  .grok.agenthost.v1.WorkflowRunSnapshot snapshot = 1;
+}
+
+message ToggleHooks {
+  oneof hooks {
+    string hook_name = 1;
+    .grok.agenthost.v1.HookNames source = 2;
+  }
+}
+
+message ToggleMemoryRequest {
+  string session_id = 1;
+  bool enabled = 2;
+}
+
+message ToggleMemoryResponse {
+  string message = 2;
+  bool enabled = 3;
+  optional .grok.agenthost.v1.MemoryDisabledReason disabled_reason = 4;
+  optional .grok.agenthost.v1.MemoryListing listing = 5;
+  optional .grok.agenthost.v1.MemoryFailure failure = 6;
+  optional bool changed = 7;
+}
+
+message UpdateFeedbackDraftRequest {
+  string session_id = 1;
+  string draft_id = 2;
+  string input_json = 3;
+}
+
+message UpdateFeedbackDraftResponse {
+  string result_json = 1;
+}
+
+message ValidateWorkflowRequest {
+  string source = 1;
+  string args_json = 2;
+  optional uint32 timeout_ms = 3;
+}
+
+message ValidateWorkflowResponse {
+  bool ok = 1;
+  string name = 2;
+  repeated string phases = 3 [packed = false];
+  string summary = 4;
+  optional string error = 5;
+}
+
+message WatchChildQueuesEvent {
+  oneof event {
+    .grok.agenthost.v1.ChildQueueWatchReady ready = 1;
+    .grok.agenthost.v1.ChildQueueSnapshot snapshot = 2;
+  }
+}
+
+message WatchChildQueuesRequest {
+  string session_id = 1;
+}
+
+message WatchHookActivityRequest {
+  string session_id = 1;
+  optional uint64 last_event_id = 2;
+  string daemon_instance_id = 3;
+}
+
+message WatchMcpServersEvent {
+  oneof event {
+    .grok.agenthost.v1.McpServersSnapshot snapshot = 1;
+    .grok.agenthost.v1.McpServersStartup startup = 2;
+    .grok.agenthost.v1.McpServersChanged changed = 3;
+  }
+}
+
+message WatchMcpServersRequest {
+  string session_id = 1;
+}
+
+message WatchMemoryDreamsRequest {
+  string session_id = 1;
+}
+
+message WatchWorkflowRunRequest {
+  string run_id = 1;
+  optional uint64 last_event_id = 2;
+}
+
+message WithdrawChildMessageRequest {
+  string session_id = 1;
+  string child_session_id = 2;
+  string message_id = 3;
+}
+
+message WithdrawChildMessageResponse {
+  .grok.agenthost.v1.ChildMessageWithdrawal result = 1;
+}
+
+message WorkflowAgentRow {
+  string agent_id = 1;
+  string label = 2;
+  optional string phase = 3;
+  optional string model = 4;
+  string state = 5;
+  uint64 tokens_used = 6;
+  uint64 duration_ms = 7;
+  optional string session_id = 8;
+}
+
+message WorkflowAskResume {
+}
+
+message WorkflowAskStop {
+}
+
+message WorkflowEvent {
+  uint64 event_id = 1;
+  string run_id = 2;
+  .grok.agenthost.v1.WorkflowRunSnapshot snapshot = 3;
+  oneof event {
+    .grok.agenthost.v1.PhaseEntered phase = 10;
+    .grok.agenthost.v1.LogLine log = 11;
+    .grok.agenthost.v1.AskOpened ask_opened = 12;
+    .grok.agenthost.v1.AskClosed ask_closed = 13;
+    .grok.agenthost.v1.AgentRowChanged agent_row = 14;
+    .grok.agenthost.v1.StatusChanged status = 15;
+    .grok.agenthost.v1.RunCompleted completed = 16;
+  }
+}
+
+message WorkflowHistoryEntry {
+  string event = 1;
+  optional string detail = 2;
+  string at = 3;
+}
+
+message WorkflowPhase {
+  string title = 1;
+  string state = 2;
+}
+
+message WorkflowRunSnapshot {
+  string run_id = 1;
+  uint64 revision = 2;
+  string name = 3;
+  string objective = 4;
+  string status = 5;
+  repeated .grok.agenthost.v1.WorkflowPhase phases = 6;
+  optional string current_phase = 7;
+  optional uint32 agent_budget = 8;
+  uint32 agents_used = 9;
+  uint32 agents_reserved = 10;
+  optional uint32 agents_remaining = 11;
+  bool agent_usage_incomplete = 12;
+  uint64 elapsed_ms = 13;
+  repeated .grok.agenthost.v1.WorkflowAgentRow agents = 14;
+  optional string pause_message = 15;
+  optional string result_summary = 16;
+  optional .grok.agenthost.v1.WorkflowHistoryEntry last_event = 17;
+  .grok.agenthost.v1.WorkflowRunStats stats = 18;
+  optional string launch_id = 19;
+  bool foreground = 20;
+  optional .grok.agenthost.v1.AskOpened open_ask = 21;
+}
+
+message WorkflowRunStats {
+  uint32 agents_failed = 1;
+  uint32 peak_concurrent_agents = 2;
+  uint32 slot_waits = 3;
+  uint64 slot_wait_ms_total = 4;
+  uint64 slot_wait_ms_max = 5;
+}

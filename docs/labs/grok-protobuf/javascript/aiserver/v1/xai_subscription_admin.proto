@@ -1,0 +1,42 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+
+enum XaiSubscriptionPlan {
+  XAI_SUBSCRIPTION_PLAN_UNSPECIFIED = 0;
+  XAI_SUBSCRIPTION_PLAN_XPASS_PLUS = 1;
+  XAI_SUBSCRIPTION_PLAN_XPASS_PREMIUM = 2;
+  XAI_SUBSCRIPTION_PLAN_XPASS_SUPER = 3;
+  XAI_SUBSCRIPTION_PLAN_XPASS_ULTRA = 4;
+}
+
+message GrantSubscriptionError {
+  string code = 1;
+  string message = 2;
+}
+
+message GrantSubscriptionRequest {
+  int32 cursor_user_id = 1;
+  .aiserver.v1.XaiSubscriptionPlan plan = 2;
+  string ends_at = 3;
+  string idempotency_key = 4;
+  string granted_by = 5;
+  string reason = 6;
+  int32 cursor_team_id = 7;
+  int32 seats = 8;
+}
+
+message GrantSubscriptionResponse {
+  oneof outcome {
+    .aiserver.v1.GrantSubscriptionResult result = 1;
+    .aiserver.v1.GrantSubscriptionError error = 2;
+  }
+}
+
+message GrantSubscriptionResult {
+  string xai_user_id = 1;
+  string subscription_id = 2;
+  bool already_granted = 3;
+}

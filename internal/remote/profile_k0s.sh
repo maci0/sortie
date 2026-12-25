@@ -1,20 +1,15 @@
 #!/usr/bin/env bash
-# k0s worker profile: joins this machine to an existing k0s controller as a worker, runs
-# `k0s worker` until stopped, then `k0s reset`. Run as ~/.sortie/<id>/profile [ARGS...]; ARGS (what
-# the user put after the profile name) go to `k0s worker` unchanged. Safe to re-run.
+# k0s worker profile: joins an existing k0s controller, runs `k0s worker` [ARGS...] until stopped,
+# then `k0s reset` (separate data/kubelet dirs from default installs). Safe to re-run.
 #
-# Env (exported from the session's env file):
-#   K0S_TOKEN    required  worker join token (`k0s token create --role=worker` on the controller).
-#                          Written mode 600 to k0s-token beside this script and passed with --token-file, never argv.
+# Env (session env file):
+#   K0S_TOKEN    required  join token (written 0600 to k0s-token, passed via --token-file)
 #   NODE_IP      optional  kubelet --node-ip (comma-separated for dual stack)
 #   NODE_NAME    optional  kubelet --hostname-override (lowercase DNS name)
-#   NODE_LABELS  optional  k0s worker --labels, key=value,...
-#   NODE_TAINTS  optional  k0s worker --taints, key=value:effect,...
+#   NODE_LABELS  optional  k0s worker --labels (key=value,...)
+#   NODE_TAINTS  optional  k0s worker --taints (key=value:effect,...)
 #
-# The controller must be reachable from this machine; the worker uses whatever CNI the cluster
-# ships. Observed on Grok VMs (2026-12-09): kube-router, the default k0s CNI, failed because the
-# VM kernel lacks ipset support, and two Grok VMs had no direct UDP path to each other.
-# Data and kubelet root dirs are separate from a default k0s install on the same host.
+# Uses cluster CNI (Grok VMs lack ipset for kube-router and direct worker-to-worker UDP).
 set -euo pipefail
 
 # Inputs first: a missing or malformed value exits 2 before any side effect. Builtins only.
@@ -99,11 +94,8 @@ if [ "$uid" -ne 0 ]; then root=(sudo -n); fi
 exec 9<"$lock"
 flock -n 9 || { echo "k0s profile: another k0s worker holds $lock" >&2; exit 1; }
 
-# A child, not exec: k0s leaves its pod containers running when it exits, so a stop (rm's TERM,
-# tmux's HUP) ends with `k0s reset`. k0s writes to run.log directly: rm closes the log pipe, and
-# a write to it would kill k0s with SIGPIPE mid-shutdown, orphaning containerd. A plain command,
-# not a function, so $! is sudo (or k0s), which relays the signal. The log stays open for the reset: rm
-# deletes the session directory while the worker is still shutting down.
+# Run as child (not exec, not function so $! is sudo/k0s) to run `k0s reset` on
+# TERM/HUP; write directly to run.log fd 8 (avoids SIGPIPE when rm closes pipe/deletes dir).
 exec 8>>"$D/run.log"
 stopped='' pid=''
 trap 'stopped=1; [ -z "$pid" ] || kill -TERM "$pid" 2>/dev/null || true' TERM HUP INT

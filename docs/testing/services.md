@@ -9,13 +9,7 @@ python3 scripts/e2e/services.py
 python3 scripts/e2e/services.py postgres --image postgres=postgres:18
 ```
 
-The runner mounts each profile script read-only, bypasses the image entrypoint,
-and runs the profile in a fresh temporary home on a container filesystem.
-Each container has its own loopback network with no external connectivity or
-published ports. The runner uses fixture credentials and removes its containers
-and anonymous volumes on exit. If Docker times out during creation, the container may appear after cleanup. Check the printed name with `docker --host unix:///var/run/docker.sock inspect NAME` and remove that fixture with `docker --host unix:///var/run/docker.sock rm -fv NAME`. It neither pulls images nor installs tools.
-It tests the profile scripts directly, so SSH, provisioning and CLI routing
-are outside its scope.
+Mounts each profile script read-only, bypasses image entrypoints, and runs in a fresh temp home on an isolated loopback-only network (no egress/published ports) with fixture credentials, removing containers and anonymous volumes on exit (if Docker creation times out, inspect/remove the printed name via `docker --host unix:///var/run/docker.sock inspect|rm -fv NAME`). Never pulls images or installs tools; tests profile scripts directly (excludes SSH, provisioning, CLI routing).
 
 | Profile | Default cached image | Check |
 | --- | --- | --- |
@@ -28,14 +22,6 @@ are outside its scope.
 | redis | `redis:7` | Write and read a key, then shut down cleanly |
 | vllm | Supply `--image vllm=IMAGE --model /path/in/image` | Nonempty model listing API |
 
-Use `--image PROFILE=IMAGE` to select a compatible cached image. Images need
-Bash and the profile tools on their image PATH. Code-server needs `curl`. Jupyter and vLLM need
-`curl` and `jq`. PostgreSQL needs the `postgres` image user, `initdb` and
-`psql`. Redis needs `redis-cli`. Ray needs Python with Ray, `ip`, `setpriv`, `unshare --keep-caps`
-and a container runtime that permits the profile's nested namespaces. The
-vLLM image must contain the model and run with the container's default devices.
+Override cached images via `--image PROFILE=IMAGE`. Images need Bash and profile tools on `PATH` (code-server: `curl`; jupyter/vllm: `curl`, `jq`; postgres: `postgres` user, `initdb`, `psql`; redis: `redis-cli`; ray: Python+Ray, `ip`, `setpriv`, `unshare --keep-caps`, nested-namespace runtime; vllm: bundled model and default devices).
 
-Use `--timeout SECONDS` to change the 90-second test budget per profile.
-Exit status is 0 when at least one profile passes and no profile fails, 1 on
-failure, and 2 when every profile is skipped or an explicitly named profile
-is skipped.
+`--timeout SECONDS` overrides the 90s per-profile budget. Exit codes: 0 (≥1 pass, 0 fail), 1 (failure), 2 (all skipped or named profile skipped).

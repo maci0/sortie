@@ -1,0 +1,41 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package scmapi.v0;
+
+import "aiserver/v1/scm.proto";
+
+service ScmService {
+  rpc GetPullRequest(.aiserver.v1.GetPullRequestRequest) returns (.aiserver.v1.GetPullRequestResponse);  // from host-2.0.15
+  rpc GetPrAgentContext(.aiserver.v1.GetPrAgentContextRequest) returns (.aiserver.v1.GetPrAgentContextResponse);  // from host-2.0.15
+  rpc GetPullRequestStack(.aiserver.v1.GetPullRequestStackRequest) returns (.aiserver.v1.GetPullRequestStackResponse);  // from host-2.0.15
+  rpc BatchGetPullRequestStacks(.aiserver.v1.BatchGetPullRequestStacksRequest) returns (.aiserver.v1.BatchGetPullRequestStacksResponse);  // from host-2.0.15
+  rpc BatchGetPullRequests(.aiserver.v1.BatchGetPullRequestsRequest) returns (.aiserver.v1.BatchGetPullRequestsResponse);  // from host-2.0.15
+  rpc BatchGetPullRequestStatus(.aiserver.v1.BatchGetPullRequestStatusRequest) returns (.aiserver.v1.BatchGetPullRequestStatusResponse);  // from host-2.0.15
+  rpc GetPullRequestDiff(.aiserver.v1.GetPullRequestDiffRequest) returns (.aiserver.v1.GetPullRequestDiffResponse);  // from host-2.0.15
+  rpc StreamPullRequestDiff(.aiserver.v1.GetPullRequestDiffRequest) returns (stream .aiserver.v1.StreamPullRequestDiffResponse);  // from host-2.0.15
+  rpc GetPullRequestFileContents(.aiserver.v1.GetPullRequestFileContentsRequest) returns (.aiserver.v1.GetPullRequestFileContentsResponse);  // from host-2.0.15
+  rpc GetPullRequestChecks(.aiserver.v1.GetPullRequestChecksRequest) returns (.aiserver.v1.GetPullRequestChecksResponse);  // from host-2.0.15
+  rpc GetSCMPullRequestCommits(.aiserver.v1.GetSCMPullRequestCommitsRequest) returns (.aiserver.v1.GetSCMPullRequestCommitsResponse);  // from host-2.0.15
+  rpc GetSCMPullRequestTimelineEvents(.aiserver.v1.GetSCMPullRequestTimelineEventsRequest) returns (.aiserver.v1.GetSCMPullRequestTimelineEventsResponse);  // from host-2.0.15
+  rpc InternalGetPullRequest(.aiserver.v1.GetPullRequestRequest) returns (.aiserver.v1.GetPullRequestResponse);  // from host-2.0.15
+  rpc InternalGetPullRequestDiff(.aiserver.v1.GetPullRequestDiffRequest) returns (.aiserver.v1.GetPullRequestDiffResponse);  // from host-2.0.15
+  rpc InternalGetPullRequestChecks(.aiserver.v1.GetPullRequestChecksRequest) returns (.aiserver.v1.GetPullRequestChecksResponse);  // from host-2.0.15
+  rpc InternalGetSCMPullRequestCommits(.aiserver.v1.GetSCMPullRequestCommitsRequest) returns (.aiserver.v1.GetSCMPullRequestCommitsResponse);  // from host-2.0.15
+  rpc GetPullRequestCheckLogExcerpt(.aiserver.v1.GetPullRequestCheckLogExcerptRequest) returns (.aiserver.v1.GetPullRequestCheckLogExcerptResponse);  // from host-2.0.15
+  rpc GetBranchComparison(.aiserver.v1.GetBranchComparisonRequest) returns (.aiserver.v1.GetBranchComparisonResponse);  // from host-2.0.15
+  rpc GetPullRequestForBranch(.aiserver.v1.SCMGetPullRequestForBranchRequest) returns (.aiserver.v1.SCMGetPullRequestForBranchResponse);  // from host-2.0.15
+  rpc BatchGetPullRequestForBranch(.aiserver.v1.SCMBatchGetPullRequestForBranchRequest) returns (.aiserver.v1.SCMBatchGetPullRequestForBranchResponse);  // from host-2.0.15
+  rpc MergePullRequest(.aiserver.v1.SCMMergePullRequestRequest) returns (.aiserver.v1.SCMMergePullRequestResponse);  // from host-2.0.15
+  rpc UpdatePullRequestTitle(.aiserver.v1.SCMUpdatePullRequestTitleRequest) returns (.aiserver.v1.SCMUpdatePullRequestTitleResponse);  // from host-2.0.15
+  rpc MakePullRequestReady(.aiserver.v1.SCMMakePullRequestReadyRequest) returns (.aiserver.v1.SCMMakePullRequestReadyResponse);  // from host-2.0.15
+  rpc ClosePullRequest(.aiserver.v1.SCMClosePullRequestRequest) returns (.aiserver.v1.SCMClosePullRequestResponse);  // from host-2.0.15
+  rpc ReopenPullRequest(.aiserver.v1.SCMReopenPullRequestRequest) returns (.aiserver.v1.SCMReopenPullRequestResponse);  // from host-2.0.15
+  rpc EnablePullRequestAutoMerge(.aiserver.v1.SCMEnablePullRequestAutoMergeRequest) returns (.aiserver.v1.SCMEnablePullRequestAutoMergeResponse);  // from host-2.0.15
+  rpc DisablePullRequestAutoMerge(.aiserver.v1.SCMDisablePullRequestAutoMergeRequest) returns (.aiserver.v1.SCMDisablePullRequestAutoMergeResponse);  // from host-2.0.15
+  rpc RemovePullRequestFromMergeQueue(.aiserver.v1.SCMRemovePullRequestFromMergeQueueRequest) returns (.aiserver.v1.SCMRemovePullRequestFromMergeQueueResponse);  // from host-2.0.15
+  rpc GetPullRequestCodeowners(.aiserver.v1.GetPullRequestCodeownersRequest) returns (.aiserver.v1.GetPullRequestCodeownersResponse);  // from host-2.0.15
+  rpc StreamPullRequestUpdates(.aiserver.v1.StreamPullRequestUpdatesRequest) returns (stream .aiserver.v1.PullRequestUpdatedEvent);  // from host-2.0.15
+}
+
+

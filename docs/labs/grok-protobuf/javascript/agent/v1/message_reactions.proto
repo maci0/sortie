@@ -1,0 +1,23 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+
+message MessageReaction {
+  .agent.v1.MessageReactionTarget target = 1;
+  string emoji = 2;
+  string reactor_key = 3;
+  int64 created_at_ms = 4;
+}
+
+message MessageReactionTarget {
+  string user_message_id = 1;
+  optional uint32 step_index = 2;
+}
+
+message MessageReactionsSnapshot {
+  repeated .agent.v1.MessageReaction reactions = 1;
+  uint64 version = 2;
+}

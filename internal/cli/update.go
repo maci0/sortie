@@ -121,12 +121,8 @@ func sameFileBytes(a, b string) bool {
 	return err == nil && ha == hb
 }
 
-// refuseSymlinkDst refuses when dst or dst+".prev" is a symlink: in a user-writable
-// install dir a planted link must not steer the .prev hardlink (os.Link follows a
-// symlinked dst to its target inode, aliasing the victim as the rollback copy) or
-// the same-bytes probe. update passes an EvalSymlinks-resolved dst; one that became
-// a link since (or another caller's dst) is refused, not followed. Symlinked
-// directory components are the operator's install layout and stay allowed.
+// refuseSymlinkDst rejects a symlinked dst or dst+".prev" (preventing hardlink
+// aliasing of a victim file; symlinked parent directories remain allowed).
 func refuseSymlinkDst(dst string) error {
 	for _, p := range []string{dst, dst + ".prev"} {
 		li, err := os.Lstat(p)
@@ -139,11 +135,8 @@ func refuseSymlinkDst(dst string) error {
 	return nil
 }
 
-// replaceFileAt copies src next to dst and renames it over dst, so dst is never half-written.
-// The replaced binary is kept at dst+".prev" for local rollback; the bool reports whether that
-// copy exists, so the caller never promises a missing .prev. Windows cannot rename over a running
-// (locked) executable and has no directory Sync, so it is refused before dst is touched; update
-// assumes a POSIX host (README). A zero now means the wall clock (PruneStaleTempsAt).
+// replaceFileAt atomically replaces dst with src, keeping one prior binary at
+// dst+".prev" (bool reports whether .prev exists; refused on Windows; zero now = wall clock).
 func replaceFileAt(ctx context.Context, src, dst string, now time.Time) (bool, error) {
 	if runtime.GOOS == "windows" {
 		return false, errors.New("self-update is not supported on Windows; build sortie from source")
@@ -187,14 +180,8 @@ func replaceFileAt(ctx context.Context, src, dst string, now time.Time) (bool, e
 	if err := tmp.Close(); err != nil {
 		return false, err
 	}
-	// Keep the replaced binary as dst+".prev" (one generation): a bad release rolls
-	// back by renaming it, with no re-download and no window where dst is absent or
-	// half-written. The hard link and a directory fsync precede the rename, so a
-	// crash cannot leave the new dst with .prev absent or stale. A link failure fails
-	// closed (dst intact); cross-device is impossible (same dir). A stale .prev is
-	// removed first, unless dst already holds src's bytes: rerunning a converged
-	// update would overwrite .prev (the pre-update copy) with the new binary, so it
-	// returns with dst and .prev untouched and the deferred Remove discards the temp.
+	// Keep one rollback copy at dst+".prev" (link + dir fsync before rename, fail
+	// closed on link error). If dst already equals src, leave both untouched.
 	if sameFileBytes(dst, tmp.Name()) {
 		if _, err := os.Stat(dst + ".prev"); err == nil {
 			return true, nil

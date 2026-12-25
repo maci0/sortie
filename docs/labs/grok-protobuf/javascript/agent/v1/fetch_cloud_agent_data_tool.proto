@@ -1,0 +1,40 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+
+message FetchCloudAgentDataArgs {
+  repeated string bc_ids = 4 [packed = false];
+  repeated string sources = 6 [packed = false];
+  repeated string statuses = 7 [packed = false];
+  bool include_team_wide = 8;
+  bool include_archived = 9;
+  optional int32 limit = 10;
+  bool include_transcript = 12;
+  string active_since = 13;
+}
+
+message FetchCloudAgentDataError {
+  string error = 1;
+}
+
+message FetchCloudAgentDataResult {
+  oneof result {
+    .agent.v1.FetchCloudAgentDataSuccess success = 1;
+    .agent.v1.FetchCloudAgentDataError error = 2;
+  }
+}
+
+message FetchCloudAgentDataSuccess {
+  string summary = 1;
+  int32 agent_count = 2;
+  repeated string written_paths = 3 [packed = false];
+  repeated string unavailable_bc_ids = 4 [packed = false];
+}
+
+message FetchCloudAgentDataToolCall {
+  .agent.v1.FetchCloudAgentDataArgs args = 1;
+  .agent.v1.FetchCloudAgentDataResult result = 2;
+}

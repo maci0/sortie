@@ -1,9 +1,8 @@
-// Package libvirt serves a list of machines over libvirt's RPC protocol, so virt-manager and virsh can
-// show them as QEMU domains. It implements the calls those clients need to list, describe and graph
-// domains and to open their text console and VNC display. Every other call gets an error reply. The
-// domains pose as QEMU because virt-manager takes a display's file descriptor only from that driver, and
-// opens a TCP port, which any local user can reach, with the others. The wire format is defined by
-// src/rpc/virnetprotocol.x and src/remote/remote_protocol.x in the libvirt source.
+// Package libvirt serves saved sessions as QEMU domains over libvirt's RPC
+// protocol (virnetprotocol.x / remote_protocol.x) for virt-manager and virsh
+// (list, describe, stats, console, VNC; other calls error). Domains pose as
+// QEMU so virt-manager passes display FDs over the Unix socket instead of
+// opening a local TCP port.
 package libvirt
 
 import (

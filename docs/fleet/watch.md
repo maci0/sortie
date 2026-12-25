@@ -18,8 +18,8 @@ sortie compose --file workers.yaml watch --interval 5s build ./src '~/src'
 sortie -o json compose watch --once worker ./src '~/src'
 ```
 
-Watch reads the manifest at startup and selects the service's current SSH-addressable sessions on each pass, requiring at least one. It checks the source immediately, then waits two seconds between passes by default. Stop it with Ctrl-C; `--once` runs a single pass. Local paths resolve from the invoking directory.
+Watch loads the manifest at startup and targets the service's current SSH-addressable sessions each pass (requires ≥1), checking immediately then every 2s by default (Ctrl-C stops; `--once` runs once; local paths resolve from cwd).
 
-Watch uses the same [checksum sync](sync.md) as `sortie sync`. Each pass compares file contents and owner execute permission. Changed files are uploaded and verified individually. Local deletions leave the remote copies in place. A failed pass reports the affected sessions and ends the watch; run it again to resume. Watch only transfers files: apply manifest changes and restart workloads separately.
+Uses the same [checksum sync](sync.md) as `sortie sync` (compares content + owner execute bit, verifies each upload, leaves remote copies of locally deleted files). Failed passes report affected sessions and exit (rerun to resume). Transfers files only; apply manifest changes and restart workloads separately.
 
-With `-o json`, each reported pass emits a Compose `results` object. Continuous watch reports transfers and failures. A single pass also reports replicas with zero uploads.
+`-o json` emits one Compose `results` object per reported pass (continuous watch reports transfers/failures; `--once` also reports zero-upload replicas).

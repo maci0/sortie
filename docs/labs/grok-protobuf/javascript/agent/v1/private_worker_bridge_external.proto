@@ -1,0 +1,248 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+enum AgentStoreClaimMountKind {
+  AGENT_STORE_CLAIM_MOUNT_KIND_UNSPECIFIED = 0;
+  AGENT_STORE_CLAIM_MOUNT_KIND_SELF = 1;
+  AGENT_STORE_CLAIM_MOUNT_KIND_USER = 2;
+  AGENT_STORE_CLAIM_MOUNT_KIND_TEAM = 3;
+  AGENT_STORE_CLAIM_MOUNT_KIND_AUTOMATION = 4;
+  AGENT_STORE_CLAIM_MOUNT_KIND_CLOUD_PEER = 5;
+}
+
+enum AgentStoreServeMode {
+  AGENT_STORE_SERVE_MODE_UNSPECIFIED = 0;
+  AGENT_STORE_SERVE_MODE_FUSE = 1;
+  AGENT_STORE_SERVE_MODE_SYNC = 2;
+}
+
+enum DesktopControlMode {
+  DESKTOP_CONTROL_MODE_UNSPECIFIED = 0;
+  DESKTOP_CONTROL_MODE_VIEW_ONLY = 1;
+  DESKTOP_CONTROL_MODE_CONTROL = 2;
+}
+
+enum WorkerExitReason {
+  WORKER_EXIT_REASON_UNSPECIFIED = 0;
+  WORKER_EXIT_REASON_USER_SIGNAL = 1;
+  WORKER_EXIT_REASON_RELEASED_BY_BRIDGE = 2;
+  WORKER_EXIT_REASON_CLAIM_MISMATCH = 3;
+  WORKER_EXIT_REASON_COMPUTER_USE_DISPLAY_EXITED = 4;
+  WORKER_EXIT_REASON_CLAIM_RESET = 5;
+}
+
+message AgentStoreClaimConfig {
+  .agent.v1.AgentStoreSelfClaimConfig self = 1;
+  repeated .agent.v1.AgentStoreClaimMount mounts = 2;
+  optional bool store_backed_artifacts_enabled = 3;
+  optional bool user_store_skills_enabled = 4;
+}
+
+message AgentStoreClaimMount {
+  .agent.v1.AgentStoreClaimMountKind kind = 1;
+  string source_id = 2;
+}
+
+message AgentStoreSelfClaimConfig {
+}
+
+message ClaimWorkerRepo {
+  string repo_url = 1;
+  string ref = 2;
+  bool primary = 3;
+}
+
+message ClaimWorkerRequest {
+  string http_mcp_config_json = 1;
+  string mcp_config_json = 2;
+  string bc_id = 3;
+  .agent.v1.AgentStoreClaimConfig agent_store_claim_config = 4;
+  string user_email = 5;
+  repeated string repo_urls = 6 [packed = false];
+  repeated .agent.v1.ClaimWorkerRepo repos = 7;
+  bool machine_resources_enabled = 8;
+  bool windows_shell_routing_disabled = 9;
+  string surface = 10;
+  string owner_principal = 11;
+}
+
+message CursorServerChunk {
+  bytes data = 1;
+}
+
+message CursorServerClose {
+  string reason = 1;
+}
+
+message CursorServerPing {
+  uint64 nonce = 1;
+}
+
+message CursorServerStreamClientMessage {
+  oneof message {
+    .agent.v1.CursorServerStreamStart start = 1;
+    .agent.v1.CursorServerChunk chunk = 2;
+    .agent.v1.CursorServerPing ping = 3;
+    .agent.v1.CursorServerClose close = 4;
+  }
+}
+
+message CursorServerStreamServerMessage {
+  oneof message {
+    .agent.v1.CursorServerChunk chunk = 1;
+    .agent.v1.CursorServerPing ping = 2;
+    .agent.v1.CursorServerClose close = 3;
+  }
+}
+
+message CursorServerStreamStart {
+  string connection_id = 1;
+  string worker_connection_secret = 2;
+}
+
+message DesktopChunk {
+  bytes data = 1;
+}
+
+message DesktopClose {
+  string reason = 1;
+}
+
+message DesktopPing {
+  uint64 nonce = 1;
+}
+
+message DesktopStreamClientMessage {
+  oneof message {
+    .agent.v1.DesktopStreamStart start = 1;
+    .agent.v1.DesktopChunk chunk = 2;
+    .agent.v1.DesktopPing ping = 3;
+    .agent.v1.DesktopClose close = 4;
+  }
+}
+
+message DesktopStreamServerMessage {
+  oneof message {
+    .agent.v1.DesktopChunk chunk = 1;
+    .agent.v1.DesktopPing ping = 2;
+    .agent.v1.DesktopClose close = 3;
+  }
+}
+
+message DesktopStreamStart {
+  string session_id = 1;
+  string worker_session_secret = 2;
+}
+
+message Empty {
+}
+
+message Frame {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_REQUEST = 1;
+    KIND_RESPONSE = 2;
+    KIND_ERROR = 3;
+  }
+  string id = 1;
+  string method = 2;
+  bytes data = 3;
+  .agent.v1.Frame.Kind kind = 4;
+  string error = 5;
+  string bc_id = 6;
+  .agent.v1.WorkerHealth worker_health = 7;
+  .agent.v1.WorkerGoodbye goodbye = 8;
+  map<string, string> request_headers = 9;
+}
+
+message NamedAgentStore {
+  string name = 1;
+  string store_id = 2;
+  string source_id = 3;
+}
+
+message OpenCursorServerConnectionRequest {
+  string connection_id = 1;
+  string worker_connection_secret = 2;
+  int32 port = 3;
+  string bc_id = 4;
+}
+
+message OpenCursorServerConnectionResponse {
+  bool accepted = 1;
+  optional string unavailable_reason = 2;
+}
+
+message OpenDesktopSessionRequest {
+  string session_id = 1;
+  string worker_session_secret = 2;
+  .agent.v1.DesktopControlMode control_mode = 3;
+}
+
+message OpenDesktopSessionResponse {
+  bool accepted = 1;
+  optional string unavailable_reason = 2;
+}
+
+message PrefetchCursorServerRequest {
+  string commit = 1;
+  string bc_id = 2;
+}
+
+message PrefetchCursorServerResponse {
+  bool accepted = 1;
+  bool already_downloaded = 2;
+  optional string unavailable_reason = 3;
+}
+
+message ReleaseWorkerRequest {
+  string bc_id = 1;
+}
+
+message ServeAgentStoresRequest {
+  repeated .agent.v1.NamedAgentStore named_stores = 1;
+  repeated string store_ids = 2 [packed = false];
+  bool refresh = 3;
+  uint64 sequence = 4;
+}
+
+message ServeAgentStoresResponse {
+  bool accepted = 1;
+  optional string unavailable_reason = 2;
+  .agent.v1.AgentStoreServeMode mode = 3;
+  repeated .agent.v1.NamedAgentStore named_stores = 4;
+  repeated string store_ids = 5 [packed = false];
+  uint64 applied_sequence = 6;
+}
+
+message StartCursorServerRequest {
+  string commit = 1;
+  string bc_id = 2;
+  bool hold_if_pinned = 3;
+}
+
+message StartCursorServerResponse {
+  int32 port = 1;
+  string connection_token = 2;
+  bool accepted = 3;
+  optional string unavailable_reason = 4;
+}
+
+message WorkerGoodbye {
+  .agent.v1.WorkerExitReason exit_reason = 1;
+}
+
+message WorkerHealth {
+  int64 window_closed_at_ms = 1;
+  double event_loop_delay_p99_ms = 2;
+  double event_loop_delay_max_ms = 3;
+  double host_cpu_busy_ratio = 4;
+  double load_avg_1m = 5;
+  uint32 cpu_count = 6;
+  double memory_used_ratio = 7;
+  uint32 inflight_requests = 8;
+  int64 process_uptime_ms = 9;
+}

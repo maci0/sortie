@@ -1,0 +1,11 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+
+
+message CanvasVisualizationRuntimePin {
+  string name = 1;
+  string sha256 = 2;
+}

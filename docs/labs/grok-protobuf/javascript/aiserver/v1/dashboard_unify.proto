@@ -1,0 +1,1754 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+import "aiserver/v1/dashboard.proto";
+import "aiserver/v1/unify_eligibility.proto";
+import "aiserver/v1/unify_waitlist.proto";
+import "google/protobuf/timestamp.proto";
+
+enum CollapseCandidateBlockReason {
+  COLLAPSE_CANDIDATE_BLOCK_REASON_UNSPECIFIED = 0;
+  COLLAPSE_CANDIDATE_BLOCK_REASON_ACTIVE_TEAM = 1;
+  COLLAPSE_CANDIDATE_BLOCK_REASON_SSO_SCIM = 2;
+  COLLAPSE_CANDIDATE_BLOCK_REASON_ENTERPRISE = 3;
+  COLLAPSE_CANDIDATE_BLOCK_REASON_IDENTITY_JOIN_CONFLICT = 4;
+  COLLAPSE_CANDIDATE_BLOCK_REASON_TOMBSTONED = 5;
+  COLLAPSE_CANDIDATE_BLOCK_REASON_DOMAIN_CAPTURE = 6;
+  COLLAPSE_CANDIDATE_BLOCK_REASON_ACTIVE_ORGANIZATION = 7;
+  COLLAPSE_CANDIDATE_BLOCK_REASON_UNPROVEN_EMAIL_MATCH = 8;
+  COLLAPSE_CANDIDATE_BLOCK_REASON_UNIFY_BLOCKLISTED = 9;
+  COLLAPSE_CANDIDATE_BLOCK_REASON_REQUEST_BASED_PRICING = 10;
+  COLLAPSE_CANDIDATE_BLOCK_REASON_ALIPAY_PAYMENT_METHOD = 11;
+  COLLAPSE_CANDIDATE_BLOCK_REASON_OUTSTANDING_INVOICE = 12;
+  COLLAPSE_CANDIDATE_BLOCK_REASON_STRIPE_CREDIT_BALANCE = 13;
+  COLLAPSE_CANDIDATE_BLOCK_REASON_UNSAFE_SUBSCRIPTION_STATUS = 14;
+}
+
+enum CollapseCandidateMatchReason {
+  COLLAPSE_CANDIDATE_MATCH_REASON_UNSPECIFIED = 0;
+  COLLAPSE_CANDIDATE_MATCH_REASON_SESSION = 1;
+  COLLAPSE_CANDIDATE_MATCH_REASON_PREVIOUSLY_LINKED = 2;
+  COLLAPSE_CANDIDATE_MATCH_REASON_MATCHING_EMAIL = 3;
+  COLLAPSE_CANDIDATE_MATCH_REASON_SAME_WORKOS_ID = 4;
+  COLLAPSE_CANDIDATE_MATCH_REASON_OWNERSHIP_PROVEN = 5;
+}
+
+enum CollapseCandidateMergeability {
+  COLLAPSE_CANDIDATE_MERGEABILITY_UNSPECIFIED = 0;
+  COLLAPSE_CANDIDATE_MERGEABILITY_ELIGIBLE = 1;
+  COLLAPSE_CANDIDATE_MERGEABILITY_BLOCKED = 2;
+}
+
+enum CollapseCandidateSuggestionReason {
+  COLLAPSE_CANDIDATE_SUGGESTION_REASON_UNSPECIFIED = 0;
+  COLLAPSE_CANDIDATE_SUGGESTION_REASON_CANONICAL_ACCOUNT_HEURISTIC = 1;
+}
+
+enum CollapseSourceProofOutcome {
+  COLLAPSE_SOURCE_PROOF_OUTCOME_UNSPECIFIED = 0;
+  COLLAPSE_SOURCE_PROOF_OUTCOME_OWNERSHIP_PROVEN = 1;
+  COLLAPSE_SOURCE_PROOF_OUTCOME_SELF = 2;
+  COLLAPSE_SOURCE_PROOF_OUTCOME_NO_ACCOUNT = 3;
+}
+
+enum CompleteUnifyGrokOAuthConflictReason {
+  COMPLETE_UNIFY_GROK_O_AUTH_CONFLICT_REASON_UNSPECIFIED = 0;
+  COMPLETE_UNIFY_GROK_O_AUTH_CONFLICT_REASON_HELD_BY_ANOTHER_UNIFICATION = 1;
+  COMPLETE_UNIFY_GROK_O_AUTH_CONFLICT_REASON_LINKED_TO_ANOTHER_CURSOR_ACCOUNT = 2;
+  COMPLETE_UNIFY_GROK_O_AUTH_CONFLICT_REASON_GROK_ACCOUNT_ALREADY_UNIFIED = 3;
+  COMPLETE_UNIFY_GROK_O_AUTH_CONFLICT_REASON_NEW_GROK_ACCOUNT = 4;
+}
+
+enum CompleteUnifyGrokOAuthOutcome {
+  COMPLETE_UNIFY_GROK_O_AUTH_OUTCOME_UNSPECIFIED = 0;
+  COMPLETE_UNIFY_GROK_O_AUTH_OUTCOME_SELECTED = 1;
+  COMPLETE_UNIFY_GROK_O_AUTH_OUTCOME_CONFLICT = 2;
+  COMPLETE_UNIFY_GROK_O_AUTH_OUTCOME_ENTERPRISE_ACCOUNT = 3;
+  COMPLETE_UNIFY_GROK_O_AUTH_OUTCOME_SHADOW_REPLACEMENT_BLOCKED = 4;
+}
+
+enum CompleteUnifyGrokOAuthShadowReplacementBlockReason {
+  COMPLETE_UNIFY_GROK_O_AUTH_SHADOW_REPLACEMENT_BLOCK_REASON_UNSPECIFIED = 0;
+  COMPLETE_UNIFY_GROK_O_AUTH_SHADOW_REPLACEMENT_BLOCK_REASON_OPEN_USER_INTENT = 1;
+  COMPLETE_UNIFY_GROK_O_AUTH_SHADOW_REPLACEMENT_BLOCK_REASON_OPEN_TEAM_INTENT = 2;
+  COMPLETE_UNIFY_GROK_O_AUTH_SHADOW_REPLACEMENT_BLOCK_REASON_UNSETTLED_BILLING = 3;
+  COMPLETE_UNIFY_GROK_O_AUTH_SHADOW_REPLACEMENT_BLOCK_REASON_MANAGED_ACCOUNT = 4;
+  COMPLETE_UNIFY_GROK_O_AUTH_SHADOW_REPLACEMENT_BLOCK_REASON_COLLAPSE_CONFLICT = 5;
+  COMPLETE_UNIFY_GROK_O_AUTH_SHADOW_REPLACEMENT_BLOCK_REASON_SHADOW_CHANGED = 6;
+  COMPLETE_UNIFY_GROK_O_AUTH_SHADOW_REPLACEMENT_BLOCK_REASON_UNAVAILABLE = 7;
+}
+
+enum CompleteUnifyXLoginOutcome {
+  COMPLETE_UNIFY_X_LOGIN_OUTCOME_UNSPECIFIED = 0;
+  COMPLETE_UNIFY_X_LOGIN_OUTCOME_RECORDED = 1;
+  COMPLETE_UNIFY_X_LOGIN_OUTCOME_SELECTED_BY_X = 2;
+  COMPLETE_UNIFY_X_LOGIN_OUTCOME_NO_GROK_ACCOUNT = 3;
+  COMPLETE_UNIFY_X_LOGIN_OUTCOME_NEEDS_GROK_CONFIRMATION = 4;
+  COMPLETE_UNIFY_X_LOGIN_OUTCOME_WILL_LINK = 5;
+  COMPLETE_UNIFY_X_LOGIN_OUTCOME_AUTHKIT_REQUIRED = 6;
+  COMPLETE_UNIFY_X_LOGIN_OUTCOME_EMAIL_VERIFICATION_REQUIRED = 7;
+}
+
+enum CursorAccountGrokBotStoreSubscription {
+  CURSOR_ACCOUNT_GROK_BOT_STORE_SUBSCRIPTION_UNSPECIFIED = 0;
+  CURSOR_ACCOUNT_GROK_BOT_STORE_SUBSCRIPTION_NONE = 1;
+  CURSOR_ACCOUNT_GROK_BOT_STORE_SUBSCRIPTION_LIVE = 2;
+  CURSOR_ACCOUNT_GROK_BOT_STORE_SUBSCRIPTION_UNKNOWN = 3;
+}
+
+enum CursorAccountLegacyPrivacy {
+  CURSOR_ACCOUNT_LEGACY_PRIVACY_UNSPECIFIED = 0;
+  CURSOR_ACCOUNT_LEGACY_PRIVACY_NONE = 1;
+  CURSOR_ACCOUNT_LEGACY_PRIVACY_PERSONAL = 2;
+  CURSOR_ACCOUNT_LEGACY_PRIVACY_UNKNOWN = 4;
+}
+
+enum CursorAccountPaidPlan {
+  CURSOR_ACCOUNT_PAID_PLAN_UNSPECIFIED = 0;
+  CURSOR_ACCOUNT_PAID_PLAN_NONE = 1;
+  CURSOR_ACCOUNT_PAID_PLAN_PERSONAL = 2;
+  CURSOR_ACCOUNT_PAID_PLAN_UNKNOWN = 3;
+}
+
+enum CursorAccountUnpaidInvoice {
+  CURSOR_ACCOUNT_UNPAID_INVOICE_UNSPECIFIED = 0;
+  CURSOR_ACCOUNT_UNPAID_INVOICE_NONE = 1;
+  CURSOR_ACCOUNT_UNPAID_INVOICE_UNPAID = 2;
+  CURSOR_ACCOUNT_UNPAID_INVOICE_UNKNOWN = 3;
+}
+
+enum DeselectXaiUnificationCursorAccountOutcome {
+  DESELECT_XAI_UNIFICATION_CURSOR_ACCOUNT_OUTCOME_UNSPECIFIED = 0;
+  DESELECT_XAI_UNIFICATION_CURSOR_ACCOUNT_OUTCOME_DESELECTED = 1;
+  DESELECT_XAI_UNIFICATION_CURSOR_ACCOUNT_OUTCOME_UNCHANGED = 2;
+  DESELECT_XAI_UNIFICATION_CURSOR_ACCOUNT_OUTCOME_LOCKED = 3;
+  DESELECT_XAI_UNIFICATION_CURSOR_ACCOUNT_OUTCOME_INVALID_STATE = 4;
+}
+
+enum EnsureXaiCursorTeamForMergeOutcome {
+  ENSURE_XAI_CURSOR_TEAM_FOR_MERGE_OUTCOME_UNSPECIFIED = 0;
+  ENSURE_XAI_CURSOR_TEAM_FOR_MERGE_OUTCOME_ENSURED = 1;
+  ENSURE_XAI_CURSOR_TEAM_FOR_MERGE_OUTCOME_GROK_ACCOUNT_EXISTS = 2;
+}
+
+enum EnterpriseGrokMigrationEligibilityStatus {
+  ENTERPRISE_GROK_MIGRATION_ELIGIBILITY_STATUS_UNSPECIFIED = 0;
+  ENTERPRISE_GROK_MIGRATION_ELIGIBILITY_STATUS_CHECKING = 1;
+  ENTERPRISE_GROK_MIGRATION_ELIGIBILITY_STATUS_ELIGIBLE = 2;
+  ENTERPRISE_GROK_MIGRATION_ELIGIBILITY_STATUS_INELIGIBLE = 3;
+  ENTERPRISE_GROK_MIGRATION_ELIGIBILITY_STATUS_UNAVAILABLE = 4;
+}
+
+enum EnterpriseGrokMigrationStatus {
+  ENTERPRISE_GROK_MIGRATION_STATUS_UNSPECIFIED = 0;
+  ENTERPRISE_GROK_MIGRATION_STATUS_QUEUED = 1;
+  ENTERPRISE_GROK_MIGRATION_STATUS_CHECKING = 2;
+  ENTERPRISE_GROK_MIGRATION_STATUS_INELIGIBLE = 3;
+  ENTERPRISE_GROK_MIGRATION_STATUS_RUNNING = 4;
+  ENTERPRISE_GROK_MIGRATION_STATUS_RETRYING = 5;
+  ENTERPRISE_GROK_MIGRATION_STATUS_SUCCEEDED = 6;
+  ENTERPRISE_GROK_MIGRATION_STATUS_FAILED = 7;
+}
+
+enum EnterpriseGrokMigrationWorkflowState {
+  ENTERPRISE_GROK_MIGRATION_WORKFLOW_STATE_UNSPECIFIED = 0;
+  ENTERPRISE_GROK_MIGRATION_WORKFLOW_STATE_RUNNING = 1;
+  ENTERPRISE_GROK_MIGRATION_WORKFLOW_STATE_PAUSED = 2;
+  ENTERPRISE_GROK_MIGRATION_WORKFLOW_STATE_NOT_RUNNING = 3;
+}
+
+enum GrokAccountsByXUserResultKind {
+  GROK_ACCOUNTS_BY_X_USER_RESULT_KIND_UNSPECIFIED = 0;
+  GROK_ACCOUNTS_BY_X_USER_RESULT_KIND_OK = 1;
+  GROK_ACCOUNTS_BY_X_USER_RESULT_KIND_NOT_CONFIGURED = 2;
+  GROK_ACCOUNTS_BY_X_USER_RESULT_KIND_UNAVAILABLE = 3;
+  GROK_ACCOUNTS_BY_X_USER_RESULT_KIND_REFUSED = 4;
+}
+
+enum GrokCreditPackReportOutcome {
+  GROK_CREDIT_PACK_REPORT_OUTCOME_UNSPECIFIED = 0;
+  GROK_CREDIT_PACK_REPORT_OUTCOME_GRANTED = 1;
+  GROK_CREDIT_PACK_REPORT_OUTCOME_RETRYABLE = 2;
+  GROK_CREDIT_PACK_REPORT_OUTCOME_REJECTED = 3;
+}
+
+enum IndividualUnificationEmailUpdateStatus {
+  INDIVIDUAL_UNIFICATION_EMAIL_UPDATE_STATUS_UNSPECIFIED = 0;
+  INDIVIDUAL_UNIFICATION_EMAIL_UPDATE_STATUS_UPDATED = 1;
+  INDIVIDUAL_UNIFICATION_EMAIL_UPDATE_STATUS_ALREADY_CURRENT = 2;
+  INDIVIDUAL_UNIFICATION_EMAIL_UPDATE_STATUS_SKIPPED_CONFLICT = 3;
+  INDIVIDUAL_UNIFICATION_EMAIL_UPDATE_STATUS_SKIPPED_NO_GROK_EMAIL = 4;
+  INDIVIDUAL_UNIFICATION_EMAIL_UPDATE_STATUS_NOT_UPDATED = 5;
+  INDIVIDUAL_UNIFICATION_EMAIL_UPDATE_STATUS_SKIPPED_SCIM_MANAGED = 6;
+}
+
+enum IndividualUnificationMergeStatus {
+  INDIVIDUAL_UNIFICATION_MERGE_STATUS_UNSPECIFIED = 0;
+  INDIVIDUAL_UNIFICATION_MERGE_STATUS_NOT_READY = 1;
+  INDIVIDUAL_UNIFICATION_MERGE_STATUS_READY = 2;
+  INDIVIDUAL_UNIFICATION_MERGE_STATUS_MERGED = 3;
+  INDIVIDUAL_UNIFICATION_MERGE_STATUS_CONFLICT = 4;
+}
+
+enum LegacyBillingSettlementStatus {
+  LEGACY_BILLING_SETTLEMENT_STATUS_UNSPECIFIED = 0;
+  LEGACY_BILLING_SETTLEMENT_STATUS_NOT_STARTED = 1;
+  LEGACY_BILLING_SETTLEMENT_STATUS_PROCESSING = 2;
+  LEGACY_BILLING_SETTLEMENT_STATUS_PAYMENT_REQUIRED = 3;
+  LEGACY_BILLING_SETTLEMENT_STATUS_SETTLED = 4;
+  LEGACY_BILLING_SETTLEMENT_STATUS_BYPASSED = 5;
+  LEGACY_BILLING_SETTLEMENT_STATUS_EXEMPT = 6;
+  LEGACY_BILLING_SETTLEMENT_STATUS_MANUAL_REVIEW_REQUIRED = 7;
+  LEGACY_BILLING_SETTLEMENT_STATUS_PAYMENT_PROCESSING = 8;
+}
+
+enum MergedTeamSeatChangeOutcome {
+  MERGED_TEAM_SEAT_CHANGE_OUTCOME_UNSPECIFIED = 0;
+  MERGED_TEAM_SEAT_CHANGE_OUTCOME_CHANGED = 1;
+  MERGED_TEAM_SEAT_CHANGE_OUTCOME_SCHEDULED = 2;
+  MERGED_TEAM_SEAT_CHANGE_OUTCOME_DOWNGRADE_WITHDRAWN = 3;
+  MERGED_TEAM_SEAT_CHANGE_OUTCOME_MANAGE_ON_GROK = 4;
+  MERGED_TEAM_SEAT_CHANGE_OUTCOME_TRY_AGAIN = 5;
+  MERGED_TEAM_SEAT_CHANGE_OUTCOME_PAYMENT_FAILED = 6;
+  MERGED_TEAM_SEAT_CHANGE_OUTCOME_PLAN_CANCELLING = 7;
+  MERGED_TEAM_SEAT_CHANGE_OUTCOME_CHARGE_IN_FLIGHT = 8;
+  MERGED_TEAM_SEAT_CHANGE_OUTCOME_REQUIRES_ACTION = 9;
+  MERGED_TEAM_SEAT_CHANGE_OUTCOME_ADD_PAYMENT_METHOD = 10;
+  MERGED_TEAM_SEAT_CHANGE_OUTCOME_GROK_SECURITY_BLOCKED = 11;
+  MERGED_TEAM_SEAT_CHANGE_OUTCOME_GROK_SIGN_IN_REQUIRED = 12;
+  MERGED_TEAM_SEAT_CHANGE_OUTCOME_GROK_OTHER_ACCOUNT = 13;
+}
+
+enum MergedTeamSeatChangeRefusalReason {
+  MERGED_TEAM_SEAT_CHANGE_REFUSAL_REASON_UNSPECIFIED = 0;
+  MERGED_TEAM_SEAT_CHANGE_REFUSAL_REASON_NOT_MERGED_RAIL = 1;
+  MERGED_TEAM_SEAT_CHANGE_REFUSAL_REASON_MEMBER_NOT_FOUND = 2;
+  MERGED_TEAM_SEAT_CHANGE_REFUSAL_REASON_MEMBER_NOT_MERGED = 3;
+  MERGED_TEAM_SEAT_CHANGE_REFUSAL_REASON_UNCHANGED = 4;
+  MERGED_TEAM_SEAT_CHANGE_REFUSAL_REASON_NOT_CONFIGURED = 5;
+  MERGED_TEAM_SEAT_CHANGE_REFUSAL_REASON_FREE_NOT_OFFERED = 6;
+}
+
+enum ProvisionUnifyGrokAccountOutcome {
+  PROVISION_UNIFY_GROK_ACCOUNT_OUTCOME_UNSPECIFIED = 0;
+  PROVISION_UNIFY_GROK_ACCOUNT_OUTCOME_SELECTED = 1;
+  PROVISION_UNIFY_GROK_ACCOUNT_OUTCOME_GROK_ACCOUNT_EXISTS = 2;
+  PROVISION_UNIFY_GROK_ACCOUNT_OUTCOME_ENTERPRISE_GROK_ACCOUNT = 3;
+  PROVISION_UNIFY_GROK_ACCOUNT_OUTCOME_EXISTING_ACCOUNT_SELECTED = 4;
+  PROVISION_UNIFY_GROK_ACCOUNT_OUTCOME_FOUND_ACCOUNT_CONNECTED = 5;
+}
+
+enum SameEmailLegacyPrivacy {
+  SAME_EMAIL_LEGACY_PRIVACY_UNSPECIFIED = 0;
+  SAME_EMAIL_LEGACY_PRIVACY_NONE = 1;
+  SAME_EMAIL_LEGACY_PRIVACY_PERSONAL = 2;
+  SAME_EMAIL_LEGACY_PRIVACY_UNKNOWN = 4;
+}
+
+enum SameEmailPaidPlan {
+  SAME_EMAIL_PAID_PLAN_UNSPECIFIED = 0;
+  SAME_EMAIL_PAID_PLAN_NONE = 1;
+  SAME_EMAIL_PAID_PLAN_PERSONAL = 2;
+  SAME_EMAIL_PAID_PLAN_UNKNOWN = 3;
+}
+
+enum SelectXaiUnificationCursorAccountOutcome {
+  SELECT_XAI_UNIFICATION_CURSOR_ACCOUNT_OUTCOME_UNSPECIFIED = 0;
+  SELECT_XAI_UNIFICATION_CURSOR_ACCOUNT_OUTCOME_SELECTED = 1;
+  SELECT_XAI_UNIFICATION_CURSOR_ACCOUNT_OUTCOME_CONFLICT = 2;
+  SELECT_XAI_UNIFICATION_CURSOR_ACCOUNT_OUTCOME_INVALID_STATE = 3;
+  SELECT_XAI_UNIFICATION_CURSOR_ACCOUNT_OUTCOME_BLOCKED = 4;
+}
+
+enum TeamUnifiedStatus {
+  TEAM_UNIFIED_STATUS_UNSPECIFIED = 0;
+  TEAM_UNIFIED_STATUS_NOT_UNIFIED = 1;
+  TEAM_UNIFIED_STATUS_UNIFIED = 2;
+}
+
+enum UnificationIntentStep {
+  UNIFICATION_INTENT_STEP_UNSPECIFIED = 0;
+  UNIFICATION_INTENT_STEP_DRAFT = 1;
+  UNIFICATION_INTENT_STEP_AWAITING_PAYMENT = 2;
+  UNIFICATION_INTENT_STEP_COLLAPSING = 3;
+  UNIFICATION_INTENT_STEP_FINALIZING = 4;
+  UNIFICATION_INTENT_STEP_DONE = 5;
+  UNIFICATION_INTENT_STEP_MERGING_IDENTITY_JOINS = 6;
+  UNIFICATION_INTENT_STEP_MERGING_MAPPINGS = 7;
+  UNIFICATION_INTENT_STEP_SETTLING_LEGACY_BILLING = 8;
+}
+
+enum UnificationIntentXLinkState {
+  UNIFICATION_INTENT_X_LINK_STATE_UNSPECIFIED = 0;
+  UNIFICATION_INTENT_X_LINK_STATE_ALREADY_LINKED = 1;
+  UNIFICATION_INTENT_X_LINK_STATE_WILL_LINK = 2;
+  UNIFICATION_INTENT_X_LINK_STATE_NEEDS_GROK_CONFIRMATION = 3;
+  UNIFICATION_INTENT_X_LINK_STATE_LINK_PENDING = 4;
+}
+
+enum UnificationIntentXaiSelectionKind {
+  UNIFICATION_INTENT_XAI_SELECTION_KIND_UNSPECIFIED = 0;
+  UNIFICATION_INTENT_XAI_SELECTION_KIND_CREATED_BY_CURSOR = 1;
+  UNIFICATION_INTENT_XAI_SELECTION_KIND_DESELECTABLE = 2;
+  UNIFICATION_INTENT_XAI_SELECTION_KIND_LOCKED = 3;
+}
+
+enum UnifiedInvoiceKind {
+  UNIFIED_INVOICE_KIND_UNSPECIFIED = 0;
+  UNIFIED_INVOICE_KIND_SUBSCRIPTION = 1;
+  UNIFIED_INVOICE_KIND_TOP_UP = 2;
+}
+
+enum UnifiedInvoiceSource {
+  UNIFIED_INVOICE_SOURCE_UNSPECIFIED = 0;
+  UNIFIED_INVOICE_SOURCE_COMMERCE_PLATFORM = 1;
+  UNIFIED_INVOICE_SOURCE_MC_BILLING = 2;
+  UNIFIED_INVOICE_SOURCE_STRIPE = 3;
+}
+
+enum UnifiedInvoiceStatus {
+  UNIFIED_INVOICE_STATUS_UNSPECIFIED = 0;
+  UNIFIED_INVOICE_STATUS_PAID = 1;
+  UNIFIED_INVOICE_STATUS_PENDING = 2;
+  UNIFIED_INVOICE_STATUS_FAILED = 3;
+}
+
+enum UnifiedTeamTrialOutcome {
+  UNIFIED_TEAM_TRIAL_OUTCOME_UNSPECIFIED = 0;
+  UNIFIED_TEAM_TRIAL_OUTCOME_DONE = 1;
+  UNIFIED_TEAM_TRIAL_OUTCOME_ALREADY_STARTED = 2;
+  UNIFIED_TEAM_TRIAL_OUTCOME_REFUSED = 3;
+}
+
+enum UnifiedTeamTrialSource {
+  UNIFIED_TEAM_TRIAL_SOURCE_UNSPECIFIED = 0;
+  UNIFIED_TEAM_TRIAL_SOURCE_ACCOUNTINGSPHERE = 1;
+  UNIFIED_TEAM_TRIAL_SOURCE_ANYTOOL = 2;
+  UNIFIED_TEAM_TRIAL_SOURCE_SALESFORCE = 3;
+}
+
+enum UnifiedTeamTrialState {
+  UNIFIED_TEAM_TRIAL_STATE_UNSPECIFIED = 0;
+  UNIFIED_TEAM_TRIAL_STATE_PENDING = 1;
+  UNIFIED_TEAM_TRIAL_STATE_ACTIVE = 2;
+  UNIFIED_TEAM_TRIAL_STATE_ENDING = 3;
+  UNIFIED_TEAM_TRIAL_STATE_CONVERTING = 4;
+  UNIFIED_TEAM_TRIAL_STATE_ENDED = 5;
+  UNIFIED_TEAM_TRIAL_STATE_CONVERTED = 6;
+}
+
+enum UnifyAlreadyUnifiedMergeDestinationKind {
+  UNIFY_ALREADY_UNIFIED_MERGE_DESTINATION_KIND_UNSPECIFIED = 0;
+  UNIFY_ALREADY_UNIFIED_MERGE_DESTINATION_KIND_EMAIL = 1;
+  UNIFY_ALREADY_UNIFIED_MERGE_DESTINATION_KIND_GENERIC = 2;
+}
+
+enum UnifyAlreadyUnifiedMergeRefusal {
+  UNIFY_ALREADY_UNIFIED_MERGE_REFUSAL_UNSPECIFIED = 0;
+  UNIFY_ALREADY_UNIFIED_MERGE_REFUSAL_STORE_SUBSCRIPTION = 1;
+  UNIFY_ALREADY_UNIFIED_MERGE_REFUSAL_SOURCE_ON_TEAM = 2;
+  UNIFY_ALREADY_UNIFIED_MERGE_REFUSAL_SOURCE_MANAGED_BY_ORGANIZATION = 3;
+  UNIFY_ALREADY_UNIFIED_MERGE_REFUSAL_SOURCE_NEEDS_SIGN_IN = 4;
+  UNIFY_ALREADY_UNIFIED_MERGE_REFUSAL_GROK_BOT_TRANSFER_BLOCKED = 5;
+  UNIFY_ALREADY_UNIFIED_MERGE_REFUSAL_DESTINATION_ON_TEAM = 6;
+  UNIFY_ALREADY_UNIFIED_MERGE_REFUSAL_DESTINATION_MANAGED_BY_ORGANIZATION = 7;
+}
+
+enum UnifyAppSheetHost {
+  UNIFY_APP_SHEET_HOST_UNSPECIFIED = 0;
+  UNIFY_APP_SHEET_HOST_GROK_BOT = 1;
+  UNIFY_APP_SHEET_HOST_CURSOR_IOS = 2;
+  UNIFY_APP_SHEET_HOST_CURSOR_ANDROID = 3;
+}
+
+enum UnifyCtaAudience {
+  UNIFY_CTA_AUDIENCE_UNSPECIFIED = 0;
+  UNIFY_CTA_AUDIENCE_INDIVIDUAL = 1;
+  UNIFY_CTA_AUDIENCE_TEAM_ADMIN = 2;
+}
+
+enum UnlinkGrokAccountOutcome {
+  UNLINK_GROK_ACCOUNT_OUTCOME_UNSPECIFIED = 0;
+  UNLINK_GROK_ACCOUNT_OUTCOME_UNLINKED = 1;
+  UNLINK_GROK_ACCOUNT_OUTCOME_NOT_LINKED = 2;
+  UNLINK_GROK_ACCOUNT_OUTCOME_REFUSED_MERGED = 3;
+  UNLINK_GROK_ACCOUNT_OUTCOME_RATE_LIMITED = 4;
+  UNLINK_GROK_ACCOUNT_OUTCOME_REFUSED_IN_PROGRESS = 5;
+  UNLINK_GROK_ACCOUNT_OUTCOME_REFUSED_ENTITLEMENT_GRANTED = 6;
+}
+
+enum UpgradeGrokStep {
+  UPGRADE_GROK_STEP_UNSPECIFIED = 0;
+  UPGRADE_GROK_STEP_SKIP = 1;
+  UPGRADE_GROK_STEP_FOUND_GROK_ACCOUNT = 2;
+}
+
+enum XaiCursorAccountLinkOutcome {
+  XAI_CURSOR_ACCOUNT_LINK_OUTCOME_UNSPECIFIED = 0;
+  XAI_CURSOR_ACCOUNT_LINK_OUTCOME_CALLBACK_READY = 1;
+  XAI_CURSOR_ACCOUNT_LINK_OUTCOME_LINKED = 2;
+  XAI_CURSOR_ACCOUNT_LINK_OUTCOME_NO_ACCOUNT = 3;
+  XAI_CURSOR_ACCOUNT_LINK_OUTCOME_CANCELLED = 4;
+  XAI_CURSOR_ACCOUNT_LINK_OUTCOME_CONFLICT = 5;
+  XAI_CURSOR_ACCOUNT_LINK_OUTCOME_REFUSED = 6;
+  XAI_CURSOR_ACCOUNT_LINK_OUTCOME_CONSENT_REQUIRED = 7;
+  XAI_CURSOR_ACCOUNT_LINK_OUTCOME_INDIVIDUAL_ACCOUNT = 8;
+}
+
+enum XaiCursorTeamMemberRole {
+  XAI_CURSOR_TEAM_MEMBER_ROLE_UNSPECIFIED = 0;
+  XAI_CURSOR_TEAM_MEMBER_ROLE_MEMBER = 1;
+  XAI_CURSOR_TEAM_MEMBER_ROLE_ADMIN = 2;
+}
+
+enum XaiCursorTeamMergeCheckoutState {
+  XAI_CURSOR_TEAM_MERGE_CHECKOUT_STATE_UNSPECIFIED = 0;
+  XAI_CURSOR_TEAM_MERGE_CHECKOUT_STATE_NOT_STARTED = 1;
+  XAI_CURSOR_TEAM_MERGE_CHECKOUT_STATE_AWAITING_PAYMENT = 2;
+  XAI_CURSOR_TEAM_MERGE_CHECKOUT_STATE_PAID = 3;
+  XAI_CURSOR_TEAM_MERGE_CHECKOUT_STATE_MERGED = 4;
+}
+
+enum XaiCursorTeamMergeGrokTeamsState {
+  XAI_CURSOR_TEAM_MERGE_GROK_TEAMS_STATE_UNSPECIFIED = 0;
+  XAI_CURSOR_TEAM_MERGE_GROK_TEAMS_STATE_NOT_SIGNED_IN = 1;
+  XAI_CURSOR_TEAM_MERGE_GROK_TEAMS_STATE_AVAILABLE = 2;
+  XAI_CURSOR_TEAM_MERGE_GROK_TEAMS_STATE_MISSING_SCOPE = 3;
+  XAI_CURSOR_TEAM_MERGE_GROK_TEAMS_STATE_UNAVAILABLE = 4;
+}
+
+enum XaiEmailEligibilityResultKind {
+  XAI_EMAIL_ELIGIBILITY_RESULT_KIND_UNSPECIFIED = 0;
+  XAI_EMAIL_ELIGIBILITY_RESULT_KIND_OK = 1;
+  XAI_EMAIL_ELIGIBILITY_RESULT_KIND_MISSING_EMAIL = 2;
+  XAI_EMAIL_ELIGIBILITY_RESULT_KIND_NOT_CONFIGURED = 3;
+  XAI_EMAIL_ELIGIBILITY_RESULT_KIND_UNAVAILABLE = 4;
+  XAI_EMAIL_ELIGIBILITY_RESULT_KIND_REFUSED = 5;
+}
+
+enum XaiEmailUnificationStatus {
+  XAI_EMAIL_UNIFICATION_STATUS_UNSPECIFIED = 0;
+  XAI_EMAIL_UNIFICATION_STATUS_AVAILABLE = 1;
+  XAI_EMAIL_UNIFICATION_STATUS_ALREADY_UNIFIED_WITH_CALLER = 2;
+  XAI_EMAIL_UNIFICATION_STATUS_UNIFIED_WITH_OTHER_CURSOR_USER = 3;
+}
+
+enum XaiUnificationCursorAccountProofOutcome {
+  XAI_UNIFICATION_CURSOR_ACCOUNT_PROOF_OUTCOME_UNSPECIFIED = 0;
+  XAI_UNIFICATION_CURSOR_ACCOUNT_PROOF_OUTCOME_OWNERSHIP_PROVEN = 1;
+  XAI_UNIFICATION_CURSOR_ACCOUNT_PROOF_OUTCOME_NO_ACCOUNT = 2;
+  XAI_UNIFICATION_CURSOR_ACCOUNT_PROOF_OUTCOME_CANCELLED = 3;
+  XAI_UNIFICATION_CURSOR_ACCOUNT_PROOF_OUTCOME_CALLBACK_READY = 4;
+}
+
+enum XaiUnificationCursorAccountProofRefusalReason {
+  XAI_UNIFICATION_CURSOR_ACCOUNT_PROOF_REFUSAL_REASON_UNSPECIFIED = 0;
+  XAI_UNIFICATION_CURSOR_ACCOUNT_PROOF_REFUSAL_REASON_NEW_CURSOR_ACCOUNT = 1;
+  XAI_UNIFICATION_CURSOR_ACCOUNT_PROOF_REFUSAL_REASON_GROK_SIGN_IN = 2;
+}
+
+message AccountCollapseRun {
+  string public_id = 1;
+  int32 target_user_id = 2;
+  string status = 3;
+  repeated .aiserver.v1.AccountCollapseRunSource sources = 4;
+  .google.protobuf.Timestamp created_at = 5;
+  .google.protobuf.Timestamp updated_at = 6;
+}
+
+message AccountCollapseRunSource {
+  int32 source_user_id = 1;
+  string status = 2;
+  repeated .aiserver.v1.AccountCollapseStep steps = 3;
+  int32 total_steps = 4;
+  int32 done_steps = 5;
+  int32 progress_percent = 6;
+}
+
+message AccountCollapseStep {
+  string step_key = 1;
+  string status = 2;
+  int32 attempt_count = 3;
+}
+
+message AdvanceXaiUnificationIntentRequest {
+  optional .aiserver.v1.IndividualUnificationCheckoutOutcome checkout_outcome = 1;
+  bool continue_with_free = 2;
+  optional string existing_subscription_id = 3;
+  bool legacy_privacy_acknowledged = 4;
+  optional string surface = 5;
+}
+
+message AdvanceXaiUnificationIntentResponse {
+  .aiserver.v1.UnificationIntent intent = 1;
+  .aiserver.v1.IndividualUnificationMergeStatus merge_status = 2;
+  optional .google.protobuf.Timestamp merged_at = 3;
+  bool legacy_privacy_acknowledgement_required = 4;
+  optional .aiserver.v1.UnifyPendingMerge pending_merge = 5;
+}
+
+message CancelUnifyAlreadyUnifiedMergeRequest {
+}
+
+message CancelUnifyAlreadyUnifiedMergeResponse {
+}
+
+message CancelXaiCursorTeamMergeProposalRequest {
+  int32 team_id = 1;
+}
+
+message CancelXaiCursorTeamMergeProposalResponse {
+}
+
+message ChangeMergedTeamSeatRequest {
+  int32 team_id = 1;
+  int32 user_id = 2;
+  .aiserver.v1.MergedTeamSeatTier target_tier = 3;
+  string idempotency_key = 4;
+  bool direct = 5;
+}
+
+message ChangeMergedTeamSeatResponse {
+  oneof result {
+    string checkout_url = 1;
+    .aiserver.v1.MergedTeamSeatChangeRefusal refusal = 2;
+    .aiserver.v1.MergedTeamSeatChangeAnswer answer = 3;
+  }
+}
+
+message CheckEnterpriseGrokMigrationEligibilityRequest {
+  string organization_id = 1;
+}
+
+message CheckEnterpriseGrokMigrationEligibilityResponse {
+  .aiserver.v1.EnterpriseGrokMigrationEligibility eligibility = 1;
+}
+
+message CollapseCandidate {
+  optional int32 cursor_user_id = 1;
+  optional string auth_id = 2;
+  optional string email = 3;
+  optional string display_name = 4;
+  optional string workos_id = 5;
+  .aiserver.v1.CollapseCandidateMembershipSummary membership = 6;
+  optional .google.protobuf.Timestamp last_sign_in_at = 7;
+  repeated .aiserver.v1.CollapseCandidateMatchReason match_reasons = 8;
+  .aiserver.v1.CollapseCandidateMergeability mergeability = 9;
+  repeated .aiserver.v1.CollapseCandidateBlockReason block_reasons = 10;
+  bool suggested_target = 11;
+  optional .aiserver.v1.CollapseCandidateSuggestionReason suggestion_reason = 12;
+  bool requires_proof = 13;
+  optional string candidate_reference = 14;
+  bool xai_jit_shadow = 15;
+  repeated .aiserver.v1.CollapseCandidateApiKey api_keys = 16;
+  bool ownership_proof_lapsed = 17;
+}
+
+message CollapseCandidateApiKey {
+  string name = 1;
+  string masked_key = 2;
+}
+
+message CollapseCandidateMembershipSummary {
+  string individual_plan = 1;
+  int32 active_team_count = 2;
+  bool has_enterprise_membership = 3;
+  bool has_sso_or_scim_membership = 4;
+  int32 active_organization_count = 5;
+}
+
+message CollapseLinkedGrokAccount {
+  optional string email = 1;
+}
+
+message CompleteCollapseSourceProofRequest {
+  string code = 1;
+  string state = 2;
+}
+
+message CompleteCollapseSourceProofResponse {
+  .aiserver.v1.CollapseSourceProofOutcome outcome = 1;
+}
+
+message CompleteCursorSessionAccountCollapseProofRequest {
+  string code = 1;
+  string state = 2;
+}
+
+message CompleteUnifyGrokOAuthFromAppSheetRequest {
+  string handle = 1;
+  string verifier = 2;
+}
+
+message CompleteUnifyGrokOAuthRequest {
+  string code = 1;
+  string state = 2;
+  string unlink_confirmation = 3;
+}
+
+message CompleteUnifyGrokOAuthResponse {
+  .aiserver.v1.CompleteUnifyGrokOAuthOutcome outcome = 1;
+  optional .aiserver.v1.UnificationIntent intent = 2;
+  string return_path = 3;
+  string continue_url = 4;
+  optional string xai_email = 5;
+  .aiserver.v1.CompleteUnifyGrokOAuthShadowReplacementBlockReason shadow_replacement_block_reason = 6;
+  .aiserver.v1.CompleteUnifyGrokOAuthConflictReason conflict_reason = 7;
+  optional string linked_cursor_email_masked = 8;
+  bool already_unified_merge_offered = 9;
+  .aiserver.v1.UnifyAlreadyUnifiedMergeRefusal already_unified_merge_refusal = 10;
+  bool linked_cursor_email_is_synthetic = 11;
+  .aiserver.v1.UnifyGrokConflictUnlink unlink = 12;
+  string unlink_confirmation = 13;
+}
+
+message CompleteUnifyXLoginFromAppSheetRequest {
+  string handle = 1;
+  string verifier = 2;
+}
+
+message CompleteUnifyXLoginRequest {
+  string code = 1;
+  string state = 2;
+}
+
+message CompleteUnifyXLoginResponse {
+  .aiserver.v1.UnificationIntent intent = 1;
+  .aiserver.v1.CompleteUnifyXLoginOutcome outcome = 2;
+  optional string authkit_authorize_url = 3;
+  optional string email_verification_state = 4;
+}
+
+message CompleteXaiCursorAccountLinkRequest {
+  optional string code = 1;
+  string state = 2;
+  optional string oauth_error = 3;
+  bool legacy_privacy_acknowledged = 4;
+  optional string consent_token = 5;
+}
+
+message CompleteXaiCursorAccountLinkResponse {
+  .aiserver.v1.XaiCursorAccountLinkOutcome outcome = 1;
+  string return_uri = 2;
+  optional string continuation_state = 3;
+  optional int32 cursor_user_id = 4;
+  optional string cursor_email = 5;
+  bool legacy_privacy_acknowledgement_required = 6;
+  optional string consent_token = 7;
+  optional string xai_email = 8;
+  optional string replaced_shadow_email = 9;
+}
+
+message CompleteXaiUnificationCursorAccountProofRequest {
+  optional string code = 1;
+  string state = 2;
+  optional string oauth_error = 3;
+}
+
+message CompleteXaiUnificationCursorAccountProofResponse {
+  .aiserver.v1.XaiUnificationCursorAccountProofOutcome outcome = 1;
+  string return_uri = 2;
+  optional string continuation_state = 3;
+  optional .aiserver.v1.XaiUnificationCursorAccountProofRefusalReason refusal_reason = 4;
+}
+
+message ConfirmXaiCursorTeamMergeRequest {
+  int32 team_id = 1;
+  string xai_team_id = 2;
+  repeated .aiserver.v1.XaiCursorTeamMemberSkuSelection sku_selections = 3;
+  optional .aiserver.v1.IndividualUnificationCheckoutOutcome checkout_outcome = 4;
+}
+
+message ConfirmXaiCursorTeamMergeResponse {
+  bool merged = 1;
+  string xai_team_id = 2;
+}
+
+message ConvertUnifiedTeamTrialInternalRequest {
+  int32 team_id = 1;
+  int64 contract_ends_at_ms = 2;
+  int32 seat_quantity = 3;
+  string converted_by = 4;
+}
+
+message CreateGrokSignInLinkRequest {
+  optional string return_to = 1;
+  optional string cursor_return_path = 2;
+}
+
+message CreateGrokSignInLinkResponse {
+  optional string sign_in_url = 1;
+}
+
+message CursorAccountChecks {
+  .aiserver.v1.CursorAccountLegacyPrivacy legacy_privacy = 1;
+  .aiserver.v1.CursorAccountPaidPlan paid_plan = 2;
+  .aiserver.v1.CursorAccountUnpaidInvoice unpaid_invoice = 3;
+  .aiserver.v1.CursorAccountGrokBotStoreSubscription grok_bot_store_subscription = 4;
+}
+
+message DeselectXaiUnificationCursorAccountRequest {
+  int32 cursor_user_id = 1;
+}
+
+message DeselectXaiUnificationCursorAccountResponse {
+  .aiserver.v1.DeselectXaiUnificationCursorAccountOutcome outcome = 1;
+  optional .aiserver.v1.UnificationIntent intent = 2;
+}
+
+message EndUnifiedTeamTrialInternalRequest {
+  int32 team_id = 1;
+  string ended_by = 2;
+}
+
+message EnsureXaiCursorTeamForMergeRequest {
+  int32 team_id = 1;
+}
+
+message EnsureXaiCursorTeamForMergeResponse {
+  string xai_team_id = 1;
+  bool created = 2;
+  .aiserver.v1.EnsureXaiCursorTeamForMergeOutcome outcome = 3;
+  string intent_public_id = 4;
+}
+
+message EnterpriseGrokConflictingAccount {
+  int32 cursor_user_id = 1;
+  optional string xai_user_id = 2;
+  string name = 3;
+  string email = 4;
+  string xai_plan = 5;
+  optional .google.protobuf.Timestamp last_active_at = 6;
+  repeated string additional_xai_user_ids = 7 [packed = false];
+}
+
+message EnterpriseGrokMigration {
+  string id = 1;
+  .aiserver.v1.EnterpriseGrokMigrationStatus status = 2;
+  string reason = 3;
+  string reason_code = 4;
+  .google.protobuf.Timestamp consented_at = 5;
+  optional .google.protobuf.Timestamp completed_at = 6;
+  repeated .aiserver.v1.EnterpriseGrokMigrationIssue issues = 7;
+  .aiserver.v1.EnterpriseGrokMigrationWorkflowState workflow_state = 8;
+}
+
+message EnterpriseGrokMigrationEligibility {
+  .aiserver.v1.EnterpriseGrokMigrationEligibilityStatus status = 1;
+  repeated .aiserver.v1.EnterpriseGrokMigrationIssue issues = 2;
+  string reason = 3;
+  optional .google.protobuf.Timestamp started_at = 4;
+  optional .google.protobuf.Timestamp completed_at = 5;
+  repeated .aiserver.v1.EnterpriseGrokConflictingAccount conflicting_accounts = 6;
+}
+
+message EnterpriseGrokMigrationIssue {
+  string code = 1;
+  string message = 2;
+  repeated string members = 3 [packed = false];
+  int32 member_count = 4;
+  repeated string team_names = 5 [packed = false];
+  repeated .aiserver.v1.EnterpriseGrokMigrationRefusedAccount accounts = 6;
+}
+
+message EnterpriseGrokMigrationRefusedAccount {
+  int32 cursor_user_id = 1;
+  string email = 2;
+  string xai_user_id = 3;
+  string reason = 4;
+  string xai_team_id = 5;
+  string xai_team_name = 6;
+}
+
+message ExtendUnifiedTeamTrialInternalRequest {
+  int32 team_id = 1;
+  optional int64 target_ends_at_ms = 2;
+  optional int64 credit_cents = 3;
+  optional int32 seat_quantity = 4;
+  string extended_by = 5;
+  optional int64 api_credit_cents = 6;
+}
+
+message FinalizeIndividualUnificationRequest {
+  optional .aiserver.v1.IndividualUnificationCheckoutOutcome checkout_outcome = 1;
+  bool continue_with_free = 2;
+  optional bool marketing_opted_out = 3;
+  bool legacy_privacy_acknowledged = 4;
+  bool carry_over_held_plan = 5;
+  string held_grant_subscription_id = 6;
+}
+
+message FinalizeIndividualUnificationResponse {
+  .aiserver.v1.IndividualUnificationMergeStatus merge_status = 1;
+  optional .google.protobuf.Timestamp merged_at = 2;
+  .aiserver.v1.IndividualUnificationEmailUpdateStatus email_update_status = 3;
+  optional .aiserver.v1.LegacyBillingSettlement legacy_billing_settlement = 4;
+  optional .aiserver.v1.UnificationIntentXAccountRefusal x_account_refusal = 5;
+  string previous_subscription_refund_refusal = 6;
+  optional string xai_team_id = 7;
+}
+
+message FinalizeXaiCursorTeamMergeCheckoutRequest {
+  int32 team_id = 1;
+  optional .aiserver.v1.IndividualUnificationCheckoutOutcome checkout_outcome = 2;
+  bool legacy_privacy_acknowledged = 3;
+}
+
+message FinalizeXaiCursorTeamMergeCheckoutResponse {
+  .aiserver.v1.XaiCursorTeamMergeCheckoutState checkout_state = 1;
+  string xai_team_id = 2;
+  optional .aiserver.v1.LegacyBillingSettlement legacy_billing_settlement = 3;
+  bool legacy_privacy_acknowledgement_required = 4;
+}
+
+message GetAccountCollapseRunRequest {
+  string public_id = 1;
+}
+
+message GetAccountCollapseRunResponse {
+  .aiserver.v1.AccountCollapseRun run = 1;
+}
+
+message GetCursorAccountCollapseByTargetRequest {
+  int32 target_cursor_user_id = 1;
+}
+
+message GetCursorAccountCollapseByTargetResponse {
+  optional .aiserver.v1.AccountCollapseRun run = 1;
+}
+
+message GetCursorSessionAccountCollapseRequest {
+}
+
+message GetEnterpriseGrokMigrationStatusRequest {
+  string organization_id = 1;
+}
+
+message GetEnterpriseGrokMigrationStatusResponse {
+  optional .aiserver.v1.EnterpriseGrokMigration migration = 1;
+  bool legacy_privacy_acknowledgement_required = 2;
+  optional .aiserver.v1.EnterpriseGrokMigrationEligibility eligibility = 3;
+  repeated .aiserver.v1.EnterpriseGrokConflictingAccount conflicting_accounts = 4;
+}
+
+message GetGrokCreditPackPurchaseAccountRequest {
+}
+
+message GetGrokCreditPackPurchaseAccountResponse {
+  bool eligible = 1;
+  string xai_user_id = 2;
+  string ineligible_reason = 3;
+}
+
+message GetIndividualUnificationPrepaidPreviewRequest {
+}
+
+message GetIndividualUnificationPrepaidPreviewResponse {
+  bool available = 1;
+  optional int64 prepaid_balance_cents = 2;
+  optional .aiserver.v1.PrepaidAutoTopUpRule grok_auto_top_up = 3;
+  optional string xai_team_id = 4;
+  optional int64 grok_monthly_cap_cents = 5;
+}
+
+message GetMergedTeamSeatChangesRequest {
+  int32 team_id = 1;
+}
+
+message GetMergedTeamSeatChangesResponse {
+  bool direct_change_enabled = 1;
+  bool pending_changes_available = 2;
+  repeated .aiserver.v1.MergedTeamPendingSeatChange pending_changes = 3;
+  bool seat_availability_available = 4;
+  repeated .aiserver.v1.MergedTeamSeatTier available_paid_seat_tiers = 5;
+  repeated .aiserver.v1.MergedTeamSeatTier unavailable_paid_seat_tiers = 6;
+  bool single_seat_plan = 7;
+}
+
+message GetOrCreateXaiUnificationIntentRequest {
+  optional string surface = 1;
+}
+
+message GetOrCreateXaiUnificationIntentResponse {
+  .aiserver.v1.UnificationIntent intent = 1;
+  bool created = 2;
+}
+
+message GetPostPurchaseMergeOfferRequest {
+}
+
+message GetPostPurchaseMergeOfferResponse {
+  bool offered = 1;
+  .aiserver.v1.SuperGrokHeavyUltraEndedNotice super_grok_heavy_ultra_ended_notice = 2;
+}
+
+message GetStoreSubscriptionsToCancelRequest {
+  bool for_duplicate_subscription_reminder = 1;
+  bool shows_store_cancel_step = 2;
+}
+
+message GetStoreSubscriptionsToCancelResponse {
+  repeated .aiserver.v1.StoreSubscriptionToCancel subscriptions = 1;
+  bool duplicate_subscription_reminder_eligible = 2;
+  bool unification_will_cancel_all = 3;
+}
+
+message GetTeamInviteGrokBindStatusRequest {
+  string invite_code = 1;
+}
+
+message GetTeamInviteGrokBindStatusResponse {
+  bool proven = 1;
+}
+
+message GetTeamUnifiedStatusInternalRequest {
+  int32 team_id = 1;
+}
+
+message GetTeamUnifiedStatusInternalResponse {
+  .aiserver.v1.TeamUnifiedStatus status = 1;
+}
+
+message GetUnificationIntentRequest {
+  bool check_upgrade_grok_step = 1;
+}
+
+message GetUnificationIntentResponse {
+  bool enabled = 1;
+  optional .aiserver.v1.UnificationIntent intent = 2;
+  .aiserver.v1.IndividualUnificationMergeStatus merge_status = 3;
+  optional .google.protobuf.Timestamp merged_at = 4;
+  .aiserver.v1.IndividualUnificationEmailUpdateStatus email_update_status = 5;
+  optional .aiserver.v1.CollapseLinkedGrokAccount linked_grok_account = 6;
+  bool grok_reselection_allowed = 7;
+  bool cursor_account_linking_eligible = 8;
+  bool linked_grok_account_has_grok_bot_entitlement = 9;
+  bool has_previously_selected_grok_account = 10;
+  bool continue_with_free_eligible = 11;
+  optional .aiserver.v1.LegacyBillingSettlement legacy_billing_settlement = 12;
+  bool x_first_linking_available = 13;
+  bool blocked_by_cursor_team = 14;
+  bool same_email_grok_account_linked = 15;
+  optional bool grok_email_account_exists = 16;
+  optional bool grok_email_can_proceed_without_suggestion = 17;
+  bool legacy_privacy_acknowledgement_required = 18;
+  optional bool grok_email_linked_to_different_email = 19;
+  bool held_unified_plan_carry_over_eligible = 20;
+  bool x_waits_for_grok_sign_in = 21;
+  bool grok_bot_data_transfer_blocked = 23;
+  bool held_unified_plan_sign_in_required = 24;
+  string previous_subscription_refund_refusal = 25;
+  bool paid_merge_awaits_legacy_privacy_acknowledgement = 26;
+  bool paid_merge_in_progress = 27;
+  bool pre_payment_cursor_accounts_list_available = 28;
+  optional .aiserver.v1.HeldUnifiedGrant held_unified_grant = 29;
+  .aiserver.v1.UpgradeGrokStep upgrade_grok_step = 30;
+  bool selected_grok_account_deleted = 31;
+  bool upgrade_found_grok_account_connectable = 32;
+}
+
+message GetUnificationLegacySuperGrokPlanRequest {
+}
+
+message GetUnificationLegacySuperGrokPlanResponse {
+  string plan = 1;
+  bool legacy_team_seat = 2;
+}
+
+message GetUnifiedTeamTrialInternalRequest {
+  int32 team_id = 1;
+}
+
+message GetUnifiedTeamTrialInternalResponse {
+  optional .aiserver.v1.UnifiedTeamTrial trial = 1;
+  bool start_enabled = 2;
+  int32 active_seat_count = 3;
+  optional int64 api_credit_default_cents = 4;
+}
+
+message GetUnifyAlreadyUnifiedMergeOfferRequest {
+}
+
+message GetUnifyAlreadyUnifiedMergeOfferResponse {
+  bool offered = 1;
+  string offer_id = 2;
+  string destination_email = 3;
+  .aiserver.v1.UnifyAlreadyUnifiedMergeDestinationKind destination_kind = 4;
+  bool legacy_privacy_acknowledgement_required = 5;
+}
+
+message GetUnifyCtaRequest {
+}
+
+message GetUnifyCtaResponse {
+  bool show = 1;
+  .aiserver.v1.UnifyCtaAudience audience = 2;
+  optional string href = 3;
+}
+
+message GetUnifyMergeNowBannerRequest {
+}
+
+message GetUnifyMergeNowBannerResponse {
+  bool show = 1;
+  bool cursor_plan_still_billed = 2;
+  bool paid_plan_notice = 3;
+}
+
+message GetUnifyWaitlistStatusRequest {
+}
+
+message GetUnifyWaitlistStatusResponse {
+  .aiserver.v1.UnifyWaitlistStatus status = 1;
+  optional .google.protobuf.Timestamp joined_at = 2;
+  optional .google.protobuf.Timestamp granted_at = 3;
+}
+
+message GetXaiCursorTeamMembershipPreviewRequest {
+  int32 team_id = 1;
+  int32 page_size = 2;
+  int32 offset = 3;
+  string search_query = 4;
+}
+
+message GetXaiCursorTeamMembershipPreviewResponse {
+  bool enabled = 1;
+  bool xai_roster_available = 2;
+  repeated .aiserver.v1.XaiCursorTeamMembershipPreviewMatch matched = 3;
+  repeated .aiserver.v1.XaiCursorTeamMembershipPreviewCursorMember cursor_only = 4;
+  repeated .aiserver.v1.XaiCursorTeamMembershipPreviewGrokMember grok_only = 5;
+  bool xai_seat_assignments_available = 6;
+  int32 total_member_count = 7;
+  int32 filtered_member_count = 8;
+  int32 next_offset = 9;
+  bool has_more = 10;
+  repeated .aiserver.v1.XaiCursorTeamMembershipPreviewSkuCount sku_counts = 11;
+  optional int64 monthly_total_micros = 12;
+}
+
+message GetXaiCursorTeamMergeGrokTeamsRequest {
+  int32 team_id = 1;
+}
+
+message GetXaiCursorTeamMergeGrokTeamsResponse {
+  .aiserver.v1.XaiCursorTeamMergeGrokTeamsState state = 1;
+  string signed_in_email = 2;
+  repeated .aiserver.v1.XaiCursorTeamMergeGrokTeam eligible_teams = 3;
+}
+
+message GetXaiCursorTeamMergePrepaidPreviewRequest {
+  int32 team_id = 1;
+}
+
+message GetXaiCursorTeamMergePrepaidPreviewResponse {
+  bool available = 1;
+  optional int64 prepaid_balance_cents = 2;
+  optional .aiserver.v1.PrepaidAutoTopUpRule grok_auto_top_up = 3;
+  optional int64 grok_monthly_cap_cents = 4;
+  bool grok_business_seats = 5;
+}
+
+message GetXaiCursorTeamMergeStatusRequest {
+  int32 team_id = 1;
+}
+
+message GetXaiCursorTeamMergeStatusResponse {
+  bool enabled = 1;
+  bool merged = 2;
+  string xai_team_id = 3;
+  optional int64 merged_at_ms = 4;
+  bool has_pending_proposal = 5;
+  string proposed_xai_team_id = 6;
+  optional int64 proposal_expires_at_ms = 7;
+  bool can_confirm_proposal = 8;
+  .aiserver.v1.XaiCursorTeamMergeCheckoutState checkout_state = 9;
+  repeated .aiserver.v1.XaiCursorTeamCheckoutCartLine cart = 10;
+  bool has_pending_purchase = 11;
+  bool can_create_xai_team = 12;
+  string proposed_xai_team_name = 13;
+  optional bool acting_admin_grok_linked = 14;
+  optional .aiserver.v1.LegacyBillingSettlement legacy_billing_settlement = 15;
+  string acting_admin_grok_email = 16;
+  optional int64 cursor_stripe_credit_balance_cents = 17;
+  bool admin_ready = 18;
+  bool legacy_privacy_acknowledgement_required = 19;
+  optional bool wallet_ready = 20;
+  string intent_public_id = 21;
+  string processing_block_code = 22;
+  bool unify_blocklisted = 23;
+}
+
+message GetXaiEmailEligibilityInternalRequest {
+  int64 cursor_user_id = 1;
+}
+
+message GetXaiEmailEligibilityInternalResponse {
+  .aiserver.v1.XaiEmailEligibilityResultKind kind = 1;
+  bool account_exists = 2;
+  string xai_user_id = 3;
+  bool should_be_suggested = 4;
+  .aiserver.v1.XaiEmailUnificationStatus unification_status = 5;
+  bool is_linked_to_different_email = 6;
+}
+
+message GetXaiUnificationIntentRequest {
+}
+
+message GetXaiUnificationIntentResponse {
+  optional .aiserver.v1.UnificationIntent intent = 1;
+  .aiserver.v1.IndividualUnificationMergeStatus merge_status = 2;
+  optional .google.protobuf.Timestamp merged_at = 3;
+  optional .aiserver.v1.XaiUnificationLinkedCursorAccount linked_cursor_account = 4;
+  bool legacy_privacy_acknowledgement_required = 5;
+  optional .aiserver.v1.UnifyPendingMerge pending_merge = 6;
+}
+
+message GrokAccountByXUser {
+  string xai_subject = 1;
+  bool blocked = 2;
+  bool is_shadow = 3;
+}
+
+message HeldUnifiedGrant {
+  string subscription_id = 1;
+  string sku_id = 2;
+}
+
+message IndividualUnificationCheckoutOutcome {
+  optional string purchase_id = 1;
+  optional string subscription_id = 2;
+}
+
+message JoinUnifyWaitlistRequest {
+}
+
+message JoinUnifyWaitlistResponse {
+  .aiserver.v1.UnifyWaitlistStatus status = 1;
+  optional .google.protobuf.Timestamp joined_at = 2;
+}
+
+message LegacyBillingSettlement {
+  .aiserver.v1.LegacyBillingSettlementStatus status = 1;
+  optional string hosted_invoice_url = 2;
+  optional int64 amount_cents = 3;
+  optional string currency = 4;
+}
+
+message ListCollapseCandidatesRequest {
+}
+
+message ListCollapseCandidatesResponse {
+  repeated .aiserver.v1.CollapseCandidate candidates = 1;
+  optional .aiserver.v1.CollapseLinkedGrokAccount linked_grok_account = 2;
+  optional bool session_account_created_by_unification = 3;
+  bool legacy_privacy_acknowledgement_required = 4;
+  bool grok_bot_data_transfer_blocked = 6;
+  bool one_click_merge_allowed = 7;
+  .aiserver.v1.SameEmailLegacyPrivacy same_email_legacy_privacy = 12;
+  .aiserver.v1.SameEmailPaidPlan same_email_paid_plan = 13;
+  .aiserver.v1.CursorAccountChecks cursor_account_checks = 14;
+}
+
+message ListCursorSessionAccountCollapseCandidatesRequest {
+}
+
+message ListUnifiedInvoicesRequest {
+  optional int32 team_id = 1;
+}
+
+message ListUnifiedInvoicesResponse {
+  repeated .aiserver.v1.UnifiedInvoice invoices = 1;
+  repeated .aiserver.v1.UnifiedInvoiceSource unavailable_sources = 2;
+}
+
+message ListXaiUnificationCollapseCandidatesRequest {
+}
+
+message LookupGrokAccountsByXUserInternalRequest {
+  string x_user_id = 1;
+}
+
+message LookupGrokAccountsByXUserInternalResponse {
+  .aiserver.v1.GrokAccountsByXUserResultKind kind = 1;
+  repeated .aiserver.v1.GrokAccountByXUser accounts = 2;
+}
+
+message MergedTeamPendingSeatChange {
+  int32 user_id = 1;
+  .aiserver.v1.MergedTeamSeatTier pending_tier = 2;
+  string effective_at = 3;
+}
+
+message MergedTeamSeatChangeAnswer {
+  .aiserver.v1.MergedTeamSeatChangeOutcome outcome = 1;
+  string message = 2;
+  string effective_at = 3;
+  string manage_on_grok_url = 4;
+  .aiserver.v1.XaiPaymentChallenge payment_challenge = 5;
+}
+
+message MergedTeamSeatChangeRefusal {
+  .aiserver.v1.MergedTeamSeatChangeRefusalReason reason = 1;
+  string message = 2;
+}
+
+message ParkUnifyGrokOAuthForAppSheetRequest {
+  string code = 1;
+  string state = 2;
+}
+
+message ParkUnifyGrokOAuthForAppSheetResponse {
+  string handle = 1;
+}
+
+message ParkUnifyXLoginForAppSheetRequest {
+  string code = 1;
+  string state = 2;
+}
+
+message ParkUnifyXLoginForAppSheetResponse {
+  string handle = 1;
+}
+
+message PeekXaiCursorAccountLinkContinuationRequest {
+  string state = 1;
+}
+
+message PeekXaiCursorAccountLinkContinuationResponse {
+  string cursor_email = 1;
+  optional string replaced_shadow_email = 2;
+  optional .google.protobuf.Timestamp replaced_shadow_created_at = 3;
+  optional string cursor_individual_plan = 4;
+  optional bool cursor_grok_bot_store_plan = 5;
+}
+
+message PrepareXaiCursorTeamMergeCheckoutRequest {
+  int32 team_id = 1;
+  string xai_team_id = 2;
+  repeated .aiserver.v1.XaiCursorTeamMemberSkuSelection sku_selections = 3;
+  optional bool marketing_opted_out = 4;
+  optional string default_sku_id = 5;
+  repeated .aiserver.v1.XaiCursorTeamMemberRemoval removals = 6;
+  repeated .aiserver.v1.XaiCursorTeamMemberPair pairs = 7;
+  bool legacy_privacy_acknowledged = 8;
+}
+
+message PrepareXaiCursorTeamMergeCheckoutResponse {
+  string xai_team_id = 1;
+  repeated .aiserver.v1.XaiCursorTeamCheckoutCartLine cart = 2;
+  .aiserver.v1.XaiCursorTeamMergeCheckoutState checkout_state = 3;
+  bool legacy_privacy_acknowledgement_required = 4;
+}
+
+message ProvisionUnifyGrokAccountRequest {
+  bool connect_found_grok_account = 1;
+}
+
+message ProvisionUnifyGrokAccountResponse {
+  .aiserver.v1.UnificationIntent intent = 1;
+  .aiserver.v1.ProvisionUnifyGrokAccountOutcome outcome = 2;
+}
+
+message ReportGrokCreditPackPurchaseRequest {
+  message Apple {
+    string transaction_id = 1;
+  }
+  message Google {
+    string purchase_token = 1;
+    string product_id = 2;
+    string package_name = 3;
+  }
+  oneof purchase {
+    .aiserver.v1.ReportGrokCreditPackPurchaseRequest.Apple apple = 1;
+    .aiserver.v1.ReportGrokCreditPackPurchaseRequest.Google google = 2;
+  }
+}
+
+message ReportGrokCreditPackPurchaseResponse {
+  .aiserver.v1.GrokCreditPackReportOutcome outcome = 1;
+  string product_id = 2;
+  int64 amount_cents = 3;
+  string reason = 4;
+}
+
+message ResolveUnifiedTeamStartRequest {
+}
+
+message ResolveUnifiedTeamStartResponse {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_STRIPE = 1;
+    STATE_TEAM_READY = 2;
+    STATE_ALREADY_ON_TEAM = 3;
+    STATE_NAME_TEAM = 4;
+    STATE_CHECKOUT = 5;
+    STATE_AWAITING_PAYMENT = 6;
+    STATE_CREATING_TEAM = 7;
+    STATE_UNIFY_REQUIRED = 8;
+    STATE_ALREADY_ON_PLAN = 9;
+    STATE_NOT_AVAILABLE = 10;
+    STATE_UNAVAILABLE = 11;
+    STATE_CREATE_FAILED = 12;
+  }
+  .aiserver.v1.ResolveUnifiedTeamStartResponse.State state = 1;
+  optional int32 team_id = 2;
+  .aiserver.v1.UnifiedTeamStartDraft draft = 3;
+  string message = 4;
+  repeated string tiers = 5 [packed = false];
+}
+
+message RetryTeamXaiMembershipHoldRequest {
+  int32 team_id = 1;
+  int32 user_id = 2;
+}
+
+message RetryTeamXaiMembershipHoldResponse {
+  .aiserver.v1.EnterpriseGrokMigration migration = 1;
+}
+
+message RevokeCollapseSourceProofRequest {
+  int32 cursor_user_id = 1;
+}
+
+message RevokeCollapseSourceProofResponse {
+}
+
+message SelectXaiCursorTeamMergeGrokTeamRequest {
+  int32 team_id = 1;
+  string xai_team_id = 2;
+}
+
+message SelectXaiCursorTeamMergeGrokTeamResponse {
+  bool success = 1;
+  .aiserver.v1.XaiCursorTeamMergeGrokTeam selected_team = 2;
+  string intent_public_id = 3;
+}
+
+message SelectXaiUnificationCursorAccountRequest {
+  int32 cursor_user_id = 1;
+  optional string surface = 2;
+}
+
+message SelectXaiUnificationCursorAccountResponse {
+  .aiserver.v1.SelectXaiUnificationCursorAccountOutcome outcome = 1;
+  optional .aiserver.v1.UnificationIntent intent = 2;
+  repeated .aiserver.v1.CollapseCandidateBlockReason block_reasons = 3;
+  optional string outstanding_invoice_url = 4;
+}
+
+message StartAccountCollapseRunRequest {
+  int32 target_user_id = 1;
+  repeated int32 source_user_ids = 2;
+}
+
+message StartAccountCollapseRunResponse {
+  .aiserver.v1.AccountCollapseRun run = 1;
+}
+
+message StartCollapseSourceProofRequest {
+  string redirect_uri = 1;
+  optional string login_hint = 2;
+  optional string candidate_reference = 3;
+}
+
+message StartCollapseSourceProofResponse {
+  string authorize_url = 1;
+}
+
+message StartCursorAccountCollapseRequest {
+  int32 target_cursor_user_id = 1;
+  repeated int32 source_cursor_user_ids = 2;
+  bool legacy_privacy_acknowledged = 3;
+}
+
+message StartCursorAccountCollapseResponse {
+  .aiserver.v1.AccountCollapseRun run = 1;
+}
+
+message StartCursorSessionAccountCollapseProofRequest {
+  string redirect_uri = 1;
+  optional string candidate_reference = 2;
+}
+
+message StartCursorSessionAccountCollapseRequest {
+  repeated int32 source_cursor_user_ids = 1;
+  bool legacy_privacy_acknowledged = 2;
+}
+
+message StartEnterpriseGrokMigrationRequest {
+  string organization_id = 1;
+  repeated string acknowledgments = 2 [packed = false];
+  string terms_version = 3;
+  optional bool marketing_opted_out = 4;
+  bool legacy_privacy_acknowledged = 5;
+  repeated int32 consented_delete_cursor_user_ids = 6;
+}
+
+message StartEnterpriseGrokMigrationResponse {
+  .aiserver.v1.EnterpriseGrokMigration migration = 1;
+}
+
+message StartMergedTeamSeatChangeRequest {
+  int32 team_id = 1;
+  int32 user_id = 2;
+  .aiserver.v1.MergedTeamSeatTier target_tier = 3;
+}
+
+message StartMergedTeamSeatChangeResponse {
+  oneof result {
+    string checkout_url = 1;
+    .aiserver.v1.MergedTeamSeatChangeRefusal refusal = 2;
+  }
+}
+
+message StartTeamInviteGrokBindRequest {
+  string invite_code = 1;
+  string redirect_uri = 2;
+}
+
+message StartTeamInviteGrokBindResponse {
+  string authorize_url = 1;
+  bool already_linked = 2;
+}
+
+message StartUnifiedCheckoutRequest {
+  string tier = 1;
+  bool yearly = 2;
+}
+
+message StartUnifiedCheckoutResponse {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_CHECKOUT = 1;
+    OUTCOME_UNIFY_REQUIRED = 2;
+    OUTCOME_ALREADY_SUBSCRIBED = 3;
+    OUTCOME_NOT_AVAILABLE = 4;
+    OUTCOME_UNAVAILABLE = 5;
+  }
+  .aiserver.v1.StartUnifiedCheckoutResponse.Outcome outcome = 1;
+  string checkout_url = 2;
+}
+
+message StartUnifiedTeamCheckoutRequest {
+  string tier = 1;
+  bool yearly = 2;
+  .aiserver.v1.CreateTeamRequest team = 3;
+}
+
+message StartUnifiedTeamCheckoutResponse {
+  .aiserver.v1.ResolveUnifiedTeamStartResponse.State state = 1;
+  optional int32 team_id = 2;
+  string checkout_url = 3;
+  string message = 4;
+}
+
+message StartUnifiedTeamTrialInternalRequest {
+  int32 team_id = 1;
+  int64 target_ends_at_ms = 2;
+  int64 credit_cents = 3;
+  int32 seat_quantity = 4;
+  string started_by = 5;
+  .aiserver.v1.UnifiedTeamTrialSource source = 6;
+  optional int64 api_credit_cents = 7;
+}
+
+message StartUnifyAlreadyUnifiedMergeRequest {
+  string offer_id = 1;
+  bool legacy_privacy_acknowledged = 2;
+}
+
+message StartUnifyAlreadyUnifiedMergeResponse {
+}
+
+message StartUnifyGrokOAuthRequest {
+  string redirect_uri = 1;
+  string app_sheet_verifier_hash = 2;
+  .aiserver.v1.UnifyAppSheetHost app_sheet_host = 3;
+  bool unlink_existing_link = 4;
+  bool app_sheet_android = 5;
+}
+
+message StartUnifyGrokOAuthResponse {
+  string authorize_url = 1;
+}
+
+message StartUnifyXLoginRequest {
+  string redirect_uri = 1;
+  string app_sheet_verifier_hash = 2;
+  .aiserver.v1.UnifyAppSheetHost app_sheet_host = 3;
+}
+
+message StartUnifyXLoginResponse {
+  string authorize_url = 1;
+}
+
+message StartXaiCursorAccountLinkRequest {
+  string redirect_uri = 1;
+  string return_uri = 2;
+  optional string login_hint = 3;
+  bool replace_linked_shadow = 4;
+  bool move_purchase_stand_in = 5;
+}
+
+message StartXaiCursorAccountLinkResponse {
+  string authorize_url = 1;
+  bool legacy_privacy_acknowledgement_required = 2;
+  optional string replaced_shadow_email = 3;
+  optional .google.protobuf.Timestamp replaced_shadow_created_at = 4;
+}
+
+message StartXaiCursorTeamMergeRequest {
+  int32 team_id = 1;
+  string redirect_uri = 2;
+}
+
+message StartXaiCursorTeamMergeResponse {
+  string connect_url = 1;
+}
+
+message StartXaiUnificationCursorAccountProofRequest {
+  string redirect_uri = 1;
+  string return_uri = 2;
+  optional string login_hint = 3;
+}
+
+message StartXaiUnificationCursorAccountProofResponse {
+  string authorize_url = 1;
+}
+
+message StoreSubscriptionToCancel {
+  enum Store {
+    STORE_UNSPECIFIED = 0;
+    STORE_APPLE = 1;
+    STORE_GOOGLE = 2;
+  }
+  .aiserver.v1.StoreSubscriptionToCancel.Store store = 1;
+  string app = 2;
+  string app_name = 3;
+  string plan_label = 4;
+  string manage_url = 5;
+  bool unification_will_cancel = 6;
+}
+
+message UnificationIntent {
+  string public_id = 1;
+  string initiated_from = 2;
+  string subject_type = 4;
+  optional string intended_xai_email = 5;
+  .google.protobuf.Timestamp created_at = 6;
+  .google.protobuf.Timestamp updated_at = 7;
+  optional string intended_cursor_resource_id = 8;
+  optional string intended_xai_resource_id = 9;
+  optional string joined_id = 10;
+  .aiserver.v1.UnificationIntentStep step = 11;
+  optional string collapse_run_id = 12;
+  optional .google.protobuf.Timestamp x_hosted_flow_returned_at = 13;
+  .aiserver.v1.UnificationIntentXLinkState x_link_state = 14;
+  optional string pending_x_username = 15;
+  .aiserver.v1.UnificationIntentXaiSelectionKind xai_selection_kind = 16;
+  bool background_grok_account_selected = 17;
+  optional int64 cursor_stripe_credit_balance_cents = 18;
+  optional .aiserver.v1.UnificationIntentXAccountRefusal x_account_refusal = 19;
+}
+
+message UnificationIntentXAccountRefusal {
+  enum Stage {
+    STAGE_UNSPECIFIED = 0;
+    STAGE_SIGN_IN = 1;
+    STAGE_FINALIZE = 2;
+  }
+  string reason = 1;
+  optional string x_username = 2;
+  .aiserver.v1.UnificationIntentXAccountRefusal.Stage stage = 3;
+  bool already_linked_to_selected_grok = 4;
+}
+
+message UnifiedInvoice {
+  string invoice_id = 1;
+  string invoice_reference = 2;
+  .aiserver.v1.UnifiedInvoiceKind kind = 3;
+  .aiserver.v1.UnifiedInvoiceStatus status = 4;
+  .aiserver.v1.UnifiedInvoiceSource source = 5;
+  int64 issued_at_ms = 6;
+  optional int64 period_start_ms = 7;
+  optional int64 period_end_ms = 8;
+  int64 amount_cents = 9;
+  string currency = 10;
+  string description = 11;
+  string pdf_url = 12;
+  string pdf_asset_key = 13;
+  string hosted_invoice_url = 14;
+}
+
+message UnifiedTeamStartDraft {
+  string name = 1;
+  bool privacy_mode_forced = 2;
+  string tier = 3;
+  bool yearly = 4;
+}
+
+message UnifiedTeamTrial {
+  int64 trial_id = 1;
+  int32 team_id = 2;
+  .aiserver.v1.UnifiedTeamTrialState state = 3;
+  int64 starts_at_ms = 4;
+  int64 ends_at_ms = 5;
+  optional int64 target_ends_at_ms = 6;
+  bool complat_grant_skipped = 7;
+  optional string complat_subscription_id = 8;
+  optional int32 seat_quantity = 9;
+  optional int64 credit_cents = 10;
+  optional int64 credit_expires_at_ms = 11;
+  string started_by = 12;
+  .aiserver.v1.UnifiedTeamTrialSource source = 13;
+  optional int64 closed_at_ms = 14;
+  optional int64 api_credit_cents = 15;
+}
+
+message UnifiedTeamTrialInternalResponse {
+  .aiserver.v1.UnifiedTeamTrialOutcome outcome = 1;
+  optional .aiserver.v1.UnifiedTeamTrial trial = 2;
+  string refusal_reason = 3;
+  string message = 4;
+}
+
+message UnifyGrokConflictUnlink {
+  message Offered {
+  }
+  message Refused {
+    enum Reason {
+      REASON_UNSPECIFIED = 0;
+      REASON_MERGED = 1;
+      REASON_IN_PROGRESS = 2;
+      REASON_RATE_LIMITED = 3;
+      REASON_ENTITLEMENT_GRANTED = 4;
+      REASON_UNPAID_CHECKOUT = 5;
+    }
+    .aiserver.v1.UnifyGrokConflictUnlink.Refused.Reason reason = 1;
+    optional .google.protobuf.Timestamp next_unlink_allowed_at = 2;
+  }
+  oneof state {
+    .aiserver.v1.UnifyGrokConflictUnlink.Offered offered = 1;
+    .aiserver.v1.UnifyGrokConflictUnlink.Refused refused = 2;
+  }
+}
+
+message UnlinkGrokAccountRequest {
+  optional string reason = 1;
+}
+
+message UnlinkGrokAccountResponse {
+  .aiserver.v1.UnlinkGrokAccountOutcome outcome = 1;
+  string message = 2;
+  optional .google.protobuf.Timestamp next_unlink_allowed_at = 3;
+}
+
+message UnprepareXaiCursorTeamMergeCheckoutRequest {
+  int32 team_id = 1;
+}
+
+message UnprepareXaiCursorTeamMergeCheckoutResponse {
+  string xai_team_id = 1;
+  .aiserver.v1.XaiCursorTeamMergeCheckoutState checkout_state = 2;
+}
+
+message UpdateXaiCursorTeamMemberRolesRequest {
+  int32 team_id = 1;
+  repeated .aiserver.v1.XaiCursorTeamMemberRoleSelection role_selections = 2;
+}
+
+message UpdateXaiCursorTeamMemberRolesResponse {
+}
+
+message UpsertUnificationIntentRequest {
+  bool deselect_xai_account = 1;
+  bool clear_pending_x_account = 2;
+  bool acknowledge_x_account_refusal = 3;
+}
+
+message UpsertUnificationIntentResponse {
+  bool enabled = 1;
+  optional .aiserver.v1.UnificationIntent intent = 2;
+}
+
+message VerifyUnifyXLoginEmailRequest {
+  string email_verification_state = 1;
+  string code = 2;
+}
+
+message XaiCursorTeamCheckoutCartLine {
+  string sku_id = 1;
+  int32 quantity = 2;
+}
+
+message XaiCursorTeamMemberPair {
+  int32 cursor_user_id = 1;
+  string xai_user_id = 2;
+}
+
+message XaiCursorTeamMemberRemoval {
+  int32 cursor_user_id = 1;
+  string xai_user_id = 2;
+}
+
+message XaiCursorTeamMemberRoleSelection {
+  int32 cursor_user_id = 1;
+  string xai_user_id = 2;
+  .aiserver.v1.XaiCursorTeamMemberRole role = 3;
+}
+
+message XaiCursorTeamMemberSkuSelection {
+  int32 cursor_user_id = 1;
+  string sku_id = 2;
+  string xai_user_id = 3;
+}
+
+message XaiCursorTeamMembershipPreviewCursorMember {
+  int32 user_id = 1;
+  string email = 2;
+  string name = 3;
+  optional string selected_sku_id = 4;
+  .aiserver.v1.XaiCursorTeamMemberRole current_role = 5;
+  .aiserver.v1.XaiCursorTeamMemberRole intended_role = 6;
+  .aiserver.v1.TeamRole cursor_team_role = 7;
+  .aiserver.v1.TeamMemberBillingTier cursor_billing_tier = 8;
+  optional string effective_sku_id = 9;
+}
+
+message XaiCursorTeamMembershipPreviewGrokMember {
+  string user_id = 1;
+  string email = 2;
+  string given_name = 3;
+  string family_name = 4;
+  optional string selected_sku_id = 5;
+  string previous_sku_id = 6;
+  .aiserver.v1.XaiCursorTeamMemberRole current_role = 7;
+  .aiserver.v1.XaiCursorTeamMemberRole intended_role = 8;
+  optional string effective_sku_id = 9;
+}
+
+message XaiCursorTeamMembershipPreviewMatch {
+  string email = 1;
+  .aiserver.v1.XaiCursorTeamMembershipPreviewCursorMember cursor_member = 2;
+  .aiserver.v1.XaiCursorTeamMembershipPreviewGrokMember grok_member = 3;
+}
+
+message XaiCursorTeamMembershipPreviewSkuCount {
+  string sku_id = 1;
+  int32 member_count = 2;
+}
+
+message XaiCursorTeamMergeGrokTeam {
+  string xai_team_id = 1;
+  string name = 2;
+  string plan_tier = 3;
+  int32 member_count = 4;
+  bool is_billing_admin = 5;
+}
+
+message XaiUnificationLinkedCursorAccount {
+  optional int32 cursor_user_id = 1;
+  optional string email = 2;
+}

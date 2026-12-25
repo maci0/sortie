@@ -1,0 +1,38 @@
+// Read from the decode functions of the Rust binary, 2.0.25. File name guessed.
+syntax = "proto3";
+
+package unknown.hooks;
+
+
+message HookRun {
+  HookExecution execution = 1;
+  repeated HookAnnotation annotations = 2;
+}
+
+message HookExecution {
+  string event_name = 1;
+  string tool_name = 2;
+  string prompt_id = 3;
+  repeated HookRunEntry runs = 4;
+}
+
+message HookAnnotation {
+  string message = 1;
+  int32 kind = 2;  // int32, uint32 or enum
+}
+
+message HookRunEntry {
+  string name = 1;
+  // oneof status: HookRunSuccess, HookRunFailed and others, numbers up to 4; a string "output" also exists.
+}
+
+message HookRunSuccess {
+  uint64 elapsed_ms = 1;  // or int64
+}
+
+message HookRunFailed {
+  string error = 1;
+  uint64 elapsed_ms = 2;  // or int64
+  bool blocked = 3;
+}
+

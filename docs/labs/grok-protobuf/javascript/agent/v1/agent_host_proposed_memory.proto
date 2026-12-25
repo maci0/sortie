@@ -1,0 +1,38 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+
+message DeleteAgentHostMemoryFileRequest {
+  string session_id = 1;
+  string path = 2;
+  string expected_content_hash = 3;
+  string client_instance_id = 4;
+}
+
+message DeleteAgentHostMemoryFileResponse {
+}
+
+message ReadAgentHostMemoryFileRequest {
+  string session_id = 1;
+  string path = 2;
+  string client_instance_id = 3;
+}
+
+message ReadAgentHostMemoryFileResponse {
+  string content = 1;
+  string content_hash = 2;
+}
+
+message WriteAgentHostMemoryFileRequest {
+  string session_id = 1;
+  string path = 2;
+  string content = 3;
+  optional string expected_content_hash = 4;
+  string client_instance_id = 5;
+}
+
+message WriteAgentHostMemoryFileResponse {
+}

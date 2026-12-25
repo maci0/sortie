@@ -4,3 +4,5 @@
 *.sh text eol=lf
 *.go text eol=lf
 Makefile text eol=lf
+# Reconstructed vendor definitions: keep them out of the language statistics.
+docs/labs/grok-protobuf/**/*.proto linguist-vendored

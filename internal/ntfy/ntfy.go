@@ -65,10 +65,8 @@ func (e *pollStatusError) Error() string {
 // TopicPrefix starts every ntfy topic NewTopicFrom produces.
 const TopicPrefix = "sortie-"
 
-// NewTopicFrom returns a random topic from r. The topic is the only secret protecting the
-// address report (the address grants nothing without the SSH key). Production passes
-// crypto/rand: a predictable topic would let anyone post a fake tailcat address ahead of
-// the VM. A short or failing read is an error, never a guessable zero-padded topic.
+// NewTopicFrom reads a random topic from r (sole secret guarding address reports);
+// short or failing reads error rather than zero-padding.
 func NewTopicFrom(r io.Reader) (string, error) {
 	b := make([]byte, 16)
 	if _, err := io.ReadFull(r, b); err != nil {
@@ -263,11 +261,7 @@ func (c *Client) WaitWith(ctx context.Context, poll func(context.Context) (strin
 			if lastErr == nil || !(errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
 				lastErr = err
 			}
-			// Retry-After (429, 5xx) is a floor over the poll interval, capped
-			// at maxRetryAfter and timeout: the hint is server-controlled (an
-			// HTTP-date a year out), and sleeping it whole could hide an
-			// address that arrived meanwhile until the deadline, misreported
-			// as a timeout.
+			// Floor wait at server Retry-After, capped at maxRetryAfter/timeout.
 			wait = max(wait, min(retry.Delay(err), maxRetryAfter))
 			if se, ok := errors.AsType[*pollStatusError](err); ok {
 				wait = max(wait, min(se.RetryAfter, maxRetryAfter))
@@ -392,10 +386,7 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 	return addr, nil
 }
 
-// pollClient is a copy of base (default defaultHTTPClient) with redirects
-// held to the initial host and scheme: a redirect off the operator-configured
-// base or an https->http downgrade must not bounce the poll at an
-// internal/metadata endpoint.
+// pollClient copies base holding redirects to initial host and scheme.
 func pollClient(base *http.Client) *http.Client {
 	if base == nil {
 		base = defaultHTTPClient

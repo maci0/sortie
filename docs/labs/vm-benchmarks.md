@@ -14,9 +14,7 @@ Antigravity's agent refused tailcat before SSH could connect. Managed commands w
 
 ## Grok Ultra concurrency
 
-On 2026-12-12, synchronized SSH checks verified **at least 905 VMs running at once** on one account identified as Ultra by the Grok CLI. Grok later listed 1,000 running agents in a single snapshot. The VM limit remains unknown.
-
-The test started with no running agents and used Grok Build’s **Start from scratch** flow without a repository. Grok confirmed 1,003 agents across the run. SSH reached 909 distinct tailcat addresses over the full run.
+On 2026-12-12, synchronized SSH checks verified **≥905 concurrent VMs** on one Ultra account (Grok later listed 1,000 running agents in one snapshot; true cap unknown). Started from 0 using Grok Build **Start from scratch** (no repo): 1,003 confirmed agents, 909 distinct SSH tailcat addresses reached.
 
 | Shared check starting at 11:13:42 UTC | Count |
 | --- | ---: |
@@ -25,15 +23,11 @@ The test started with no running agents and used Grok Build’s **Start from scr
 | Matching timestamp pairs read over SSH | 907 |
 | Distinct concurrent VMs after subtracting both repeated assignments | **905** |
 
-The launcher checked guest clocks and scheduled two timestamp writes five seconds apart. Each matching pair bracketed the same interval, so the launcher could read the results later. The count excludes both possible duplicates even if they failed to return a pair.
-
-Provisioning stalled near 1,000 running agents. New browser IDs stayed absent from provider lookups even after a serial retry and a retry after archiving one test agent. Grok returned no explicit concurrency refusal.
-
-Some guests still answered SSH after archival. Cleanup archived all 1,003 test agents and deleted their conversations. All eight sampled endpoints were then unreachable.
+Guests wrote two timestamps 5 s apart bracketing the same interval (both possible duplicates excluded regardless of result). Provisioning stalled near 1,000 running agents with no explicit refusal (new IDs absent even after serial retry and archiving one agent). Some guests still answered SSH after archival; archiving all 1,003 and deleting conversations left 8/8 sampled endpoints unreachable.
 
 ### Earlier Ultra run
 
-On 2026-12-11, an Ultra account reached 544 concurrent Grok agents, including five existing VMs. Sortie verified SSH on 519 VMs with distinct tailcat addresses. The test used detached shell profiles, keepalive polling and batched address lookups. The operator stopped before any refusal, leaving the Ultra cap unknown. Grok publishes Ultra's shared weekly model allowance, but gives no concurrent VM count. [Grok Build plans](https://docs.grok.com/build/agents-window/models-and-pricing#plans)
+2026-12-11: reached 544 concurrent Grok agents (including 5 existing), 519 SSH-verified distinct tailcat addresses (detached shell, keepalive polling, batched lookups); stopped before refusal. Grok publishes Ultra's shared weekly model allowance without a VM cap. [Grok Build plans](https://docs.grok.com/build/agents-window/models-and-pricing#plans)
 
 ## Grok Linux VM capabilities
 
@@ -57,13 +51,13 @@ sortie ssh ID 'uname -rm; ls -l /dev/kvm; grep -m1 -Eo "\b(vmx|svm)\b" /proc/cpu
 
 ## Results
 
-Arithmetic means from three fresh Linux x86_64 VMs per provider, one sample per metric per VM. Without same-VM repeats, the noise floor is unknown. Differences smaller than same-VM variation cannot distinguish providers.
+Arithmetic means across 3 fresh Linux x86_64 VMs/provider (1 sample/metric/VM; same-VM noise floor unmeasured):
 
-- SHA-256 processed 512 MiB per thread. The all-vCPU row compares whole machines (4 Grok vCPUs, 2 Antigravity). Memory copied 64 MiB 64 times.
-- Disk used a 256 MiB temporary file, 1 MiB direct I/O, a write sync and 4,096 seeded random reads at QD1.
-- HTTPS timed connection, TLS and transfer of a pinned 20,873,516-byte GitHub release binary. Any status other than HTTP 200 or byte count other than 20,873,516 yields an error. The rate measures the fetch rather than link bandwidth.
+- SHA-256: 512 MiB/thread (all-vCPU compares 4 Grok vs 2 Antigravity vCPUs); memory copy: 64 MiB × 64.
+- Disk: 256 MiB temp file, 1 MiB direct I/O + sync, 4,096 seeded QD1 random reads.
+- HTTPS: connect + TLS + pinned 20,873,516-byte GitHub binary (non-200 or wrong byte count errors; measures fetch, not link bandwidth).
 
-Storage caches, location and load can affect results. These samples predate CPU model, Python version, SHA-256 implementation (OpenSSL `_hashlib` or CPython `_sha256`) and curl version with TLS and HTTP libraries. Current `bench` reports those fields, load averages before and after timed steps, and busy and stolen CPU-seconds during them. The minute-scale load average changes slowly relative to the steps. Rerun before attributing a rate difference to the chip.
+These samples predate reporting of CPU model, Python/SHA-256 impl (`_hashlib`/`_sha256`), curl/TLS/HTTP versions, load averages, and busy/stolen CPU-seconds (now emitted by `bench`); rerun before attributing differences to hardware.
 
 | Metric | Grok 1 | Grok 2 | Grok 3 | Grok mean | Antigravity 1 | Antigravity 2 | Antigravity 3 | Antigravity mean |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

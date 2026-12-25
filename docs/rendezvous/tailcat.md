@@ -6,29 +6,29 @@
 sortie run --backend=grok --rendezvous=tailcat -d shell
 ```
 
-This channel is the default on Antigravity. On Grok, the default [boot](boot.md) uses it with an SSH server that is already running. Before the launch, Sortie opens a [tailcat](https://github.com/tailscale/tailcat) listener with a new random key, checks that it answers over its relay and puts its address in the prompt. The VM starts its SSH server, connects to the listener with the same tailcat binary and sends `tailcat=<address>`. Sortie answers `ok` and connects over SSH. Until the answer arrives, the bootstrap tries 8 times with growing waits.
+Default on Antigravity (on Grok, default [boot](boot.md) uses it with an already-running SSH server). Before launch, Sortie opens a [tailcat](https://github.com/tailscale/tailcat) listener with a fresh random key, verifies relay reachability, and puts its address in the prompt. The VM starts SSH, connects via tailcat, and sends `tailcat=<address>`; Sortie replies `ok` and connects over SSH. Until `ok` arrives, the bootstrap retries 8 times with backoff.
 
-The report crosses the same Tailscale relays (DERP) as SSH, which switches to a direct path when one exists. The channel needs no polling: the address arrives when the VM sends it.
+Reports use the same Tailscale DERP relays as SSH (upgrading to direct paths when possible) without polling.
 
 **Pros**
-- No setup, no account, works with any repo visibility.
-- No service beyond the relays SSH needs. Those are free, shared and rate limited, but a report is one short connection, so parallel launches do not use up an allowance.
-- Only whoever sees the prompt can report an address. No relay or notification service can.
+- No setup, account, or repo visibility requirement.
+- No service beyond SSH's relays; each report is one short connection, so parallel launches do not exhaust an allowance.
+- Only readers of the prompt can report; no relay or notification service can.
 
 **Cons**
-- The launcher must be online when the VM reports. The VM's 8 tries span about 4 minutes. On Grok, Sortie can [read the address from the VM](README.md#what-the-channel-controls) later. Elsewhere, [gitref](gitref.md) keeps it until Sortie reads it.
-- The listener's address is the only secret. Anyone who reads the prompt while the launch waits can report a false address, as with an `ntfy` topic.
+- Launcher must be online when the VM reports (8 tries span ~4 minutes). On Grok, Sortie can [read the address from the VM](README.md#what-the-channel-controls) later; elsewhere, [gitref](gitref.md) persists it.
+- Listener address is the sole secret: anyone reading the prompt while waiting can forge an address (like an `ntfy` topic).
 
-Older Sortie versions refuse the session records of this channel.
+Older Sortie versions refuse this channel's session records.
 
 ## Limits on a report
 
-One connection may send 4,096 bytes within 30 seconds. Other text is ignored. The first address wins. A different one that arrives before Sortie reads the first stops the launch. The listener accepts nothing else and closes when the wait ends.
+One connection may send ≤4,096 bytes within 30s; other text is ignored. First address wins; a different address arriving before the first is read aborts launch. The listener accepts nothing else and closes when the wait ends.
 
 ## Troubleshooting
 
-`start the tailcat listener for the VM's address` means this machine reached no Tailscale relay; nothing was launched. SSH to the VM would fail too. Allow outbound HTTPS to `tailcat.dev` and the relays, or use another network.
+`start the tailcat listener for the VM's address` means this host reached no Tailscale relay; nothing launched (SSH would fail too). Allow outbound HTTPS to `tailcat.dev` and relays, or switch networks.
 
-If the listener started and no address arrives, check the agent's output: it may have declined, or the VM cannot reach a relay. See [If launch stalls](README.md#if-launch-stalls).
+If the listener started but no address arrives, check agent output (refusal or VM unable to reach a relay); see [If launch stalls](README.md#if-launch-stalls).
 
-`scripts/e2e/rendezvous.sh` checks the exchange and an SSH login over the public relays without a cloud VM.
+`scripts/e2e/rendezvous.sh` tests the exchange and SSH login over public relays without a cloud VM.

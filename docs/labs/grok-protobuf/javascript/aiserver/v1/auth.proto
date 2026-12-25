@@ -1,0 +1,31 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+
+
+message Session {
+  enum SessionType {
+    SESSION_TYPE_UNSPECIFIED = 0;
+    SESSION_TYPE_WEB = 1;
+    SESSION_TYPE_CLIENT = 2;
+    SESSION_TYPE_BUGBOT = 3;
+    SESSION_TYPE_BACKGROUND_AGENT = 4;
+    SESSION_TYPE_SUPPORT_IMPERSONATION = 5;
+    SESSION_TYPE_API_KEY_TOKEN = 6;
+    SESSION_TYPE_TRAINING = 7;
+    SESSION_TYPE_EXEC_DAEMON = 8;
+    SESSION_TYPE_GRAPHITE = 9;
+    SESSION_TYPE_MOBILE = 10;
+    SESSION_TYPE_SAND_MOBILE = 11;
+  }
+  string session_id = 1;
+  .aiserver.v1.Session.SessionType type = 2;
+  string created_at = 3;
+  string expires_at = 4;
+  optional string last_active_at = 5;
+  optional string last_ip = 6;
+  optional string last_location = 7;
+  optional string client_type = 8;
+}

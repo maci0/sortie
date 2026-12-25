@@ -1,0 +1,61 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+
+enum GrokBotAccessRole {
+  GROK_BOT_ACCESS_ROLE_UNSPECIFIED = 0;
+  GROK_BOT_ACCESS_ROLE_USER = 1;
+  GROK_BOT_ACCESS_ROLE_MANAGER = 2;
+}
+
+message GrokBotAccessOrganizationPrincipal {
+}
+
+message GrokBotAccessPrincipal {
+  oneof principal {
+    .aiserver.v1.GrokBotAccessTeamPrincipal team = 1;
+    int32 user_id = 2;
+    int64 group_id = 3;
+    int32 other_team_id = 5;
+    .aiserver.v1.GrokBotAccessOrganizationPrincipal organization = 6;
+  }
+  .aiserver.v1.GrokBotAccessRole role = 4;
+  optional string invited_as_email = 7;
+  optional .aiserver.v1.GrokBotAccessRule access_rule = 8;
+  optional .aiserver.v1.GrokBotAccessWallBlock wall_block = 9;
+}
+
+message GrokBotAccessRule {
+  string rule_id = 1;
+  string attribute_id = 2;
+  optional string attribute_name = 3;
+}
+
+message GrokBotAccessTeamPrincipal {
+}
+
+message GrokBotAccessWallBlock {
+  optional string attribute_id = 1;
+  optional string attribute_name = 2;
+}
+
+message GrokBotAgentAccessState {
+  repeated .aiserver.v1.GrokBotAccessPrincipal principals = 1;
+  bool team_row_on = 2;
+  repeated .aiserver.v1.GrokBotAccessRole available_roles = 3;
+  string expected_state_token = 4;
+  bool groups_enabled = 5;
+  bool team_row_off_allowed = 6;
+  bool cross_team_sharing_enabled = 7;
+  bool caller_may_edit_cross_team_rows = 8;
+  optional .aiserver.v1.GrokBotAccessWallBlock broad_access_wall_block = 9;
+  optional .aiserver.v1.GrokBotAccessWallBlock creator_wall_block = 10;
+}
+
+message GrokBotAgentAccessUpdate {
+  repeated .aiserver.v1.GrokBotAccessPrincipal principals = 1;
+  string expected_state_token = 2;
+  bool lists_cross_tier_principals = 3;
+}

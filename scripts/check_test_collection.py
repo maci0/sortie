@@ -29,10 +29,8 @@ _NON_IDENT = re.compile(r"[^A-Za-z0-9_]")
 
 
 def _qualified(pkg: str, name: str) -> str:
-    # The go list form and the nm symbol form agree after the same
-    # normalization in `_collected`. Never key by bare name: one package's
-    # collected test (FuzzReleaseTag is in internal/github and internal/cli)
-    # would mask another's uncollected declaration.
+    # Qualified pkg.Name (normalized like `_collected`) so same-named tests
+    # across packages cannot mask each other.
     return _NON_IDENT.sub(".", pkg) + "." + name
 
 _DECL = re.compile(
@@ -186,11 +184,7 @@ def _test_decls() -> list[tuple[str, str | None, list[str], list[str]]]:
 
 
 def _needed_gooses() -> dict[str, set[str]]:
-    # Per package, the GOOSes admitting some declared test in it. Any other
-    # GOOS would only re-collect names already collected (a file admitted
-    # for GOOS X is collected in X's binary), so pruning it keeps the same
-    # `collected` set with fewer compiles. Packages without declared tests
-    # are absent (no compile).
+    # Per package, only GOOSes admitting >=1 declared test (prunes redundant compiles).
     needed: dict[str, set[str]] = {}
     for _rel, pkg, constraints, _names in _test_decls():
         if pkg is not None:
@@ -218,10 +212,8 @@ def _declared() -> dict[str, list[str]]:
 
 
 def _collected() -> set[str]:
-    # `go test -list` executes the binary, so a cross-GOOS leg lists
-    # nothing yet exits 0. Instead compile with `go test -c` for the target
-    # and read the test names the testing main embeds as symbols under the
-    # package path (`go tool nm`): a name absent there runs nowhere.
+    # Compile via `go test -c` per GOOS and inspect symbols with `go tool nm`
+    # (`go test -list` runs the binary, returning nothing on cross-GOOS).
     import tempfile
 
     # Keep the ambient GOFLAGS: `make check` exports
@@ -231,10 +223,7 @@ def _collected() -> set[str]:
     env = dict(os.environ)
     env["CGO_ENABLED"] = "0"
     needed = _needed_gooses()
-    # Compile only (pkg, GOOS) pairs some declared test admits, in
-    # parallel (the Go build cache is concurrency-safe; serially ~37s for
-    # 36 compiles). A failed linux leg aborts (the host build must work);
-    # other failed legs are printed as skips, never read as success.
+    # Compile needed (pkg, GOOS) pairs in parallel; linux failure aborts, others skip.
     jobs = [(pkg, goos) for pkg, targets in needed.items() for goos in sorted(targets)]
     skipped: list[str] = []
 

@@ -1,0 +1,34 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+import "aiserver/v1/repository.proto";
+
+
+message SemSearchToolArgs {
+  string query = 1;
+  repeated string target_directories = 2 [packed = false];
+  string explanation = 3;
+}
+
+message SemSearchToolCall {
+  .agent.v1.SemSearchToolArgs args = 1;
+  .agent.v1.SemSearchToolResult result = 2;
+}
+
+message SemSearchToolError {
+  string error_message = 1;
+}
+
+message SemSearchToolResult {
+  oneof result {
+    .agent.v1.SemSearchToolSuccess success = 1;
+    .agent.v1.SemSearchToolError error = 2;
+  }
+}
+
+message SemSearchToolSuccess {
+  string results = 1;
+  repeated .aiserver.v1.CodeResult code_results = 2;
+}

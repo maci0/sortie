@@ -1,0 +1,230 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+import "aiserver/v1/chat.proto";
+import "aiserver/v1/context.proto";
+import "aiserver/v1/cpp.proto";
+import "aiserver/v1/utils.proto";
+
+service CmdKService {
+  rpc StreamCmdK(.aiserver.v1.StreamCmdKRequest) returns (stream .aiserver.v1.StreamCmdKResponseContextWrapped);  // from host-2.0.15
+  rpc StreamHypermode(.aiserver.v1.StreamHypermodeRequest) returns (stream .aiserver.v1.StreamCmdKResponseContextWrapped);  // from host-2.0.15
+  rpc RerankCmdKContext(.aiserver.v1.RerankCmdKContextRequest) returns (.aiserver.v1.RerankCmdKContextResponse);  // from host-2.0.15
+  rpc StreamTerminalCmdK(.aiserver.v1.StreamTerminalCmdKRequest) returns (stream .aiserver.v1.StreamTerminalCmdKResponseContextWrapped);  // from host-2.0.15
+  rpc RerankTerminalCmdKContext(.aiserver.v1.RerankTerminalCmdKContextRequest) returns (.aiserver.v1.RerankTerminalCmdKContextResponse);  // from host-2.0.15
+  rpc GetRelevantChunks(.aiserver.v1.GetRelevantChunksRequest) returns (stream .aiserver.v1.StreamGetRelevantChunksResponseContextWrapped);  // from host-2.0.15
+}
+
+
+message CmdKLegacyContext {
+  .aiserver.v1.ExplicitContext explicit_context = 4;
+  repeated .aiserver.v1.CodeBlock prompt_code_blocks = 12;
+  repeated string documentation_identifiers = 10 [packed = false];
+}
+
+message CmdKOptions {
+  .aiserver.v1.ModelDetails model_details = 3;
+  bool chat_mode = 1;
+  bool ada_cmd_k_context = 2;
+  optional bool use_reranker = 4;
+  optional bool use_web = 5;
+  optional bool request_is_for_caching = 6;
+}
+
+message CmdKPreviousEdit {
+  repeated string original_lines = 1 [packed = false];
+  repeated string new_lines = 2 [packed = false];
+  string relative_path = 3;
+  repeated string extra_context_above = 4 [packed = false];
+  repeated string extra_context_below = 5 [packed = false];
+}
+
+message CmdKUpcomingEdit {
+  repeated string original_lines = 1 [packed = false];
+  string relative_path = 3;
+  repeated string extra_context_above = 4 [packed = false];
+  repeated string extra_context_below = 5 [packed = false];
+}
+
+message GetRelevantChunksRequest {
+  repeated .aiserver.v1.CodeBlock code_blocks = 1;
+  .aiserver.v1.CmdKOptions cmd_k_options = 2;
+  repeated .aiserver.v1.PotentiallyCachedContextItem context_items = 3;
+  string session_id = 4;
+  .aiserver.v1.CmdKLegacyContext legacy_context = 5;
+}
+
+message GetRelevantChunksResponse {
+  message ChainOfThoughtStream {
+    string text = 1;
+  }
+  message CodeBlocks {
+    repeated .aiserver.v1.CodeBlock code_blocks = 1;
+  }
+  oneof response {
+    .aiserver.v1.GetRelevantChunksResponse.CodeBlocks code_blocks = 1;
+    .aiserver.v1.GetRelevantChunksResponse.ChainOfThoughtStream chain_of_thought_stream = 2;
+  }
+}
+
+message RerankCmdKContextRequest {
+  repeated .aiserver.v1.PotentiallyCachedContextItem context_items = 1;
+  .aiserver.v1.CmdKLegacyContext legacy_context = 3;
+  .aiserver.v1.CmdKOptions cmd_k_options = 2;
+}
+
+message RerankCmdKContextResponse {
+  oneof response {
+    .aiserver.v1.ContextStatusUpdate context_status_update = 1;
+    .aiserver.v1.MissingContextItems missing_context_items = 2;
+  }
+  optional bool did_call = 3;
+}
+
+message RerankTerminalCmdKContextRequest {
+  repeated .aiserver.v1.PotentiallyCachedContextItem context_items = 1;
+  .aiserver.v1.TerminalCmdKOptions cmd_k_options = 2;
+}
+
+message RerankTerminalCmdKContextResponse {
+  oneof response {
+    .aiserver.v1.ContextStatusUpdate context_status_update = 1;
+    .aiserver.v1.MissingContextItems missing_context_items = 2;
+  }
+}
+
+message StreamCmdKRequest {
+  message BranchDiff {
+    message FileDiff {
+      string file_name = 1;
+      string diff = 2;
+      bool too_big = 3;
+    }
+    repeated .aiserver.v1.StreamCmdKRequest.BranchDiff.FileDiff file_diffs = 1;
+    repeated .aiserver.v1.Commit commits = 2;
+  }
+  repeated .aiserver.v1.PotentiallyCachedContextItem context_items = 1;
+  .aiserver.v1.CmdKOptions cmd_k_options = 2;
+  .aiserver.v1.CmdKDebugInfo cmd_k_debug_info = 4;
+  string session_id = 6;
+  .aiserver.v1.CmdKLegacyContext legacy_context = 5;
+  optional .aiserver.v1.CmdKPreviousEdit previous_edit = 7;
+  repeated .aiserver.v1.CmdKPreviousEdit previous_edits = 8;
+  repeated .aiserver.v1.CmdKUpcomingEdit upcoming_edits = 12;
+  optional bool use_big_cmdk_for_multi_file_edit = 9;
+  repeated .aiserver.v1.ImageProto images = 10;
+  repeated .aiserver.v1.CmdKExternalLink links = 11;
+  repeated .aiserver.v1.CppFileDiffHistory diff_history = 13;
+  optional .aiserver.v1.StreamCmdKRequest.BranchDiff diff_to_base_branch = 14;
+  optional .aiserver.v1.TimingInfo timing_info = 15;
+  repeated .aiserver.v1.CursorRule rules = 16;
+}
+
+message StreamCmdKResponse {
+  message Chat {
+    string text = 1;
+  }
+  message EditEnd {
+    int32 end_line_number_exclusive = 1;
+    int32 edit_id = 2;
+    optional string file_path = 3;
+  }
+  message EditStart {
+    int32 start_line_number = 1;
+    int32 edit_id = 2;
+    optional int32 max_end_line_number_exclusive = 3;
+    optional string file_path = 4;
+  }
+  message EditStream {
+    string text = 1;
+    int32 edit_id = 2;
+    optional string file_path = 3;
+  }
+  message StatusUpdate {
+    repeated string messages = 1 [packed = false];
+  }
+  oneof response {
+    .aiserver.v1.StreamCmdKResponse.EditStart edit_start = 1;
+    .aiserver.v1.StreamCmdKResponse.EditStream edit_stream = 2;
+    .aiserver.v1.StreamCmdKResponse.EditEnd edit_end = 3;
+    .aiserver.v1.StreamCmdKResponse.Chat chat = 4;
+    .aiserver.v1.StreamCmdKResponse.StatusUpdate status_update = 5;
+  }
+}
+
+message StreamCmdKResponseContextWrapped {
+  oneof response {
+    .aiserver.v1.StreamCmdKResponse real_response = 1;
+    .aiserver.v1.ContextStatusUpdate context_status_update = 2;
+    .aiserver.v1.MissingContextItems missing_context_items = 3;
+  }
+}
+
+message StreamGetRelevantChunksResponseContextWrapped {
+  oneof response {
+    .aiserver.v1.GetRelevantChunksResponse real_response = 1;
+  }
+}
+
+message StreamHypermodeRequest {
+  repeated .aiserver.v1.PotentiallyCachedContextItem context_items = 1;
+  .aiserver.v1.CmdKOptions cmd_k_options = 2;
+  .aiserver.v1.CmdKDebugInfo cmd_k_debug_info = 4;
+  string session_id = 6;
+  .aiserver.v1.CmdKLegacyContext legacy_context = 5;
+  optional .aiserver.v1.CmdKPreviousEdit previous_edit = 7;
+  repeated .aiserver.v1.CmdKPreviousEdit previous_edits = 8;
+  repeated .aiserver.v1.CmdKUpcomingEdit upcoming_edits = 12;
+  optional bool use_big_cmdk_for_multi_file_edit = 9;
+  repeated .aiserver.v1.ImageProto images = 10;
+  repeated .aiserver.v1.CmdKExternalLink links = 11;
+  repeated .aiserver.v1.CppFileDiffHistory diff_history = 13;
+  optional string hyper_model = 14;
+  optional .aiserver.v1.TimingInfo timing_info = 15;
+}
+
+message StreamTerminalCmdKRequest {
+  repeated .aiserver.v1.PotentiallyCachedContextItem context_items = 1;
+  .aiserver.v1.TerminalCmdKOptions cmd_k_options = 2;
+  string session_id = 6;
+  .aiserver.v1.CmdKLegacyContext legacy_context = 5;
+}
+
+message StreamTerminalCmdKResponse {
+  message Chat {
+    string text = 1;
+  }
+  message StatusUpdate {
+    repeated string messages = 1 [packed = false];
+  }
+  message TerminalCommand {
+    string partial_command = 1;
+  }
+  oneof response {
+    .aiserver.v1.StreamTerminalCmdKResponse.TerminalCommand terminal_command = 1;
+    .aiserver.v1.StreamTerminalCmdKResponse.Chat chat = 4;
+    .aiserver.v1.StreamTerminalCmdKResponse.StatusUpdate status_update = 5;
+  }
+}
+
+message StreamTerminalCmdKResponseContextWrapped {
+  oneof response {
+    .aiserver.v1.StreamTerminalCmdKResponse real_response = 1;
+    .aiserver.v1.ContextStatusUpdate context_status_update = 2;
+    .aiserver.v1.MissingContextItems missing_context_items = 3;
+  }
+}
+
+message TerminalCmdKOptions {
+  .aiserver.v1.ModelDetails model_details = 3;
+  bool chat_mode = 1;
+  bool ada_cmd_k_context = 2;
+  optional bool use_web = 4;
+}
+
+message TimingInfo {
+  double user_input_time = 1;
+  double stream_cmdk_time = 2;
+}

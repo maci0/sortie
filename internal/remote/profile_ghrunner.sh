@@ -1,23 +1,16 @@
 #!/usr/bin/env bash
-# ghrunner profile: runs one GitHub Actions self-hosted runner in a rootless Podman
-# container (crun) owned by the unprivileged sortie-runner user, so job code reaches neither the
-# login user's files (~/.sortie, keys, env files) nor sudo. Run as ~/.sortie/<id>/profile
-# [ARGS...]; ARGS go to the runner's config.sh. Runs as the login user with passwordless `sudo -n`,
-# or as root. Safe to re-run.
+# ghrunner profile: runs a GitHub Actions runner in rootless Podman (crun) as unprivileged
+# sortie-runner (isolated from login home, ~/.sortie, host sudo, Docker; slirp4netns outbound-only,
+# in-container root, no cgroup limits without systemd). Run as ~/.sortie/<id>/profile [ARGS...]
+# (ARGS -> config.sh); needs root or `sudo -n`. Safe to re-run.
 #
-# Env (the session's env file):
-#   GH_RUNNER_URL        required  https://github.com/OWNER/REPO, or https://github.com/ORG
-#   GH_RUNNER_TOKEN      required  registration token (valid 1 hour), e.g.
-#                                  `gh api -X POST repos/OWNER/REPO/actions/runners/registration-token`.
-#                                  Piped to the container's stdin, never on this machine's argv.
-#   GH_RUNNER_LABELS     optional  extra labels, comma list; `sortie` is always added
-#   GH_RUNNER_EPHEMERAL  optional  1 (default): one job, then the runner deregisters and exits;
-#                                  0: jobs until stopped, each from a cleaned home
+# Env (session env file):
+#   GH_RUNNER_URL        required  https://github.com/OWNER/REPO or https://github.com/ORG
+#   GH_RUNNER_TOKEN      required  registration token (1h TTL, piped via stdin, never argv)
+#   GH_RUNNER_LABELS     optional  extra comma-separated labels (`sortie` always added)
+#   GH_RUNNER_EPHEMERAL  optional  1 (default, one job then deregister) or 0 (persistent, cleaned per job)
 #
-# A stop (rm's TERM, tmux's HUP) stops the container; the runner stays registered offline (an
-# ephemeral one only if it took no job) until deleted on GitHub.
-# Jobs get root inside the container (sudo works) but no Docker, and no cgroup limits on machines
-# without systemd. The container network is slirp4netns: outbound only, no host loopback.
+# TERM/HUP stops the container; still-registered runners stay offline on GitHub until deleted.
 set -euo pipefail
 
 # Inputs first: a missing or malformed value exits 2 before any side effect. No value is logged.
@@ -114,10 +107,8 @@ labels=sortie${GH_RUNNER_LABELS:+,$GH_RUNNER_LABELS}
 
 "${as_runner[@]}" podman pull -q "$RUNNER_IMAGE" >>"$D/run.log" 2>&1
 
-# Job-started hook: a job starts with an empty workspace and the runner's home as registration left
-# it, as on a hosted runner, except the rest of _work (the setup-* tool cache). A non-ephemeral
-# runner otherwise hands one job's ~/go, ~/.cache or read-only build output to the next. Entries are
-# made writable first: Go writes its module cache read-only, and builds can leave such trees.
+# Job-started hook: resets workspace and home to post-registration state (keeping
+# _work tool cache); chmods writable first (e.g. Go module cache).
 # shellcheck disable=SC2016 # runs in the container
 "${as_runner[@]}" tee "$rhome/job-started.sh" >/dev/null <<'EOF'
 #!/usr/bin/env bash

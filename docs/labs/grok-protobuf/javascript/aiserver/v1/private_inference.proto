@@ -1,0 +1,143 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+import "agent/v1/cursor_rules.proto";
+import "aiserver/v1/inference.proto";
+import "google/protobuf/timestamp.proto";
+
+service PrivateInferenceService {
+  rpc AdmitRun(.aiserver.v1.AdmitRunRequest) returns (.aiserver.v1.AdmitRunResponse);
+  rpc ReportUsage(.aiserver.v1.ReportPrivateInferenceUsageRequest) returns (.aiserver.v1.ReportPrivateInferenceUsageResponse);
+}
+
+enum PrivateInferenceInvocationStatus {
+  PRIVATE_INFERENCE_INVOCATION_STATUS_UNSPECIFIED = 0;
+  PRIVATE_INFERENCE_INVOCATION_STATUS_SUCCESS = 1;
+  PRIVATE_INFERENCE_INVOCATION_STATUS_ABORTED = 2;
+  PRIVATE_INFERENCE_INVOCATION_STATUS_ERRORED = 3;
+}
+
+message AdmitRunRequest {
+  string model_name = 1;
+  string conversation_id = 2;
+  string client_turn_id = 3;
+  optional string prompt_model_name = 4;
+  optional .aiserver.v1.InferenceRequestedModel prompt_model = 5;
+}
+
+message AdmitRunResponse {
+  string usage_uuid = 1;
+  .aiserver.v1.RunInferencePromptModelMetadata prompt_model_metadata = 2;
+  optional string web_tool_turn_token = 3;
+  repeated .agent.v1.CursorRule non_file_rules = 4;
+}
+
+message AnthropicCacheCreationUsage {
+  optional int32 ephemeral_5m_input_tokens = 1;
+  optional int32 ephemeral_1h_input_tokens = 2;
+}
+
+message AnthropicMessagesUsage {
+  .aiserver.v1.AnthropicUsage initial = 1;
+  .aiserver.v1.AnthropicUsage final = 2;
+}
+
+message AnthropicUsage {
+  optional int32 input_tokens = 1;
+  optional int32 output_tokens = 2;
+  optional int32 cache_creation_input_tokens = 3;
+  optional int32 cache_read_input_tokens = 4;
+  repeated .aiserver.v1.AnthropicUsageIteration iterations = 5;
+  .aiserver.v1.AnthropicCacheCreationUsage cache_creation = 6;
+}
+
+message AnthropicUsageIteration {
+  optional string type = 1;
+  optional string model = 2;
+  optional int32 input_tokens = 3;
+  optional int32 output_tokens = 4;
+  optional int32 cache_creation_input_tokens = 5;
+  optional int32 cache_read_input_tokens = 6;
+  .aiserver.v1.AnthropicCacheCreationUsage cache_creation = 7;
+}
+
+message BedrockConverseUsage {
+  optional int32 input_tokens = 1;
+  optional int32 output_tokens = 2;
+  optional int32 cache_read_input_tokens = 3;
+  optional int32 cache_write_input_tokens = 4;
+}
+
+message OpenAIChatCompletionsUsage {
+  optional int32 prompt_tokens = 1;
+  optional int32 completion_tokens = 2;
+  .aiserver.v1.OpenAIPromptTokensDetails prompt_tokens_details = 3;
+  .aiserver.v1.OpenAICompletionTokensDetails completion_tokens_details = 4;
+  optional int32 input_tokens = 5;
+  optional int32 output_tokens = 6;
+  optional int32 cache_read_input_tokens = 7;
+  optional int32 cache_creation_input_tokens = 8;
+}
+
+message OpenAICompletionTokensDetails {
+  optional int32 reasoning_tokens = 1;
+}
+
+message OpenAIInputTokensDetails {
+  optional int32 cached_tokens = 1;
+  optional int32 cache_write_tokens = 2;
+}
+
+message OpenAIOutputTokensDetails {
+  optional int32 reasoning_tokens = 1;
+}
+
+message OpenAIPromptTokensDetails {
+  optional int32 cached_tokens = 1;
+  optional int32 cache_write_tokens = 2;
+}
+
+message OpenAIResponsesUsage {
+  optional int32 input_tokens = 1;
+  optional int32 output_tokens = 2;
+  .aiserver.v1.OpenAIInputTokensDetails input_tokens_details = 3;
+  .aiserver.v1.OpenAIOutputTokensDetails output_tokens_details = 4;
+}
+
+message PrivateInferenceHeaderUsage {
+  optional int32 prompt_tokens = 1;
+  optional int32 cached_prompt_tokens = 2;
+}
+
+message PrivateInferenceInvocationUsage {
+  string usage_uuid = 1;
+  string invocation_id = 2;
+  string model_id = 3;
+  .google.protobuf.Timestamp observed_at = 4;
+  .aiserver.v1.PrivateInferenceInvocationStatus status = 5;
+  optional string inference_reason = 6;
+  .aiserver.v1.PrivateInferenceHeaderUsage header_usage = 7;
+  oneof usage {
+    .aiserver.v1.OpenAIChatCompletionsUsage openai_chat_completions = 10;
+    .aiserver.v1.OpenAIResponsesUsage openai_responses = 11;
+    .aiserver.v1.AnthropicMessagesUsage anthropic_messages = 12;
+    .aiserver.v1.BedrockConverseUsage bedrock_converse = 13;
+  }
+}
+
+message PrivateInferenceTurnOutcome {
+  string usage_uuid = 1;
+  .google.protobuf.Timestamp finished_at = 2;
+  int32 invocation_count = 3;
+  bool model_output_delivered = 4;
+}
+
+message ReportPrivateInferenceUsageRequest {
+  repeated .aiserver.v1.PrivateInferenceInvocationUsage invocations = 1;
+  repeated .aiserver.v1.PrivateInferenceTurnOutcome turns = 2;
+}
+
+message ReportPrivateInferenceUsageResponse {
+}

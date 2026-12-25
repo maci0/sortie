@@ -1,0 +1,12 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+import "agent/v1/grep_exec.proto";
+
+
+message GrepToolCall {
+  .agent.v1.GrepArgs args = 1;
+  .agent.v1.GrepResult result = 2;
+}

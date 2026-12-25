@@ -1,0 +1,672 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+enum CreateAgentPlacementApprovalState {
+  CREATE_AGENT_PLACEMENT_APPROVAL_STATE_UNSPECIFIED = 0;
+  CREATE_AGENT_PLACEMENT_APPROVAL_STATE_REQUIRED = 1;
+  CREATE_AGENT_PLACEMENT_APPROVAL_STATE_DENIED = 2;
+}
+
+enum TrackedTaskExternalTicketProvider {
+  TRACKED_TASK_EXTERNAL_TICKET_PROVIDER_UNSPECIFIED = 0;
+  TRACKED_TASK_EXTERNAL_TICKET_PROVIDER_LINEAR = 1;
+  TRACKED_TASK_EXTERNAL_TICKET_PROVIDER_JIRA = 2;
+}
+
+message CreateAgentArgs {
+  string tool_call_id = 1;
+  string prompt = 2;
+  optional string name = 3;
+  optional string model = 4;
+  optional string base_branch = 5;
+  optional string machine_type = 6;
+  optional string worker_id = 7;
+  optional string pool = 8;
+  map<string, string> labels = 9;
+  optional string environment_build_id = 10;
+  optional string environment_id = 11;
+  optional string repo_url = 12;
+  repeated string tracked_task_keys = 13 [packed = false];
+  optional string fork_from = 14;
+  optional uint32 fork_turns = 15;
+  optional .agent.v1.NewTrackedTask new_tracked_task = 16;
+}
+
+message CreateAgentError {
+  string error = 1;
+  optional .agent.v1.CreateAgentPlacementApprovalState placement_approval_state = 2;
+}
+
+message CreateAgentResult {
+  oneof result {
+    .agent.v1.CreateAgentSuccess success = 1;
+    .agent.v1.CreateAgentError error = 2;
+  }
+}
+
+message CreateAgentSuccess {
+  string agent_id = 1;
+  string message = 2;
+  optional .agent.v1.TrackedTaskCreated tracked_task_created = 3;
+  optional bool action_required = 4;
+}
+
+message CreateAgentToolCall {
+  .agent.v1.CreateAgentArgs args = 1;
+  .agent.v1.CreateAgentResult result = 2;
+}
+
+message CreateProjectArgs {
+  string tool_call_id = 1;
+  string prompt = 2;
+  optional string name = 3;
+  optional string model = 4;
+  optional string base_branch = 5;
+  optional string machine_type = 6;
+  optional string worker_id = 7;
+  optional string pool = 8;
+  map<string, string> labels = 9;
+  optional string environment_build_id = 10;
+  optional string environment_id = 11;
+  optional string repo_url = 12;
+}
+
+message CreateProjectError {
+  string error = 1;
+  optional .agent.v1.CreateAgentPlacementApprovalState placement_approval_state = 2;
+}
+
+message CreateProjectResult {
+  oneof result {
+    .agent.v1.CreateProjectSuccess success = 1;
+    .agent.v1.CreateProjectError error = 2;
+  }
+}
+
+message CreateProjectSuccess {
+  string agent_id = 1;
+  string message = 2;
+}
+
+message CreateProjectToolCall {
+  .agent.v1.CreateProjectArgs args = 1;
+  .agent.v1.CreateProjectResult result = 2;
+}
+
+message CreateTrackedTasksArgs {
+  string tool_call_id = 1;
+  repeated .agent.v1.NewTrackedTask tasks = 2;
+}
+
+message CreateTrackedTasksError {
+  string error = 1;
+}
+
+message CreateTrackedTasksResult {
+  oneof result {
+    .agent.v1.CreateTrackedTasksSuccess success = 1;
+    .agent.v1.CreateTrackedTasksError error = 2;
+  }
+}
+
+message CreateTrackedTasksSuccess {
+  repeated .agent.v1.TrackedTaskCreated created = 1;
+  string message = 2;
+  optional bool action_required = 3;
+}
+
+message CreateTrackedTasksToolCall {
+  .agent.v1.CreateTrackedTasksArgs args = 1;
+  .agent.v1.CreateTrackedTasksResult result = 2;
+}
+
+message DeleteTrackedTasksArgs {
+  string tool_call_id = 1;
+  repeated string keys = 2 [packed = false];
+}
+
+message DeleteTrackedTasksError {
+  string error = 1;
+}
+
+message DeleteTrackedTasksResult {
+  oneof result {
+    .agent.v1.DeleteTrackedTasksSuccess success = 1;
+    .agent.v1.DeleteTrackedTasksError error = 2;
+  }
+}
+
+message DeleteTrackedTasksSuccess {
+  repeated string deleted_keys = 1 [packed = false];
+  repeated string unparented_keys = 2 [packed = false];
+  string message = 3;
+}
+
+message DeleteTrackedTasksToolCall {
+  .agent.v1.DeleteTrackedTasksArgs args = 1;
+  .agent.v1.DeleteTrackedTasksResult result = 2;
+}
+
+message GetAgentStatusArgs {
+  string tool_call_id = 1;
+  repeated string agent_ids = 2 [packed = false];
+}
+
+message GetAgentStatusError {
+  string error = 1;
+}
+
+message GetAgentStatusPr {
+  string url = 1;
+  string state = 2;
+}
+
+message GetAgentStatusResult {
+  oneof result {
+    .agent.v1.GetAgentStatusSuccess success = 1;
+    .agent.v1.GetAgentStatusError error = 2;
+  }
+}
+
+message GetAgentStatusSuccess {
+  repeated .agent.v1.GetAgentStatusWorker workers = 1;
+  string message = 2;
+}
+
+message GetAgentStatusToolCall {
+  .agent.v1.GetAgentStatusArgs args = 1;
+  .agent.v1.GetAgentStatusResult result = 2;
+}
+
+message GetAgentStatusWorker {
+  string bc_id = 1;
+  string name = 2;
+  string lifecycle = 3;
+  bool turn_in_flight = 4;
+  string last_terminal_turn_status = 5;
+  string pr_url = 6;
+  uint64 last_activity_at_ms = 7;
+  repeated .agent.v1.GetAgentStatusPr prs = 8;
+}
+
+message ListTrackedTasksArgs {
+  string tool_call_id = 1;
+  repeated string keys = 2 [packed = false];
+  repeated string status_categories = 3 [packed = false];
+  optional string owner = 4;
+  optional string linked_agent_id = 5;
+  optional string cursor = 6;
+  optional bool include_description = 7;
+}
+
+message ListTrackedTasksError {
+  string error = 1;
+}
+
+message ListTrackedTasksResult {
+  oneof result {
+    .agent.v1.ListTrackedTasksSuccess success = 1;
+    .agent.v1.ListTrackedTasksError error = 2;
+  }
+}
+
+message ListTrackedTasksSuccess {
+  repeated .agent.v1.TrackedTaskView tasks = 1;
+  repeated .agent.v1.TrackedTaskStatusView statuses = 2;
+  repeated .agent.v1.TrackedTaskMemberView members = 3;
+  uint32 older_closed_count = 4;
+  bool truncated = 5;
+  uint32 matching_count = 6;
+  string message = 7;
+  repeated .agent.v1.TrackedTaskTagView tags = 8;
+  string next_cursor = 9;
+}
+
+message ListTrackedTasksToolCall {
+  .agent.v1.ListTrackedTasksArgs args = 1;
+  .agent.v1.ListTrackedTasksResult result = 2;
+}
+
+message ManageAccessArgs {
+  string tool_call_id = 1;
+  string action = 2;
+  optional .agent.v1.ManageAccessTarget target = 3;
+}
+
+message ManageAccessError {
+  string error = 1;
+}
+
+message ManageAccessGrant {
+  .agent.v1.ManageAccessTarget target = 1;
+  string name = 2;
+  string granted_by = 3;
+  uint64 granted_at_ms = 4;
+  string scope = 5;
+}
+
+message ManageAccessResult {
+  oneof result {
+    .agent.v1.ManageAccessSuccess success = 1;
+    .agent.v1.ManageAccessError error = 2;
+  }
+}
+
+message ManageAccessSuccess {
+  string decision = 1;
+  repeated .agent.v1.ManageAccessGrant grants = 2;
+  string message = 3;
+}
+
+message ManageAccessTarget {
+  string kind = 1;
+  string id = 2;
+}
+
+message ManageAccessToolCall {
+  .agent.v1.ManageAccessArgs args = 1;
+  .agent.v1.ManageAccessResult result = 2;
+}
+
+message NewTrackedTask {
+  optional string client_ref = 1;
+  string title = 2;
+  optional string status = 3;
+  optional string owner = 4;
+  optional string parent = 5;
+  repeated .agent.v1.TrackedTaskLinkInput links = 6;
+  optional string tag = 7;
+  optional string internal_notes = 8;
+  repeated string tags = 9 [packed = false];
+  optional string description = 10;
+  optional string external_notes = 11;
+}
+
+message ReadAgentTranscriptArgs {
+  string tool_call_id = 1;
+  string agent_id = 2;
+  string mode = 3;
+  uint32 max_turns = 4;
+}
+
+message ReadAgentTranscriptError {
+  string error = 1;
+}
+
+message ReadAgentTranscriptResult {
+  oneof result {
+    .agent.v1.ReadAgentTranscriptSuccess success = 1;
+    .agent.v1.ReadAgentTranscriptError error = 2;
+  }
+}
+
+message ReadAgentTranscriptSuccess {
+  string transcript = 1;
+  bool truncated = 2;
+}
+
+message ReadAgentTranscriptToolCall {
+  .agent.v1.ReadAgentTranscriptArgs args = 1;
+  .agent.v1.ReadAgentTranscriptResult result = 2;
+}
+
+message SendToAgentArgs {
+  string tool_call_id = 1;
+  string agent_id = 2;
+  string message = 3;
+  string delivery = 4;
+  string title = 5;
+  optional string model = 6;
+  repeated string tracked_task_keys = 7 [packed = false];
+}
+
+message SendToAgentError {
+  string error = 1;
+}
+
+message SendToAgentRecipient {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_MAIN_BOT = 1;
+    KIND_PROJECT_SESSION = 2;
+  }
+  .agent.v1.SendToAgentRecipient.Kind kind = 1;
+  string id = 2;
+  string display_name = 3;
+}
+
+message SendToAgentResult {
+  oneof result {
+    .agent.v1.SendToAgentSuccess success = 1;
+    .agent.v1.SendToAgentError error = 2;
+  }
+}
+
+message SendToAgentSuccess {
+  string worker_bc_id = 1;
+  string delivered_as = 2;
+  string message = 3;
+  optional .agent.v1.SendToAgentRecipient recipient = 4;
+  optional bool action_required = 5;
+}
+
+message SendToAgentToolCall {
+  .agent.v1.SendToAgentArgs args = 1;
+  .agent.v1.SendToAgentResult result = 2;
+}
+
+message StartProjectUpdatesArgs {
+  string tool_call_id = 1;
+  string agent_id = 2;
+}
+
+message StartProjectUpdatesError {
+  string error = 1;
+}
+
+message StartProjectUpdatesResult {
+  oneof result {
+    .agent.v1.StartProjectUpdatesSuccess success = 1;
+    .agent.v1.StartProjectUpdatesError error = 2;
+  }
+}
+
+message StartProjectUpdatesSuccess {
+  string agent_id = 1;
+  int64 until_ms = 2;
+  bool was_on = 3;
+  string message = 4;
+}
+
+message StartProjectUpdatesToolCall {
+  .agent.v1.StartProjectUpdatesArgs args = 1;
+  .agent.v1.StartProjectUpdatesResult result = 2;
+}
+
+message StopAgentArgs {
+  string tool_call_id = 1;
+  string agent_id = 2;
+}
+
+message StopAgentError {
+  string error = 1;
+}
+
+message StopAgentResult {
+  oneof result {
+    .agent.v1.StopAgentSuccess success = 1;
+    .agent.v1.StopAgentError error = 2;
+  }
+}
+
+message StopAgentSuccess {
+  string worker_bc_id = 1;
+  string message = 2;
+}
+
+message StopAgentToolCall {
+  .agent.v1.StopAgentArgs args = 1;
+  .agent.v1.StopAgentResult result = 2;
+}
+
+message StopProjectUpdatesArgs {
+  string tool_call_id = 1;
+  string agent_id = 2;
+}
+
+message StopProjectUpdatesError {
+  string error = 1;
+}
+
+message StopProjectUpdatesResult {
+  oneof result {
+    .agent.v1.StopProjectUpdatesSuccess success = 1;
+    .agent.v1.StopProjectUpdatesError error = 2;
+  }
+}
+
+message StopProjectUpdatesSuccess {
+  string agent_id = 1;
+  bool was_on = 2;
+  string message = 3;
+}
+
+message StopProjectUpdatesToolCall {
+  .agent.v1.StopProjectUpdatesArgs args = 1;
+  .agent.v1.StopProjectUpdatesResult result = 2;
+}
+
+message TrackedTaskConflict {
+  string key = 1;
+  string field = 2;
+  string current_value = 3;
+  string changed_by = 4;
+  uint64 changed_at_ms = 5;
+  uint64 current_version = 6;
+}
+
+message TrackedTaskCreated {
+  string client_ref = 1;
+  string key = 2;
+  uint64 version = 3;
+}
+
+message TrackedTaskDocumentInput {
+  string path = 1;
+  optional string label = 2;
+}
+
+message TrackedTaskExternalTicketInput {
+  string url = 1;
+  optional string label = 2;
+  optional .agent.v1.TrackedTaskExternalTicketProvider provider = 3;
+}
+
+message TrackedTaskExternalTicketLinkView {
+  .agent.v1.TrackedTaskExternalTicketProvider provider = 1;
+  string url = 2;
+  string identifier = 3;
+  string workspace = 4;
+  optional string label = 5;
+}
+
+message TrackedTaskLinkInput {
+  oneof target {
+    string agent_id = 1;
+    string pr_url = 2;
+    .agent.v1.TrackedTaskDocumentInput document = 3;
+    .agent.v1.TrackedTaskUrlInput url = 4;
+    .agent.v1.TrackedTaskExternalTicketInput external_ticket = 5;
+  }
+}
+
+message TrackedTaskLinkView {
+  oneof target {
+    string agent_id = 1;
+    .agent.v1.TrackedTaskPrLinkView pr = 2;
+    .agent.v1.TrackedTaskDocumentInput document = 3;
+    .agent.v1.TrackedTaskUrlInput url = 4;
+    .agent.v1.TrackedTaskExternalTicketLinkView external_ticket = 5;
+  }
+}
+
+message TrackedTaskMemberView {
+  string name = 1;
+  string session_id = 2;
+  bool is_you = 3;
+}
+
+message TrackedTaskPosition {
+  oneof anchor {
+    string before_key = 1;
+    string after_key = 2;
+  }
+}
+
+message TrackedTaskPrLinkView {
+  string url = 1;
+  string opened_by_agent_id = 2;
+  bool counts_for_completion = 3;
+}
+
+message TrackedTaskStatusInput {
+  optional string id = 1;
+  optional string label = 2;
+  optional string icon = 3;
+  optional string category = 4;
+  optional string description = 5;
+}
+
+message TrackedTaskStatusView {
+  string id = 1;
+  string label = 2;
+  string category = 3;
+  uint32 task_count = 4;
+  optional string description = 5;
+}
+
+message TrackedTaskTagIds {
+  repeated string ids = 1 [packed = false];
+}
+
+message TrackedTaskTagInput {
+  optional string id = 1;
+  string label = 2;
+  optional string color = 3;
+}
+
+message TrackedTaskTagView {
+  string id = 1;
+  string label = 2;
+  string color = 3;
+  uint32 task_count = 4;
+}
+
+message TrackedTaskUpdate {
+  string key = 1;
+  optional string title = 2;
+  optional string status = 3;
+  optional string owner = 4;
+  optional string parent = 5;
+  optional .agent.v1.TrackedTaskPosition position = 6;
+  repeated .agent.v1.TrackedTaskLinkInput add_links = 7;
+  repeated .agent.v1.TrackedTaskLinkInput remove_links = 8;
+  uint64 version = 9;
+  optional string tag = 10;
+  optional string internal_notes = 11;
+  optional .agent.v1.TrackedTaskTagIds tags = 12;
+  optional string description = 13;
+  optional string external_notes = 14;
+}
+
+message TrackedTaskUpdated {
+  string key = 1;
+  uint64 version = 2;
+  string title = 3;
+  string status_label = 4;
+}
+
+message TrackedTaskUrlInput {
+  string url = 1;
+  optional string label = 2;
+}
+
+message TrackedTaskView {
+  string key = 1;
+  string title = 2;
+  string status_id = 3;
+  string status_label = 4;
+  string owner = 5;
+  string parent_key = 6;
+  repeated .agent.v1.TrackedTaskLinkView links = 7;
+  uint64 updated_at_ms = 8;
+  string owner_session_id = 9;
+  uint64 version = 10;
+  string tag = 11;
+  string internal_notes = 12;
+  repeated string tags = 13 [packed = false];
+  string external_notes = 14;
+}
+
+message UpdateTrackedTaskStatusesArgs {
+  string tool_call_id = 1;
+  repeated .agent.v1.TrackedTaskStatusInput statuses = 2;
+}
+
+message UpdateTrackedTaskStatusesError {
+  string error = 1;
+}
+
+message UpdateTrackedTaskStatusesResult {
+  oneof result {
+    .agent.v1.UpdateTrackedTaskStatusesSuccess success = 1;
+    .agent.v1.UpdateTrackedTaskStatusesError error = 2;
+  }
+}
+
+message UpdateTrackedTaskStatusesSuccess {
+  repeated .agent.v1.TrackedTaskStatusView statuses = 1;
+  string message = 2;
+}
+
+message UpdateTrackedTaskStatusesToolCall {
+  .agent.v1.UpdateTrackedTaskStatusesArgs args = 1;
+  .agent.v1.UpdateTrackedTaskStatusesResult result = 2;
+}
+
+message UpdateTrackedTaskTagsArgs {
+  string tool_call_id = 1;
+  repeated .agent.v1.TrackedTaskTagInput tags = 2;
+}
+
+message UpdateTrackedTaskTagsError {
+  string error = 1;
+}
+
+message UpdateTrackedTaskTagsResult {
+  oneof result {
+    .agent.v1.UpdateTrackedTaskTagsSuccess success = 1;
+    .agent.v1.UpdateTrackedTaskTagsError error = 2;
+  }
+}
+
+message UpdateTrackedTaskTagsSuccess {
+  repeated .agent.v1.TrackedTaskTagView tags = 1;
+  string message = 2;
+}
+
+message UpdateTrackedTaskTagsToolCall {
+  .agent.v1.UpdateTrackedTaskTagsArgs args = 1;
+  .agent.v1.UpdateTrackedTaskTagsResult result = 2;
+}
+
+message UpdateTrackedTasksArgs {
+  string tool_call_id = 1;
+  repeated .agent.v1.TrackedTaskUpdate updates = 2;
+}
+
+message UpdateTrackedTasksError {
+  string error = 1;
+}
+
+message UpdateTrackedTasksResult {
+  oneof result {
+    .agent.v1.UpdateTrackedTasksSuccess success = 1;
+    .agent.v1.UpdateTrackedTasksError error = 2;
+  }
+}
+
+message UpdateTrackedTasksSuccess {
+  repeated .agent.v1.TrackedTaskUpdated updated = 1;
+  repeated .agent.v1.TrackedTaskConflict conflicts = 2;
+  string message = 3;
+  optional bool action_required = 4;
+}
+
+message UpdateTrackedTasksToolCall {
+  .agent.v1.UpdateTrackedTasksArgs args = 1;
+  .agent.v1.UpdateTrackedTasksResult result = 2;
+}

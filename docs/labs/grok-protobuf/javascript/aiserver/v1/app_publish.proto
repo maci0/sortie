@@ -1,0 +1,79 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+
+enum AppPublishStatus {
+  APP_PUBLISH_STATUS_UNSPECIFIED = 0;
+  APP_PUBLISH_STATUS_QUEUED = 1;
+  APP_PUBLISH_STATUS_BUILDING = 2;
+  APP_PUBLISH_STATUS_READY = 3;
+  APP_PUBLISH_STATUS_ERROR = 4;
+  APP_PUBLISH_STATUS_CANCELED = 5;
+}
+
+enum AppSecretState {
+  APP_SECRET_STATE_UNSPECIFIED = 0;
+  APP_SECRET_STATE_REQUESTED = 1;
+  APP_SECRET_STATE_SET = 2;
+}
+
+enum AppVisibility {
+  APP_VISIBILITY_UNSPECIFIED = 0;
+  APP_VISIBILITY_PRIVATE = 1;
+  APP_VISIBILITY_TEAM = 2;
+  APP_VISIBILITY_PUBLIC = 3;
+}
+
+enum PublishReviewOverrideState {
+  PUBLISH_REVIEW_OVERRIDE_STATE_UNSPECIFIED = 0;
+  PUBLISH_REVIEW_OVERRIDE_STATE_REQUESTED = 1;
+  PUBLISH_REVIEW_OVERRIDE_STATE_APPROVED = 2;
+  PUBLISH_REVIEW_OVERRIDE_STATE_DENIED = 3;
+  PUBLISH_REVIEW_OVERRIDE_STATE_REVOKED = 4;
+  PUBLISH_REVIEW_OVERRIDE_STATE_EXPIRED = 5;
+}
+
+message AcceptedPublishTerms {
+  string type = 1;
+  string version = 2;
+  string sha256 = 3;
+}
+
+message AppDisabledByCursor {
+  string reason = 1;
+  int64 disabled_at_ms = 2;
+}
+
+message CanvasAssetPreview {
+  int32 width = 1;
+  string url = 2;
+  string content_type = 3;
+  int64 size_bytes = 4;
+}
+
+message PageLiveSourceRead {
+  string connector = 1;
+  string tool = 2;
+  string arguments_json = 3;
+}
+
+message PublishReviewFinding {
+  string id = 1;
+  string source = 2;
+  string category = 3;
+  string severity = 4;
+  bool blocking = 5;
+  string description = 6;
+  string path = 7;
+  int32 line = 8;
+}
+
+message PublishTerms {
+  string type = 1;
+  string version = 2;
+  string sha256 = 3;
+  string markdown = 4;
+  bool covers_team = 5;
+}

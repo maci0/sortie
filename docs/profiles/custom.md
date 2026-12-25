@@ -14,13 +14,13 @@ sortie wait report
 sortie logs --follow=false report
 ```
 
-Sortie uploads the script over SSH and runs it from the session directory in tmux. Arguments after the script path reach the script as separate arguments. `sortie logs ID` shows stdout and stderr. `sortie wait ID` returns the script's exit status, recorded once every process holding the script's output has ended. Redirect the output of a background process that should outlive the script.
+Sortie uploads the script over SSH and runs it from the session dir in tmux, forwarding trailing args verbatim. `sortie logs ID` streams stdout/stderr; `sortie wait ID` returns the exit status once every process holding stdout/stderr exits (redirect output of background processes meant to outlive the script).
 
-Pass environment variables with `--env-file=PATH` using literal `NAME=VALUE` lines, or with `-e NAME` to copy `NAME` from your environment. Each input file must be regular, at most 1 MiB, with no final symlink. Use `--image=REF` to run the script in a Docker container with the session directory mounted, privileged mode and host networking.
+Pass env vars via `--env-file=PATH` (literal `NAME=VALUE`) or `-e NAME` (from launcher env); each input file must be regular, ≤1 MiB, with no final symlink. `--image=REF` runs the script inside Docker with the session dir mounted, `--privileged`, and `--network host`.
 
 ## Name a script
 
-`sortie ls` shows the profile of a script started with `sortie run` as `custom`. A Compose service names its script with `profile_name`, which `ls` shows instead. Commands that launch or check a manifest refuse a script without one:
+`sortie ls` shows `sortie run` scripts as `custom`. Compose services require `profile_name` (shown by `ls`); launch/validation commands refuse scripts without it:
 
 ```yaml
 services:
@@ -29,11 +29,11 @@ services:
     profile_name: brute
 ```
 
-The name follows the rules of session names and cannot be that of a built-in profile. It is recorded at launch, so running sessions keep theirs. `ps`, `logs`, `wait` and `down` accept a manifest without a name, so sessions that an older Sortie started from it can still be collected and removed. `sortie ls -f profile=brute` selects by it, and `profile=custom` still matches every script. `sortie session export` records `custom`.
+Follows session-name rules, cannot collide with built-in profile names, and persists on launched sessions. `ps`, `logs`, `wait`, and `down` still accept unnamed manifests for older sessions. `sortie ls -f profile=brute` matches that name; `profile=custom` matches all scripts. `sortie session export` records `custom`.
 
 ## Collect files
 
-A relative `artifacts/` directory works with the default session working directory. Choose a new local output directory.
+Relative `artifacts/` works with the default session workdir (choose a new local destination):
 
 ```sh
 cat > collect.sh <<'SCRIPT'
@@ -48,4 +48,4 @@ sortie artifacts ls facts
 sortie artifacts pull facts ./host-results
 ```
 
-Verify the local files before `sortie rm facts`. If you change `--workdir`, the script must still write to the session’s artifact directory for this command to find it. Use `sortie cp` for other paths. Docker needs the interpreter inside the image and an available daemon on the worker. [Transfer requirements](../fleet/README.md#transfers-and-cleanup)
+Verify local files before `sortie rm facts`. With custom `--workdir`, scripts must still write to the session's `artifacts/` dir for `artifacts` commands (use `sortie cp` otherwise). `--image` requires the interpreter inside the image and a worker Docker daemon. [Transfer requirements](../fleet/README.md#transfers-and-cleanup)

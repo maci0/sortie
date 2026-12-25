@@ -1,0 +1,29 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+import "aiserver/v1/bidi.proto";
+
+service HealthService {
+  rpc StreamBidi(stream .aiserver.v1.HealthRequest) returns (stream .aiserver.v1.HealthResponse);
+  rpc Ping(.aiserver.v1.HealthRequest) returns (.aiserver.v1.HealthResponse);  // from host-2.0.15
+  rpc Unary(.aiserver.v1.HealthEmptyRequest) returns (.aiserver.v1.HealthResponse);  // from host-2.0.15
+  rpc Stream(.aiserver.v1.HealthRequest) returns (stream .aiserver.v1.HealthResponse);  // from host-2.0.15
+  rpc StreamSSE(.aiserver.v1.HealthRequest) returns (stream .aiserver.v1.HealthResponse);  // from host-2.0.15
+  rpc StreamBidiSSE(.aiserver.v1.BidiRequestId) returns (stream .aiserver.v1.HealthResponse);  // from host-2.0.15
+  rpc StreamBidiPoll(.aiserver.v1.BidiPollRequest) returns (stream .aiserver.v1.BidiPollResponse);  // from host-2.0.15
+}
+
+
+message HealthEmptyRequest {
+}
+
+message HealthRequest {
+  string payload = 1;
+  optional bool simulate_error = 2;
+}
+
+message HealthResponse {
+  string payload = 1;
+}

@@ -1,0 +1,56 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+enum CursorRuleSource {
+  CURSOR_RULE_SOURCE_UNSPECIFIED = 0;
+  CURSOR_RULE_SOURCE_TEAM = 1;
+  CURSOR_RULE_SOURCE_USER = 2;
+}
+
+message CursorRule {
+  string full_path = 1;
+  string content = 2;
+  .agent.v1.CursorRuleType type = 3;
+  .agent.v1.CursorRuleSource source = 4;
+  optional string git_remote_origin = 5;
+  optional string parse_error = 6;
+  repeated string environments = 7 [packed = false];
+  repeated string disabled_environments = 8 [packed = false];
+  optional string plugin = 9;
+  optional string marketplace = 10;
+  optional string plugin_id = 11;
+  optional string marketplace_id = 12;
+  repeated string scoped_to = 13 [packed = false];
+  string frontmatter = 14;
+  optional bool is_required = 15;
+  repeated string warnings = 16 [packed = false];
+  optional bool body_omitted = 17;
+  optional bool is_saved_user_rule = 18;
+  bool host_declared = 1000;
+}
+
+message CursorRuleType {
+  oneof type {
+    .agent.v1.CursorRuleTypeGlobal global = 1;
+    .agent.v1.CursorRuleTypeFileGlobs file_globbed = 2;
+    .agent.v1.CursorRuleTypeAgentFetched agent_fetched = 3;
+    .agent.v1.CursorRuleTypeManuallyAttached manually_attached = 4;
+  }
+}
+
+message CursorRuleTypeAgentFetched {
+  string description = 1;
+}
+
+message CursorRuleTypeFileGlobs {
+  repeated string globs = 1 [packed = false];
+}
+
+message CursorRuleTypeGlobal {
+}
+
+message CursorRuleTypeManuallyAttached {
+}

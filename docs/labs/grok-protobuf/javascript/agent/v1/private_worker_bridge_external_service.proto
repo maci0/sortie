@@ -1,0 +1,14 @@
+// Reconstructed from generated descriptors. File name guessed.
+syntax = "proto3";
+
+package agent.v1;
+
+import "agent/v1/private_worker_bridge_external.proto";
+
+service PrivateWorkerBridgeExternalService {
+  rpc Connect(stream .agent.v1.Frame) returns (stream .agent.v1.Frame);  // from worker
+  rpc DesktopStream(stream .agent.v1.DesktopStreamClientMessage) returns (stream .agent.v1.DesktopStreamServerMessage);  // from worker
+  rpc CursorServerStream(stream .agent.v1.CursorServerStreamClientMessage) returns (stream .agent.v1.CursorServerStreamServerMessage);  // from worker
+}
+
+

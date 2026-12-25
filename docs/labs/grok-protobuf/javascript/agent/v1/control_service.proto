@@ -1,0 +1,629 @@
+// Reconstructed from generated descriptors. File name guessed.
+syntax = "proto3";
+
+package agent.v1;
+
+import "aiserver/v1/utils.proto";
+
+service ControlService {
+  rpc Ping(.agent.v1.PingRequest) returns (.agent.v1.PingResponse);  // from worker
+  rpc GetCapabilities(.agent.v1.GetCapabilitiesRequest) returns (.agent.v1.GetCapabilitiesResponse);  // from worker
+  rpc Exec(.agent.v1.ExecRequest) returns (stream .agent.v1.ExecResponse);  // from worker
+  rpc ListDirectory(.agent.v1.ListDirectoryRequest) returns (.agent.v1.ListDirectoryResponse);  // from worker
+  rpc ReadTextFile(.agent.v1.ReadTextFileRequest) returns (.agent.v1.ReadTextFileResponse);  // from worker
+  rpc WriteTextFile(.agent.v1.WriteTextFileRequest) returns (.agent.v1.WriteTextFileResponse);  // from worker
+  rpc ReadBinaryFile(.agent.v1.ReadBinaryFileRequest) returns (.agent.v1.ReadBinaryFileResponse);  // from worker
+  rpc WriteBinaryFile(.agent.v1.WriteBinaryFileRequest) returns (.agent.v1.WriteBinaryFileResponse);  // from worker
+  rpc ExportFile(.agent.v1.ExportFileRequest) returns (stream .agent.v1.ExportFileResponse);  // from worker
+  rpc GetDiff(.aiserver.v1.GetDiffRequest) returns (.aiserver.v1.GetDiffResponse);  // from worker
+  rpc BatchGetDiff(.agent.v1.BatchGetDiffRequest) returns (.agent.v1.BatchGetDiffResponse);  // from worker
+  rpc GetWorkspaceChangesHash(.agent.v1.GetWorkspaceChangesHashRequest) returns (.agent.v1.GetWorkspaceChangesHashResponse);  // from worker
+  rpc RefreshGithubAccessToken(.agent.v1.RefreshGithubAccessTokenRequest) returns (.agent.v1.RefreshGithubAccessTokenResponse);  // from worker
+  rpc BatchRefreshGithubAccessTokens(.agent.v1.BatchRefreshGithubAccessTokensRequest) returns (.agent.v1.BatchRefreshGithubAccessTokensResponse);  // from worker
+  rpc WarmRemoteAccessServer(.agent.v1.WarmRemoteAccessServerRequest) returns (.agent.v1.WarmRemoteAccessServerResponse);  // from worker
+  rpc WarmCursorFilesServer(.agent.v1.WarmCursorFilesServerRequest) returns (.agent.v1.WarmCursorFilesServerResponse);  // from worker
+  rpc ListArtifacts(.agent.v1.ListArtifactsRequest) returns (.agent.v1.ListArtifactsResponse);  // from worker
+  rpc UploadArtifacts(.agent.v1.UploadArtifactsRequest) returns (.agent.v1.UploadArtifactsResponse);  // from worker
+  rpc PersistArtifactsToAgentStore(.agent.v1.PersistArtifactsToAgentStoreRequest) returns (.agent.v1.PersistArtifactsToAgentStoreResponse);  // from worker
+  rpc PersistArtifactsToParentStore(.agent.v1.PersistArtifactsToParentStoreRequest) returns (.agent.v1.PersistArtifactsToParentStoreResponse);  // from worker
+  rpc RestoreArtifacts(.agent.v1.RestoreArtifactsRequest) returns (.agent.v1.RestoreArtifactsResponse);  // from worker
+  rpc GetMcpRefreshTokens(.agent.v1.GetMcpRefreshTokensRequest) returns (.agent.v1.GetMcpRefreshTokensResponse);  // from worker
+  rpc DownloadCursorServer(.agent.v1.DownloadCursorServerRequest) returns (.agent.v1.DownloadCursorServerResponse);  // from worker
+  rpc UpdateEnvironmentVariables(.agent.v1.UpdateEnvironmentVariablesRequest) returns (.agent.v1.UpdateEnvironmentVariablesResponse);  // from worker
+  rpc SyncScopedSecrets(.agent.v1.SyncScopedSecretsRequest) returns (.agent.v1.SyncScopedSecretsResponse);  // from worker
+  rpc ReloadAgentSkills(.agent.v1.ReloadAgentSkillsRequest) returns (.agent.v1.ReloadAgentSkillsResponse);  // from worker
+  rpc ReloadPlugins(.agent.v1.ReloadPluginsRequest) returns (.agent.v1.ReloadPluginsResponse);  // from worker
+  rpc AddWorkspaceFolder(.agent.v1.AddWorkspaceFolderRequest) returns (.agent.v1.AddWorkspaceFolderResponse);  // from worker
+  rpc InstallPluginArtifact(.agent.v1.InstallPluginArtifactRequest) returns (.agent.v1.InstallPluginArtifactResponse);  // from worker
+  rpc LoadMcpServers(.agent.v1.LoadMcpServersRequest) returns (.agent.v1.LoadMcpServersResponse);  // from worker
+  rpc UnloadMcpServers(.agent.v1.UnloadMcpServersRequest) returns (.agent.v1.UnloadMcpServersResponse);  // from worker
+  rpc DesktopLease(.agent.v1.DesktopLeaseRequest) returns (.agent.v1.DesktopLeaseResponse);  // from worker
+  rpc GetResourceUsage(.agent.v1.GetResourceUsageRequest) returns (.agent.v1.GetResourceUsageResponse);  // from worker
+  rpc RecordWorkerOwner(.agent.v1.RecordWorkerOwnerRequest) returns (.agent.v1.RecordWorkerOwnerResponse);  // from worker
+}
+
+enum ArtifactPathErrorKind {
+  ARTIFACT_PATH_ERROR_KIND_UNSPECIFIED = 0;
+  ARTIFACT_PATH_ERROR_KIND_MISSING = 1;
+  ARTIFACT_PATH_ERROR_KIND_PERMISSION = 2;
+  ARTIFACT_PATH_ERROR_KIND_NOT_A_FILE = 3;
+  ARTIFACT_PATH_ERROR_KIND_INVALID_PATH = 4;
+  ARTIFACT_PATH_ERROR_KIND_UNKNOWN = 5;
+}
+
+enum ArtifactRestoreStatus {
+  ARTIFACT_RESTORE_STATUS_UNSPECIFIED = 0;
+  ARTIFACT_RESTORE_STATUS_RESTORED = 1;
+  ARTIFACT_RESTORE_STATUS_SKIPPED_ALREADY_EXISTS = 2;
+  ARTIFACT_RESTORE_STATUS_REJECTED = 3;
+}
+
+enum ArtifactRootKind {
+  ARTIFACT_ROOT_KIND_UNSPECIFIED = 0;
+  ARTIFACT_ROOT_KIND_LOCAL = 1;
+  ARTIFACT_ROOT_KIND_AGENT_STORE_BACKED = 2;
+}
+
+enum ArtifactUploadDispatchStatus {
+  ARTIFACT_UPLOAD_DISPATCH_STATUS_UNSPECIFIED = 0;
+  ARTIFACT_UPLOAD_DISPATCH_STATUS_ACCEPTED = 1;
+  ARTIFACT_UPLOAD_DISPATCH_STATUS_REJECTED = 2;
+  ARTIFACT_UPLOAD_DISPATCH_STATUS_SKIPPED_ALREADY_IN_PROGRESS = 3;
+}
+
+enum ArtifactUploadStatus {
+  ARTIFACT_UPLOAD_STATUS_UNSPECIFIED = 0;
+  ARTIFACT_UPLOAD_STATUS_NOT_STARTED = 1;
+  ARTIFACT_UPLOAD_STATUS_IN_PROGRESS = 2;
+  ARTIFACT_UPLOAD_STATUS_COMPLETED = 3;
+  ARTIFACT_UPLOAD_STATUS_FAILED = 4;
+}
+
+enum BatchGetDiffErrorKind {
+  BATCH_GET_DIFF_ERROR_KIND_UNSPECIFIED = 0;
+  BATCH_GET_DIFF_ERROR_KIND_FETCH_FAILED = 1;
+  BATCH_GET_DIFF_ERROR_KIND_DIFF_FAILED = 2;
+  BATCH_GET_DIFF_ERROR_KIND_UNAUTHENTICATED = 3;
+  BATCH_GET_DIFF_ERROR_KIND_NOT_FOUND = 4;
+  BATCH_GET_DIFF_ERROR_KIND_INTERNAL = 5;
+}
+
+enum DesktopLeaseActorKind {
+  DESKTOP_LEASE_ACTOR_KIND_UNSPECIFIED = 0;
+  DESKTOP_LEASE_ACTOR_KIND_HUMAN = 1;
+  DESKTOP_LEASE_ACTOR_KIND_AGENT = 2;
+}
+
+enum DesktopLeaseStatus {
+  DESKTOP_LEASE_STATUS_UNSPECIFIED = 0;
+  DESKTOP_LEASE_STATUS_OK = 1;
+  DESKTOP_LEASE_STATUS_BUSY = 2;
+  DESKTOP_LEASE_STATUS_INVALID_REQUEST = 3;
+  DESKTOP_LEASE_STATUS_NOT_HELD = 4;
+}
+
+enum EntryType {
+  ENTRY_TYPE_UNSPECIFIED = 0;
+  ENTRY_TYPE_FILE = 1;
+  ENTRY_TYPE_DIRECTORY = 2;
+  ENTRY_TYPE_SYMLINK = 3;
+}
+
+enum PersistArtifactToAgentStoreStatus {
+  PERSIST_ARTIFACT_TO_AGENT_STORE_STATUS_UNSPECIFIED = 0;
+  PERSIST_ARTIFACT_TO_AGENT_STORE_STATUS_PERSISTED = 1;
+  PERSIST_ARTIFACT_TO_AGENT_STORE_STATUS_REJECTED = 2;
+}
+
+enum ResourcePressure {
+  RESOURCE_PRESSURE_UNSPECIFIED = 0;
+  RESOURCE_PRESSURE_NONE = 1;
+  RESOURCE_PRESSURE_HIGH = 2;
+}
+
+enum ResourceScope {
+  RESOURCE_SCOPE_UNSPECIFIED = 0;
+  RESOURCE_SCOPE_POD_VM = 1;
+  RESOURCE_SCOPE_CONTAINER = 2;
+  RESOURCE_SCOPE_HOST = 3;
+}
+
+enum WorkerOwnerVerdict {
+  WORKER_OWNER_VERDICT_UNSPECIFIED = 0;
+  WORKER_OWNER_VERDICT_OK = 1;
+  WORKER_OWNER_VERDICT_MISMATCH = 2;
+  WORKER_OWNER_VERDICT_STALE = 3;
+  WORKER_OWNER_VERDICT_INVALID = 4;
+  WORKER_OWNER_VERDICT_UNAVAILABLE = 5;
+}
+
+message AddWorkspaceFolderRequest {
+  string path = 1;
+}
+
+message AddWorkspaceFolderResponse {
+  bool added = 1;
+  repeated string always_apply_rule_paths = 2 [packed = false];
+}
+
+message ArtifactPathError {
+  .agent.v1.ArtifactPathErrorKind kind = 1;
+  string code = 2;
+  string message = 3;
+}
+
+message ArtifactUploadDispatchResult {
+  string absolute_path = 1;
+  .agent.v1.ArtifactUploadDispatchStatus status = 2;
+  string message = 3;
+  optional string slack_file_id = 4;
+}
+
+message ArtifactUploadInstruction {
+  string absolute_path = 1;
+  string upload_url = 2;
+  string method = 3;
+  map<string, string> headers = 4;
+  optional string content_type = 5;
+  optional string slack_upload_url = 6;
+  optional string slack_file_id = 7;
+  optional string artifact_relative_path = 8;
+}
+
+message ArtifactUploadMetadata {
+  string absolute_path = 1;
+  uint64 size_bytes = 2;
+  int64 updated_at_unix_ms = 3;
+  .agent.v1.ArtifactUploadStatus status = 4;
+  uint64 bytes_uploaded = 5;
+  string last_error = 6;
+  uint32 upload_attempts = 7;
+  int64 last_started_at_unix_ms = 8;
+  int64 last_finished_at_unix_ms = 9;
+  string upload_id = 10;
+  optional string artifact_relative_path = 11;
+}
+
+message BatchGetDiffError {
+  .agent.v1.BatchGetDiffErrorKind kind = 1;
+  string message = 2;
+}
+
+message BatchGetDiffItem {
+  .aiserver.v1.GetDiffRequest diff_request = 1;
+  repeated string fetch_branches = 2 [packed = false];
+  optional string known_base_sha = 3;
+  optional string known_head_sha = 4;
+  optional string known_workspace_hash = 5;
+  optional bool use_cat_file_batch = 6;
+}
+
+message BatchGetDiffRequest {
+  repeated .agent.v1.BatchGetDiffItem items = 1;
+}
+
+message BatchGetDiffResponse {
+  repeated .agent.v1.BatchGetDiffResult results = 1;
+}
+
+message BatchGetDiffResult {
+  uint32 item_index = 1;
+  repeated string fetched_branches = 4 [packed = false];
+  repeated string failed_branches = 5 [packed = false];
+  oneof result {
+    .aiserver.v1.GetDiffResponse diff = 2;
+    .agent.v1.BatchGetDiffError error = 3;
+    .agent.v1.BatchGetDiffUnchanged unchanged = 6;
+  }
+  optional string resolved_base_sha = 7;
+  optional string resolved_head_sha = 8;
+  optional string resolved_workspace_hash = 9;
+}
+
+message BatchGetDiffUnchanged {
+}
+
+message BatchRefreshGithubAccessTokenError {
+}
+
+message BatchRefreshGithubAccessTokenResult {
+  oneof result {
+    .agent.v1.RefreshGithubAccessTokenResponse response = 1;
+    .agent.v1.BatchRefreshGithubAccessTokenError error = 2;
+  }
+}
+
+message BatchRefreshGithubAccessTokensRequest {
+  repeated .agent.v1.RefreshGithubAccessTokenRequest requests = 1;
+  optional bool gh_api_forwarder = 2;
+}
+
+message BatchRefreshGithubAccessTokensResponse {
+  repeated .agent.v1.BatchRefreshGithubAccessTokenResult results = 1;
+}
+
+message DesktopLeaseAcquire {
+  string actor_id = 1;
+  bool renew = 2;
+}
+
+message DesktopLeaseGetState {
+}
+
+message DesktopLeaseOwner {
+  .agent.v1.DesktopLeaseActorKind kind = 1;
+  string actor_id = 2;
+  int64 expires_at_unix_ms = 3;
+}
+
+message DesktopLeaseRelease {
+  string actor_id = 1;
+}
+
+message DesktopLeaseRequest {
+  oneof action {
+    .agent.v1.DesktopLeaseAcquire acquire = 1;
+    .agent.v1.DesktopLeaseRelease release = 2;
+    .agent.v1.DesktopLeaseGetState get_state = 3;
+  }
+}
+
+message DesktopLeaseResponse {
+  .agent.v1.DesktopLeaseStatus status = 1;
+  optional .agent.v1.DesktopLeaseOwner owner = 2;
+  string message = 3;
+  string daemon_instance_id = 5;
+  optional uint64 hold_generation = 6;
+}
+
+message DirectoryEntry {
+  string name = 1;
+  string path = 2;
+  .agent.v1.EntryType type = 3;
+  uint64 size_bytes = 4;
+  int64 modified_at_unix_ms = 5;
+}
+
+message DownloadCursorServerRequest {
+  string commit = 1;
+}
+
+message DownloadCursorServerResponse {
+  bool already_downloaded = 1;
+}
+
+message ExecRequest {
+  string command = 1;
+  optional string cwd = 2;
+  repeated string args = 3 [packed = false];
+  map<string, string> environment = 4;
+}
+
+message ExecResponse {
+  oneof event {
+    .agent.v1.StdoutEvent stdout_event = 1;
+    .agent.v1.StderrEvent stderr_event = 2;
+    .agent.v1.ExitEvent exit_event = 3;
+  }
+}
+
+message ExitEvent {
+  int32 exit_code = 1;
+}
+
+message ExportFileMetadata {
+  uint64 total_bytes = 1;
+}
+
+message ExportFileRequest {
+  string path = 1;
+  string workspace_root_path = 2;
+}
+
+message ExportFileResponse {
+  oneof payload {
+    bytes content_chunk = 1;
+    .agent.v1.ExportFileMetadata metadata = 2;
+  }
+}
+
+message GetCapabilitiesRequest {
+}
+
+message GetCapabilitiesResponse {
+  optional bool computer_use_supported = 1;
+  optional bool install_plugin_artifact_supported = 2;
+  optional bool computer_use_key_stroke_supported = 3;
+  optional bool computer_use_native_x11_driver_supported = 4;
+  optional bool batch_refresh_github_access_tokens_supported = 5;
+  optional .agent.v1.MachineCapabilityList machine_capabilities = 6;
+}
+
+message GetMcpRefreshTokensRequest {
+}
+
+message GetMcpRefreshTokensResponse {
+  map<string, string> refresh_tokens = 1;
+}
+
+message GetResourceUsageRequest {
+  string cursor = 1;
+  bool omit_history = 2;
+}
+
+message GetResourceUsageResponse {
+  .agent.v1.ResourceLimits limits = 1;
+  .agent.v1.ResourceSample current = 2;
+  repeated .agent.v1.ResourceSample history = 3;
+  string next_cursor = 4;
+}
+
+message GetWorkspaceChangesHashRequest {
+  string root_path = 1;
+  string base_ref = 2;
+}
+
+message GetWorkspaceChangesHashResponse {
+  string hash = 1;
+}
+
+message InstallPluginArtifactRequest {
+  string download_url = 1;
+  string target_root = 2;
+  string artifact_digest = 3;
+}
+
+message InstallPluginArtifactResponse {
+}
+
+message ListArtifactsRequest {
+  repeated string extra_paths = 1 [packed = false];
+  bool skip_root_walk_when_store_backed = 2;
+}
+
+message ListArtifactsResponse {
+  repeated .agent.v1.ArtifactUploadMetadata artifacts = 1;
+  map<string, .agent.v1.ArtifactPathError> path_errors = 2;
+  .agent.v1.ArtifactRootKind root_kind = 3;
+  bool root_walk_skipped = 4;
+}
+
+message ListDirectoryRequest {
+  string path = 1;
+  bool include_hidden = 2;
+}
+
+message ListDirectoryResponse {
+  repeated .agent.v1.DirectoryEntry entries = 1;
+}
+
+message LoadMcpServersRequest {
+  string mcp_config_json = 1;
+  bool remove_missing = 2;
+  bool link_shared_payment_token_log_redaction = 3;
+}
+
+message LoadMcpServersResponse {
+  repeated string loaded_server_names = 1 [packed = false];
+}
+
+message MachineCapabilityList {
+  repeated string tokens = 1 [packed = false];
+}
+
+message PersistArtifactToAgentStoreInstruction {
+  string absolute_path = 1;
+  optional string artifact_relative_path = 2;
+}
+
+message PersistArtifactToAgentStoreResult {
+  string absolute_path = 1;
+  .agent.v1.PersistArtifactToAgentStoreStatus status = 2;
+  string message = 3;
+}
+
+message PersistArtifactsToAgentStoreRequest {
+  repeated .agent.v1.PersistArtifactToAgentStoreInstruction artifacts = 1;
+}
+
+message PersistArtifactsToAgentStoreResponse {
+  repeated .agent.v1.PersistArtifactToAgentStoreResult results = 1;
+}
+
+message PersistArtifactsToParentStoreRequest {
+  repeated .agent.v1.PersistArtifactToAgentStoreInstruction artifacts = 1;
+}
+
+message PersistArtifactsToParentStoreResponse {
+  repeated .agent.v1.PersistArtifactToAgentStoreResult results = 1;
+}
+
+message PingRequest {
+}
+
+message PingResponse {
+}
+
+message ReadBinaryFileRequest {
+  string path = 1;
+}
+
+message ReadBinaryFileResponse {
+  bytes content = 1;
+}
+
+message ReadTextFileRequest {
+  string path = 1;
+}
+
+message ReadTextFileResponse {
+  string content = 1;
+}
+
+message RecordWorkerOwnerRequest {
+  string owner_principal = 1;
+}
+
+message RecordWorkerOwnerResponse {
+  .agent.v1.WorkerOwnerVerdict verdict = 1;
+}
+
+message RefreshGithubAccessTokenRequest {
+  string github_access_token = 1;
+  string hostname = 2;
+  optional string repo_url = 3;
+  optional string clone_username = 4;
+  optional bool exact_repo_path = 5;
+  optional string rewrite_from_url = 6;
+  optional bool gh_api_forwarder = 7;
+}
+
+message RefreshGithubAccessTokenResponse {
+  bool exact_repo_path_applied = 1;
+}
+
+message ReloadAgentSkillsRequest {
+}
+
+message ReloadAgentSkillsResponse {
+}
+
+message ReloadPluginsRequest {
+  repeated string reload_targets = 1 [packed = false];
+}
+
+message ReloadPluginsResponse {
+}
+
+message ResourceLimits {
+  .agent.v1.ResourceScope scope = 1;
+  uint64 memory_limit_bytes = 2;
+  uint32 cpu_limit_mcores = 3;
+  uint64 disk_limit_bytes = 4;
+  string workspace_path = 5;
+  optional string display_label = 6;
+}
+
+message ResourceSample {
+  int64 sampled_at_ms = 1;
+  uint64 memory_used_bytes = 2;
+  uint64 memory_available_bytes = 3;
+  uint32 cpu_used_mcores = 4;
+  uint64 disk_used_bytes = 5;
+  .agent.v1.ResourcePressure pressure = 6;
+}
+
+message RestoreArtifactInstruction {
+  string absolute_path = 1;
+  string download_url = 2;
+  int64 updated_at_unix_ms = 3;
+  optional string artifact_relative_path = 4;
+}
+
+message RestoreArtifactResult {
+  .agent.v1.ArtifactRestoreStatus status = 2;
+  string error_message = 3;
+}
+
+message RestoreArtifactsRequest {
+  repeated .agent.v1.RestoreArtifactInstruction artifacts = 1;
+}
+
+message RestoreArtifactsResponse {
+  repeated .agent.v1.RestoreArtifactResult results = 1;
+}
+
+message RunScopedOverlay {
+  string run_id = 1;
+  bool release = 2;
+  string holder = 3;
+}
+
+message ScopedSecretValues {
+  map<string, string> values = 1;
+}
+
+message StderrEvent {
+  string data = 1;
+}
+
+message StdoutEvent {
+  string data = 1;
+}
+
+message SyncScopedSecretsRequest {
+  string scope_id = 1;
+  int32 revision = 2;
+  optional .agent.v1.ScopedSecretValues secrets = 3;
+}
+
+message SyncScopedSecretsResponse {
+  optional int32 revision = 1;
+}
+
+message UnloadMcpServersRequest {
+  repeated string server_names = 1 [packed = false];
+}
+
+message UnloadMcpServersResponse {
+  repeated string unloaded_server_names = 1 [packed = false];
+}
+
+message UpdateEnvironmentVariablesRequest {
+  map<string, string> env = 1;
+  bool replace = 2;
+  bool restore_previous_values = 3;
+  .agent.v1.RunScopedOverlay run_scoped_overlay = 4;
+}
+
+message UpdateEnvironmentVariablesResponse {
+  uint32 applied = 1;
+  uint32 removed = 2;
+}
+
+message UploadArtifactsRequest {
+  repeated .agent.v1.ArtifactUploadInstruction uploads = 1;
+  bool wait_for_completion = 2;
+}
+
+message UploadArtifactsResponse {
+  repeated .agent.v1.ArtifactUploadDispatchResult results = 1;
+}
+
+message WarmCursorFilesServerRequest {
+  string commit = 1;
+  string connection_token = 2;
+  string download_base_url = 3;
+  bool use_bundled = 4;
+  uint32 cursor_files_protocol = 5;
+}
+
+message WarmCursorFilesServerResponse {
+  int32 port = 1;
+}
+
+message WarmRemoteAccessServerRequest {
+  string commit = 1;
+  int32 port = 2;
+  string connection_token = 3;
+  string download_base_url = 4;
+}
+
+message WarmRemoteAccessServerResponse {
+}
+
+message WriteBinaryFileRequest {
+  string path = 1;
+  bytes content = 2;
+}
+
+message WriteBinaryFileResponse {
+}
+
+message WriteTextFileRequest {
+  string path = 1;
+  string content = 2;
+}
+
+message WriteTextFileResponse {
+}

@@ -1,0 +1,14 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package aiserver.v1;
+
+
+enum FastApplySource {
+  FAST_APPLY_SOURCE_UNSPECIFIED = 0;
+  FAST_APPLY_SOURCE_COMPOSER = 1;
+  FAST_APPLY_SOURCE_CLICKED_APPLY = 2;
+  FAST_APPLY_SOURCE_CACHED_APPLY = 3;
+  FAST_APPLY_SOURCE_COMPOSER_AGENT = 4;
+}
+

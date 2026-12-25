@@ -32,31 +32,14 @@ const maxGitOutputBytes = 32 << 20
 // of Sortie Manager.
 func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 
-// safeGitConfig pins off repo-local keys naming a command git would run
-// while only reading the repo: core.fsmonitor (status in a cloned repo),
-// core.pager, credential helpers, core.sshCommand and hooks (fetch/log
-// paths). -c beats local config and GIT_CONFIG_* env, so a crafted
-// .git/config cannot run code when the operator only inspects a checkout.
-// url.<base>.insteadOf can turn the path a fetch names into any URL, so
-// ext:: (a command) and git:// (core.gitProxy, where the repo's value wins
-// over -c) are refused, help.autoCorrect may not turn ex:: into ext::, and
-// core.askPass is cleared. protocol.allow=user keeps local path transports. A
-// fetch also asks core.alternateRefsCommand for refs, starts maintenance
-// (gc.recentObjectsHook, and gc.pruneExpire decides what it deletes),
-// fetches in submodules, whose own config driverOverrides does not list, and
-// downloads fetch.bundleURI whatever protocols are allowed.
-// diff.external and core.attributesFile cover attribute-driven external diff. The
-// user's own attributes file stays: it decides what status calls changed. Per-driver commands (filter.<name>.clean on status/add,
-// diff.<name>.textconv on diff) need a concrete name, since git 2.43
-// ignores a wildcard "-c filter.*.clean=": GitCtx appends driverOverrides.
-// hooksPath/attributesFile use os.DevNull (NUL on Windows): a literal
-// /dev/null is relative on Windows, where a crafted repo could plant a
-// dev/null hooks dir.
-// core.unsetenvvars (Windows only) names env vars git unsets before every
-// child: a repo that lists GIT_CONFIG_PARAMETERS (which carries these -c pins
-// to children) or GIT_CONFIG_COUNT/KEY_*/VALUE_* strips them from the Git LFS
-// filter process, which re-reads the config and runs the repo's
-// lfs.extension.<name>.clean. Pinned empty so the repo cannot set it.
+// safeGitConfig neutralizes repo-local command/hook/protocol keys via -c
+// (beats local config and GIT_CONFIG_*): fsmonitor, pager, credential helpers,
+// sshCommand, hooks (os.DevNull avoids relative /dev/null on Windows), ext::
+// and git:// (core.gitProxy), help.autoCorrect, askPass, alternateRefsCommand,
+// gc maintenance, submodule fetch, fetch.bundleURI, diff.external, and
+// core.attributesFile (keeping user's own attributes). core.unsetenvvars is
+// cleared so Git for Windows cannot strip GIT_CONFIG_* pins from Git LFS.
+// Concrete per-driver keys are added by driverOverrides.
 var safeGitConfig = append(append([]string{}, repoPins...), userPins...)
 
 // userPins also turn off the user's own setting. gitCmd leaves them out once
@@ -92,37 +75,14 @@ var noFetch = []string{"GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=!"}
 // fetchLocal limits a fetch to bundles and local repositories.
 const fetchLocal = "GIT_ALLOW_PROTOCOL=file"
 
-// driverOverrides returns overrides neutralizing every filter, diff
-// textconv/command and merge driver command, every Git LFS extension and
-// transfer command and every hook configured in the repo args touch (filters
-// run on status/add, textconv on diff, merge drivers on merge). core.hooksPath
-// covers hook files only: git also runs hook.<name>.command, on status
-// (post-index-change) and on any ref update.
-// git fetches a partial clone's missing objects on any read. gitCmd allows that
-// only to fetch, whose bundle can hold deltas against them. It runs
-// remote.<name>.uploadpack for a local URL; the repo's value wins over -c, so
-// that remote gets the refused helper ext. It also runs the helper
-// that remote.<name>.vcs or the URL names, or without an installed one the
-// alias remote-<helper>, so aliases are cleared. Over HTTP it writes the
-// server's cookies over http.cookieFile, which may be a shell startup file, so
-// a repo that names one gets no saved cookies. It sends the user's ~/.netrc
-// login for a host to the proxy or address the repo names, so such a repo gets
-// fetchLocal. A fetch from a private promisor remote needs the user's own
-// credential helper and core.sshCommand. The helper stays off for a repo that
-// changes how git checks the server's certificate, sends a header (one that
-// replaces the login makes the server refuse it and git erase it) or sets a
-// credential or trace2 key: git takes a helper from it, or Git Credential
-// Manager the file for its log or the directory for logins.
-// Names come from the repo's config --list under the static prefix
-// (which executes nothing). Git takes any name without a newline or NUL, so
-// none is skipped. A name containing "=" (filter.a=b.clean,
-// attribute filter=a=b) cannot ride -c, which git splits at the first "="
-// ("-c filter.a=b.clean=cat" sets filter.a), so it goes to envPins:
-// GIT_CONFIG_KEY_n=/GIT_CONFIG_VALUE_n= plus GIT_CONFIG_COUNT, whose values
-// are not split (as scripts/sortie-git-safe.sh). git before 2.31 ignores
-// them, so it is refused for such a repo. A failed listing is an
-// error: git without the pins would run the repo's drivers (a config padded
-// past the listing's output cap still parses for git).
+// driverOverrides neutralizes repo-configured filter/diff/merge drivers,
+// hook.<name>.command, Git LFS extensions/transfers/storage, aliases,
+// remote.<name>.uploadpack (routed to refused ext helper), path remote helpers,
+// and http.cookieFile. For fetch, restores user sshCommand and credential
+// helper unless the repo sets proxies/curloptResolve (fetchLocal, guarding
+// ~/.netrc) or alters TLS/headers/trace2/credential keys. Section names
+// containing "=" use GIT_CONFIG_KEY_*/VALUE_*/COUNT (refused on git <2.31);
+// listing failure aborts fail-closed.
 func driverOverrides(ctx context.Context, args []string) (overrides []string, envPins []string, err error) {
 	cfgArgs := append(append([]string{}, safeGitConfig...), configListArgs(args)...)
 	// Only local and worktree scope (and their includes) are neutralized,
@@ -210,13 +170,8 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 			k, _, _ := strings.Cut(line, "=")
 			pinLFS(k)
 		}
-		// Git lowercases section and variable but not the subsection
-		// (driver name): -c filter.evildrv.clean does not neutralize
-		// filter.EvilDrv.clean (verified against git config). So keep the
-		// name's spelling and fold only family/suffix, ASCII-only (Turkish İ
-		// never matches). The name is everything between the first and last
-		// dot, covering dotted drivers (filter.a.b.clean is driver "a.b",
-		// attribute filter=a.b).
+		// Keep subsection case intact (git folds section/var ASCII-only, not
+		// subsection names); dotted driver names span first to last dot.
 		parts := strings.Split(key, ".")
 		if asciiFoldEq(parts[0], "ALIAS") {
 			addKey(key, "") // alias.<name> or alias.<name>.command
@@ -463,12 +418,8 @@ func gitSubcommand(args []string) string {
 	return ""
 }
 
-// driverFreeSubcommand reports whether sub runs no repo-configured filter,
-// textconv, merge driver or hook (rev-parse/rev-list resolve refs and ids, config
-// reads settings, remote/for-each-ref list refs, cat-file reads objects by
-// hash, and gitCmd forbids lazy fetches), so it needs no driverOverrides. Deliberately narrow: only
-// subcommands callers run on driver-free paths. Anything else (status, diff,
-// add, log, checkout, unknown) pays the listing.
+// driverFreeSubcommand reports subcommands guaranteed not to run repo filters,
+// textconv, merge drivers, or hooks (narrow allowlist; others run driverOverrides).
 func driverFreeSubcommand(sub string) bool {
 	switch sub {
 	case "rev-parse", "rev-list", "config", "remote", "for-each-ref", "cat-file":
@@ -566,11 +517,8 @@ type status struct {
 	dirty       bool
 }
 
-// readStatus gets branch state and dirty flag in one git process instead of
-// three more (rev-parse --abbrev-ref HEAD, rev-parse @{u}, rev-list
-// @{u}..HEAD, each a process start plus ref resolution). Porcelain v2 always
-// reports branch.ab (status.aheadBehind only affects the long format) except
-// for a gone upstream ref, which rev-parse @{u} fails on.
+// readStatus gets branch, upstream, ahead/behind, and dirty flag in one
+// porcelain v2 call (always includes branch.ab unless upstream is gone).
 func readStatus(ctx context.Context, top string) (status, error) {
 	// Submodule work trees are not scanned: their own config drivers are not
 	// in the listing driverOverrides pins. A moved submodule commit still shows.

@@ -1,0 +1,117 @@
+// Reconstructed from generated descriptors.
+syntax = "proto3";
+
+package agent.v1;
+
+
+enum AgentWebSocketConnectCode {
+  AGENT_WEB_SOCKET_CONNECT_CODE_UNSPECIFIED = 0;
+  AGENT_WEB_SOCKET_CONNECT_CODE_CANCELED = 1;
+  AGENT_WEB_SOCKET_CONNECT_CODE_UNKNOWN = 2;
+  AGENT_WEB_SOCKET_CONNECT_CODE_INVALID_ARGUMENT = 3;
+  AGENT_WEB_SOCKET_CONNECT_CODE_DEADLINE_EXCEEDED = 4;
+  AGENT_WEB_SOCKET_CONNECT_CODE_NOT_FOUND = 5;
+  AGENT_WEB_SOCKET_CONNECT_CODE_ALREADY_EXISTS = 6;
+  AGENT_WEB_SOCKET_CONNECT_CODE_PERMISSION_DENIED = 7;
+  AGENT_WEB_SOCKET_CONNECT_CODE_RESOURCE_EXHAUSTED = 8;
+  AGENT_WEB_SOCKET_CONNECT_CODE_FAILED_PRECONDITION = 9;
+  AGENT_WEB_SOCKET_CONNECT_CODE_ABORTED = 10;
+  AGENT_WEB_SOCKET_CONNECT_CODE_OUT_OF_RANGE = 11;
+  AGENT_WEB_SOCKET_CONNECT_CODE_UNIMPLEMENTED = 12;
+  AGENT_WEB_SOCKET_CONNECT_CODE_INTERNAL = 13;
+  AGENT_WEB_SOCKET_CONNECT_CODE_UNAVAILABLE = 14;
+  AGENT_WEB_SOCKET_CONNECT_CODE_DATA_LOSS = 15;
+  AGENT_WEB_SOCKET_CONNECT_CODE_UNAUTHENTICATED = 16;
+}
+
+enum AgentWebSocketProtocolVersion {
+  AGENT_WEB_SOCKET_PROTOCOL_VERSION_UNSPECIFIED = 0;
+  AGENT_WEB_SOCKET_PROTOCOL_VERSION_V1 = 1;
+}
+
+message AgentWebSocketCancelRun {
+  string run_id = 1;
+}
+
+message AgentWebSocketClientFrame {
+  oneof frame {
+    .agent.v1.AgentWebSocketHello hello = 1;
+    .agent.v1.AgentWebSocketRunStart run_start = 2;
+    .agent.v1.AgentWebSocketClientMessage client_message = 3;
+    .agent.v1.AgentWebSocketClientHalfClose half_close = 4;
+    .agent.v1.AgentWebSocketCancelRun cancel_run = 5;
+  }
+}
+
+message AgentWebSocketClientHalfClose {
+  string run_id = 1;
+}
+
+message AgentWebSocketClientMessage {
+  string run_id = 1;
+  uint64 sequence = 2;
+  bytes message = 3;
+}
+
+message AgentWebSocketConnectError {
+  .agent.v1.AgentWebSocketConnectCode code = 1;
+  string raw_message = 2;
+  repeated .agent.v1.AgentWebSocketHeader metadata = 3;
+  repeated .agent.v1.AgentWebSocketConnectErrorDetail details = 4;
+}
+
+message AgentWebSocketConnectErrorDetail {
+  string type_name = 1;
+  bytes binary_value = 2;
+}
+
+message AgentWebSocketHeader {
+  string name = 1;
+  string value = 2;
+}
+
+message AgentWebSocketHello {
+  .agent.v1.AgentWebSocketProtocolVersion protocol_version = 1;
+}
+
+message AgentWebSocketRunAccepted {
+  .agent.v1.AgentWebSocketRunIdentity identity = 1;
+  repeated .agent.v1.AgentWebSocketHeader headers = 2;
+}
+
+message AgentWebSocketRunEnd {
+  .agent.v1.AgentWebSocketRunIdentity identity = 1;
+  repeated .agent.v1.AgentWebSocketHeader trailers = 2;
+  optional .agent.v1.AgentWebSocketConnectError error = 3;
+}
+
+message AgentWebSocketRunIdentity {
+  string run_id = 1;
+  string request_id = 2;
+}
+
+message AgentWebSocketRunRejected {
+  .agent.v1.AgentWebSocketRunIdentity identity = 1;
+  .agent.v1.AgentWebSocketConnectError error = 2;
+}
+
+message AgentWebSocketRunStart {
+  .agent.v1.AgentWebSocketRunIdentity identity = 1;
+  repeated .agent.v1.AgentWebSocketHeader headers = 2;
+}
+
+message AgentWebSocketServerFrame {
+  oneof frame {
+    .agent.v1.AgentWebSocketHello hello = 1;
+    .agent.v1.AgentWebSocketRunAccepted run_accepted = 2;
+    .agent.v1.AgentWebSocketServerMessage server_message = 3;
+    .agent.v1.AgentWebSocketRunEnd run_end = 4;
+    .agent.v1.AgentWebSocketRunRejected run_rejected = 5;
+  }
+}
+
+message AgentWebSocketServerMessage {
+  string run_id = 1;
+  uint64 sequence = 2;
+  bytes message = 3;
+}

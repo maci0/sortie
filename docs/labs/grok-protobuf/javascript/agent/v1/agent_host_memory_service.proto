@@ -1,0 +1,14 @@
+// Reconstructed from generated descriptors. File name guessed.
+syntax = "proto3";
+
+package agent.v1;
+
+import "agent/v1/agent_host_proposed_memory.proto";
+
+service AgentHostMemoryService {
+  rpc ReadMemoryFile(.agent.v1.ReadAgentHostMemoryFileRequest) returns (.agent.v1.ReadAgentHostMemoryFileResponse);
+  rpc WriteMemoryFile(.agent.v1.WriteAgentHostMemoryFileRequest) returns (.agent.v1.WriteAgentHostMemoryFileResponse);
+  rpc DeleteMemoryFile(.agent.v1.DeleteAgentHostMemoryFileRequest) returns (.agent.v1.DeleteAgentHostMemoryFileResponse);
+}
+
+

@@ -4,11 +4,11 @@ Sortie stores session metadata locally. Managed Nomad also persists scheduler st
 
 ## First steps
 
-1. Run `sortie ps` and `sortie inspect ID` before relaunching. Use `sortie history --since 24h` for recorded events.
-2. Save a reachable workload log with `sortie recover ID`. Read it with `sortie logs --saved ID` using the name or ID, or only the numeric ID after removal.
-3. If a cloud launch stopped before the VM's address arrived, `sortie recover ID` waits for the address and connects. On Grok it reads the address [from the VM](rendezvous/README.md#what-the-channel-controls). On Antigravity, untested, it needs `--rendezvous=ntfy` or `gitref`. A shell session is then ready. Another profile does not start, since the launch's options were not saved: copy out what you need, run `sortie rm --force ID` and launch again. The agent releases a VM that no machine reached for 20 minutes. If `rm` refuses, see [interrupted provisioning](sessions/journal.md#interrupted-provisioning). `sortie recover --scan` skips agents that have a session. It lists, without changing them, Grok agents that Sortie had named and whose session record is gone.
-4. Use `sortie pull ID` for Gauntlet or `sortie artifacts pull ID ./recovered` for a script that wrote `artifacts/`. Use a new destination. Check collected files before `sortie rm --dry-run ID`.
-5. If a [managed Nomad server](profiles/nomad.md) stopped, restore the same state directory and private address, then run `sortie nomad start`. Check existing jobs before submitting again. A [Paseo](profiles/paseo.md) restart resolves the latest release and reuses its session home. Preserve required history before removing the session.
+1. Run `sortie ps`, `sortie inspect ID`, and `sortie history --since 24h` before relaunching.
+2. Save a reachable log with `sortie recover ID`; read via `sortie logs --saved ID` (name or ID; numeric ID only after removal).
+3. If a cloud launch stopped before its address arrived, `sortie recover ID` waits and connects (Grok reads [from the VM](rendezvous/README.md#what-the-channel-controls); Antigravity, untested, needs `--rendezvous=ntfy` or `gitref`), leaving a shell session without starting another profile (launch options were not saved): copy out files, run `sortie rm --force ID`, and relaunch. Agents release unreachable VMs after 20 minutes; if `rm` refuses, see [interrupted provisioning](sessions/journal.md#interrupted-provisioning). `sortie recover --scan` lists (without modifying) untracked Sortie-named Grok agents.
+4. Collect outputs with `sortie pull ID` (Gauntlet) or `sortie artifacts pull ID ./recovered` (scripts writing `artifacts/`, new destination) before `sortie rm --dry-run ID`.
+5. If a [managed Nomad server](profiles/nomad.md) stopped, restore the same state dir and private address, run `sortie nomad start`, and check existing jobs before resubmitting. [Paseo](profiles/paseo.md) restarts resolve the latest release and reuse its session home; save needed history before removal.
 
 ## State and durability
 
@@ -35,94 +35,18 @@ For sessions that ran a workload, `rm` saves the run log and any dropped-work re
 
 ![Removal checks SSH and the session directory, stops the run and saves its log, then checks Gauntlet work. Force can record unreachable, unchecked or dropped work locally. After inspection or the required record, rm wipes any reachable session directory, releases the machine, then deletes the Gauntlet deploy key and local session file.](assets/diagrams/removal.svg)
 
-RPO/RTO (sortie has no backup job of its own to schedule):
+RPO/RTO (no built-in backup job):
 
-- **RPO, local state:** zero for acked session records: every save is
-  fsynced (data plus directory; a first save that creates the store dir
-  also fsyncs each newly created ancestor) before the operation it
-  enables proceeds. Two crash-only windows remain (the running process
-  sees the durable state throughout): a crash between requesting
-  a machine from an external provider and recording the handle it
-  returns, after which `rm` refuses the session until you check the
-  backend and run
-  `sortie journal --no-resource ID` (see [recover interrupted operations](sessions/journal.md#unidentified-resources));
-  and the evidence ordering in `rm --force`: a crash after `Release`
-  (machine released, deploy key deleted) but before the session file
-  is removed leaves a record pointing at a gone machine; re-run `rm` on
-  it, or delete the file by hand.
-  A Grok agent whose session file is gone (deleted, a lost laptop) can
-  still hold its VM: `sortie doctor --backend=grok` lists it and
-  `sortie rm --force AGENT` releases it and deletes its conversation. An agent whose launch was
-  interrupted still has Grok's own title, so doctor cannot tell it from
-  the account's other agents; its prompt releases the VM once no machine
-  has connected for 20 minutes.
-- **RPO, remote-only work:** everything `gauntlet` has not pushed,
-  until `pull` or a push copies it off the machine: the whole run. No
-  point-in-time recovery of it (GitHub history is the PITR for pushed
-  branches).
-- **RTO:** manual. A lost laptop re-provisions a fresh machine and
-  re-runs; a corrupt session file is fixed or deleted by hand (below);
-  a bad release is undone by renaming `.prev` back, or a fresh download
-  of the prior tag if `.prev` fails to run (below).
+- **RPO, local state:** zero for acked session records (temp + fsync + dir fsync, plus newly created ancestors on first save). Two crash-only windows remain (live processes see durable state throughout): (1) crashing between external-provider provisioning and recording its handle — `rm` refuses until you check the backend and run `sortie journal --no-resource ID` ([unidentified resources](sessions/journal.md#unidentified-resources)); (2) crashing in `rm --force` after `Release` (machine released, deploy key deleted) before unlinking the session file — rerun `rm` or delete the JSON. Orphaned Grok agents whose session file was lost still hold VMs: list via `sortie doctor --backend=grok` and release/delete via `sortie rm --force AGENT`. Interrupted launches still carry Grok's default title (unidentifiable by doctor), so their prompt releases the VM after 20 minutes without a connection.
+- **RPO, remote-only work:** all unpushed/unpulled `gauntlet` work (whole run; no PITR beyond GitHub history for pushed branches).
+- **RTO:** manual (re-provision after laptop loss; fix/delete corrupt session JSON; rename `.prev` back or re-download prior tag on bad release).
 
 Disasters:
 
-- **Laptop/local disk loss.** RPO is everything not yet `pull`ed or
-  pushed: remote-only commits die with the session records that could
-  reach them. Back up the state dir with your normal home backup;
-  nothing restores a live cloud VM from it (the tailcat address is
-  useful only while the agent holds its turn open). Restore is a plain
-  copy back to `$XDG_STATE_HOME/sortie/`, but a copy that widens modes
-  (e.g. `cp`/`tar` without `-p`, a backup tool defaulting to 0644)
-  restores files `Load` refuses as corrupt ("permissions … are wider
-  than 0600" is the ownership guard, not damage): before first use,
-  `chmod 700` the state and `logs/` dirs and `chmod 600` `*.json` and
-  `logs/*`, owned by you. A symlinked or foreign-owned restored file
-  stays refused; copy it as a regular file owned by you. A restored
-  session records the old machine's absolute repo path (`Dir`); when
-  that path is gone, id-less commands from the re-cloned repo at its
-  new path still reach it because `Resolve` falls back to the newest
-  session for the same GitHub repo (`TestResolveRestoredMovedRepo`),
-  never across repos, and only while no session's recorded path still
-  exists. Then verify: `sortie ls` must list the restored sessions with
-  no corrupt warnings (a named file is still refused; re-check its
-  mode/owner or fix/delete it per Corrupt session file below), and each
-  `logs/ID.log` you expect is present. The restore proves only the
-  local files: sessions whose machines are gone need `rm` (or a manual
-  forget), not attach.
-- **Corrupt session file.** `Load` rejects it (unknown fields, id
-  mismatch, trailing data). `List` skips corrupt files and names them
-  in its error instead of blocking every session: `ls` warns and lists
-  the survivors and `Resolve` by repo still reaches a good session.
-  `prune` handles the survivors, keeps the named file and exits 1.
-  `rm --all` fails closed on the named error (a sweep claiming
-  "every session" must not silently leave one behind), and so does a
-  command without an ID outside a repo (the good session is not known
-  to be the only one). When every file
-  is corrupt, `Resolve` also fails closed on the named error instead of
-  claiming the store is empty. Explicit-id commands naming the corrupt
-  file still fail in `Load`. Fix or delete the named `*.json` file by
-  hand, then retry; that machine is then unreachable by id, so release
-  it in the provider dashboard and delete its deploy key
-  (`gh api repos/OWNER/REPO/keys`) yourself.
-- **Rollback of the binary must not strand state.** Session JSON is
-  additive (new keys added with `omitempty`, existing keys never
-  renamed/removed), so a *newer* binary loads files an older release
-  wrote. Not the reverse: `Load` disallows unknown fields, so an older
-  binary rejects as corrupt a file a newer release wrote with a new
-  key, or with a new value such as the cloud rendezvous
-  `tailcat`. Downgrading after a bad release therefore fails closed on any
-  session that release touched, until those files are deleted by hand
-  (above) or the fixed release replaces them. Finish or `rm` every
-  live session you still need on the current version *before* the
-  downgrade. After renaming `.prev` back, the older binary names each
-  rejected file as corrupt and `ls` still lists the survivors; a
-  rejected session is unreachable by id (release it in the provider
-  dashboard and delete its deploy key yourself, per Corrupt session
-  file). Deleting the JSON alone never touches the machine.
-- **Bad deploy / rollback.** Only the session JSON contract above governs compatibility. There is no schema migration. Each `update` keeps one prior binary beside the executable as `<binary>.prev` and prints its path. It fsyncs the link’s directory before installing the new binary. A failed link aborts with the old binary intact, so a crash cannot leave the new release with a missing or stale `.prev`.
-  Finish or `rm` live sessions on the current version before renaming `.prev` back, or the older binary rejects incompatible records as corrupt. Run the restored binary’s `ls` and `version` and confirm your sessions still list. If `.prev` cannot run, download the prior tag.
-- **Malicious or accidental deletion.** `rm --force` bypasses the unpushed-work refusal without prompting and records dropped SHAs before destruction. Treat `--force --all` like `rm -rf` on every session’s remote checkout. The same GitHub token can delete both data (deploy keys) and protection (the key itself). Only saved logs and `ID.dropped` survive use of that credential.
-- **Bad-deploy data loss (logical corruption).** If a release corrupts a session file or you delete the state directory, restore a previous home-backup generation, the only point-in-time recovery. Locally, `.prev` retains one binary for rollback. Saved `logs/ID.log` and `ID.dropped` survive session deletion but disappear with the state directory. `Load` rejects unknown fields, mismatched IDs and widened mode or ownership. `List` names corrupt files. A truncated or half-written file cannot pass as a valid session.
+- **Laptop/local disk loss.** Unpulled/unpushed remote commits die with the session records. Back up the state dir with your home backup (cannot revive live cloud VMs once the agent's turn ends). Restore by copying back to `$XDG_STATE_HOME/sortie/`; if copy widens modes (e.g. `cp`/`tar` without `-p`, mode 0644), `Load` refuses files as corrupt ("permissions … are wider than 0600") — `chmod 700` state/`logs/` dirs and `chmod 600` `*.json`/`logs/*`, owned by you, as regular files (symlinks/foreign owners stay refused). If the recorded repo path (`Dir`) moved, ID-less commands from the re-cloned repo still work because `Resolve` falls back to the newest session for the same GitHub repo (`TestResolveRestoredMovedRepo`, never across repos, only when no recorded path exists). Verify `sortie ls` lists sessions cleanly (no corrupt warnings) and expected `logs/ID.log` exist; sessions with dead machines need `rm`/forget, not attach.
+- **Corrupt session file.** `Load` rejects unknown fields, ID mismatches, trailing data, or widened mode/ownership (truncation/half-writes cannot pass). `List` skips and names corrupt files: `ls` warns and lists survivors, `Resolve` by repo still finds good sessions, `prune` processes survivors and exits 1. `rm --all`, ID-less commands outside a repo, and `Resolve` when all files are corrupt fail closed on the named error. Explicit-ID commands on a corrupt file fail in `Load`. Fix or delete the named `*.json` and retry; that machine becomes unreachable by ID, so release it in the provider dashboard and delete its deploy key (`gh api repos/OWNER/REPO/keys`) manually.
+- **Binary rollback / bad deploy.** Session JSON is additive (`omitempty`, no renames/removals, no schema migrations): newer binaries read older files, not vice versa (`Load` rejects unknown keys or new values like rendezvous `tailcat`). Finish or `rm` live sessions on the current version *before* downgrading; otherwise the older binary marks incompatible records corrupt (delete JSON alone never touches the machine; release and delete deploy key manually as above). Each `update` keeps one prior binary at `<binary>.prev` (fsynced dir before swap; failed link leaves old binary intact) and prints its path. Rename `.prev` back (or download the prior tag if `.prev` won't run), then verify `ls` and `version`.
+- **Malicious or accidental deletion.** `rm --force` skips unpushed-work checks without prompting and logs dropped SHAs in `ID.dropped` before destruction (`--force --all` is `rm -rf` on every remote checkout). The same GitHub token can delete deploy keys; only saved logs and `ID.dropped` survive.
+- **Logical corruption / state dir loss.** Restore an earlier home-backup generation (the only PITR); saved `logs/ID.log` and `ID.dropped` survive session deletion but disappear with the state dir.
 
-Sortie leaves state-directory backups to the operator’s existing home backup. `TestRestoreCopiedStore` (`internal/session`) lists and loads sessions and logs from a byte-for-byte copy mounted at another path and verifies durable saves there. The RTO above remains an estimate pending a lost-laptop drill with real backup tooling and disk loss.
+State-dir backups are left to the operator's home backup. `TestRestoreCopiedStore` (`internal/session`) verifies listing, loading, logs, and durable saves from a byte-for-byte copy at another path; RTO stays an estimate pending a real lost-laptop backup drill.
