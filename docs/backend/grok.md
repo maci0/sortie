@@ -46,4 +46,8 @@ Before installing locked dependencies, cloud setup honors the Bun version in `.b
 
 Sortie writes the repo's personal environment (`SetPersonalEnvironmentJson`): an `install` command that caches the pinned tailcat and Tailscale tarballs and runs `toolchains.sh`, so Builds snapshot them. [`--rendezvous=boot`](../rendezvous/boot.md) adds a terminal and, if there is none, a `start` command. Each launch sends its SSH bootstrap in the initial prompt. Grok can boot a snapshot built before the latest environment change. Grok runtime secrets reach the VM as environment variables, redacted from the transcript; sortie does not set them. The dashboard's other calls, including secrets CRUD, are mapped in the [dashboard API lab](../labs/grok-dashboard-api.md).
 
+## Token usage
+
+`sortie usage [--watch] [ID | --all]` reads an agent's token and cache counters from the Cloud Agents API. It needs a user API key from [API Keys](https://grok.com/dashboard/api-keys) in `CURSOR_API_KEY`; the Grok login and tokens on the VM are rejected. `--watch` prints the difference between readings to show whether a wake-up hit the cache. `rm` saves a last reading before it deletes the conversation, and `sortie history ID` keeps it ([lab](../labs/grok-token-usage.md)).
+
 [Observed capacity](../labs/vm-benchmarks.md) · [Keepalive service](../labs/grok-tailscale-kubernetes.md#keep-grok-sessions-active)

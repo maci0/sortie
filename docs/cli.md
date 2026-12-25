@@ -170,7 +170,7 @@ Print lifecycle records and follow new ones. Use --follow=false for one pass. Wi
 - `ID` (string) optional session ID or name; after removal, only the numeric ID
 - `-f, --follow` (boolean) keep reading new events · default `true`
 
-JSON fields · `time`, `id`, `action`, `backend`, `profile`, `exit_code`
+JSON fields · `time`, `id`, `action`, `backend`, `profile`, `exit_code`, `usage`
 
 ## sortie exec
 
@@ -568,6 +568,16 @@ Replace this binary with the latest checksum-verified release, keeping the old o
 - `-c, --check` (boolean) only report whether a newer release exists
 
 JSON fields · `current`, `latest`, `update_available`, `changed`, `previous`
+
+## sortie usage
+
+Show Grok agent token and cache use; --watch prints the difference between readings.
+
+- `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
+- `-a, --all` (boolean) read all saved sessions
+- `--watch` (boolean) keep reading every minute and print the change since the previous reading
+
+JSON fields · `id`, `delta`, `cache_read_tokens`, `cache_write_tokens`, `input_tokens`, `output_tokens`, `total_tokens`, `cache_hit_percent`
 
 ## sortie version
 

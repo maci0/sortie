@@ -45,7 +45,7 @@ func (e launchDiagnostic) Error() string { return e.message }
 func (e launchDiagnostic) Unwrap() error { return e.cause }
 
 func launchError(err error, s *session.Session, l *launch) error {
-	secrets := []string{s.Topic, os.Getenv("GH_TOKEN"), os.Getenv("GITHUB_TOKEN")}
+	secrets := []string{s.Topic, os.Getenv("GH_TOKEN"), os.Getenv("GITHUB_TOKEN"), os.Getenv("CURSOR_API_KEY")}
 	if s.Transport == session.TransportTailcat {
 		secrets = append(secrets, s.Addr)
 	}

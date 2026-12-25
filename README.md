@@ -41,7 +41,7 @@ To install this checkout instead (for example, if the published binary lacks `so
 Every backend needs an SSH key. Cloud VMs default to an unencrypted `~/.ssh/id_ed25519`. The `ssh` and `provider` backends also accept ssh-agent keys. Override paths with `SORTIE_SSH_KEY` and `SSH_AUTH_SOCK`.
 
 - **Existing [SSH server](docs/backend/ssh.md)**: authorize your public key, verify the server key in `~/.ssh/known_hosts` and check the linked worker prerequisites.
-- **[Grok](docs/backend/grok.md) or [Gauntlet](docs/profiles/gauntlet.md)**: use a clean, pushed GitHub branch. Gauntlet also needs a GitHub token (`GH_TOKEN`, `GITHUB_TOKEN` or a signed-in `gh`), `~/.microagent/config.toml` (override with `MICROAGENT_CONFIG`), and Git identity (`git config user.name` and `user.email`). Run `sortie doctor` to check the defaults.
+- **[Grok](docs/backend/grok.md) or [Gauntlet](docs/profiles/gauntlet.md)**: use a clean, pushed GitHub branch. Gauntlet also needs a GitHub token (`GH_TOKEN`, `GITHUB_TOKEN` or a signed-in `gh`), `~/.microagent/config.toml` (override with `MICROAGENT_CONFIG`), and Git identity (`git config user.name` and `user.email`). `sortie usage` also needs a user API key in `CURSOR_API_KEY`. Run `sortie doctor` to check the defaults.
 
 ### Try an SSH session
 
@@ -116,6 +116,7 @@ sortie inspect [OPTIONS] [ID]        read state and resource inventory without r
 sortie health [ID]                   check profile readiness
 sortie top [ID]                      list processes by CPU use
 sortie stats [OPTIONS] [ID | --all]  sample resources or use --watch for a dashboard
+sortie usage [--watch] [ID | --all]  show Grok agent token and cache use
 sortie snapshot [ID]                 show recorded environment versions
 sortie history [--since DUR] [ID]    list recorded lifecycle events
 sortie events [--follow=false] [ID]  follow local lifecycle events
@@ -260,7 +261,7 @@ sortie logs --saved 20261212-120000
 
 ### Scripting
 
-With `-o json` before the command, data commands print one JSON document (JSON Lines for `events`, streaming `stats` and `ps --watch`); a failure prints `{"error":{"kind":...,"message":...}}` as the last line of stderr. In text mode, empty listings print a message to stderr and nothing to stdout. `sortie schema` describes every command, its arguments, output fields, error kinds and exit codes in the [clispec](https://clispec.dev) 0.3 format, without network or credentials.
+With `-o json` before the command, data commands print one JSON document (JSON Lines for `events`, streaming `stats`, `usage` and `ps --watch`); a failure prints `{"error":{"kind":...,"message":...}}` as the last line of stderr. In text mode, empty listings print a message to stderr and nothing to stdout. `sortie schema` describes every command, its arguments, output fields, error kinds and exit codes in the [clispec](https://clispec.dev) 0.3 format, without network or credentials.
 
 ```sh
 sortie -o json run -d shell   # prints {"id":…,"backend":…,"profile":…}

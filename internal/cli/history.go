@@ -13,25 +13,29 @@ import (
 	"strings"
 	"time"
 
+	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
 	"github.com/maci0/sortie/internal/vm"
 )
 
 type event struct {
-	Time    string `json:"time"`
-	ID      string `json:"id"`
-	Action  string `json:"action"`
-	Backend string `json:"backend"`
-	Profile string `json:"profile"`
-	Code    *int   `json:"exit_code"`
+	Time    string         `json:"time"`
+	ID      string         `json:"id"`
+	Action  string         `json:"action"`
+	Backend string         `json:"backend"`
+	Profile string         `json:"profile"`
+	Code    *int           `json:"exit_code"`
+	Usage   *backend.Usage `json:"usage"`
 }
 
 func init() {
 	for _, cmd := range []string{"events", "history"} {
 		f := integer("exit_code")
 		f.Nullable = true
-		fields := []schemaField{str("time"), str("id"), str("action"), str("backend"), str("profile"), f}
+		usageFields := []schemaField{integer("cache_read_tokens"), integer("cache_write_tokens"), integer("input_tokens"), integer("output_tokens"), integer("total_tokens")}
+		fields := []schemaField{str("time"), str("id"), str("action"), str("backend"), str("profile"), f,
+			{Name: "usage", Type: "object", Nullable: true, Fields: usageFields}}
 		if cmd == "history" {
 			fields = []schemaField{{Name: "items", Type: "array", Items: &schemaItems{Type: "object", Fields: fields}}}
 		}
@@ -48,6 +52,15 @@ func init() {
 }
 
 func (a *App) record(s *session.Session, action string, code *int) {
+	a.writeEvent(event{ID: s.ID, Action: action, Backend: s.Backend, Profile: s.ProfileName(), Code: code})
+}
+
+// recordUsage keeps a usage reading with the lifecycle records, so it outlives the session.
+func (a *App) recordUsage(s *session.Session, u backend.Usage) {
+	a.writeEvent(event{ID: s.ID, Action: "usage", Backend: s.Backend, Profile: s.ProfileName(), Usage: &u})
+}
+
+func (a *App) writeEvent(e event) {
 	if a.Store.Dir == "" {
 		return
 	}
@@ -57,10 +70,11 @@ func (a *App) record(s *session.Session, action string, code *int) {
 		return
 	}
 	t := a.now().UTC()
+	e.Time = t.Format(time.RFC3339Nano)
 	f, err := os.CreateTemp(dir, t.Format("20060102T150405.000000000-")+"*")
 	if err == nil {
 		defer os.Remove(f.Name())
-		err = errors.Join(json.NewEncoder(f).Encode(event{t.Format(time.RFC3339Nano), s.ID, action, s.Backend, s.ProfileName(), code}), f.Sync(), f.Close())
+		err = errors.Join(json.NewEncoder(f).Encode(e), f.Sync(), f.Close())
 		if err == nil {
 			err = os.Rename(f.Name(), f.Name()+".json")
 		}
@@ -68,6 +82,24 @@ func (a *App) record(s *session.Session, action string, code *int) {
 	if err != nil {
 		a.writeErrLocked("warning: could not save lifecycle event\n")
 	}
+}
+
+// lastUsage returns the newest recorded usage reading for id.
+func (a *App) lastUsage(id string) (backend.Usage, bool) {
+	dir := filepath.Join(a.Store.Dir, "events")
+	files, _ := os.ReadDir(dir) // named by time
+	for _, entry := range slices.Backward(files) {
+		if !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		var e event
+		b, err := textbound.ReadCappedFile(filepath.Join(dir, entry.Name()), 4096)
+		if err != nil || json.Unmarshal(b, &e) != nil || e.ID != id || e.Usage == nil {
+			continue
+		}
+		return *e.Usage, true
+	}
+	return backend.Usage{}, false
 }
 
 // lastExit returns the exit status recorded for the latest run of session id. A later start has none yet.
@@ -177,6 +209,9 @@ func (a *App) history(ctx context.Context, args []string, follow bool) error {
 				}
 				if e.Code != nil {
 					fmt.Fprintf(a.Out, " exit=%d", *e.Code)
+				}
+				if e.Usage != nil {
+					fmt.Fprint(a.Out, " ", formatUsage(*e.Usage))
 				}
 				fmt.Fprintln(a.Out)
 			}

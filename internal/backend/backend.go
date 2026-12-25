@@ -101,6 +101,29 @@ type Backend interface {
 	Release(ctx context.Context, s *session.Session) error
 }
 
+// Usage holds token and cache counters for one cloud agent.
+type Usage struct {
+	CacheReadTokens  uint64 `json:"cache_read_tokens"`
+	CacheWriteTokens uint64 `json:"cache_write_tokens"`
+	InputTokens      uint64 `json:"input_tokens"`
+	OutputTokens     uint64 `json:"output_tokens"`
+	TotalTokens      uint64 `json:"total_tokens"`
+}
+
+// ErrUsageUnavailable reports a backend that cannot read agent usage.
+var ErrUsageUnavailable = errors.New("usage unavailable")
+
+// UsageOf reads token usage for s from b. A backend without Usage reports
+// ErrUsageUnavailable, never a guessed count.
+func UsageOf(ctx context.Context, b Backend, s *session.Session) (Usage, error) {
+	if ur, ok := b.(interface {
+		Usage(context.Context, *session.Session) (Usage, error)
+	}); ok {
+		return ur.Usage(ctx, s)
+	}
+	return Usage{}, fmt.Errorf("%w for the %s backend", ErrUsageUnavailable, s.Backend)
+}
+
 // Factory builds a backend from its run options.
 type Factory func(opts map[string]string) (Backend, error)
 

@@ -1,6 +1,6 @@
 # Token and cache use of Grok agents
 
-Studied 2026-12-25. Sortie does not read token counts yet. This page records where they are, what reading them takes and what they looked like when counted by hand.
+Studied 2026-12-25. `sortie usage` reads the counters. This page records where they are, what reading them takes and what they looked like when counted by hand.
 
 ## Counters
 
@@ -29,24 +29,24 @@ The counters only grow, and every wake-up after one prompt belongs to the same r
 
 - **An API key, created in the browser.** The v1 usage endpoint rejected Sortie's Grok login with `401 Invalid User API Key`. Minting a key headlessly is blocked: `DashboardService/CreateGrokApiKey` on `api2.cursor.sh` returned `401 Not authenticated` to the same session token that `GetMe` accepts, because key creation wants the browser's `castle_request_token` and an interactive-session assurance the stored JWT lacks. Create a user key under [API Keys](https://grok.com/dashboard/api-keys) and export it as `CURSOR_API_KEY`.
 - **The agent ID.** `agent` in the [session record](../sessions/local-state.md).
-- **A reading before removal.** `sortie rm` deletes the conversation.
+- **A reading before removal.** `sortie rm` deletes the conversation; it saves a last reading to local history first when a key is set.
 
-Check one agent first. The endpoint has not been read with a valid key here. It may report zeros, as the account's older event list ended on 2026-10-17 (below). This keeps the key out of the process table:
+Check one agent first. The endpoint has not been read with a valid key here. It may report zeros, as the account's older event list ended on 2026-10-17 (below). `sortie usage ID` sends the same request. This keeps the key out of the process table:
 
 ```sh
 printf 'Authorization: Bearer %s' "$CURSOR_API_KEY" |
   curl -sS -H @- "https://api.cursor.com/v1/agents/$AGENT_ID/usage"
 ```
 
-## Where it would go
+## Where it goes
 
 | File | Change |
 |---|---|
-| `internal/backend/grok_usage.go` (new) | `Usage(ctx, s)` sends the request with the retries and same-host redirect check of the other Grok calls. A missing key is an error that names `CURSOR_API_KEY` |
-| `internal/backend/backend.go` | A `Usage` type and an optional interface, like `StatusErr`. Other backends report it as unavailable |
-| `internal/cli/usage.go` (new) | `sortie usage [--watch] [ID \| --all]`, registered with `addCommand`. `--watch` prints the difference between readings |
+| `internal/backend/grok_usage.go` | `Usage(ctx, s)` sends the request with the retries and same-host redirect check of the other Grok calls. A missing key is an error that names `CURSOR_API_KEY` |
+| `internal/backend/backend.go` | A `Usage` type and `UsageOf`, an optional interface like `StatusErr`. Other backends report it as unavailable |
+| `internal/cli/usage.go` | `sortie usage [--watch] [ID \| --all]`, registered with `addCommand`. `--watch` prints the difference between readings |
 | `internal/cli/cmds.go` `removeOne` | A last reading before `backend.DeleteGrokAgent`. A failed reading warns and does not stop the removal |
-| `internal/cli/history.go` | Keeps readings with the lifecycle records, so they outlive the session |
+| `internal/cli/history.go` | Keeps readings as `usage` lifecycle events, so they outlive the session |
 | `internal/cli/launch_diagnostics.go` `launchError` | Adds the key to the values removed from error messages |
 
 ## Other sources

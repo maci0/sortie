@@ -86,7 +86,7 @@ func addCommand(fn handler, usage, summary, example, effects string, args []sche
 	if effects == "non_idempotent" {
 		c.Extensions = map[string]any{"x-idempotency": summary}
 	}
-	if name == "events" || name == "stats" {
+	if name == "events" || name == "stats" || name == "usage" {
 		c.OutputKind = "stream"
 		c.Cardinality = ""
 	}

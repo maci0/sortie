@@ -1635,7 +1635,23 @@ func (a *App) removeGrokAgent(ctx context.Context, id string, force bool) error 
 	if !force {
 		return fmt.Errorf("no session tracks agent %s; rm --force %s deletes it without checkout checks", id, id)
 	}
-	return backend.DeleteGrokAgent(ctx, id)
+	return deleteGrokAgent(ctx, id)
+}
+
+// deleteGrokAgent is a var so tests can replace the provider call.
+var deleteGrokAgent = backend.DeleteGrokAgent
+
+// saveLastUsage records one last reading before rm deletes the Grok conversation.
+// A failed reading warns and does not stop the removal.
+func (a *App) saveLastUsage(ctx context.Context, b backend.Backend, s *session.Session) {
+	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	u, err := usageOf(pctx, b, s)
+	if err != nil {
+		a.writeErrLocked(fmt.Sprintf("warning: could not read token usage for session %s: %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error()))))
+		return
+	}
+	a.recordUsage(s, u)
 }
 
 // ensureLogDir creates logDir (0700, plus missing store ancestors), tightens a
@@ -1731,7 +1747,8 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 	}
 
 	if s.Backend == "grok" && s.Agent != "" {
-		err = backend.DeleteGrokAgent(ctx, s.Agent)
+		a.saveLastUsage(ctx, b, s)
+		err = deleteGrokAgent(ctx, s.Agent)
 	} else {
 		err = b.Release(ctx, s)
 	}

@@ -2,6 +2,12 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Added
+
+- `sortie usage [--watch] [ID | --all]` reads Grok token and cache counters from the Cloud Agents API with a user key in `CURSOR_API_KEY`. `--watch` prints the difference between readings. Readings are kept as lifecycle events, and `rm` saves a last reading before deleting the conversation.
+
 ## 0.36.0
 
 ### Breaking

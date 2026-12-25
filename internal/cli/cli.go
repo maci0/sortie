@@ -68,6 +68,7 @@ INSPECT
   sortie health [ID]                   check profile readiness
   sortie top [ID]                      list processes by CPU use
   sortie stats [OPTIONS] [ID | --all]  sample resources or use --watch for a dashboard
+  sortie usage [--watch] [ID | --all]  show Grok agent token and cache use
   sortie snapshot [ID]                 show recorded environment versions
   sortie history [--since DUR] [ID]    list recorded lifecycle events
   sortie events [--follow=false] [ID]  follow local lifecycle events
@@ -155,6 +156,7 @@ ENVIRONMENT
   MICROAGENT_CONFIG    microagent config to copy to the machine (default ~/.microagent/config.toml)
   GH_TOKEN, GITHUB_TOKEN
                        GitHub token, else the gh CLI's
+  CURSOR_API_KEY       Grok user API key for sortie usage (create one under grok.com/dashboard/api-keys)
   XDG_CONFIG_HOME      backend defaults and contexts live in $XDG_CONFIG_HOME/sortie/config.yaml
                        (default ~/.config/sortie/config.yaml; a relative value is an error)
   XDG_STATE_HOME       sessions live in $XDG_STATE_HOME/sortie (default
