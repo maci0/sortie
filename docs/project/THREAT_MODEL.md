@@ -95,7 +95,7 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
   operator with the caller's environment (T15).
 - **Outbound network:** `api.github.com` and GitHub release download hosts; `github.com` and the package
   registry for `manager`; `releases.hashicorp.com` for the managed Nomad server; `tailcat.dev`
-  (relay list) and Tailscale's DERP relays; `ntfy.sh` with `--rendezvous=ntfy`;
+  (relay list, at most once a day unless a connection fails, kept in the user cache dir) and Tailscale's DERP relays; `ntfy.sh` with `--rendezvous=ntfy`;
   `api2.cursor.sh` (Grok Connect RPC, `internal/backend/grok.go` `cursorRPC`); SSH to the
   operator's server, over tailcat to a cloud VM, or to whatever address an external provider
   reports (any host, host key pinned from that same report, T15).

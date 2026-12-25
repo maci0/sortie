@@ -600,10 +600,14 @@ func dialSSH(ctx context.Context, s Conn, am ssh.AuthMethod, hk ssh.HostKeyCallb
 func dialTailcat(ctx context.Context, addr string, am ssh.AuthMethod) (*VM, error) {
 	c := tailcat.NewClient(tailcat.Addr(addr))
 	c.Logf = func(string, ...any) {} // the tunnel's debug log is noise here
+	c.DERPMapCache = &relays
 	dctx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
 	conn, err := c.DialTCPPort(dctx, 22)
 	if err != nil {
+		if ctx.Err() == nil {
+			relays.failed()
+		}
 		_ = c.Close()
 		return nil, err
 	}

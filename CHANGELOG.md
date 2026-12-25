@@ -10,6 +10,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ### Changed
 
+- Commands that connect to a cloud VM over tailcat keep the list of relays for a day instead of downloading it each time, which took about 1 second.
 - virt-manager no longer freezes while `sortie libvirt` connects to a display. If that fails, `sortie libvirt` prints the reason.
 - The text console of `sortie libvirt` opens over the SSH connection that is already open. With a round trip of 238 ms it takes 0.6 s instead of 2.5 s.
 - `sortie libvirt` connects to 128 machines at a time instead of 8, at most 8 at one address, and lost machines no longer delay the others.

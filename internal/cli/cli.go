@@ -159,7 +159,7 @@ ENVIRONMENT
                        (default ~/.config/sortie/config.yaml; a relative value is an error)
   XDG_STATE_HOME       sessions live in $XDG_STATE_HOME/sortie (default
                        ~/.local/state/sortie; a relative value is an error)
-  XDG_CACHE_HOME       release downloads cache (default: os.UserCacheDir + /sortie,
+  XDG_CACHE_HOME       cache of release downloads and tailcat relays (default: os.UserCacheDir + /sortie,
                        i.e. ~/.cache/sortie on Linux, ~/Library/Caches/sortie on macOS;
                        on Windows, $LocalAppData/sortie when XDG_CACHE_HOME is blank;
                        a relative XDG_CACHE_HOME is an error, a relative LocalAppData is ignored)
@@ -488,6 +488,9 @@ func Main(version string, args []string) int {
 	}
 	if os.Args[0] == supervisor {
 		return superviseNomad(ctx, args)
+	}
+	if dir, err := cacheDir(); err == nil { // a command that needs the directory reports the error
+		vm.CacheRelays(filepath.Join(dir, "relays.json"))
 	}
 	outW := textbound.NewOnceWriter(os.Stdout)
 	a := &App{Version: version, Out: outW, Err: os.Stderr, Store: session.DefaultStore(), storeFromEnv: true, realOut: true}
@@ -1645,7 +1648,7 @@ func qSessionDir(s *session.Session) string { return remote.Path(sessionDirPath(
 // remote login shell may be zsh.
 func tmuxTarget(s *session.Session) string { return remote.Quote("=sortie-" + s.ID) }
 
-// cacheDir holds verified release downloads. XDG_CACHE_HOME is a path env (ASCII
+// cacheDir holds verified release downloads and the list of tailcat relays. XDG_CACHE_HOME is a path env (ASCII
 // trim only, like XDG_STATE_HOME/SORTIE_SSH_KEY: a leading Unicode space is a real
 // path character) handled here, not by os.UserCacheDir: blank counts as unset (as
 // in DefaultStore), while UserCacheDir errors on a padded or blank value as relative.
