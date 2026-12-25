@@ -64,7 +64,13 @@ Without a password, every user of the machine can open the display. It appears w
 
 The window opens before the display is connected. If that fails, virt-manager says only that the viewer was disconnected, and the terminal of `sortie libvirt` prints the reason.
 
-Sortie speeds up the display of a server without a password. From TigerVNC it fetches the first picture before you open the window, for 8 machines at a time, and keeps the display of a closed window for the next one, up to 8 MiB. What shows first can be old, but the changes follow after one round trip. Photos and video arrive as JPEG and become exact once they rest, while text stays exact. A server with continuous updates, such as TigerVNC, sends changes without waiting for requests. For a round trip under 30 ms, the JPEG quality is higher. A server with a password, or one older than protocol 3.8, is passed through unchanged.
+Sortie speeds up the display of a server without a password. It decodes the picture itself, so virt-manager has little work, also when the whole desktop changes:
+
+- **Before the click.** From TigerVNC, Sortie fetches the picture before you open the window, for 8 machines at a time, and keeps it after you close the window. It asks for changes about every second, and less often while the display keeps changing or with many machines, so what shows first can be some seconds old. The changes follow after one round trip.
+- **Quality.** Photos and video arrive as JPEG, while text stays exact. TigerVNC sharpens them once they rest, which took 4 to 6 seconds for the whole desktop of a Grok VM. For a round trip under 30 ms, the JPEG quality is high from the start.
+- **Traffic.** A server with continuous updates, such as TigerVNC, sends changes without waiting for requests. While a window is open, and until 5 minutes after the last input, Sortie makes a distant server answer 10 times a second. Without that, the connection slows down when it rests.
+
+A server with a password, or one older than protocol 3.8, is passed through unchanged.
 
 `sortie screenshot worker desktop.png` saves the current frame of the same display without virt-manager. It needs a server without a password, refuses an existing file and also runs on Windows. The frame is compressed without loss: 4.7 MB for the 1920x1200 desktop of a Grok VM with its photo wallpaper.
 
@@ -72,7 +78,7 @@ Sortie speeds up the display of a server without a password. From TigerVNC it fe
 
 - Starting, stopping, deleting, editing and creating machines is refused. The error names the command to run, such as `sortie rm worker`.
 - Sortie connects to the machines when it starts, and stays connected while a client is and for 5 minutes after the last one left, so that a reopened virt-manager is ready at once. An open connection keeps a cloud agent from ending its unused machine. Press Ctrl-C when you are done.
-- Each machine has one SSH connection with the readings and a waiting shell, and with TigerVNC a waiting viewer, whose picture has about 1 MB on a Grok VM. On a Grok VM, the readings take 0.7% of a CPU core and send 130 bytes a second.
+- Each machine has one SSH connection with the readings and a waiting shell, and with TigerVNC a waiting picture. That takes 9 MB of memory for 1920x1200 pixels. Sortie fetches pictures for up to 1/64 of the computer's memory, but at least 384 MiB, which is 43 of them, and at most 2 GiB. A display beyond that is fetched when its window opens, and kept afterwards within another third of that memory. On a Grok VM, the readings take 0.7% of a CPU core and send 130 bytes a second.
 - On Linux, each connection through a tailcat tunnel takes about 12 MB of memory, so 122 take 1.4 GB. These are fixed receive buffers of the WireGuard library.
 - The socket is `$XDG_RUNTIME_DIR/sortie/libvirt.sock`, or `libvirt/libvirt.sock` in the [session store](local-state.md) without that variable. Only your user can connect.
 

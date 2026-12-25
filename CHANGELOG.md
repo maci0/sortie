@@ -14,7 +14,9 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - virt-manager no longer freezes while `sortie libvirt` connects to a display. If that fails, `sortie libvirt` prints the reason.
 - The text console of `sortie libvirt` shows its prompt at once, since a shell waits on every connected machine. With a round trip of 238 ms it took 2.5 s.
 - Characters typed at a prompt in that console show at once instead of after a round trip.
-- `sortie libvirt` fetches the picture of a TigerVNC display, such as that of a Grok VM, before its window opens, and keeps that of a closed window for the next time.
+- `sortie libvirt` fetches the picture of a TigerVNC display, such as that of a Grok VM, before its window opens, and keeps it up to date while the window is closed.
+- `sortie libvirt` decodes the display of a machine itself and gives virt-manager plain pixels, so that large changes no longer keep virt-manager busy. The first redraw of a window usually shows the whole picture.
+- While a display of `sortie libvirt` is in use, the connection to a distant machine no longer slows down when it rests. A change of the whole desktop of a Grok VM arrives after 0.6 s instead of 1.5 s, and is sharp within 6 s instead of more than 20.
 - virt-manager no longer misses details that arrive while it loads its list. It ignores such events, so `sortie libvirt` repeats them.
 - The graphs of `sortie libvirt` are read every second instead of every 5 seconds. New and removed sessions show within about 0.1 seconds instead of 5.
 - `sortie libvirt` connects when it starts instead of when the first client does. It tries a machine that did not answer again after 1 second, then at growing intervals up to 30 seconds.
@@ -22,6 +24,10 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - `sortie libvirt` saves the last readings, so virt-manager shows the details of every machine at the next start before Sortie has connected. A machine that stops answering keeps them.
 - `sortie libvirt` reads the states of all Grok agents in one call at the start instead of one per machine that does not answer. It dials a machine whose provider reports its end only every 10 minutes instead of every 30 seconds.
 - The connections of `sortie libvirt` stay open for 5 minutes after the last client left, so that a reopened virt-manager is ready at once.
+
+### Fixed
+
+- `sortie libvirt` took every distant VNC server for a near one and asked it for JPEG in high quality first, which was 4 times the data for a change of the desktop.
 
 ## 0.36.0
 

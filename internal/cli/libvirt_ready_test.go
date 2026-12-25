@@ -111,33 +111,18 @@ func TestLibvirtReady(t *testing.T) {
 	m.xvnc = port
 	w.seen[s.ID] = m
 	w.mu.Unlock()
-	other := slices.Clone(vnc.VirtManager)
-	other[1] = 1 // padding
-	open := func(opening []byte) (viewer net.Conn, served chan struct{}) {
+	open := func() (viewer net.Conn, served chan struct{}) {
 		t.Helper()
-		viewer, server := net.Pipe()
-		served = make(chan struct{})
-		go func() { defer close(served); w.graphics(ctx, sessionUUID(s.ID), server) }()
-		go func() {
-			_, _ = viewer.Write(slices.Concat([]byte("RFB 003.008\n\x01\x01"), opening, be([]byte{3, 0}, uint16(0), uint16(0), uint16(9), uint16(9))))
-		}()
-		got := make([]byte, 12+2+4+24+4+len(vncUpdate))
-		if _, err := io.ReadFull(viewer, got); err != nil || !strings.HasSuffix(string(got), "desk"+vncUpdate) {
-			t.Fatalf("%q, %v", got, err)
-		}
-		return viewer, served
+		return openDisplayOf(ctx, t, w, s)
 	}
-	for _, opening := range [][]byte{vnc.VirtManager, other, other} {
+	for range 2 {
 		until("picture", l.ready.picture.waiting)
-		viewer, served := open(opening)
+		viewer, served := open()
 		if l.ready.picture.waiting() {
 			t.Error("did not use the picture")
 		}
 		viewer.Close()
 		<-served
-		if string(w.viewer) != string(opening) {
-			t.Errorf("remembers %x of a viewer that sent %x", w.viewer, opening)
-		}
 	}
 	until("picture", l.ready.picture.waiting)
 	until("end of the last fetch", func() bool { return len(w.loading) == 0 })
@@ -153,19 +138,22 @@ func TestLibvirtReady(t *testing.T) {
 		return l.ready.picture.opening != nil
 	}
 	for range 2 {
-		viewer, served := open(other)
+		viewer, served := open()
 		viewer.Close()
 		<-served
 		until("display of the last window", l.ready.picture.waiting)
 	}
-	viewer, served := open(other)
-	_, _ = viewer.Write([]byte{99}) // no message of a viewer
+	viewer, served := open()
+	for i := range uint32(300) { // more than Sortie can release for the next viewer
+		_, _ = viewer.Write(be([]byte{4, 1, 0, 0}, i))
+	}
+	viewer.Close()
 	<-served
 	until("attempt to get another picture", attempting)
 	if l.ready.picture.waiting() {
 		t.Error("the picture did not wait for those of other machines")
 	}
-	viewer, served = open(other)
+	viewer, served = open()
 	if attempting() {
 		t.Error("opened a second connection instead of waiting for the first")
 	}
@@ -183,6 +171,124 @@ func TestLibvirtReady(t *testing.T) {
 	if _, err := v.OutputCtx(ctx, "true"); err != nil {
 		t.Errorf("the end closed the connection: %v", err)
 	}
+}
+
+// openDisplayOf returns a viewer of a machine that shows its display.
+func openDisplayOf(ctx context.Context, t *testing.T, w *libvirtWatch, s *session.Session) (viewer net.Conn, served chan struct{}) {
+	t.Helper()
+	viewer, server := net.Pipe()
+	served = make(chan struct{})
+	go func() { defer close(served); w.graphics(ctx, sessionUUID(s.ID), server) }()
+	go func() {
+		_, _ = viewer.Write(be("RFB 003.008\n\x01\x01", []byte{3, 0}, uint16(0), uint16(0), uint16(9), uint16(9)))
+	}()
+	got := make([]byte, 12+2+4+24+4+len(vncShown))
+	if _, err := io.ReadFull(viewer, got); err != nil || !strings.HasSuffix(string(got), "desk"+vncShown) {
+		t.Fatalf("%q, %v", got, err)
+	}
+	return viewer, served
+}
+
+// A display whose picture was not ready is after its first window.
+func TestLibvirtKeepsUnpreparedDisplay(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sortie libvirt requires Linux or macOS")
+	}
+	a, s, _ := streamCmdFixture(t)
+	resting := make(chan struct{}, 9)
+	a.Sleep = func(ctx context.Context, _ time.Duration) error { // forever
+		resting <- struct{}{}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	v, err := vm.Dial(ctx, connOf(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(v.Close)
+	w := newLibvirtWatch(a)
+	l := newLink(v)
+	w.links[s.ID] = l
+	port := vncServer(t, "\x01\x01")
+	w.seen[s.ID] = machine{state: libvirt.Running, hardware: libvirt.Hardware{VNC: port}}
+	prepared := make(chan struct{})
+	pctx, stop := context.WithCancel(ctx)
+	go func() {
+		defer close(prepared)
+		l.ready.picture.keep(pctx, a.sleep, func() (*vnc.Server, time.Duration) { return nil, time.Hour }, (*vnc.Server).Ended)
+	}()
+	<-resting
+	viewer, served := openDisplayOf(ctx, t, w, s)
+	viewer.Close()
+	<-served
+	if l.ready.picture.waiting() || len(resting) > 0 {
+		t.Error("kept a server that can end with its first viewer")
+	}
+	w.mu.Lock()
+	m := w.seen[s.ID]
+	m.xvnc = port
+	w.seen[s.ID] = m
+	w.mu.Unlock()
+	viewer, served = openDisplayOf(ctx, t, w, s)
+	viewer.Close()
+	<-served
+	for !l.ready.picture.waiting() {
+		if ctx.Err() != nil {
+			t.Fatal("did not keep the display")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	stop()
+	<-prepared
+}
+
+func TestSpareOffer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		ended := map[*int]bool{}
+		s := newSpare(func(v *int) { ended[v] = true })
+		early := new(int)
+		s.offer(early)
+		if !ended[early] {
+			t.Error("kept what nobody waits for")
+		}
+		attempts := 0
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			s.keep(ctx, (&App{}).sleep, func() (*int, time.Duration) { attempts++; return nil, time.Hour }, func(*int) <-chan struct{} { return nil })
+		}()
+		synctest.Wait()
+		first, second := new(int), new(int)
+		s.offer(first)
+		s.offer(second)
+		synctest.Wait()
+		if !ended[second] || ended[first] {
+			t.Error("did not keep the first of two")
+		}
+		v, free := s.take()
+		if v != first || attempts != 1 {
+			t.Fatalf("%v is ready after %d attempts", v, attempts)
+		}
+		free(nil)
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if s.waiting() || attempts != 3 {
+			t.Errorf("%d attempts", attempts)
+		}
+		third := new(int)
+		s.offer(third)
+		cancel()
+		<-done
+		if !ended[third] {
+			t.Error("the last one did not end")
+		}
+	})
 }
 
 func TestSpareIsReplacedWhenItEnds(t *testing.T) {

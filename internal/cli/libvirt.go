@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -162,7 +163,6 @@ type libvirtWatch struct {
 	unsaved bool                     // seen has other facts than the file
 	links   map[string]*link         // open connections of the readers
 	opening map[string]chan struct{} // closed when a reader's attempt to connect ends
-	viewer  []byte                   // how the last viewer opened a display
 
 	agentsMu sync.Mutex // also held while reading them
 	agents   map[string]backend.Status
@@ -171,7 +171,7 @@ type libvirtWatch struct {
 
 func newLibvirtWatch(a *App) *libvirtWatch {
 	w := &libvirtWatch{a: a, slots: make(chan struct{}, libvirtDials), loading: make(chan struct{}, libvirtPictures), changed: make(chan struct{}, 1),
-		hosts: map[string]chan struct{}{}, seen: map[string]machine{}, links: map[string]*link{}, opening: map[string]chan struct{}{}, viewer: vnc.VirtManager}
+		hosts: map[string]chan struct{}{}, seen: map[string]machine{}, links: map[string]*link{}, opening: map[string]chan struct{}{}}
 	w.srv = &libvirt.Server{Connected: w.wake, Console: w.console, Graphics: w.graphics}
 	return w
 }
@@ -299,6 +299,8 @@ func (w *libvirtWatch) giveBack(l *link) {
 }
 
 func (a *App) serveLibvirt(ctx context.Context, l net.Listener) error {
+	// Most of the memory are pictures, which by default could take twice as much before garbage is collected.
+	defer debug.SetGCPercent(debug.SetGCPercent(25))
 	ctx, cancel := context.WithCancel(ctx)
 	host, err := os.Hostname()
 	if err != nil {
@@ -773,11 +775,16 @@ func (w *libvirtWatch) display(ctx context.Context, s *session.Session, viewer n
 		if w.alive(l) {
 			l.ready.picture.wait(ctx) // a second connection would slow both down
 			if p, free := l.ready.picture.take(); p != nil {
-				free(w.serve(p, viewer, func() (*vnc.Server, error) { return dialDisplay(ctx, l.v, port) }))
+				next, _ := p.Serve(viewer)
+				free(next)
 				return nil
 			}
 			if serve, err := w.openDisplay(ctx, l.v, port); err == nil {
-				serve(viewer)
+				if next := serve(viewer); next != nil && w.xvnc(s.ID) == port {
+					l.ready.picture.offer(next)
+				} else if next != nil {
+					next.Close()
+				}
 				return nil
 			}
 			// The connection may be lost without either side knowing yet.
@@ -794,37 +801,20 @@ func (w *libvirtWatch) display(ctx context.Context, s *session.Session, viewer n
 	if err != nil {
 		return err
 	}
-	serve(viewer)
+	if next := serve(viewer); next != nil {
+		next.Close()
+	}
 	return nil
 }
 
-// serve relays a display and notes how the viewer opened it, for the pictures of the next ones. It returns the
-// server if that can serve the next viewer.
-func (w *libvirtWatch) serve(d *vnc.Server, viewer net.Conn, again func() (*vnc.Server, error)) *vnc.Server {
-	next, _ := d.Serve(viewer, func() (_ *vnc.Server, err error) {
-		d, err = again()
-		return d, err
-	})
-	if d == nil {
-		return nil
-	}
-	if opening := d.Opening(); len(opening) > 0 {
-		w.mu.Lock()
-		w.viewer = opening
-		w.mu.Unlock()
-	}
-	return next
-}
-
 // openDisplay connects to a VNC server and returns what serves it to a viewer: accelerated, or for a
-// server that wants a password or is too old, byte for byte.
-func (w *libvirtWatch) openDisplay(ctx context.Context, v *vm.VM, port uint16) (func(net.Conn), error) {
+// server that wants a password or is too old, byte for byte. That returns the server if it can serve the next viewer.
+func (w *libvirtWatch) openDisplay(ctx context.Context, v *vm.VM, port uint16) (func(net.Conn) *vnc.Server, error) {
 	srv, err := dialDisplay(ctx, v, port)
 	if err == nil {
-		return func(c net.Conn) {
-			if next := w.serve(srv, c, nil); next != nil {
-				next.Close()
-			}
+		return func(c net.Conn) *vnc.Server {
+			next, _ := srv.Serve(c)
+			return next
 		}, nil
 	}
 	ctx, stop := context.WithTimeout(ctx, displayTimeout)
@@ -833,9 +823,10 @@ func (w *libvirtWatch) openDisplay(ctx context.Context, v *vm.VM, port uint16) (
 	if err != nil {
 		return nil, err
 	}
-	return func(c net.Conn) {
+	return func(c net.Conn) *vnc.Server {
 		defer d.Close()
 		relay(c, d)
+		return nil
 	}, nil
 }
 

@@ -89,6 +89,7 @@ type spare[T any] struct {
 	wanted  chan struct{} // tells that attempt that someone waits
 	taken   chan struct{} // tells keep that someone took value
 	free    chan *T       // tells keep what to have ready next, nil for a new one
+	wake    func()        // ends the rest of keep before its next attempt, nil without one
 	over    bool          // keep has ended
 	end     func(*T)
 }
@@ -115,6 +116,37 @@ func (s *spare[T]) take() (v *T, done func(next *T)) {
 			s.end(next)
 		}
 	}
+}
+
+// offer hands over a value that take did not return. It ends if there is another one, or about to be.
+func (s *spare[T]) offer(v *T) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.wake == nil {
+		s.end(v)
+		return
+	}
+	s.free <- v
+	s.wake()
+	s.wake = nil
+}
+
+// rest waits for the time d, or until offer, and returns its value.
+func (s *spare[T]) rest(ctx context.Context, sleep func(context.Context, time.Duration) error, d time.Duration) (v *T) {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	s.mu.Lock()
+	s.wake = stop
+	s.mu.Unlock()
+	_ = sleep(ctx, d)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.wake = nil
+	select {
+	case v = <-s.free:
+	default:
+	}
+	return v
 }
 
 // wait returns when the value that is on its way is ready to be taken, or at once without one.
@@ -177,15 +209,14 @@ func (s *spare[T]) keep(ctx context.Context, sleep func(context.Context, time.Du
 		default:
 		}
 		if v == nil {
-			_ = sleep(ctx, retry)
+			v = s.rest(ctx, sleep, retry)
 			continue
 		}
 		select {
 		case <-s.taken:
 		case <-ended(v):
 			if s.drop() {
-				v = nil
-				_ = sleep(ctx, libvirtRetry)
+				v = s.rest(ctx, sleep, libvirtRetry)
 				continue
 			}
 			<-s.taken
@@ -223,20 +254,18 @@ func (w *libvirtWatch) prepare(ctx context.Context, s *session.Session, l *link)
 		}, func(sh *shell) <-chan struct{} { return sh.ended })
 	})
 	l.ready.picture.keep(ctx, w.a.sleep, func() (*vnc.Server, time.Duration) {
-		w.mu.Lock()
-		m, opening := w.seen[s.ID], w.viewer
-		w.mu.Unlock()
-		if m.hardware.VNC == 0 || m.hardware.VNC != m.xvnc { // another server can end with its first viewer
+		port := w.xvnc(s.ID)
+		if port == 0 || !vnc.Room() {
 			return nil, libvirtRefresh
 		}
-		p, err := dialDisplay(ctx, l.v, m.hardware.VNC)
+		p, err := dialDisplay(ctx, l.v, port)
 		if err != nil {
 			return nil, libvirtRetry
 		}
 		select {
 		case w.loading <- struct{}{}:
 		case <-l.ready.picture.wanted:
-			if p.Prefetch(opening) != nil {
+			if p.Prefetch() != nil {
 				return nil, libvirtRetry
 			}
 			return p, 0
@@ -244,7 +273,7 @@ func (w *libvirtWatch) prepare(ctx context.Context, s *session.Session, l *link)
 			p.Close()
 			return nil, 0
 		}
-		if p.Prefetch(opening) != nil {
+		if p.Prefetch() != nil {
 			<-w.loading
 			return nil, libvirtRetry
 		}
@@ -258,6 +287,17 @@ func (w *libvirtWatch) prepare(ctx context.Context, s *session.Session, l *link)
 		}()
 		return p, 0
 	}, (*vnc.Server).Ended)
+}
+
+// xvnc returns the port of the display of a machine if it can be kept without a viewer, or 0. Another server than
+// Xvnc can end with its first viewer.
+func (w *libvirtWatch) xvnc(id string) uint16 {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if m := w.seen[id]; m.hardware.VNC == m.xvnc {
+		return m.xvnc
+	}
+	return 0
 }
 
 // dialDisplay connects to a VNC server that Handshake accepts.

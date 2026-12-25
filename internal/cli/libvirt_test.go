@@ -23,7 +23,6 @@ import (
 	"github.com/maci0/sortie/internal/libvirt"
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/vm"
-	"github.com/maci0/sortie/internal/vnc"
 )
 
 func TestParseMachine(t *testing.T) {
@@ -272,8 +271,10 @@ func TestLibvirtMachine(t *testing.T) {
 	}
 }
 
-// vncUpdate is a picture of one raw pixel.
+// vncUpdate is a picture of one raw pixel, and vncShown what a viewer gets of it: the whole display.
 const vncUpdate = "\x00\x00\x00\x01" + "\x00\x00\x00\x00\x00\x01\x00\x01\x00\x00\x00\x00" + "blue"
+
+var vncShown = "\x00\x00\x00\x01" + "\x00\x00\x00\x00\x00\x09\x00\x09\x00\x00\x00\x00" + "blue" + strings.Repeat("\x00", 4*(9*9-1))
 
 // vncServer accepts connections until the test ends and sends each its part of a handshake and a picture.
 func vncServer(t *testing.T, security string) uint16 {
@@ -293,7 +294,7 @@ func vncServer(t *testing.T, security string) uint16 {
 				defer c.Close()
 				_, _ = io.WriteString(c, "RFB 003.008\n"+security)
 				if security == "\x01\x01" {
-					_, _ = c.Write(be(uint32(0), uint16(9), uint16(9), vnc.VirtManager[4:20], uint32(4), "desk", vncUpdate))
+					_, _ = c.Write(be(uint32(0), uint16(9), uint16(9), [16]byte{32, 24}, uint32(4), "desk", vncUpdate))
 				}
 				_, _ = io.Copy(io.Discard, c)
 			}()

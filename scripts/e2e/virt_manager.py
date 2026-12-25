@@ -5,7 +5,7 @@
 
 Runs alternate between the given binaries. Each one starts an sshd and a VNC server for the current user on
 127.0.0.1, delays their traffic, and clicks through the windows of the first three machines on a hidden display.
-All machines are this one, so they share one stream of readings.
+All machines are this one, so they share one stream of readings and one desktop of 1920x1200 pixels.
 Each run starts without readings of an earlier one, or with --saved, with those of an uncounted first run.
 Everything lives in ~/.cache/sortie-virt-manager and no saved session or setting is touched. The machine
 must be idle. Needs sshd, ssh-keygen, Xvnc, Xvfb, dbus-run-session and virt-manager 5.
@@ -16,6 +16,7 @@ import json
 import os
 import pathlib
 import pwd
+import random
 import shutil
 import socket
 import statistics
@@ -25,7 +26,9 @@ import time
 
 WORK = pathlib.Path.home() / ".cache" / "sortie-virt-manager"
 OPENED = 3
+LIMIT = 400  # seconds for one pass, of which it pauses 90
 VNC_DISPLAY, CLIENT_DISPLAY = 91, 97
+WIDTH, HEIGHT = 1920, 1200  # of the desktop
 APP = "/usr/share/virt-manager"
 
 
@@ -57,6 +60,48 @@ cd && exec "$SHELL" -c "$SSH_ORIGINAL_COMMAND"
 SHARED = """rm -f command readings reading
 until test -e command; do sleep 0.01; done
 exec "$SHELL" -c "$(cat command)" >readings"""
+
+
+def paint(c, n, w, h):
+    """Paint a desktop with a photo and text, which look different for every n."""
+    import cairo
+    from gi.repository import Gdk, GdkPixbuf, GLib
+    rand = random.Random(n)
+    photo = GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes(rand.randbytes(96 * 60 * 3)), GdkPixbuf.Colorspace.RGB, False, 8, 96, 60, 96 * 3)
+    Gdk.cairo_set_source_pixbuf(c, photo.scale_simple(w, h, GdkPixbuf.InterpType.BILINEAR), 0, 0)
+    c.paint()
+    c.select_font_face("monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    c.set_font_size(14)
+    for left in (w // 8, w * 5 // 8):
+        c.set_source_rgb(*(rand.uniform(.35, 1) for _ in range(3)))
+        c.rectangle(left, h // 10, w // 3, h // 3)
+        c.fill()
+        c.set_source_rgb(0, 0, 0)
+        for line in range(h // 3 // 18):
+            c.move_to(left + 8, h // 10 + 16 + 18 * line)
+            c.show_text("".join(rand.choices("abcdefghijklmnop   ", k=w // 3 // 10)))
+
+
+def desktop():
+    """Show a desktop on the whole screen, and another one for every line on stdin."""
+    import gi
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import GLib, Gtk
+    changes, area, window = [0], Gtk.DrawingArea(), Gtk.Window(type=Gtk.WindowType.POPUP)
+
+    def change(*_):
+        if not sys.stdin.buffer.raw.read(1):
+            Gtk.main_quit()
+        changes[0] += 1
+        area.queue_draw()
+        return True
+    area.connect("draw", lambda _, c: paint(c, changes[0], WIDTH, HEIGHT))
+    window.add(area)
+    window.set_default_size(WIDTH, HEIGHT)
+    window.show_all()
+    GLib.io_add_watch(0, GLib.IO_IN | GLib.IO_HUP, change)
+    Gtk.main()
 
 
 def prepare(machines):
@@ -140,17 +185,20 @@ def run_once(binary, args, sshd, ports):
         start(shutil.which("sshd") or "/usr/bin/sshd", "-D", "-e", "-f", WORK / "sshd_config")
         start("sh", "-c", SHARED, cwd=WORK)
         start(sys.executable, "-I", __file__, "--delay", args.rtt, sshd, *ports)
-        start("Xvnc", f":{VNC_DISPLAY}", "-localhost", "-SecurityTypes", "None", "-geometry", "1280x800", "-depth", "24", "-wr",
+        start("Xvnc", f":{VNC_DISPLAY}", "-localhost", "-SecurityTypes", "None", "-geometry", f"{WIDTH}x{HEIGHT}", "-depth", "24",
               "-BlacklistThreshold", 2 * args.machines + 9)  # all machines share this server
         start("Xvfb", f":{CLIENT_DISPLAY}", "-screen", "0", "1600x1000x24")
+        time.sleep(1.5)
+        changes = start(sys.executable, "-I", __file__, "--desktop", env=env | dict(DISPLAY=f":{VNC_DISPLAY}", GDK_BACKEND="x11"), stdin=subprocess.PIPE)
         time.sleep(1.5)
         server = start(binary, "libvirt", env=env, stdout=subprocess.PIPE, text=True)
         uri = server.stdout.readline().strip()
         out = WORK / "result.json"
         out.unlink(missing_ok=True)
         client = start("dbus-run-session", "--", sys.executable, __file__, "--client", uri, out, args.machines, *([args.shots] if args.shots else []),
-                       env=env | dict(DISPLAY=f":{CLIENT_DISPLAY}", GDK_BACKEND="x11", GSETTINGS_BACKEND="memory", NO_AT_BRIDGE="1"))
-        client.wait(120)
+                       env=env | dict(DISPLAY=f":{CLIENT_DISPLAY}", GDK_BACKEND="x11", GSETTINGS_BACKEND="memory", NO_AT_BRIDGE="1", CHANGES_FD=str(changes.stdin.fileno())),
+                       pass_fds=[changes.stdin.fileno()])
+        client.wait(LIMIT + 30)
         if not out.exists():
             sys.exit(f"virt-manager ended without a result, see {log.name}")
         return json.loads(out.read_text())
@@ -167,6 +215,7 @@ def client(uri, out, machines, shots):
     sys.path.insert(0, APP)
     import threading
 
+    import cairo
     import gi
     import libvirt
     gi.require_version("Gdk", "3.0")
@@ -175,7 +224,7 @@ def client(uri, out, machines, shots):
     from virtManager import virtmanager
 
     gui, start = threading.get_ident(), time.monotonic()
-    result = dict(gui_calls=[], stalls=[], clicks={}, windows=[], keys=[], errors=[])
+    result = dict(gui_calls=[], stalls=[], clicks={}, windows=[], keys=[], changes=[], changing=[], errors=[])
     ms = lambda since: round((time.monotonic() - since) * 1e3, 2)
 
     def timed(name, call):
@@ -226,10 +275,60 @@ def client(uri, out, machines, shots):
                 raise TimeoutError
             yield 5
 
-    def drawn(pixbuf):
-        """Tell whether the picture has arrived up to its last pixel. It is black before, and its background is not."""
-        return pixbuf and all(any(pixbuf.new_subpixbuf(x, y, 1, 1).read_pixel_bytes().get_data()[:3])
-                              for x, y in ((9, 9), (pixbuf.get_width() - 1, pixbuf.get_height() - 1)))
+    points = [4 * (y * WIDTH + x) for y in range(9, HEIGHT, 48) for x in range(9, WIDTH, 48)]
+    desktop = dict(changes=-1)
+
+    def change():
+        """Change the whole desktop of the machines, except the first time."""
+        if desktop["changes"] >= 0:
+            os.write(int(os.environ["CHANGES_FD"]), b"\n")
+        desktop["changes"] += 1
+        surface = cairo.ImageSurface(cairo.FORMAT_RGB24, WIDTH, HEIGHT)
+        paint(cairo.Context(surface), desktop["changes"], WIDTH, HEIGHT)
+        surface.flush()
+        data = surface.get_data()
+        desktop["colors"] = [(data[p + 2], data[p + 1], data[p]) for p in points]
+    change()
+
+    def current(window):
+        """Tell whether the window shows the desktop as it is now, as far as JPEG and fonts allow."""
+        pixbuf = window._console.vmwindow_viewer_get_pixbuf()
+        if not pixbuf:
+            return False
+        data, line, size = pixbuf.get_pixels(), pixbuf.get_rowstride(), pixbuf.get_n_channels()
+        wrong = 0
+        for p, want in zip(points, desktop["colors"]):
+            i = p // 4 // WIDTH * line + p // 4 % WIDTH * size
+            wrong += any(abs(a - b) > 48 for a, b in zip(data[i:i + 3], want))
+            if wrong > len(points) // 12:
+                return False
+        return True
+
+    def shown(window, start):
+        """Wait until the window shows the desktop as it is now, and return how long after start it was drawn."""
+        yield from until(window._console._viewer_is_visible)
+        display, drawn = window._console._viewer._display, [0, 0]
+        handler = display.connect("draw", lambda *_: drawn.__setitem__(1, 1))
+        clock = display.get_frame_clock()
+
+        def painted(_):
+            if drawn[1]:
+                drawn[:] = time.monotonic(), 0
+        frame = clock.connect("after-paint", painted)
+        display.queue_draw()
+        checked = 0
+        while True:
+            last = drawn[0]
+            if last > checked:
+                checked = last
+                if current(window):
+                    break
+            if time.monotonic() - start > 60:
+                raise TimeoutError
+            yield max(1, int((time.monotonic() - start) * 100))  # a check takes 15 ms, which must not add up
+        display.disconnect(handler)
+        clock.disconnect(frame)
+        return round((last - start) * 1e3, 2)
 
     def script():
         from virtManager.connmanager import vmmConnectionManager
@@ -266,17 +365,23 @@ def client(uri, out, machines, shots):
             seen = dict(open=ms(t))
             yield from until(window._console._viewer_is_visible)
             seen["display"] = ms(t)  # connected, but still black
-            yield from until(lambda: drawn(window._console.vmwindow_viewer_get_pixbuf()))
-            seen["picture"] = ms(t)
-            yield 8000
-            for again in ("later", "soon"):  # opened again after 8 s, and at once
+            seen["picture"] = yield from shown(window, t)
+            yield 5000
+            for _ in range(3):
+                freezes, t = len(result["stalls"]), time.monotonic()
+                change()
+                result["changes"].append((yield from shown(window, t)))
+                yield 2000
+                result["changing"].append(sum(result["stalls"][freezes:]))
+            for again, pause in (("later", 8000), ("soon", 500)):
                 window.close()
-                yield 500
+                if again == "later":
+                    change()
+                yield pause
                 t = time.monotonic()
                 window.show()
-                yield from until(window._console._viewer_is_visible)
-                yield from until(lambda: drawn(window._console.vmwindow_viewer_get_pixbuf()))
-                seen[again] = ms(t)
+                seen[again] = yield from shown(window, t)
+                yield 2000
             click("details", window.activate_config_page)
             pages = window._details.widget("hw-list")
             for _ in range(5):
@@ -322,6 +427,18 @@ def client(uri, out, machines, shots):
 
     steps = script()
 
+    def finish():
+        with open(out, "w") as f:
+            json.dump(result, f)
+        os._exit(0)  # from here, since the D-Bus session stays behind when it is ended from outside
+
+    def give_up():
+        result["errors"].append(f"not done after {LIMIT} s")
+        finish()
+    timer = threading.Timer(LIMIT, give_up)
+    timer.daemon = True
+    timer.start()
+
     def step():
         try:
             GLib.timeout_add(next(steps), step)
@@ -330,9 +447,7 @@ def client(uri, out, machines, shots):
             pass
         except Exception as e:  # report it with what was measured so far
             result["errors"].append(repr(e))
-        with open(out, "w") as f:
-            json.dump(result, f)
-        os._exit(0)
+        finish()
     GLib.timeout_add(200, step)
     sys.argv = ["virt-manager", "--no-fork", "-c", uri]
     virtmanager.runcli()
@@ -348,9 +463,11 @@ def report(name, runs):
     line("GUI stalls between the two (ms/run)", [sum(r["reading"]) for r in runs if "reading" in r])
     line("worst of them (ms)", [max(r["reading"], default=0) for r in runs if "reading" in r])
     line("stalls in 6 s without a click (ms)", [r["idle"] for r in runs if "idle" in r])
-    for key, what in (("open", "open a window"), ("display", "until its display is connected"), ("picture", "until its picture"), ("later", "reopened after 8 s"), ("soon", "reopened at once"), ("text", "until the console prints")):
+    for key, what in (("open", "open a window"), ("display", "until its display is connected"), ("picture", "until its picture"), ("later", "reopened after a change"), ("soon", "reopened at once"), ("text", "until the console prints")):
         line(what + " (ms)", [w[key] for r in runs for w in r["windows"]])
     line("picture after the window (ms)", [w["picture"] - w["open"] for r in runs for w in r["windows"]])
+    line("until a change of the desktop shows", [c for r in runs for c in r["changes"]])
+    line("GUI stalls per change (ms)", [c for r in runs for c in r["changing"]])
     line("until a typed key shows (ms)", [k for r in runs for k in r["keys"]])
     line("libvirt calls of the GUI (ms/run)", [sum(ms for _, ms in r["gui_calls"]) for r in runs])
     line("slowest call of the GUI (ms)", [max(ms for _, ms in r["gui_calls"]) for r in runs])
@@ -371,6 +488,9 @@ def main():
     if sys.argv[1:2] == ["--delay"]:
         rtt, target, *ports = sys.argv[2:]
         asyncio.run(delay(float(rtt), int(target), [int(p) for p in ports]))
+        return 0
+    if sys.argv[1:2] == ["--desktop"]:
+        desktop()
         return 0
     if sys.argv[1:2] == ["--client"]:
         client(sys.argv[2], sys.argv[3], int(sys.argv[4]), (sys.argv[5:] or [None])[0])

@@ -1,6 +1,6 @@
 # Latency of virt-manager on distant machines
 
-Tested 2026-12-25 with virt-manager 5.1.0 and libvirt 12.10.0 on Linux. [`scripts/e2e/virt_manager.py`](../testing/README.md#virt-manager-latency) clicked through the unmodified virt-manager on a hidden display. Machines were a local sshd and TigerVNC server behind a delay of 238 ms per round trip, as measured to a Grok VM. Runs of the compared versions alternated on a shared computer with other work running. Only [Ready before the click](#ready-before-the-click) used a Grok VM. The other tunnels ran through a local relay.
+Tested 2026-12-25 with virt-manager 5.1.0 and libvirt 12.10.0 on Linux. [`scripts/e2e/virt_manager.py`](../testing/README.md#virt-manager-latency) clicked through the unmodified virt-manager on a hidden display. Machines were a local sshd and TigerVNC server behind a delay of 238 ms per round trip, as measured to a Grok VM. Runs of the compared versions alternated on a shared computer with other work running. Only [Ready before the click](#ready-before-the-click) and [Pixels instead of messages](#pixels-instead-of-messages) used a Grok VM. The other tunnels ran through a local relay.
 
 ## Results
 
@@ -82,7 +82,7 @@ virt-manager with one Grok VM, median (minimum to maximum) of 5 alternating runs
 | Details, after a start without saved readings | 4461 (4140 to 4659) | 3078 (2849 to 3129) |
 | Freezes over 50 ms, sum per run | 900 (735 to 1582) | 721 (596 to 853) |
 
-The picture of 1920x1200 pixels has 1 MB, which took 1 to 5 s through the tunnel. Most of the 125 ms is virt-manager decoding it: it read the MB in 90 ms.
+The picture of 1920x1200 pixels has 1 MB, which took 1 to 5 s through the tunnel. Most of the 125 ms is virt-manager decoding it: it read the MB in 90 ms. The [next version](#pixels-instead-of-messages) decodes it before the click.
 
 The same with simulated machines, in 3 runs with 100 machines and 4 runs with 3 machines, each with 3 windows and 30 keys. The simulated picture is a white area, so there is little to decode:
 
@@ -109,7 +109,62 @@ Three faults showed only once the test waited for pixels, opened windows again a
 
 - TigerVNC answers the first request with the pointer and the screen layout, without pixels, and takes the request as answered. A viewer asks again, and Sortie now does too. Until then no picture came, and each machine held one of the 8 places for fetching them.
 - A click while the picture was on its way opened a second connection, and both competed for the tunnel. The click now waits for the first.
-- Opening a window again at once took 6.9 s, against 3.0 s in the second version. TigerVNC sends a finer picture after the first one. When the window closed, the rest of it was still on its way and delayed the next connection by 2.6 s. Sortie now keeps the connection and records what the server sent, up to 8 MiB, so the next window gets the same data from memory and only the changes from the machine.
+- Opening a window again at once took 6.9 s, against 3.0 s in the second version. TigerVNC sends a finer picture after the first one. When the window closed, the rest of it was still on its way and delayed the next connection by 2.6 s. The third version kept the connection and recorded what the server sent, up to 8 MiB, for the next window.
+
+## Pixels instead of messages
+
+The third version was slow as soon as the desktop had a real picture that changed. The tests had not shown it, because their desktop was a white area. They now use a photo with text of 1920x1200 pixels, change it completely, and compare 1000 points of the window with it.
+
+The fourth version decodes the display in Sortie. virt-manager with one Grok VM, median (minimum to maximum) of 4 alternating runs, in ms:
+
+| | Second | Fourth |
+|---|---|---|
+| Picture, after the window is built | 5416 (2504 to 6857) | 139 (119 to 176) |
+| Change of the whole desktop, until it shows (12 changes) | 4747 (984 to 7361) | 691 (605 to 1071) |
+| Window opened again 8 s after such a change, until it shows | 6068 (2980 to 7666) | 66 (58 to 213) |
+| Window opened again after 0.5 s, until the picture | 6099 (3873 to 7624) | 67 (57 to 202) |
+| Freezes over 50 ms per change | 1101 (0 to 3671) | 0 |
+
+A change cannot take less than a round trip of 238 ms, plus the time in which the machine draws, encodes and sends it.
+
+The same with 3 simulated machines, in 4 alternating runs with 3 windows each:
+
+| | Second | Third | Fourth |
+|---|---|---|---|
+| Picture, after the window is built | 1734 (1036 to 10427) | 980 (440 to 2318) | 154 (56 to 628) |
+| Change of the whole desktop, until it shows (36 changes) | 1459 (346 to 13368) | 745 (477 to 8337) | 272 (207 to 317) |
+| Window opened again 8 s after such a change, until it shows | 1799 (1227 to 8833) | 4546 (2216 to 32997) | 172 (66 to 224) |
+| Window opened again after 0.5 s, until the picture | 1424 (1091 to 4461) | 5143 (2614 to 22846) | 122 (62 to 669) |
+| Freezes over 50 ms per change | 1145 (0 to 12920) | 586 (0 to 9352) | 0 (0 to 129) |
+
+With 100 simulated machines, the fourth version showed the picture after 227 ms (80 to 284), and a window opened again after 160 ms (69 to 214) and 67 ms (60 to 158), in 3 runs. The server then used 1.2 GB of memory, of which 0.9 GB are the pictures, and a quarter of a core while the desktop of all 100 machines changed.
+
+Other work kept the computer at a load of 150 to 420 on 32 CPUs during these runs. The test ran in a control group of its own, which got its share of the CPUs. Times are still longer than on an idle computer: the first window took 0.8 s to build instead of 0.3 s.
+
+Five causes:
+
+- **virt-manager's decoder.** Its viewer took 142 ms (80 to 961) to show a change of the whole desktop after the last byte, and 21 ms (2 to 109) for one more word. When Sortie decodes and sends plain pixels, that is 38 ms (25 to 85) and 0.8 ms (0.4 to 26), in 50 large and 140 small changes. The record of the third version was worse. In one run, 12 changes took 4.3 s to replay and the finished screen 64 ms. The viewer takes the whole screen in 8 ms as rows of 64 lines, and in 45 ms as one rectangle.
+- **The first redraw.** virt-manager redraws a window whenever its viewer finds nothing to read, and after each rectangle. Sortie needed 60 to 78 ms to assemble the picture and sent it in rows, so virt-manager first painted a black window, which took 37 to 250 ms. The first picture now is one rectangle, and starts at once. A send buffer of 8 MB keeps the viewer reading: in 40 tries each, it found nothing to read 20 times per picture with the default buffer, and 0 times with this one (medians). In single traces, a window opened again showed its picture after 70 ms instead of 143 ms.
+- **The wrong JPEG quality.** Sortie asks distant servers for low quality first, and judged the distance by the time until the server's greeting. Over SSH the greeting arrives together with the opened channel, so every server counted as near. A change took 988 KB instead of 272 KB.
+- **A resting connection.** When the tunnel's TCP has sent nothing for a little more than a round trip, it begins again with 12 KB per round trip. Sortie now makes the server answer a fence every 100 ms while the display is in use. From the command that changes the desktop until the last byte, 0.59 s (0.46 to 0.71) passed instead of 1.5 s (0.61 to 4.3), in 24 changes each.
+- **Late sharpening.** TigerVNC improves the JPEG areas only as fast as it believes the connection to be. With the fences, the whole desktop was sharp after 3.7 to 5.9 s. Without them it was not after 20 s, in 6 changes each. 12 changes during the sharpening still took 0.46 to 0.57 s.
+
+The picture of a closed window now stays up to date: Sortie asks for changes one second after the last ones, and later while the display keeps changing, up to 10 times as long as they took to arrive, or 10 ms per MiB of all pictures.
+
+### Not kept
+
+- Sharpening by Sortie, which fetched JPEG areas again in high quality. With the fences TigerVNC does it itself, and the two disturbed each other.
+- The picture for the viewer prepared before it asks. The viewer found nothing to read as often as without.
+
+## Other findings
+
+### Many machines
+
+The run with 100 machines showed three faults of the display:
+
+- The server used 1.17 GB of memory for 0.5 GB of pictures, since Go lets the heap grow to twice its live size. Sortie now lets it grow by a quarter. With the same number of pictures, that is 0.6 GB.
+- A display opened before its picture was ready was closed after its window. Sortie now keeps it like the others.
+- Pictures stopped at a fixed 512 MiB, or 58 machines, and the others connected to their VNC server every 30 s without any use. The limit now grows with the memory of the computer, and a machine beyond it does not connect.
 
 ### Details that never came
 
@@ -131,7 +186,9 @@ Sortie now keeps the list of relays for a day, and the command took 3.43 s (medi
 
 ## What remains
 
-The remaining freezes contain no wait for Sortie. virt-manager builds a window in one step of 85 to 170 ms, and loads the operating system database of libosinfo for the first one, which takes another 190 to 250 ms. Its start takes about 300 ms before the list appears.
+The remaining freezes contain no wait for Sortie. virt-manager builds a window in one step of 85 to 170 ms, and loads the operating system database of libosinfo for the first one, which takes another 190 to 250 ms. Only the details page of a window uses that database, so no answer of Sortie can make virt-manager load it earlier. Its start takes about 300 ms before the list appears.
+
+A key or click on the desktop of a machine takes a round trip, since only the machine knows what it changes. The text console shows typed characters earlier.
 
 Starting it with `OSINFO_SYSTEM_DIR` set to a directory with 10 distributions instead of 54 vendors cut that load to 120 to 170 ms. The gain is too small for another setup step.
 
@@ -141,6 +198,7 @@ Starting it with `OSINFO_SYSTEM_DIR` set to a directory with 10 distributions in
 - **A picture in advance from other servers than TigerVNC.** Some end when a client leaves or accept only one.
 - **Fewer round trips in the SSH handshake.** The Go library asks for the allowed methods and offers the key before it signs. Saved readings already cover the start.
 - **A picture for the next window while one is in use.** It was tried before the display of a closed window was kept. It competed with the open display for the tunnel and was often late.
+- **Saving the first reading in `sortie run`.** It connects to a new machine at the same time as `sortie libvirt`.
 - **A display error shown by virt-manager.** Its dialog blocks the window, and it then reconnects without end.
 
 [Open sessions in virt-manager](../sessions/libvirt.md) · [Documentation](../README.md)
