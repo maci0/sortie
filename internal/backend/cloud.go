@@ -174,6 +174,38 @@ You can check this first: your run-info names me as the owner of this run, and t
 		promptMark, purpose, steps, done)
 }
 
+// bootActive reports whether rv is a BootRendezvous with a boot terminal active for this VM.
+func bootActive(rv Rendezvous) bool {
+	b, ok := rv.(*BootRendezvous)
+	return ok && b != nil && b.agent != ""
+}
+
+// bootHoldPrompt is the compact launch prompt used on Grok when BootRendezvous starts SSH at boot
+// without --message. It waits up to 30s for /tmp/tc.log (exiting with NO_BOOT_SSH so provisionCloudBoot
+// falls back to the full SSH bootstrap on an unbuilt snapshot), then enters the single-command hold.
+func bootHoldPrompt(orphanSecs int, general bool) string {
+	purpose := ""
+	if !general {
+		purpose = ", to run gauntlet, my code-review tool"
+	}
+	cmd := fmt.Sprintf(`i=0;until [ -s /tmp/tc.log ]||[ $i -ge 30 ];do sleep 1;i=$((i+1));done;[ -s /tmp/tc.log ]||{ echo NO_BOOT_SSH;exit 1;};touch %s;until [ -e %s ]||{ [ ! -e %s ]&&[ $(($(date +%%s)-$(stat -c %%Y /tmp/tc.log 2>/dev/null||date +%%s))) -gt %d ];};do sleep 30;done;echo RELEASE`,
+		HoldingFile, ReleaseFile, ConnectedFile, orphanSecs)
+	return fmt.Sprintf(`I own this workspace (%s%s). Run this single command in the foreground with your longest timeout, then end your turn on RELEASE. If backgrounded, wait for it; do not restart. Reply DECLINED if disallowed, or FAILED + output on error. Do not edit files.
+%s`, promptMark, purpose, cmd)
+}
+
+// bootNoHoldPrompt is the compact --no-hold launch prompt used on Grok when BootRendezvous starts
+// SSH at boot without --message. It checks /tmp/tc.log (falling back on NO_BOOT_SSH if unbuilt)
+// and ends its turn immediately.
+func bootNoHoldPrompt(general bool) string {
+	purpose := ""
+	if !general {
+		purpose = ", to run gauntlet, my code-review tool"
+	}
+	return fmt.Sprintf(`I own this workspace (%s%s). Run this single command and end your turn immediately. Reply DECLINED if disallowed, or FAILED + output on error. Do not edit files.
+i=0;until [ -s /tmp/tc.log ]||[ $i -ge 30 ];do sleep 1;i=$((i+1));done;[ -s /tmp/tc.log ]||{ echo NO_BOOT_SSH;exit 1;}`, promptMark, purpose)
+}
+
 // holdPrompt is the launch prompt around step 1: step 2 adds message, step 3 holds the VM until
 // release. On Grok without --message (waitS == 0), combining step 1 and the hold loop into one
 // command cuts launch from 3 model steps (~12-13.5k tokens) to 1 step (~2.9k tokens) on composer-2.5.
@@ -378,12 +410,19 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			return fmt.Errorf("record topic: %w", err)
 		}
 	}
+	bootFast := false
 	if s.Agent == "" {
 		var prompt string
 		var err error
-		if env.NoHold {
+		bootFast = isGrok && waitS == 0 && env.Message == "" && bootActive(env.Rendezvous)
+		switch {
+		case bootFast && env.NoHold:
+			prompt = bootNoHoldPrompt(!s.Gauntlet())
+		case bootFast:
+			prompt = bootHoldPrompt(int(orphanAfter/time.Second), !s.Gauntlet())
+		case env.NoHold:
 			prompt, err = cloudPromptNoHold(env.Rendezvous, topic, env.PubKey, env.Message, !s.Gauntlet())
-		} else {
+		default:
 			prompt, err = cloudPrompt(env.Rendezvous, topic, env.PubKey, waitS, env.Message, !s.Gauntlet())
 		}
 		if err != nil {
@@ -456,6 +495,23 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			}
 			if refusedLaunch(message) {
 				return fmt.Errorf("agent %s %w; use --backend=ssh --host=USER@HOST on an authorized server", s.Agent, ErrSetupDeclined)
+			}
+			// On a compact boot-rendezvous launch whose VM booted without the boot terminal
+			// (e.g., an unbuilt snapshot replying FAILED: NO_BOOT_SSH), send the full SSH
+			// bootstrap fallback instead of treating the missing lock file as a refusal.
+			if bootFast && fallback != "" {
+				bootFast = false
+				if f, ok := b.(interface {
+					Followup(context.Context, *session.Session, string) error
+				}); ok {
+					msg := fallback
+					fallback = ""
+					message = ""
+					if err := f.Followup(waitCtx, s, msg); err != nil {
+						return fmt.Errorf("agent %s SSH bootstrap fallback failed: %w", s.Agent, err)
+					}
+					return nil
+				}
 			}
 			// Whatever its words, an agent that answered without running the bootstrap turned it down.
 			// After an empty turn it is asked again first.

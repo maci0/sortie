@@ -60,7 +60,7 @@ Sortie writes the repo's personal environment (`SetPersonalEnvironmentJson`): an
 
 Measured conversation lower bounds (`o200k_base`, [token usage lab](../labs/grok-token-usage.md#new-prompt-and-composer-25-2026-12-26)):
 
-- **Without an external keepalive process (default hold mode, `composer-2.5`):** **~2.9k tokens** once at launch (1 step combining SSH bootstrap + hold loop; ~95% less than 0.36.0's ~60k), then **0 tokens/hour** while holding (~6.7k tokens / 1 step if a turn ends and `resume`/`keepalive` reopens it).
-- **With `sortie keepalive --no-turn` running (`--no-hold` / `sortie pause`):** 0 recorded agent steps at launch when `boot` brings SSH up before pause (up to 2–3 steps if the agent runs step 1) and **0 tokens/hour** ongoing, while the `sortie` process stays up.
+- **Without an external keepalive process (default hold mode, `composer-2.5`):** **~425–475 tokens** once at launch on default `boot` rendezvous (1 step waiting for `/tmp/tc.log` then holding, with automatic fallback to the ~2.9k full bootstrap on unbuilt snapshots; ~99.2% less than 0.36.0's ~60k), then **0 tokens/hour** while holding.
+- **With `sortie keepalive --no-turn` running (`--no-hold` / `sortie pause`):** 0 recorded agent steps at launch when `boot` brings SSH up before pause (~210 tokens if the agent finishes before pause) and **0 tokens/hour** ongoing, while the `sortie` process stays up.
 
 [Observed capacity](../labs/vm-benchmarks.md) · [Keepalive service](../labs/grok-tailscale-kubernetes.md#keep-grok-sessions-active)

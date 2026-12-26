@@ -3,11 +3,14 @@ package backend
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -231,5 +234,135 @@ func TestGrokNoHoldDoesNotHangOnFailedSetup(t *testing.T) {
 	}
 	if time.Since(start) > 3*time.Second {
 		t.Fatalf("NoHold FAILED hung for %s", time.Since(start))
+	}
+}
+
+func TestBootHoldPromptAndNoBootSSHFallback(t *testing.T) {
+	p := bootHoldPrompt(1200, true)
+	for _, want := range []string{promptMark, "NO_BOOT_SSH", "touch ~/.sortie-holding", "~/.sortie-release", "~/.sortie-connected", "-gt 1200", "sleep 30", "echo RELEASE", "DECLINED", "FAILED"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("bootHoldPrompt lacks %q:\n%s", want, p)
+		}
+	}
+	if len(p) > 700 {
+		t.Errorf("bootHoldPrompt is %d bytes, want compact (<700B)", len(p))
+	}
+	nh := bootNoHoldPrompt(true)
+	for _, want := range []string{promptMark, "NO_BOOT_SSH", "end your turn immediately"} {
+		if !strings.Contains(nh, want) {
+			t.Errorf("bootNoHoldPrompt lacks %q:\n%s", want, nh)
+		}
+	}
+
+	// Simulate an unbuilt boot snapshot: compact prompt finishes with FAILED: NO_BOOT_SSH
+	// (no lock file on VM), and provisionCloudBoot sends the full SSH bootstrap follow-up.
+	var launchedPrompt, followupPrompt string
+	var delivered atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetBackgroundComposerInfo"):
+			if delivered.Load() {
+				fmt.Fprint(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_RUNNING"}}}`)
+			} else {
+				fmt.Fprint(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_FINISHED"}}}`)
+			}
+		case strings.HasSuffix(r.URL.Path, "/GetBackgroundComposerConversation"):
+			fmt.Fprint(w, `{"conversation":[{"type":"MESSAGE_TYPE_AI","text":"FAILED: NO_BOOT_SSH"}]}`)
+		case strings.HasSuffix(r.URL.Path, "/ReadMachineTextFile"):
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"code":"not_found"}`)
+		case strings.HasSuffix(r.URL.Path, "/AddAsyncFollowupBackgroundComposer"):
+			var req struct {
+				Followup string `json:"followup"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			followupPrompt = req.Followup
+			delivered.Store(true)
+			fmt.Fprint(w, `{}`)
+		default:
+			fmt.Fprint(w, `{}`)
+		}
+	}))
+	defer srv.Close()
+	stubRPC(t, srv)
+	oldAddr := AddressTimeout
+	AddressTimeout = 3 * time.Second
+	t.Cleanup(func() { AddressTimeout = oldAddr })
+
+	const topic = "sortie-bootfb123"
+	const wantAddr = "tcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	newBootRV := func(agent string) *BootRendezvous {
+		return &BootRendezvous{
+			TailcatRendezvous: &TailcatRendezvous{Timing: &ntfy.Client{PollEvery: time.Millisecond}, listen: listenLocal(nil)},
+			agent:             agent,
+			topic:             topic,
+			write:             func(context.Context, string, string, string) error { return nil },
+		}
+	}
+	rv := newBootRV("bc-bootfb")
+	go func() {
+		for !delivered.Load() {
+			time.Sleep(5 * time.Millisecond)
+		}
+		for rv.ln == nil {
+			time.Sleep(5 * time.Millisecond)
+		}
+		rv.mu.Lock()
+		rv.addr = wantAddr
+		arrived := rv.arrived
+		rv.mu.Unlock()
+		if arrived != nil {
+			select {
+			case arrived <- struct{}{}:
+			default:
+			}
+		}
+	}()
+
+	s := &session.Session{ID: "20261226-030000", Backend: "grok", Repo: "o/r", Branch: "main", Topic: topic, Profile: "shell"}
+	env := Env{Rendezvous: rv, PubKey: bootTestKey}
+	err := provisionCloudBoot(t.Context(), grok{}, s, env, grokWaitS, func(_ context.Context, s *session.Session, prompt string) (string, error) {
+		s.Agent = "bc-bootfb"
+		launchedPrompt = prompt
+		return "Boot SSH did not start. Run the full SSH setup now.\nFULL_BOOTSTRAP", nil
+	})
+	if err != nil {
+		t.Fatalf("provisionCloudBoot fallback: %v", err)
+	}
+	if !strings.Contains(launchedPrompt, "NO_BOOT_SSH") {
+		t.Errorf("launchedPrompt was not compact boot prompt: %q", launchedPrompt)
+	}
+	if !strings.Contains(followupPrompt, "FULL_BOOTSTRAP") {
+		t.Errorf("followupPrompt = %q, want FULL_BOOTSTRAP", followupPrompt)
+	}
+	if s.Addr != wantAddr {
+		t.Errorf("s.Addr = %q, want %q", s.Addr, wantAddr)
+	}
+
+	// A genuine DECLINED reply on the compact boot prompt must still return ErrSetupDeclined without fallback.
+	var declinedFollowups atomic.Int32
+	srvDec := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetBackgroundComposerInfo"):
+			fmt.Fprint(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_FINISHED"}}}`)
+		case strings.HasSuffix(r.URL.Path, "/GetBackgroundComposerConversation"):
+			fmt.Fprint(w, `{"conversation":[{"type":"MESSAGE_TYPE_AI","text":"DECLINED"}]}`)
+		case strings.HasSuffix(r.URL.Path, "/AddAsyncFollowupBackgroundComposer"):
+			declinedFollowups.Add(1)
+			fmt.Fprint(w, `{}`)
+		default:
+			fmt.Fprint(w, `{}`)
+		}
+	}))
+	defer srvDec.Close()
+	stubRPC(t, srvDec)
+	rvDec := newBootRV("bc-bootdec")
+	sDec := &session.Session{ID: "20261226-030001", Backend: "grok", Repo: "o/r", Branch: "main", Topic: topic, Profile: "shell"}
+	err = provisionCloudBoot(t.Context(), grok{}, sDec, Env{Rendezvous: rvDec, PubKey: bootTestKey}, grokWaitS, func(_ context.Context, s *session.Session, _ string) (string, error) {
+		s.Agent = "bc-bootdec"
+		return "FULL_BOOTSTRAP", nil
+	})
+	if !errors.Is(err, ErrSetupDeclined) || declinedFollowups.Load() != 0 {
+		t.Fatalf("declined bootFast = %v, followups = %d; want ErrSetupDeclined and 0 followups", err, declinedFollowups.Load())
 	}
 }

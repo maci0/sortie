@@ -79,8 +79,9 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 	}
 	err := provisionCloudBoot(ctx, g, s, env, grokWaitS, func(ctx context.Context, s *session.Session, prompt string) (string, error) {
 		fallback := ""
-		if retryOnce {
-			// A retry must never replay user instructions.
+		bootFast := env.Message == "" && bootActive(env.Rendezvous)
+		if retryOnce || bootFast {
+			// A retry/fallback must never replay user instructions.
 			var retryPrompt string
 			var err error
 			if env.NoHold {
@@ -91,7 +92,11 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 			if err != nil {
 				return "", err
 			}
-			fallback = "Retry the SSH bootstrap once. Do not repeat any prior setup instructions.\n" + retryPrompt
+			if bootFast {
+				fallback = "Boot SSH did not start. Run the full SSH setup now.\n" + retryPrompt
+			} else {
+				fallback = "Retry the SSH bootstrap once. Do not repeat any prior setup instructions.\n" + retryPrompt
+			}
 		}
 		if env.Persist != nil {
 			// The VM may run before the reply arrives, and a launcher that dies in between leaves only this record.
