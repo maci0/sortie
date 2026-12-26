@@ -166,7 +166,7 @@ func (s *supervisor) Start(ctx context.Context) error {
 			continue
 		}
 		var st SupervisedStatus
-		if json.Unmarshal(b, &st) != nil || s.validate(st.Spec) != nil || st.Done {
+		if json.Unmarshal(b, &st) != nil || s.validate(st.Spec) != nil || st.Done || st.Retries < 0 || e.Name() != st.Spec.ID+".json" {
 			continue
 		}
 		s.launch(st)
@@ -196,6 +196,10 @@ func (s *supervisor) Set(spec SuperviseSpec) (SupervisedStatus, error) {
 	if parent == nil {
 		parent = context.Background()
 	}
+	if err := parent.Err(); err != nil {
+		s.mu.Unlock()
+		return SupervisedStatus{}, err
+	}
 	cctx, cancel := context.WithCancel(parent)
 	e := &supervisedEntry{
 		id:     spec.ID,
@@ -224,16 +228,22 @@ func (s *supervisor) Set(spec SuperviseSpec) (SupervisedStatus, error) {
 	}
 
 	s.mu.Lock()
-	if s.entries[spec.ID] == e {
+	if s.entries[spec.ID] == e && parent.Err() == nil {
 		s.wg.Go(func() {
 			defer close(e.done)
 			defer cancel()
 			s.runEntry(cctx, e)
 		})
 	} else {
+		if s.entries[spec.ID] == e {
+			delete(s.entries, spec.ID)
+		}
 		cancel()
 		close(e.done)
 		s.mu.Unlock()
+		if err := parent.Err(); err != nil {
+			return SupervisedStatus{}, err
+		}
 		return st, nil
 	}
 	s.mu.Unlock()
@@ -328,14 +338,37 @@ func touchSyncedFile(path string) error {
 
 func writeExitCodeIfAbsent(dir string, code int) {
 	exitPath := filepath.Join(dir, "exit-code")
-	if _, err := os.Stat(exitPath); err == nil {
+	if _, err := os.Lstat(exitPath); err == nil {
 		return
 	}
-	tmp := filepath.Join(dir, fmt.Sprintf(".exit-code.agent.%d", os.Getpid()))
-	if err := os.WriteFile(tmp, fmt.Appendf(nil, "%d\n", code), 0o600); err != nil {
+	tmp, err := os.CreateTemp(dir, ".exit-code.agent.*")
+	if err != nil {
 		return
 	}
-	if err := os.Rename(tmp, exitPath); err != nil {
-		_ = os.Remove(tmp)
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.Write(fmt.Appendf(nil, "%d\n", code)); err != nil {
+		_ = tmp.Close()
+		return
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		return
+	}
+	if err := os.Link(tmpName, exitPath); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return
+		}
+		if _, serr := os.Lstat(exitPath); serr == nil {
+			return
+		}
+		_ = os.Rename(tmpName, exitPath)
 	}
 }

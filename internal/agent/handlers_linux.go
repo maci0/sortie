@@ -187,7 +187,8 @@ func (s *Server) handleStats(ctx context.Context) (StatsResult, error) {
 		}
 	}
 	var cpuPct uint64
-	if d := tot - prevTot; d > 0 {
+	if tot > prevTot {
+		d := tot - prevTot
 		idleDelta := float64(idle) - float64(prevIdle)
 		c := 100 * (1 - idleDelta/float64(d))
 		if c < 0.5 {
@@ -198,13 +199,19 @@ func (s *Server) handleStats(ctx context.Context) (StatsResult, error) {
 		cpuPct = min(uint64(c+0.5), 100)
 	}
 	s.cpuMu.Lock()
-	s.hasPrevCPU, s.prevTotal, s.prevIdle = true, tot, idle
+	if !s.hasPrevCPU || tot >= s.prevTotal {
+		s.hasPrevCPU, s.prevTotal, s.prevIdle = true, tot, idle
+	}
 	s.cpuMu.Unlock()
 
 	var memTotal, memAvail uint64
 	memTotal, memAvail, *bp, err = readMeminfoBuf(*bp)
 	if err != nil {
 		return StatsResult{}, err
+	}
+	var memUsed uint64
+	if memTotal > memAvail {
+		memUsed = memTotal - memAvail
 	}
 	diskUsed, diskTotal, err := rootDiskKiB()
 	if err != nil {
@@ -214,7 +221,7 @@ func (s *Server) handleStats(ctx context.Context) (StatsResult, error) {
 	rx, tx, *bp = readNetDevBuf(*bp)
 	return StatsResult{
 		CPUPercent:     cpuPct,
-		MemoryUsedKiB:  memTotal - memAvail,
+		MemoryUsedKiB:  memUsed,
 		MemoryTotalKiB: memTotal,
 		DiskUsedKiB:    diskUsed,
 		DiskTotalKiB:   diskTotal,
@@ -232,17 +239,6 @@ func readCPUStats() (total, idle uint64, err error) {
 		return 0, 0, err
 	}
 	return parseCPUStatsBytes(*bp)
-}
-
-func sleepCtx(ctx context.Context, d time.Duration) error {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-t.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
 }
 
 func parseCPUStats(content string) (total, idle uint64, err error) {
@@ -307,16 +303,16 @@ func parseMeminfoBytes(b []byte) (total, avail uint64, err error) {
 		if bytes.HasPrefix(line, memTotalPrefix) {
 			if len(line) > len(memTotalPrefix) && isASCIISpace(line[len(memTotalPrefix)]) {
 				f, _ := nextFieldBytes(line, len(memTotalPrefix))
-				if len(f) > 0 {
-					total, _ = parseUintBytes(f)
+				if v, ok := parseUintBytes(f); ok {
+					total = v
 					hasTotal = true
 				}
 			}
 		} else if bytes.HasPrefix(line, memAvailPrefix) {
 			if len(line) > len(memAvailPrefix) && isASCIISpace(line[len(memAvailPrefix)]) {
 				f, _ := nextFieldBytes(line, len(memAvailPrefix))
-				if len(f) > 0 {
-					avail, _ = parseUintBytes(f)
+				if v, ok := parseUintBytes(f); ok {
+					avail = v
 					hasAvail = true
 				}
 			}
@@ -335,6 +331,9 @@ func rootDiskKiB() (used, total uint64, err error) {
 	var fs syscall.Statfs_t
 	if err := syscall.Statfs("/", &fs); err != nil {
 		return 0, 0, err
+	}
+	if fs.Bsize <= 0 {
+		return 0, 0, &RPCError{Code: "statfs", Message: "invalid filesystem block size"}
 	}
 	bsize := uint64(fs.Bsize)
 	total = (fs.Blocks * bsize) / 1024
@@ -874,6 +873,9 @@ func healthCommMatcher(profile string) func(string) bool {
 }
 
 func handleHealth(ctx context.Context, p HealthParams) (HealthResult, error) {
+	if err := ctx.Err(); err != nil {
+		return HealthResult{}, err
+	}
 	dir := expandTilde(p.Dir)
 	finished := func() (HealthResult, bool) {
 		b, err := os.ReadFile(filepath.Join(dir, "exit-code"))
@@ -894,10 +896,16 @@ func handleHealth(ctx context.Context, p HealthParams) (HealthResult, error) {
 	if res, ok := finished(); ok {
 		return res, nil
 	}
+	if p.Target == "" {
+		return HealthResult{Status: "unknown", Check: "tmux"}, nil
+	}
 	if _, err := exec.LookPath("tmux"); err != nil {
 		return HealthResult{Status: "unknown", Check: "tmux"}, nil
 	}
 	out, _ := exec.CommandContext(ctx, "tmux", "display-message", "-p", "-t", p.Target, "#{pane_pid}").Output()
+	if err := ctx.Err(); err != nil {
+		return HealthResult{}, err
+	}
 	paneStr := strings.TrimSpace(string(out))
 	if paneStr == "" {
 		if res, ok := finished(); ok {
@@ -911,9 +919,18 @@ func handleHealth(ctx context.Context, p HealthParams) (HealthResult, error) {
 	}
 	rootPID := panePID
 	if p.Image != "" {
+		if p.Container == "" || strings.HasPrefix(p.Container, "-") {
+			if res, ok := finished(); ok {
+				return res, nil
+			}
+			return HealthResult{Status: "unknown", Check: "container"}, nil
+		}
 		dout, derr := exec.CommandContext(ctx, "docker", "inspect", "--type", "container", "--format", "{{.State.Pid}}", p.Container).Output()
-		if derr != nil {
+		if derr != nil && ctx.Err() == nil {
 			dout, derr = exec.CommandContext(ctx, "sudo", "-n", "docker", "inspect", "--type", "container", "--format", "{{.State.Pid}}", p.Container).Output()
+		}
+		if err := ctx.Err(); err != nil {
+			return HealthResult{}, err
 		}
 		if derr != nil {
 			if res, ok := finished(); ok {
@@ -991,6 +1008,9 @@ func handleHealth(ctx context.Context, p HealthParams) (HealthResult, error) {
 					if loopbackHTTPGetOK(ctx, host, port, path) {
 						state = "ready"
 						break
+					}
+					if err := ctx.Err(); err != nil {
+						return HealthResult{}, err
 					}
 				}
 			}

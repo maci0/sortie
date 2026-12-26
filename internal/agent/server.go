@@ -35,29 +35,38 @@ type Server struct {
 	prevTotal  uint64
 	prevIdle   uint64
 
-	writeMu    sync.Mutex
-	inflightMu sync.Mutex
-	inflight   map[uint64]context.CancelFunc
-	sem        chan struct{}
+	sem chan struct{}
+}
+
+type inflightEntry struct {
+	cancel context.CancelFunc
 }
 
 // NewServer returns a Server reporting version in ping replies.
 func NewServer(version string) *Server {
 	return &Server{
-		version:  version,
-		inflight: make(map[uint64]context.CancelFunc),
-		sem:      make(chan struct{}, maxInflightRPCs),
+		version: version,
+		sem:     make(chan struct{}, maxInflightRPCs),
 	}
 }
 
 // Serve reads NDJSON requests from r and writes responses to w until EOF or ctx ends.
 func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 	br := bufio.NewReader(r)
-	var wg sync.WaitGroup
+	connCtx, connCancel := context.WithCancel(ctx)
+	defer connCancel()
+
+	var (
+		wg         sync.WaitGroup
+		writeMu    sync.Mutex
+		inflightMu sync.Mutex
+		inflight   = make(map[uint64]*inflightEntry)
+	)
 	defer wg.Wait()
 
 	for {
 		if ctx.Err() != nil {
+			connCancel()
 			return ctx.Err()
 		}
 		line, err := readNDJSONLine(br)
@@ -65,6 +74,7 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 			if errors.Is(err, io.EOF) {
 				return nil
 			}
+			connCancel()
 			return err
 		}
 		if len(line) == 0 {
@@ -78,7 +88,12 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 			if req.Method == "cancel" {
 				var cp CancelParams
 				if json.Unmarshal(req.Params, &cp) == nil {
-					s.cancelInflight(cp.ID)
+					inflightMu.Lock()
+					entry := inflight[cp.ID]
+					inflightMu.Unlock()
+					if entry != nil {
+						entry.cancel()
+					}
 				}
 			}
 			continue
@@ -86,18 +101,25 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 		select {
 		case s.sem <- struct{}{}:
 		case <-ctx.Done():
+			connCancel()
 			return ctx.Err()
 		}
-		rctx, cancel := context.WithCancel(ctx)
-		s.inflightMu.Lock()
-		s.inflight[req.ID] = cancel
-		s.inflightMu.Unlock()
+		rctx, cancel := context.WithCancel(connCtx)
+		entry := &inflightEntry{cancel: cancel}
+		inflightMu.Lock()
+		if prev := inflight[req.ID]; prev != nil {
+			prev.cancel()
+		}
+		inflight[req.ID] = entry
+		inflightMu.Unlock()
 
 		wg.Go(func() {
 			defer func() {
-				s.inflightMu.Lock()
-				delete(s.inflight, req.ID)
-				s.inflightMu.Unlock()
+				inflightMu.Lock()
+				if inflight[req.ID] == entry {
+					delete(inflight, req.ID)
+				}
+				inflightMu.Unlock()
 				cancel()
 				<-s.sem
 			}()
@@ -117,30 +139,32 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 					resp.Result = raw
 				}
 			}
-			_ = s.writeResponse(w, resp)
+			_ = writeResponse(&writeMu, w, resp)
 		})
 	}
 }
 
-func (s *Server) cancelInflight(id uint64) {
-	s.inflightMu.Lock()
-	cancel := s.inflight[id]
-	s.inflightMu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-}
-
-func (s *Server) writeResponse(w io.Writer, resp Response) error {
+func writeResponse(mu *sync.Mutex, w io.Writer, resp Response) error {
 	b, err := json.Marshal(resp)
 	if err != nil {
 		return err
 	}
 	b = append(b, '\n')
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
+	mu.Lock()
+	defer mu.Unlock()
 	_, err = w.Write(b)
 	return err
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func readNDJSONLine(r *bufio.Reader) ([]byte, error) {

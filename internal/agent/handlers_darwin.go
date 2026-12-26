@@ -16,17 +16,26 @@ func (s *Server) handleStats(context.Context) (StatsResult, error) {
 }
 
 func handleInventory(ctx context.Context) (InventoryResult, error) {
+	if err := ctx.Err(); err != nil {
+		return InventoryResult{}, err
+	}
 	arch := runtime.GOARCH
 	if out, err := exec.CommandContext(ctx, "uname", "-m").Output(); err == nil {
 		if v := strings.TrimSpace(string(out)); v != "" {
 			arch = v
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return InventoryResult{}, err
+	}
 	var memKiB uint64
 	if out, err := exec.CommandContext(ctx, "sysctl", "-n", "hw.memsize").Output(); err == nil {
 		if b, err := strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64); err == nil {
 			memKiB = b / 1024
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return InventoryResult{}, err
 	}
 	var diskKiB uint64
 	var fs syscall.Statfs_t

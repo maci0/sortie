@@ -51,24 +51,67 @@ func NewDaemon(version, sock, stateDir string) *Daemon {
 	return d
 }
 
+func ensurePrivateDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%s is a symbolic link", dir)
+	}
+	if !fi.IsDir() {
+		return fmt.Errorf("%s is not a directory", dir)
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Geteuid() {
+		return fmt.Errorf("%s is not owned by current user", dir)
+	}
+	return os.Chmod(dir, 0o700)
+}
+
+func openNoFollowRegular(path string) (*os.File, os.FileInfo, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		if errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.EMLINK) {
+			return nil, nil, &RPCError{Code: "symlink", Message: path + " is a symbolic link"}
+		}
+		if errors.Is(err, syscall.ENXIO) || errors.Is(err, syscall.EOPNOTSUPP) {
+			if fi, lerr := os.Lstat(path); lerr == nil && !fi.Mode().IsRegular() {
+				return nil, nil, &RPCError{Code: "not_file", Message: path + " is not a regular file"}
+			}
+		}
+		return nil, nil, err
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, nil, &RPCError{Code: "not_file", Message: path + " is not a regular file"}
+	}
+	return f, fi, nil
+}
+
+func openAppendNoFollow(path string, perm os.FileMode) (*os.File, error) {
+	return os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY|syscall.O_NOFOLLOW, perm)
+}
+
 // Run acquires the state-dir lock, listens on the Unix socket (0600), runs
 // sampling and supervision loops, and serves clients until ctx ends or stop is called.
 func (d *Daemon) Run(ctx context.Context) error {
-	if err := os.MkdirAll(d.stateDir, 0o700); err != nil {
-		return err
-	}
-	if err := os.Chmod(d.stateDir, 0o700); err != nil {
+	if err := ensurePrivateDir(d.stateDir); err != nil {
 		return err
 	}
 	sockDir := filepath.Dir(d.sock)
-	if err := os.MkdirAll(sockDir, 0o700); err != nil {
-		return err
-	}
-	if err := os.Chmod(sockDir, 0o700); err != nil {
+	if err := ensurePrivateDir(sockDir); err != nil {
 		return err
 	}
 	lockPath := filepath.Join(d.stateDir, "daemon.lock")
-	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return err
 	}
@@ -82,7 +125,14 @@ func (d *Daemon) Run(ctx context.Context) error {
 	defer func() { _ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN) }()
 
 	// Remove any stale socket only after holding the exclusive lock.
-	if err := os.Remove(d.sock); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if fi, err := os.Lstat(d.sock); err == nil {
+		if fi.Mode()&os.ModeSocket == 0 {
+			return fmt.Errorf("%s exists and is not a Unix socket", d.sock)
+		}
+		if err := os.Remove(d.sock); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	ln, err := net.Listen("unix", d.sock)
@@ -119,19 +169,22 @@ func (d *Daemon) Run(ctx context.Context) error {
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
-			if dctx.Err() != nil {
+			if dctx.Err() != nil || errors.Is(err, net.ErrClosed) {
 				break
 			}
+			_ = sleepCtx(dctx, 50*time.Millisecond)
 			continue
 		}
 		wg.Go(func() {
 			defer conn.Close()
+			stopConn := context.AfterFunc(dctx, func() { _ = conn.Close() })
+			defer stopConn()
 			_ = d.srv.Serve(dctx, conn, conn)
 		})
 	}
 	cancel()
-	d.sup.Wait()
 	wg.Wait()
+	d.sup.Wait()
 	return nil
 }
 
@@ -260,14 +313,21 @@ func ProxyStdio(ctx context.Context, sock string, in io.Reader, out io.Writer) e
 	done := make(chan error, 1)
 	go func() {
 		_, cerr := io.Copy(conn, in)
+		done <- cerr
 		if uc, ok := conn.(*net.UnixConn); ok {
 			_ = uc.CloseWrite()
 		}
-		done <- cerr
 	}()
 	_, rerr := io.Copy(out, conn)
 	_ = conn.Close()
-	werr := <-done
+	var werr error
+	select {
+	case werr = <-done:
+	default:
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if rerr != nil {
 		return rerr
 	}

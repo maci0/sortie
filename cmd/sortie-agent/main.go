@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/maci0/sortie/internal/agent"
 )
@@ -19,7 +20,8 @@ var version = "dev"
 func defaultAgentPaths() (sock, stateDir string) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		home = os.TempDir()
+		stateDir = filepath.Join(os.TempDir(), fmt.Sprintf("sortie-agent-%d", os.Getuid()))
+		return filepath.Join(stateDir, "daemon.sock"), stateDir
 	}
 	stateDir = filepath.Join(home, ".sortie", "agent")
 	return filepath.Join(stateDir, "daemon.sock"), stateDir
@@ -41,7 +43,20 @@ func main() {
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		if err := agent.NewServer(version).Serve(ctx, os.Stdin, os.Stdout); err != nil && ctx.Err() == nil {
+		done := make(chan error, 1)
+		go func() {
+			done <- agent.NewServer(version).Serve(ctx, os.Stdin, os.Stdout)
+		}()
+		var err error
+		select {
+		case err = <-done:
+		case <-ctx.Done():
+			select {
+			case err = <-done:
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		if err != nil && ctx.Err() == nil {
 			fmt.Fprintln(os.Stderr, "sortie-agent:", err)
 			os.Exit(1)
 		}

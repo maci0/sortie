@@ -3,6 +3,9 @@
 package agent
 
 import (
+	"context"
+	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -218,5 +221,95 @@ func TestLoopbackHTTPGetOK(t *testing.T) {
 		if !loopbackHTTPGetOK(t.Context(), h6, p6, "/v1/agent/health?type=client") {
 			t.Fatal("expected IPv6 loopback 200 OK to return true")
 		}
+	}
+}
+
+func TestServerCrossConnectionCancelIsolation(t *testing.T) {
+	srv := NewServer("test")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	// Connection A starts a slow first stats call with ID 1.
+	aInR, aInW := io.Pipe()
+	aOutR, aOutW := io.Pipe()
+	aDone := make(chan struct{})
+	go func() {
+		defer close(aDone)
+		_ = srv.Serve(ctx, aInR, aOutW)
+	}()
+	clientA := NewClient(aInW, aOutR, func() {
+		_ = aInR.Close()
+		_ = aOutW.Close()
+		_ = aOutR.Close()
+	})
+
+	// Connection B shares srv and sends a cancel notification for ID 1.
+	bInR, bInW := io.Pipe()
+	bOutR, bOutW := io.Pipe()
+	bDone := make(chan struct{})
+	go func() {
+		defer close(bDone)
+		_ = srv.Serve(ctx, bInR, bOutW)
+	}()
+	defer func() {
+		_ = bInW.Close()
+		_ = bInR.Close()
+		_ = bOutW.Close()
+		_ = bOutR.Close()
+		clientA.Close()
+		cancel()
+		<-aDone
+		<-bDone
+	}()
+
+	resCh := make(chan error, 1)
+	go func() {
+		var st StatsResult
+		resCh <- clientA.Call(ctx, "stats", nil, &st)
+	}()
+	time.Sleep(150 * time.Millisecond)
+	if _, err := io.WriteString(bInW, `{"method":"cancel","params":{"id":1}}`+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-resCh; err != nil {
+		t.Fatalf("clientA stats was cancelled by clientB: %v", err)
+	}
+}
+
+func TestParseMeminfoMalformedAndHealthGuards(t *testing.T) {
+	if _, _, err := parseMeminfoBytes([]byte("MemTotal: 1000 kB\nMemAvailable: nope kB\n")); err == nil {
+		t.Fatal("expected malformed MemAvailable to return error")
+	}
+
+	dir := t.TempDir()
+	// Pre-cancelled context must return context.Canceled, not "stopped"/"unknown".
+	cctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := handleHealth(cctx, HealthParams{Dir: dir, Target: "=none:"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("handleHealth canceled = %v, want context.Canceled", err)
+	}
+
+	// Empty Target must return unknown/tmux without querying tmux.
+	hr, err := handleHealth(t.Context(), HealthParams{Dir: dir, Target: ""})
+	if err != nil || hr.Status != "unknown" || hr.Check != "tmux" {
+		t.Fatalf("handleHealth empty target = %+v, %v; want unknown/tmux", hr, err)
+	}
+
+	// Leading-dash Container must be rejected before invoking docker.
+	binDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(binDir, "tmux"), []byte("#!/bin/sh\necho 123\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dockerMarker := filepath.Join(binDir, "docker-ran")
+	if err := os.WriteFile(filepath.Join(binDir, "docker"), []byte("#!/bin/sh\ntouch "+dockerMarker+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir)
+	hr, err = handleHealth(t.Context(), HealthParams{Dir: dir, Target: "=s:", Image: "img", Container: "--format=bad"})
+	if err != nil || hr.Status != "unknown" || hr.Check != "container" {
+		t.Fatalf("handleHealth flag container = %+v, %v; want unknown/container", hr, err)
+	}
+	if _, err := os.Stat(dockerMarker); !os.IsNotExist(err) {
+		t.Fatal("docker should not have been invoked for flag-like container name")
 	}
 }

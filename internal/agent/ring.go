@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -128,10 +129,15 @@ func (r *eventRing) Append(sessionID, kind string, exitCode *int, detail string)
 }
 
 func (r *eventRing) persistLocked(ev Event) {
-	if fi, err := os.Lstat(r.path); err == nil && fi.Mode().IsRegular() && fi.Size() >= maxEventLogBytes {
-		_ = os.Remove(r.path)
+	if fi, err := os.Lstat(r.path); err == nil {
+		if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+			return
+		}
+		if fi.Size() >= maxEventLogBytes {
+			_ = os.Remove(r.path)
+		}
 	}
-	f, err := os.OpenFile(r.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := openAppendNoFollow(r.path, 0o600)
 	if err != nil {
 		return
 	}
@@ -151,26 +157,19 @@ func (r *eventRing) Query(sessionID string, sinceSeq uint64, limit int) []Event 
 }
 
 func readLogTail(dir string, maxBytes int) (LogTailResult, error) {
+	if strings.TrimSpace(dir) == "" {
+		return LogTailResult{}, &RPCError{Code: "invalid_params", Message: "log dir is required"}
+	}
 	if maxBytes <= 0 {
 		maxBytes = defaultLogTailMax
 	}
 	maxBytes = min(maxBytes, capLogTailMax)
 	p := filepath.Join(expandTilde(dir), "run.log")
-	fi, err := os.Lstat(p)
+	f, fi, err := openNoFollowRegular(p)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return LogTailResult{}, nil
 		}
-		return LogTailResult{}, err
-	}
-	if fi.Mode()&os.ModeSymlink != 0 {
-		return LogTailResult{}, &RPCError{Code: "symlink", Message: p + " is a symbolic link"}
-	}
-	if !fi.Mode().IsRegular() {
-		return LogTailResult{}, &RPCError{Code: "not_file", Message: p + " is not a regular file"}
-	}
-	f, err := os.Open(p)
-	if err != nil {
 		return LogTailResult{}, err
 	}
 	defer f.Close()

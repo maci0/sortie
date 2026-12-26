@@ -51,6 +51,39 @@ func (s *supervisor) releaseWait(releaseAt int64) time.Duration {
 	return rem
 }
 
+func (s *supervisor) clampToDeadlines(wait time.Duration, spec SuperviseSpec) time.Duration {
+	now := s.now()
+	if spec.TimeoutAt > 0 {
+		rem := max(time.Unix(spec.TimeoutAt, 0).Sub(now), 0)
+		wait = min(wait, rem)
+	}
+	if spec.ReleaseAt > 0 {
+		rem := max(time.Unix(spec.ReleaseAt, 0).Sub(now), 0)
+		wait = min(wait, rem)
+	}
+	return wait
+}
+
+func readExitCode(dir string) (int, bool) {
+	b, err := os.ReadFile(filepath.Join(dir, "exit-code"))
+	if err != nil {
+		return 0, false
+	}
+	n, err := strconv.ParseUint(strings.TrimSpace(string(b)), 10, 8)
+	if err != nil {
+		return 0, false
+	}
+	return int(n), true
+}
+
+func exitFinished(st SupervisedStatus, stopped bool) bool {
+	if st.LastExit == nil {
+		return false
+	}
+	code := *st.LastExit
+	return stopped || code == 0 || code == 130 || code == 143 || st.Retries >= st.Spec.MaxRetries
+}
+
 func (s *supervisor) stepEntry(ctx context.Context, e *supervisedEntry) (bool, time.Duration) {
 	s.mu.Lock()
 	st := e.status
@@ -75,7 +108,47 @@ func (s *supervisor) stepEntry(ctx context.Context, e *supervisedEntry) (bool, t
 		return true, 0
 	}
 
+	if st.TimedOut {
+		return false, s.releaseWait(spec.ReleaseAt)
+	}
+
+	_, stoppedErr := os.Stat(filepath.Join(dir, ".stopped"))
+	stopped := stoppedErr == nil
+	if exitFinished(st, stopped) {
+		if spec.ReleaseAt == 0 {
+			st.Done = true
+			s.mu.Lock()
+			e.status = st
+			s.mu.Unlock()
+			s.removePlanIfCurrent(e)
+			return true, 0
+		}
+		return false, s.releaseWait(spec.ReleaseAt)
+	}
+
 	if spec.TimeoutAt > 0 && now >= spec.TimeoutAt && !st.TimedOut && !st.Done {
+		if code, ok := readExitCode(dir); ok && (stopped || code == 0 || code == 130 || code == 143 || st.Retries >= spec.MaxRetries) {
+			c := code
+			st.LastExit = &c
+			st.State = "exited " + strconv.Itoa(code)
+			if !e.reportedExit || e.lastReported != st.Retries {
+				e.reportedExit = true
+				e.lastReported = st.Retries
+				s.events.Append(spec.ID, "exited", &c, "")
+			}
+			if spec.ReleaseAt == 0 {
+				st.Done = true
+			}
+			s.mu.Lock()
+			e.status = st
+			s.mu.Unlock()
+			if st.Done {
+				s.removePlanIfCurrent(e)
+				return true, 0
+			}
+			_, _ = s.savePlanIfCurrent(e, st)
+			return false, s.releaseWait(spec.ReleaseAt)
+		}
 		stopWorkloadUnix(ctx, dir, spec.Target)
 		st.TimedOut = true
 		st.State = "timed_out"
@@ -94,10 +167,6 @@ func (s *supervisor) stepEntry(ctx context.Context, e *supervisedEntry) (bool, t
 		if st.Done {
 			return true, 0
 		}
-		return false, s.releaseWait(spec.ReleaseAt)
-	}
-
-	if st.TimedOut {
 		return false, s.releaseWait(spec.ReleaseAt)
 	}
 
@@ -120,12 +189,15 @@ func (s *supervisor) stepEntry(ctx context.Context, e *supervisedEntry) (bool, t
 			stopped := stoppedErr == nil
 			if st.Retries < spec.MaxRetries && code != 0 && code != 130 && code != 143 && !stopped {
 				delay := min(s.retryBase<<st.Retries, 30*time.Second)
-				timer := time.NewTimer(delay)
-				select {
-				case <-ctx.Done():
-					timer.Stop()
-					return true, 0
-				case <-timer.C:
+				delay = s.clampToDeadlines(delay, spec)
+				if delay > 0 {
+					timer := time.NewTimer(delay)
+					select {
+					case <-ctx.Done():
+						timer.Stop()
+						return true, 0
+					case <-timer.C:
+					}
 				}
 				if _, err := os.Stat(filepath.Join(dir, ".stopped")); err == nil {
 					st.State = "stopped"
@@ -136,7 +208,7 @@ func (s *supervisor) stepEntry(ctx context.Context, e *supervisedEntry) (bool, t
 					s.mu.Lock()
 					e.status = st
 					s.mu.Unlock()
-					return false, s.tickEvery
+					return false, 0
 				} else {
 					st.Retries++
 					s.mu.Lock()
@@ -151,6 +223,8 @@ func (s *supervisor) stepEntry(ctx context.Context, e *supervisedEntry) (bool, t
 					_ = os.Remove(filepath.Join(dir, "profile.pid"))
 					launch := exec.CommandContext(ctx, "bash", filepath.Join(dir, "launch.sh"))
 					if err := launch.Run(); err != nil {
+						e.lastReported = st.Retries
+						writeExitCodeIfAbsent(dir, code)
 						s.events.Append(spec.ID, "restart_failed", nil, err.Error())
 					} else {
 						e.reportedExit = false
@@ -168,8 +242,13 @@ func (s *supervisor) stepEntry(ctx context.Context, e *supervisedEntry) (bool, t
 	s.mu.Unlock()
 	if st.Done {
 		s.removePlanIfCurrent(e)
+		return true, 0
 	}
-	return st.Done, s.tickEvery
+	if exitFinished(st, st.State == "stopped") && spec.ReleaseAt > 0 {
+		_, _ = s.savePlanIfCurrent(e, st)
+		return false, s.releaseWait(spec.ReleaseAt)
+	}
+	return false, s.tickEvery
 }
 
 func controlLockHeld(dir string) bool {
@@ -194,7 +273,7 @@ func stopWorkloadUnix(ctx context.Context, dir, target string) {
 	// Signal profile.pid only if boot ID matches (or either is absent) and process is not a zombie.
 	if b, err := os.ReadFile(filepath.Join(dir, "profile.pid")); err == nil {
 		pidStr := strings.TrimSpace(string(b))
-		if pid, perr := strconv.Atoi(pidStr); perr == nil && pid > 1 {
+		if pid, perr := strconv.Atoi(pidStr); perr == nil && pid > 1 && pid != os.Getpid() {
 			sameBoot := true
 			was, errW := os.ReadFile(filepath.Join(dir, "profile.boot"))
 			now, errN := os.ReadFile("/proc/sys/kernel/random/boot_id")

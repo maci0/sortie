@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -173,5 +174,123 @@ func TestSyncInspectReusesHasherAcrossFiles(t *testing.T) {
 		if got := res.Files[i].Sum; got != want {
 			t.Fatalf("file %s sum=%s, want %s", f.name, got, want)
 		}
+	}
+}
+
+func TestSyncInspectPathTraversalAndSymlinkGuards(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Empty root is rejected.
+	var rpcErr *RPCError
+	if _, err := handleSyncInspect(t.Context(), SyncInspectParams{Root: ""}); !errors.As(err, &rpcErr) || rpcErr.Code != "invalid_params" {
+		t.Fatalf("empty root = %v, want invalid_params", err)
+	}
+	// Traversal and absolute paths are rejected in both Dirs and Files.
+	for _, bad := range []string{"..", "../outside", "a/../../outside", "/etc/passwd", ""} {
+		if _, err := handleSyncInspect(t.Context(), SyncInspectParams{Root: root, Dirs: []string{bad}}); !errors.As(err, &rpcErr) || rpcErr.Code != "invalid_params" {
+			t.Fatalf("bad dir %q = %v, want invalid_params", bad, err)
+		}
+		if _, err := handleSyncInspect(t.Context(), SyncInspectParams{Root: root, Files: []string{bad}}); !errors.As(err, &rpcErr) || rpcErr.Code != "invalid_params" {
+			t.Fatalf("bad file %q = %v, want invalid_params", bad, err)
+		}
+	}
+
+	if runtime.GOOS == "windows" {
+		return
+	}
+	realTarget := filepath.Join(root, "real")
+	if err := os.Mkdir(realTarget, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(realTarget, "secret"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Symlinked root must be rejected even when Dirs does not contain ".".
+	symRoot := filepath.Join(root, "symroot")
+	if err := os.Symlink(realTarget, symRoot); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := handleSyncInspect(t.Context(), SyncInspectParams{Root: symRoot, Files: []string{"secret"}}); !errors.As(err, &rpcErr) || rpcErr.Code != "symlink" {
+		t.Fatalf("symlinked root = %v, want symlink RPCError", err)
+	}
+	// Symlinked intermediate directory must be rejected even when Dirs is empty.
+	subLink := filepath.Join(root, "sublink")
+	if err := os.Symlink(realTarget, subLink); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := handleSyncInspect(t.Context(), SyncInspectParams{Root: root, Files: []string{"sublink/secret"}}); !errors.As(err, &rpcErr) || rpcErr.Code != "symlink" {
+		t.Fatalf("symlinked parent dir = %v, want symlink RPCError", err)
+	}
+}
+
+func TestServerPerConnectionWriteIsolation(t *testing.T) {
+	srv := NewServer("test")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	// Connection A has a writer that blocks forever until released.
+	aInR, aInW := io.Pipe()
+	stalled := &stallingWriter{release: make(chan struct{})}
+	stalled.stall.Store(true)
+	aDone := make(chan struct{})
+	go func() {
+		defer close(aDone)
+		_ = srv.Serve(ctx, aInR, stalled)
+	}()
+
+	// Connection B is normal and shares the same Server.
+	bInR, bInW := io.Pipe()
+	bOutR, bOutW := io.Pipe()
+	bDone := make(chan struct{})
+	go func() {
+		defer close(bDone)
+		_ = srv.Serve(ctx, bInR, bOutW)
+	}()
+	clientB := NewClient(bInW, bOutR, func() {
+		_ = bInR.Close()
+		_ = bOutW.Close()
+		_ = bOutR.Close()
+	})
+	defer func() {
+		close(stalled.release)
+		_ = aInW.Close()
+		_ = aInR.Close()
+		clientB.Close()
+		cancel()
+		<-aDone
+		<-bDone
+	}()
+
+	// Trigger a response write on stalled Connection A.
+	if _, err := io.WriteString(aInW, `{"id":1,"method":"ping"}`+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(25 * time.Millisecond)
+
+	// Connection B must still receive responses without blocking on Connection A.
+	pctx, pcancel := context.WithTimeout(ctx, time.Second)
+	defer pcancel()
+	var ping PingResult
+	if err := clientB.Call(pctx, "ping", nil, &ping); err != nil || ping.Version != "test" {
+		t.Fatalf("clientB ping while clientA stalled = %+v, %v", ping, err)
+	}
+}
+
+func TestRunStateEmptyTargetAndCancel(t *testing.T) {
+	dir := t.TempDir()
+	rs, err := handleRunState(t.Context(), RunStateParams{Dir: dir, Target: ""})
+	if err != nil || rs.State != "gone" {
+		t.Fatalf("handleRunState empty target = %+v, %v; want gone", rs, err)
+	}
+	cctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := handleRunState(cctx, RunStateParams{Dir: dir, Target: "=none:"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("handleRunState canceled = %v, want context.Canceled", err)
+	}
+	var rpcErr *RPCError
+	if _, err := readLogTail("", 0); !errors.As(err, &rpcErr) || rpcErr.Code != "invalid_params" {
+		t.Fatalf("readLogTail empty dir = %v, want invalid_params", err)
 	}
 }

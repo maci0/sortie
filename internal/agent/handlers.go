@@ -80,12 +80,15 @@ func expandTilde(p string) string {
 }
 
 func handleRunState(ctx context.Context, p RunStateParams) (RunStateResult, error) {
+	if err := ctx.Err(); err != nil {
+		return RunStateResult{}, err
+	}
 	dir := expandTilde(p.Dir)
 	check := func() (string, bool) {
 		if b, err := os.ReadFile(filepath.Join(dir, "exit-code")); err == nil {
 			return "exited " + strings.TrimSpace(string(b)), true
 		}
-		if exec.CommandContext(ctx, "tmux", "has-session", "-t", p.Target).Run() == nil {
+		if p.Target != "" && exec.CommandContext(ctx, "tmux", "has-session", "-t", p.Target).Run() == nil {
 			return "running", true
 		}
 		return "", false
@@ -93,11 +96,17 @@ func handleRunState(ctx context.Context, p RunStateParams) (RunStateResult, erro
 	if st, ok := check(); ok {
 		return RunStateResult{State: st}, nil
 	}
+	if err := ctx.Err(); err != nil {
+		return RunStateResult{}, err
+	}
 	if controlLockHeld(dir) {
 		return RunStateResult{State: "running"}, nil
 	}
 	if st, ok := check(); ok {
 		return RunStateResult{State: st}, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return RunStateResult{}, err
 	}
 	return RunStateResult{State: "gone"}, nil
 }
@@ -123,8 +132,30 @@ func syncCheckAncestors(root string) error {
 	return nil
 }
 
+func validateSyncRel(rel string) (string, error) {
+	if rel == "." {
+		return ".", nil
+	}
+	if rel == "" || strings.ContainsRune(rel, '\x00') {
+		return "", &RPCError{Code: "invalid_params", Message: "invalid relative sync path"}
+	}
+	for part := range strings.SplitSeq(rel, "/") {
+		if part == ".." {
+			return "", &RPCError{Code: "invalid_params", Message: "sync path escapes root"}
+		}
+	}
+	local := filepath.FromSlash(rel)
+	if !filepath.IsLocal(local) {
+		return "", &RPCError{Code: "invalid_params", Message: "sync path escapes root"}
+	}
+	return filepath.Clean(local), nil
+}
+
 func handleSyncInspect(ctx context.Context, p SyncInspectParams) (SyncInspectResult, error) {
-	root := expandTilde(p.Root)
+	if strings.TrimSpace(p.Root) == "" {
+		return SyncInspectResult{}, &RPCError{Code: "invalid_params", Message: "sync root is required"}
+	}
+	root := filepath.Clean(expandTilde(p.Root))
 	if err := syncCheckAncestors(root); err != nil {
 		return SyncInspectResult{}, err
 	}
@@ -132,57 +163,99 @@ func handleSyncInspect(ctx context.Context, p SyncInspectParams) (SyncInspectRes
 		ExistingDirs: []int{},
 		Files:        make(map[int]SyncRemoteFile),
 	}
-	inspectTarget := func(rel string) (string, os.FileInfo, bool, error) {
+	checkedDirs := make(map[string]bool)
+	checkParents := func(rel string) (string, bool, error) {
 		if err := ctx.Err(); err != nil {
-			return "", nil, false, err
+			return "", false, err
 		}
-		target := root
-		if rel != "." {
-			target = filepath.Join(root, filepath.FromSlash(rel))
-		}
-		fi, err := os.Lstat(target)
-		if errors.Is(err, os.ErrNotExist) {
-			return "", nil, false, nil
-		}
+		cleanRel, err := validateSyncRel(rel)
 		if err != nil {
-			return "", nil, false, err
+			return "", false, err
 		}
-		if fi.Mode()&os.ModeSymlink != 0 {
-			return "", nil, false, &RPCError{Code: "symlink", Message: target + " is a symbolic link"}
+		if cleanRel == "." {
+			return root, true, nil
 		}
-		return target, fi, true, nil
+		target := filepath.Join(root, cleanRel)
+		// Walk from root down to filepath.Dir(target) without following symlinks.
+		var parents []string
+		for cur := filepath.Dir(target); ; cur = filepath.Dir(cur) {
+			parents = append(parents, cur)
+			if cur == root {
+				break
+			}
+			next := filepath.Dir(cur)
+			if next == cur {
+				break
+			}
+		}
+		for _, comp := range slices.Backward(parents) {
+			if checkedDirs[comp] {
+				continue
+			}
+			fi, err := os.Lstat(comp)
+			if errors.Is(err, os.ErrNotExist) {
+				return "", false, nil
+			}
+			if err != nil {
+				return "", false, err
+			}
+			if fi.Mode()&os.ModeSymlink != 0 {
+				return "", false, &RPCError{Code: "symlink", Message: comp + " is a symbolic link"}
+			}
+			if !fi.IsDir() {
+				return "", false, &RPCError{Code: "not_dir", Message: comp + " is not a directory"}
+			}
+			checkedDirs[comp] = true
+		}
+		return target, true, nil
 	}
 	for i, rel := range p.Dirs {
-		target, fi, ok, err := inspectTarget(rel)
+		target, exists, err := checkParents(rel)
 		if err != nil {
 			return res, err
 		}
-		if !ok {
+		if !exists {
 			continue
+		}
+		fi, err := os.Lstat(target)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return res, err
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return res, &RPCError{Code: "symlink", Message: target + " is a symbolic link"}
 		}
 		if !fi.IsDir() {
 			return res, &RPCError{Code: "not_dir", Message: target + " is not a directory"}
 		}
+		checkedDirs[target] = true
 		res.ExistingDirs = append(res.ExistingDirs, i)
 	}
 	var h hash.Hash
 	var buf []byte
 	for i, rel := range p.Files {
-		target, fi, ok, err := inspectTarget(rel)
+		target, exists, err := checkParents(rel)
 		if err != nil {
 			return res, err
 		}
-		if !ok {
+		if !exists {
 			continue
 		}
-		if !fi.Mode().IsRegular() {
-			return res, &RPCError{Code: "not_file", Message: target + " is not a regular file"}
+		f, fi, err := openNoFollowRegular(target)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return res, err
 		}
 		if h == nil {
 			h = sha256.New()
 			buf = make([]byte, 32*1024)
 		}
-		sum, err := hashFileSHA256(ctx, target, h, buf)
+		sum, err := hashOpenFileSHA256(ctx, f, h, buf)
+		_ = f.Close()
 		if err != nil {
 			return res, err
 		}
@@ -194,12 +267,7 @@ func handleSyncInspect(ctx context.Context, p SyncInspectParams) (SyncInspectRes
 	return res, nil
 }
 
-func hashFileSHA256(ctx context.Context, path string, h hash.Hash, buf []byte) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
+func hashOpenFileSHA256(ctx context.Context, f *os.File, h hash.Hash, buf []byte) (string, error) {
 	h.Reset()
 	for {
 		if err := ctx.Err(); err != nil {
