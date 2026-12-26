@@ -132,10 +132,10 @@ func (a *App) batch(ctx context.Context, args []string) error {
 	yes := fs.Bool("yes", false, "confirm")
 	fs.BoolVar(yes, "y", false, "short for --yes")
 	dry := fs.Bool("dry-run", false, "preview")
-	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
+	help, ended, err := a.parseFlagsErrStop(fs, args)
+	if help || err != nil {
 		return err
 	}
-	ended := len(args)-fs.NArg() > 0 && args[len(args)-fs.NArg()-1] == "--"
 	if fs.NArg() == 0 {
 		if err := checkParallel(*limit); err != nil {
 			return err
@@ -419,6 +419,9 @@ func (a *App) runFleet(ctx context.Context, jobs []job, op string, argv []string
 							sub.record(s, "started", nil)
 							if l.flags.ttl > 0 || l.flags.supervise {
 								startErr = sub.schedule(launchCtx, s, l.flags)
+								if startErr == nil {
+									sub.registerGuestSupervision(launchCtx, s, l.flags)
+								}
 							}
 						}
 						if cancel != nil {

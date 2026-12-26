@@ -324,3 +324,44 @@ esac`)
 		t.Fatalf("managerDir with nil Err = %q, %v", dir, err)
 	}
 }
+
+func TestListenPrivateAsRefusesSymlinkDirAndNamesService(t *testing.T) {
+	base := t.TempDir()
+	realDir := filepath.Join(base, "real")
+	if err := os.Mkdir(realDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	linkDir := filepath.Join(base, "link")
+	if err := os.Symlink(realDir, linkDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := listenPrivateAs(t.Context(), filepath.Join(linkDir, "mux.sock"), "sortie mux"); err == nil {
+		t.Fatal("listenPrivateAs accepted symlinked socket directory")
+	}
+
+	sock := filepath.Join(realDir, "mux.sock")
+	l, err := listenPrivateAs(t.Context(), sock, "sortie mux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if _, err := listenPrivateAs(t.Context(), sock, "sortie mux"); err == nil || !strings.Contains(err.Error(), "sortie mux is already running") {
+		t.Fatalf("second listenPrivateAs = %v, want sortie mux is already running", err)
+	}
+}
+
+func TestComposeAndBatchDoubleDashFlagValueDoesNotEndFlags(t *testing.T) {
+	a := &App{Out: new(bytes.Buffer), Err: new(bytes.Buffer)}
+	// --file -- has "--" as the value of --file, not an end-of-flags terminator.
+	// Passing -f after logs should still be rejected by badFollowShort.
+	err := a.compose(t.Context(), []string{"--file", "--", "logs", "-f"})
+	if !errors.As(err, new(usageError)) || !strings.Contains(err.Error(), "snapshot") {
+		t.Fatalf("compose --file -- logs -f = %v, want snapshot usageError", err)
+	}
+	// --label -- has "--" as the value of --label, not an end-of-flags terminator.
+	// Passing --yes after exec should still be rejected as misplaced batch flag.
+	err = a.batch(t.Context(), []string{"--label", "--", "exec", "--yes"})
+	if !errors.As(err, new(usageError)) || !strings.Contains(err.Error(), "put batch options before exec") {
+		t.Fatalf("batch --label -- exec --yes = %v, want misplaced batch option usageError", err)
+	}
+}

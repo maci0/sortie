@@ -104,9 +104,20 @@ func libvirtSocket(runtimeDir, store string) string {
 // listenPrivate listens in a directory only the user can enter, so no other user can connect, not even
 // before the socket has its own mode. It replaces a socket nobody listens on.
 func listenPrivate(ctx context.Context, path string) (net.Listener, error) {
+	return listenPrivateAs(ctx, path, "sortie libvirt")
+}
+
+func listenPrivateAs(ctx context.Context, path, name string) (net.Listener, error) {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
+	}
+	di, err := os.Lstat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !di.IsDir() {
+		return nil, errors.New("the socket directory is not a directory")
 	}
 	if err := os.Chmod(dir, 0o700); err != nil { // fails for a directory of another user
 		return nil, err
@@ -118,13 +129,15 @@ func listenPrivate(ctx context.Context, path string) (net.Listener, error) {
 		var d net.Dialer
 		if c, err := d.DialContext(ctx, "unix", path); err == nil {
 			c.Close()
-			return nil, errors.New("sortie libvirt is already running")
+			return nil, fmt.Errorf("%s is already running", name)
 		} else if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		if err := os.Remove(path); err != nil {
 			return nil, err
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
 	}
 	l, err := net.Listen("unix", path)
 	if err != nil {

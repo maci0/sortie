@@ -46,7 +46,7 @@ func muxMain(ctx context.Context, args []string) int {
 		return 1
 	}
 	sock := args[0]
-	l, err := listenPrivate(ctx, sock)
+	l, err := listenPrivateAs(ctx, sock, "sortie mux")
 	if err != nil {
 		return 1
 	}
@@ -66,7 +66,7 @@ func (a *App) muxStart(ctx context.Context, idle time.Duration, foreground bool)
 		return a.printMuxOutput(muxOutput{Running: true, Socket: sock, Connections: conns})
 	}
 	if foreground {
-		l, err := listenPrivate(ctx, sock)
+		l, err := listenPrivateAs(ctx, sock, "sortie mux")
 		if err != nil {
 			return fmt.Errorf("listen on %s: %w", textbound.DisplayPath(sock), textbound.RedactFSErr(err))
 		}

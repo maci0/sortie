@@ -33,10 +33,10 @@ func (a *App) compose(ctx context.Context, args []string) error {
 	follow := fs.Bool("follow", false, "follow events")
 	detach := fs.Bool("detach", false, "accepted with up")
 	fs.BoolVar(detach, "d", false, "short for --detach")
-	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
+	help, ended, err := a.parseFlagsErrStop(fs, args)
+	if help || err != nil {
 		return err
 	}
-	ended := len(args)-fs.NArg() > 0 && args[len(args)-fs.NArg()-1] == "--"
 	if fs.NArg() == 0 {
 		if err := checkParallel(*parallel); err != nil {
 			return err
