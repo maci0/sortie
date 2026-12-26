@@ -155,9 +155,13 @@ func (f *GrokFeed) connect(ctx context.Context, cursor *string) (heard bool, err
 			*cursor = m.Snapshot.ResumeCursor
 		case m.Event != nil:
 			e := m.Event.Event
-			f.apply(e.ID, feedStatus(e.Kind, e.WorkflowStatus, e.IsArchived))
+			if e.ID != "" {
+				f.apply(e.ID, feedStatus(e.Kind, e.WorkflowStatus, e.IsArchived))
+			}
 			silence.Reset(grokStreamSilence) // Changed can take long
-			*cursor = m.Event.ResumeCursor
+			if m.Event.ResumeCursor != "" {
+				*cursor = m.Event.ResumeCursor
+			}
 		case m.Heartbeat != nil:
 			if m.Heartbeat.ResumeCursor != "" {
 				*cursor = m.Heartbeat.ResumeCursor
@@ -226,7 +230,7 @@ func openGrokStream(ctx context.Context, method string, request any) (io.ReadClo
 		return nil, err
 	}
 	got, _, _ := strings.Cut(resp.Header.Get("Content-Type"), ";")
-	if resp.StatusCode != http.StatusOK || got != contentType {
+	if resp.StatusCode != http.StatusOK || strings.ToLower(strings.TrimSpace(got)) != contentType {
 		defer resp.Body.Close()
 		if resp.StatusCode == http.StatusOK {
 			textbound.DrainBody(resp.Body)

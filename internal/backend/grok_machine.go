@@ -34,7 +34,7 @@ func machineErr(err error) error {
 		"pod not found":                    errNoMachine,
 		"NO_VM_CONNECTION_INFO_YET":        errNoMachine,
 	} {
-		if strings.Contains(status.Body, reason) {
+		if status.contains(reason) {
 			return named
 		}
 	}

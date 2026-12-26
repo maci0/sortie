@@ -68,3 +68,22 @@ func TestGrokBootWarningRedactsLog(t *testing.T) {
 		t.Errorf("boot warning carries raw peer text:\n%s", got)
 	}
 }
+
+func TestGrokTokenRedactsHomePath(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "alice-secret-home")
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	_, err := grokToken()
+	if err == nil {
+		t.Fatal("grokToken without auth.json succeeded")
+	}
+	if !strings.Contains(err.Error(), "grok login") {
+		t.Errorf("err = %q, want grok login context", err)
+	}
+	if strings.Contains(err.Error(), "alice-secret-home") || strings.Contains(err.Error(), home) {
+		t.Errorf("grokToken error leaks home path: %q", err)
+	}
+}

@@ -9,7 +9,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"strings"
 
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
@@ -88,7 +87,7 @@ func (grok) launchAs(ctx context.Context, s *session.Session, prompt, id string)
 // grokPlanLimit reports a start refused because the account runs as many agents as its plan allows.
 func grokPlanLimit(err error) bool {
 	status, ok := errors.AsType[*rpcStatusError](err)
-	return ok && status.Code/100 == 4 && strings.Contains(status.Body, "reached the limit")
+	return ok && status.Code/100 == 4 && status.contains("reached the limit")
 }
 
 // rateLimitedStart reports a start Grok turned away for coming too soon after others, for about 10 s when

@@ -125,6 +125,18 @@ func bootTopicTag(topic string) string {
 	return topic
 }
 
+// redactTopic removes topic and its stripped secret tag from diagnostic text.
+func redactTopic(text, topic string) string {
+	if topic == "" {
+		return text
+	}
+	text = strings.ReplaceAll(text, topic, "[redacted]")
+	if tag := bootTopicTag(topic); tag != topic && len(tag) >= 16 {
+		text = strings.ReplaceAll(text, tag, "[redacted]")
+	}
+	return text
+}
+
 // cloudPrompt builds the plain-shell bootstrap + optional --message + hold prompt
 // (base64 caused Grok failures; clear purpose avoids agy refusals).
 //
@@ -288,7 +300,7 @@ func validPromptBase(base string) error {
 		}
 	}
 	u, err := neturl.Parse(base)
-	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return errPromptBase
 	}
 	switch u.Scheme {
@@ -359,7 +371,8 @@ func bootStatus(ctx context.Context, b Backend, s *session.Session) (Status, str
 	}
 	detail := fmt.Sprintf(", Grok status %q", textbound.TruncateBytes([]byte(c.Status), 96))
 	if c.failure != "" {
-		detail += fmt.Sprintf(": %q", textbound.TruncateBytes([]byte(textbound.SingleLine(c.failure)), maxAgentMessageBytes))
+		failure := redactTopic(textbound.SingleLine(c.failure), s.Topic)
+		detail += fmt.Sprintf(": %q", textbound.TruncateBytes([]byte(failure), maxAgentMessageBytes))
 	}
 	return st, detail, err
 }
@@ -471,6 +484,8 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			message, messageErr = reader.LastMessage(waitCtx, s)
 		}
 	}
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	defer stopWatch()
 	var grokBoot *grokLaunch
 	var fallbackWaitUntil time.Time
 	var fallbackPrevMsg string
@@ -478,6 +493,9 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 	alive := func() (err error) {
 		checking.Lock()
 		defer checking.Unlock()
+		if watchCtx.Err() != nil {
+			return nil
+		}
 		defer func() {
 			if waitCtx.Err() == context.DeadlineExceeded && ctx.Err() == nil {
 				err = fmt.Errorf("no tailcat address from the VM within %s: %w", AddressTimeout, waitCtx.Err())
@@ -519,11 +537,20 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			if refusedLaunch(message) {
 				return fmt.Errorf("agent %s %w; use --backend=ssh --host=USER@HOST on an authorized server", s.Agent, ErrSetupDeclined)
 			}
+			marker, _, _ := strings.Cut(message, " ")
+			failedMarker := strings.TrimRight(marker, ":.!") == "FAILED"
 			// On a compact boot-rendezvous launch whose VM booted without the boot terminal
 			// (e.g., an unbuilt snapshot replying FAILED: NO_BOOT_SSH), send the full SSH
 			// bootstrap fallback instead of treating the missing lock file as a refusal.
 			if bootFast && fallback != "" {
 				bootFast = false
+				if env.NoHold && isGrok && !failedMarker {
+					if _, lerr := readMachineFile(waitCtx, s.Agent, bootLockPath(topic)); lerr == nil {
+						fallback = ""
+						message = ""
+						return nil // boot terminal already started SSH on the VM
+					}
+				}
 				if f, ok := b.(interface {
 					Followup(context.Context, *session.Session, string) error
 				}); ok {
@@ -544,14 +571,13 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			if isGrok && (message != "" || resumed) && setupNeverRan(waitCtx, s.Agent, topic) {
 				return fmt.Errorf("agent %s %w: it never ran the setup; use --backend=ssh --host=USER@HOST on an authorized server", s.Agent, ErrSetupDeclined)
 			}
-			marker, _, _ := strings.Cut(message, " ")
-			failedMarker := strings.TrimRight(marker, ":.!") == "FAILED"
 			if message != "" && (!failedMarker || fallback == "") {
 				if env.NoHold && !failedMarker {
 					return nil // agent ran SSH setup and ended its turn as requested
 				}
 				return fmt.Errorf("agent %s ended SSH setup before posting an address", s.Agent)
 			}
+			prev := message
 			message = ""
 			// Retry once before falling through to Resume on a later empty turn.
 			if f, ok := b.(interface {
@@ -561,6 +587,10 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 				fallback = ""
 				if err := f.Followup(waitCtx, s, msg); err != nil {
 					return fmt.Errorf("agent %s SSH bootstrap retry failed: %w", s.Agent, err)
+				}
+				if prev != "" {
+					fallbackPrevMsg = prev
+					fallbackWaitUntil = time.Now().Add(20 * time.Second)
 				}
 				return nil
 			}
@@ -591,8 +621,6 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 		}
 		return nil
 	}
-	watchCtx, stopWatch := context.WithCancel(ctx)
-	defer stopWatch()
 	if isGrok {
 		grokBoot = &grokLaunch{agent: s.Agent, topic: topic, only: lost, check: alive, done: stopWatch, log: env.Log}
 		grokBoot.start(watchCtx)

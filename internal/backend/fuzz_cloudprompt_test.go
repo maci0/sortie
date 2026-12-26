@@ -51,6 +51,7 @@ func FuzzCloudPrompt(f *testing.F) {
 		"https:ntfy.sh/",
 		"ftp://ntfy.sh/",
 		"https://",
+		"https://:443/",
 		"",
 		"https://ntfy.sh/a|b",
 		"https://ntfy.sh/a&b",
@@ -246,4 +247,13 @@ func FuzzCloudPromptBaseTopic(f *testing.F) {
 			t.Fatalf("cloudPrompt accepted topic %q with path separator", topic)
 		}
 	})
+}
+
+func TestValidPromptBaseRejectsHostlessPort(t *testing.T) {
+	t.Parallel()
+	for _, bad := range []string{"https://:443/", "https://:443", "http://:8080/"} {
+		if err := validPromptBase(bad); err == nil {
+			t.Errorf("validPromptBase(%q) = nil, want error", bad)
+		}
+	}
 }

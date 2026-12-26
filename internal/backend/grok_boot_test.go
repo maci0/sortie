@@ -326,13 +326,15 @@ func TestPruneBootTerminals(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
+		start     string
 		terminals string
 		want      []string
 	}{
-		{`{"name":"` + bootTerminal + `","command":"old"},{"name":"` + name + `","command":"` + cmd + `"},{"name":"web","command":"make up"}`, []string{bootTerminal, name}},
-		{`{"name":"web","command":"make up"}`, nil}, // the terminals were deleted in the dashboard
+		{bootStart, `{"name":"` + bootTerminal + `","command":"old"},{"name":"` + name + `","command":"` + cmd + `"},{"name":"web","command":"make up"}`, []string{bootTerminal, name}},
+		{bootStart, `{"name":"web","command":"make up"}`, nil},       // the terminals were deleted in the dashboard
+		{legacyBootStart, `{"name":"web","command":"make up"}`, nil}, // legacy start left without terminals
 	} {
-		fakeGrokEnvServer(t, `{"install":"make deps","start":"`+bootStart+`","terminals":[`+tc.terminals+`]}`)
+		fakeGrokEnvServer(t, `{"install":"make deps","start":"`+tc.start+`","terminals":[`+tc.terminals+`]}`)
 		for _, apply := range []bool{false, true} {
 			names, err := PruneBootTerminals(t.Context(), "o/r", apply)
 			if err != nil || !slices.Equal(names, tc.want) {

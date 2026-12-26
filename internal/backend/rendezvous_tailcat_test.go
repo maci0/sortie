@@ -105,6 +105,9 @@ func TestTailcatRendezvousConflict(t *testing.T) {
 	if answer := report(t, rv, "tailcat="+testVMAddr+"x\n"); answer != "" {
 		t.Errorf("confirmed a second address: %q", answer)
 	}
+	if answer := report(t, rv, "tailcat="+testVMAddr+"\n"); answer != "" {
+		t.Errorf("confirmed report after conflict: %q", answer)
+	}
 	if addr, err := rv.WaitAddress(t.Context(), "", time.Hour, func() error { return nil }); addr != "" || !errors.Is(err, ntfy.ErrConflict) {
 		t.Errorf("WaitAddress = %q, %v", addr, err)
 	}

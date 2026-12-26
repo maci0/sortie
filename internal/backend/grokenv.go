@@ -203,13 +203,21 @@ func PruneBootTerminals(ctx context.Context, repo string, apply bool) ([]string,
 		return nil, err
 	}
 	names := slices.Sorted(maps.Keys(bootTerminals(current)))
-	if !apply || len(names) == 0 && !strings.Contains(current, `"`+bootStart+`"`) {
+	if !apply || len(names) == 0 && !hasSortieStart(current) {
 		return names, nil
 	}
 	if err := deployGrokEnvFrom(ctx, repo, next, current); err != nil {
 		return nil, err
 	}
 	return names, nil
+}
+
+func hasSortieStart(envJSON string) bool {
+	var obj struct {
+		Start string `json:"start"`
+	}
+	return strings.TrimSpace(envJSON) != "" && json.Unmarshal([]byte(envJSON), &obj) == nil &&
+		(obj.Start == bootStart || obj.Start == legacyBootStart)
 }
 
 // toolchainsMark ends the install command sortie writes, so a later write replaces only its own.

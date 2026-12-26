@@ -90,6 +90,25 @@ func TestGrokReleaseLostResponse(t *testing.T) {
 	}
 }
 
+func TestGrokReleaseMissingOnArchive(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case rpcEndpointPath("GetBackgroundComposerInfo"):
+			fmt.Fprint(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_RUNNING"}}}`)
+		case rpcEndpointPath("ArchiveBackgroundComposer"):
+			http.Error(w, "Background composer not found.", http.StatusNotFound)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	stubRPC(t, srv)
+
+	if err := (grok{}).Release(t.Context(), &session.Session{ID: "1207-150000", Agent: "agent-1"}); err != nil {
+		t.Fatalf("Release when agent vanished before Archive = %v, want nil", err)
+	}
+}
+
 func rpcEndpointPath(method string) string {
 	// rpc requests rpcEndpoint+method and rpcEndpoint is srv.URL+"/", so
 	// the path is "/"+method.

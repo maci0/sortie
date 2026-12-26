@@ -195,7 +195,7 @@ func (r *TailcatRendezvous) receive(c net.Conn) {
 	} else if r.addr != addr {
 		r.err = ntfy.ErrConflict
 	}
-	accepted := r.addr == addr
+	accepted := r.err == nil && r.addr == addr
 	r.mu.Unlock()
 	select {
 	case r.arrived <- struct{}{}:

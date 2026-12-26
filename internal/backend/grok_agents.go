@@ -163,7 +163,7 @@ func ambiguousGrokMutation(ctx context.Context, err error) bool {
 
 func grokAgentMissing(err error) bool {
 	status, ok := errors.AsType[*rpcStatusError](err)
-	return ok && status.Code == http.StatusNotFound && strings.Contains(status.Body, "Background composer not found.")
+	return ok && status.Code == http.StatusNotFound && status.contains("Background composer not found.")
 }
 
 // DeleteGrokAgent releases the VM before deleting its conversation.
@@ -174,7 +174,7 @@ func DeleteGrokAgent(ctx context.Context, id string) error {
 		return nil
 	}
 	status, ok := errors.AsType[*rpcStatusError](err)
-	expired := ok && status.Method == "GetBackgroundComposerInfo" && status.Code == http.StatusBadRequest && strings.Contains(status.Body, "Cloud Agent has expired")
+	expired := ok && status.Method == "GetBackgroundComposerInfo" && status.Code == http.StatusBadRequest && status.contains("Cloud Agent has expired")
 	if err != nil && !expired {
 		return err
 	}

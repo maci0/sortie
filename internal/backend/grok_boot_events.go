@@ -91,11 +91,7 @@ func bootTrouble(ctx context.Context, agent, topic string) string {
 		}
 	}
 	found := slices.DeleteFunc([]string{status, install, start}, func(s string) bool { return s == "" })
-	text := strings.Join(found, "; ")
-	if topic != "" {
-		text = strings.ReplaceAll(text, topic, "[redacted]")
-	}
-	return text
+	return redactTopic(strings.Join(found, "; "), topic)
 }
 
 func commandTrouble(name string, code int64) string {

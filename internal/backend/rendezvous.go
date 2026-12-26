@@ -167,7 +167,9 @@ func (t TailnetRendezvous) WaitAddress(ctx context.Context, topic string, timeou
 	c := t.HTTP
 	if c == nil {
 		// No proxy: only this tailnet resolves the name.
-		c = &http.Client{Timeout: tailnetGetTimeout, Transport: &http.Transport{DialContext: (&net.Dialer{Control: tailnetOnly}).DialContext}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		tr := &http.Transport{DialContext: (&net.Dialer{Control: tailnetOnly}).DialContext}
+		defer tr.CloseIdleConnections()
+		c = &http.Client{Timeout: tailnetGetTimeout, Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}
 	url := fmt.Sprintf("http://%s/", net.JoinHostPort(topic, strconv.Itoa(TailnetPort)))
 	return t.Timing.WaitWith(ctx, func(ctx context.Context) (string, error) {

@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -21,16 +22,17 @@ func TestGrokLaunchErrorQuotesBootEvents(t *testing.T) {
 		messages []string // nil: Grok refuses the stream
 		want     string   // "" for no trouble
 	}{
-		"healthy":        {[]string{creating, running, installs}, ""},
-		"start failed":   {[]string{creating, running, installs, output, starts}, "(the start command of the Grok environment ended with exit code 4)"},
-		"retried":        {[]string{starts, strings.Replace(starts, "4", "0", 1)}, ""},
-		"creating":       {[]string{creating}, "(Grok is still creating the VM)"},
-		"queued":         {[]string{`{"updatedStatus":{"creating":{"phase":"POD_CREATING_PHASE_QUEUED","slowStep":{"name":"pull","outputTail":"TOKEN=secret"}}}}`}, `(Grok is still creating the VM: "QUEUED, pull")`},
-		"failed":         {[]string{creating, `{"updatedStatus":{"failed":{"reason":"no\u001b[31m room\nleft","errorReason":"ERROR_REASON_NO_CAPACITY"}}}`}, `(Grok says the VM failed: "no�[31m room left, ERROR_REASON_NO_CAPACITY")`},
-		"terminated":     {[]string{running, `{"updatedStatus":{"terminated":{"reason":"idle","exitCode":137}}}`}, `(Grok says the VM was terminated: "idle")`},
-		"unknown fields": {[]string{`{"event":{"event":{"startExitCode":{}}}}`, `{"other":1}`, starts}, "exit code 4"},
-		"secret topic":   {[]string{`{"updatedStatus":{"failed":{"reason":"no ` + launchedTopic + `"}}}`}, `(Grok says the VM failed: "no [redacted]")`},
-		"refused":        {nil, ""},
+		"healthy":          {[]string{creating, running, installs}, ""},
+		"start failed":     {[]string{creating, running, installs, output, starts}, "(the start command of the Grok environment ended with exit code 4)"},
+		"retried":          {[]string{starts, strings.Replace(starts, "4", "0", 1)}, ""},
+		"creating":         {[]string{creating}, "(Grok is still creating the VM)"},
+		"queued":           {[]string{`{"updatedStatus":{"creating":{"phase":"POD_CREATING_PHASE_QUEUED","slowStep":{"name":"pull","outputTail":"TOKEN=secret"}}}}`}, `(Grok is still creating the VM: "QUEUED, pull")`},
+		"failed":           {[]string{creating, `{"updatedStatus":{"failed":{"reason":"no\u001b[31m room\nleft","errorReason":"ERROR_REASON_NO_CAPACITY"}}}`}, `(Grok says the VM failed: "no�[31m room left, ERROR_REASON_NO_CAPACITY")`},
+		"terminated":       {[]string{running, `{"updatedStatus":{"terminated":{"reason":"idle","exitCode":137}}}`}, `(Grok says the VM was terminated: "idle")`},
+		"unknown fields":   {[]string{`{"event":{"event":{"startExitCode":{}}}}`, `{"other":1}`, starts}, "exit code 4"},
+		"secret topic":     {[]string{`{"updatedStatus":{"failed":{"reason":"no ` + launchedTopic + `"}}}`}, `(Grok says the VM failed: "no [redacted]")`},
+		"secret topic tag": {[]string{`{"updatedStatus":{"failed":{"reason":"lock /tmp/tc-` + bootTopicTag(launchedTopic) + `.lock failed"}}}`}, `(Grok says the VM failed: "lock /tmp/tc-[redacted].lock failed")`},
+		"refused":          {nil, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -93,5 +95,46 @@ func TestRPCErrorShowsExplanation(t *testing.T) {
 				t.Errorf("error = %v, want %s", err, want)
 			}
 		})
+	}
+}
+
+func TestGrokErrorClassificationPastBodySnippet(t *testing.T) {
+	pad := strings.Repeat("Q", 600)
+	connectErr := func(detail string) string {
+		return `{"code":"not_found","message":"Error","details":[{"type":"aiserver.v1.ErrorDetails","value":"` + pad + `","debug":{"error":"ERROR_CUSTOM_MESSAGE","details":{"detail":"` + detail + `"}}}]}`
+	}
+	for _, tc := range []struct {
+		name   string
+		code   int
+		method string
+		detail string
+		check  func(error) bool
+	}{
+		{"plan limit", http.StatusTooManyRequests, grokStartMethod, "You have reached the limit of running agents", grokPlanLimit},
+		{"missing agent", http.StatusNotFound, "GetBackgroundComposerInfo", "Background composer not found.", grokAgentMissing},
+		{"machine file missing", http.StatusNotFound, "ReadMachineTextFile", "File not found (machineFileReason=FILE_NOT_FOUND)", func(err error) bool { return errors.Is(machineErr(err), errNoMachineFile) }},
+		{"machine not provisioned", http.StatusNotFound, "ReadMachineTextFile", "Machine gone (MACHINE_NOT_PROVISIONED)", func(err error) bool { return errors.Is(machineErr(err), errNoMachine) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stubGrok(t, func(string, map[string]any, *http.Request) *http.Response {
+				return jsonReply(tc.code, connectErr(tc.detail))
+			})
+			err := rpc(t.Context(), tc.method, nil, nil)
+			if err == nil || !tc.check(err) {
+				t.Errorf("classified %v as false, want true", err)
+			}
+		})
+	}
+	// DeleteGrokAgent must also recognize expired agents past the 512-byte body snippet.
+	deleted := false
+	stubGrok(t, func(method string, _ map[string]any, _ *http.Request) *http.Response {
+		if method == "DeleteBackgroundComposer" {
+			deleted = true
+			return jsonReply(http.StatusOK, `{}`)
+		}
+		return jsonReply(http.StatusBadRequest, connectErr("Cloud Agent has expired"))
+	})
+	if err := DeleteGrokAgent(t.Context(), "bc-expired"); err != nil || !deleted {
+		t.Fatalf("DeleteGrokAgent(expired past snippet) = %v, deleted=%v", err, deleted)
 	}
 }

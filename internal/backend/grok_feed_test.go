@@ -269,3 +269,38 @@ func TestGrokAgentPages(t *testing.T) {
 		})
 	}
 }
+
+func TestGrokFeedPreservesCursorAndIgnoresEmptyID(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var cursors []any
+		stubGrok(t, func(_ string, body map[string]any, r *http.Request) *http.Response {
+			cursors = append(cursors, body["resumeCursor"])
+			var resp *http.Response
+			if len(cursors) == 1 {
+				// Event omits resumeCursor and another event has empty bcId.
+				frames := snapshotFrame("c0") +
+					eventFrame("bc-1", "RUNNING", "") +
+					eventFrame("", "ERROR", "")
+				resp = streamReply(r, frames, true)
+				resp.Header.Set("Content-Type", "Application/Connect+JSON ; charset=utf-8")
+				return resp
+			}
+			return streamReply(r, streamFrame(0, `{"heartbeat":{"resumeCursor":"c1"}}`), false)
+		})
+		var changes []string
+		feed := &GrokFeed{Changed: func(agent string, st Status) { changes = append(changes, agent+" "+string(st)) }}
+		ctx, cancel := context.WithCancel(t.Context())
+		go feed.Follow(ctx)
+		synctest.Wait()
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		if len(cursors) < 2 || cursors[1] != "c0" {
+			t.Errorf("resumed cursors = %v, want second connection at c0", cursors)
+		}
+		if want := []string{"bc-1 running"}; !slices.Equal(changes, want) {
+			t.Errorf("changes = %v, want %v", changes, want)
+		}
+	})
+}

@@ -257,3 +257,59 @@ func TestGrokCreateWithoutConnection(t *testing.T) {
 		})
 	}
 }
+
+func TestGrokStartDoesNotLeakRetryPermanent(t *testing.T) {
+	for _, code := range []int{http.StatusUnauthorized, http.StatusBadRequest, http.StatusBadGateway} {
+		t.Run(fmt.Sprintf("HTTP_%d", code), func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(code)
+				fmt.Fprint(w, `{"message":"denied"}`)
+			}))
+			defer srv.Close()
+			stubRPC(t, srv)
+			err := rpcPayload(t.Context(), grokStartMethod, "application/proto", []byte("x"), nil)
+			if err == nil {
+				t.Fatal("want error")
+			}
+			if retry.IsPermanent(err) {
+				t.Fatalf("rpcPayload leaked retry.permanent wrapper on %d: %T %v", code, err, err)
+			}
+		})
+	}
+}
+
+func TestGrokInitialNotStartedFollowupWhenBootInactive(t *testing.T) {
+	var followups int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/"+grokStartMethod):
+			resp := appendProtoBytes(nil, 1, appendProtoBytes(nil, 1, []byte("bc-notstarted")))
+			resp = appendProtoUint(resp, 7, 1) // initial_action_not_started = true
+			w.Header().Set("Content-Type", "application/proto")
+			_, _ = w.Write(resp)
+		case strings.HasSuffix(r.URL.Path, "/AddAsyncFollowupBackgroundComposer"):
+			followups++
+			fmt.Fprint(w, `{}`)
+		case strings.HasSuffix(r.URL.Path, "/ReadMachineTextFile"):
+			fmt.Fprintf(w, `{"content":"%s\n"}`, testVMAddr)
+		default:
+			fmt.Fprint(w, `{}`)
+		}
+	}))
+	defer srv.Close()
+	stubRPC(t, srv)
+	// BootRendezvous without PrepareGrok has boot.agent == "" (inactive boot), so the agent
+	// must receive the prompt via Followup when initial_action_not_started is set.
+	rv := &BootRendezvous{
+		TailcatRendezvous: &TailcatRendezvous{Timing: &ntfy.Client{PollEvery: time.Millisecond}, listen: listenLocal(nil)},
+		write:             func(context.Context, string, string, string) error { return nil },
+	}
+	s := &session.Session{ID: "20261226-040000", Backend: "grok", Repo: "o/r", Branch: "main", Profile: "shell"}
+	err := (grok{}).Provision(t.Context(), s, Env{PubKey: bootTestKey, Rendezvous: rv})
+	if err != nil {
+		t.Fatalf("Provision: %v", err)
+	}
+	if followups != 1 {
+		t.Fatalf("followups = %d, want 1 when boot is inactive and initial_action_not_started is set", followups)
+	}
+}

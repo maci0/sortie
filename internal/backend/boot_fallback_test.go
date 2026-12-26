@@ -86,3 +86,68 @@ func TestProvisionBootFallbackSentOnce(t *testing.T) {
 		}
 	})
 }
+
+type staleRetryCloud struct {
+	fakeCloud
+	mu            *sync.Mutex
+	followups     *int
+	staleFinished *int
+}
+
+func (c staleRetryCloud) StatusErr(context.Context, *session.Session) (Status, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if *c.followups > 0 {
+		if *c.staleFinished > 0 {
+			*c.staleFinished--
+			return Finished, nil
+		}
+		return Running, nil
+	}
+	return Finished, nil
+}
+
+func (staleRetryCloud) LastMessage(context.Context, *session.Session) (string, error) {
+	return "FAILED: curl exit 22", nil
+}
+
+func (c staleRetryCloud) Followup(context.Context, *session.Session, string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	*c.followups++
+	return nil
+}
+
+// Non-boot retry follow-ups must tolerate stale FINISHED replies with the same pre-followup
+// message while the provider transitions FINISHED -> RUNNING asynchronously.
+func TestRetryFallbackToleratesStaleFinished(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
+		followups, stale := 0, 3
+		polls := 0
+		hc := &http.Client{Transport: bootTransport(func(*http.Request) (*http.Response, error) {
+			mu.Lock()
+			polls++
+			ready := followups > 0 && stale == 0
+			mu.Unlock()
+			if ready {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"message":"tailcat=` + testVMAddr + `"}` + "\n"))}, nil
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+		})}
+		c := staleRetryCloud{mu: &mu, followups: &followups, staleFinished: &stale}
+		env := Env{
+			PubKey:     bootTestKey,
+			Log:        io.Discard,
+			Rendezvous: NtfyRendezvous{&ntfy.Client{Base: "https://ntfy.invalid/", HTTP: hc, PollEvery: 5 * time.Millisecond}},
+		}
+		s := &session.Session{ID: "1207-150001", Backend: "grok", Dir: t.TempDir(), Repo: "o/r"}
+		err := provisionCloudBoot(context.Background(), c, s, env, grokWaitS, func(_ context.Context, s *session.Session, _ string) (string, error) {
+			s.Agent = "agent-retry"
+			return "Retry the SSH bootstrap once.", nil
+		})
+		if err != nil || s.Addr != testVMAddr || followups != 1 {
+			t.Fatalf("err=%v addr=%q followups=%d", err, s.Addr, followups)
+		}
+	})
+}

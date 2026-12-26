@@ -107,3 +107,23 @@ func TestGrokBootDiagnostics(t *testing.T) {
 		})
 	}
 }
+
+func TestGrokRedactsTopicTag(t *testing.T) {
+	topic := "sortie-0123456789abcdef0123456789abcdef"
+	tag := bootTopicTag(topic)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"conversation":[{"type":"MESSAGE_TYPE_AI","text":"failed locking /tmp/tc-%s.lock for %s"}]}`, tag, topic)
+	}))
+	defer srv.Close()
+	stubRPC(t, srv)
+	msg, err := (grok{}).LastMessage(t.Context(), &session.Session{Agent: "bc-1", Topic: topic})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(msg, topic) || strings.Contains(msg, tag) {
+		t.Fatalf("LastMessage leaked topic or tag: %q", msg)
+	}
+	if msg != "failed locking /tmp/tc-[redacted].lock for [redacted]" {
+		t.Fatalf("LastMessage = %q", msg)
+	}
+}

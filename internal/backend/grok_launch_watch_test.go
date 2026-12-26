@@ -273,3 +273,37 @@ func TestBootAnnouncementGivesUp(t *testing.T) {
 		})
 	}
 }
+
+func TestGrokFeedDoesNotClobberConflictError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
+		followups := 0
+		conflict := NtfyRendezvous{&ntfy.Client{Base: "https://ntfy.invalid/", PollEvery: time.Millisecond, HTTP: &http.Client{Transport: bootTransport(func(*http.Request) (*http.Response, error) {
+			return jsonReply(http.StatusOK, `{"message":"tailcat=`+testVMAddr+`"}`+"\n"+`{"message":"tailcat=`+testVMAddr+`x"}`+"\n"), nil
+		})}}}
+		stubGrok(t, func(method string, _ map[string]any, r *http.Request) *http.Response {
+			switch method {
+			case grokStreamMethod:
+				return streamReply(r, snapshotFrame("c0")+eventFrame(launchedAgent, "ERROR", "c1"), false)
+			case "GetBackgroundComposerInfo":
+				time.Sleep(50 * time.Millisecond)
+				return jsonReply(http.StatusOK, strings.Replace(infoReply, "%", "ERROR", 1))
+			case "AddAsyncFollowupBackgroundComposer":
+				mu.Lock()
+				followups++
+				mu.Unlock()
+				return jsonReply(http.StatusOK, `{}`)
+			case "ReadMachineTextFile":
+				return jsonReply(http.StatusNotFound, noVMReply)
+			}
+			return jsonReply(http.StatusOK, `{}`)
+		})
+		err := provisionCloud(t.Context(), grok{}, launchedSession(), Env{Rendezvous: conflict}, grokWaitS, nil)
+		if !errors.Is(err, ntfy.ErrConflict) {
+			t.Fatalf("err = %v, want ErrConflict preserved", err)
+		}
+		if followups != 0 {
+			t.Errorf("followups = %d, want 0 after conflict", followups)
+		}
+	})
+}

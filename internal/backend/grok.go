@@ -54,6 +54,7 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 	if s.Agent == "" && env.PrepareGrok != nil {
 		sole := env.PrepareGrok()
 		boot, isBoot := env.Rendezvous.(*BootRendezvous)
+		isBoot = isBoot && boot != nil
 		var bootCommand bootCommandFunc
 		if isBoot {
 			bootCommand = func(seed string, date time.Time) (string, error) {
@@ -110,7 +111,7 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 		initialNotStarted, err := g.launchAs(ctx, s, prompt, agentID)
 		if err == nil && initialNotStarted {
 			env.warn("Grok created agent "+s.Agent+" without starting its prompt turn", errors.New("initial_action_not_started"))
-			if _, isBoot := env.Rendezvous.(*BootRendezvous); !isBoot {
+			if !bootActive(env.Rendezvous) {
 				if ferr := g.Followup(ctx, s, prompt); ferr != nil {
 					env.warn("could not start prompt turn on agent "+s.Agent, ferr)
 				}
@@ -165,7 +166,8 @@ func warnStartup(ctx context.Context, s *session.Session, env Env) {
 	}
 	for _, w := range c.warnings[:min(len(c.warnings), maxStartupWarnings)] {
 		if w.Text != "" {
-			env.warn("Grok reports", errors.New(textbound.TruncateBytes([]byte(textbound.SingleLine(w.Text)), maxAgentMessageBytes)))
+			text := redactTopic(textbound.SingleLine(w.Text), s.Topic)
+			env.warn("Grok reports", errors.New(textbound.TruncateBytes([]byte(text), maxAgentMessageBytes)))
 		}
 	}
 }
@@ -203,7 +205,7 @@ func grokToken() (string, error) {
 	}
 	f, err := textbound.OpenNoFollowRegular(filepath.Join(home, ".grok", "auth.json"))
 	if err != nil {
-		return "", fmt.Errorf("grok login: %w", err)
+		return "", fmt.Errorf("grok login in ~/.grok/auth.json: %w", textbound.RedactFSErr(err))
 	}
 	defer f.Close()
 	var auth map[string]struct {
@@ -322,6 +324,10 @@ func (e *rpcStatusError) Error() string {
 		return fmt.Sprintf("%s: %s: %s", e.Method, e.Status, text)
 	}
 	return fmt.Sprintf("%s: %s", e.Method, e.Status)
+}
+
+func (e *rpcStatusError) contains(sub string) bool {
+	return strings.Contains(e.Body, sub) || strings.Contains(e.Detail, sub)
 }
 
 // maxRPCErrorBytes bounds the error body searched for Grok's explanation, which can start beyond Body.
@@ -480,7 +486,7 @@ func rpcPayload(ctx context.Context, method, contentType string, payload []byte,
 	if method == grokStartMethod {
 		spec.attempts = retry.Network.Attempts
 		spec.retryErr = func(err error) error {
-			if rateLimitedStart(err) {
+			if err == nil || rateLimitedStart(err) || retry.IsPermanent(err) {
 				return err
 			}
 			return retry.Permanent(err)
@@ -569,10 +575,7 @@ func (grok) LastMessage(ctx context.Context, s *session.Session) (string, error)
 	}
 	for _, m := range slices.Backward(conv) {
 		if m.Type == "MESSAGE_TYPE_AI" {
-			text := textbound.SingleLine(m.Text)
-			if s.Topic != "" {
-				text = strings.ReplaceAll(text, s.Topic, "[redacted]")
-			}
+			text := redactTopic(textbound.SingleLine(m.Text), s.Topic)
 			if text != "" {
 				return text, nil
 			}
@@ -748,6 +751,9 @@ func (grok) Release(ctx context.Context, s *session.Session) error {
 		return nil
 	case st == Stopped, st == Running, st == Finished, st == Failed, st == Refused:
 		err := rpc(ctx, "ArchiveBackgroundComposer", map[string]string{"bcId": s.Agent}, nil)
+		if grokAgentMissing(err) {
+			return nil
+		}
 		if ambiguousGrokMutation(ctx, err) {
 			probe, cancel := context.WithTimeout(ctx, rpcTimeout)
 			defer cancel()

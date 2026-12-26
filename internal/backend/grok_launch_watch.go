@@ -48,7 +48,7 @@ func (l *grokLaunch) start(ctx context.Context) {
 		if agent != l.agent || st == Running {
 			return
 		}
-		if err := l.check(); err != nil {
+		if err := l.check(); err != nil && ctx.Err() == nil {
 			l.fail(err)
 		}
 	}

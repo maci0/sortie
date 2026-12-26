@@ -375,3 +375,93 @@ func TestBootHoldPromptAndNoBootSSHFallback(t *testing.T) {
 		t.Fatalf("declined bootFast = %v, followups = %d; want ErrSetupDeclined and 0 followups", err, declinedFollowups.Load())
 	}
 }
+
+func TestBootNoHoldSkipsFallbackWhenBootStarted(t *testing.T) {
+	const topic = "sortie-bootnohold01"
+	const wantAddr = "tcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	for _, tc := range []struct {
+		name          string
+		lockPresent   bool
+		wantFollowups int32
+	}{
+		{"boot_lock_present_skips_fallback", true, 0},
+		{"unbuilt_snapshot_sends_fallback", false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var followups atomic.Int32
+			var statusPolls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/GetBackgroundComposerInfo"):
+					statusPolls.Add(1)
+					fmt.Fprint(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_FINISHED"}}}`)
+				case strings.HasSuffix(r.URL.Path, "/GetBackgroundComposerConversation"):
+					fmt.Fprint(w, `{"conversation":[{"type":"MESSAGE_TYPE_AI","text":"Done."}]}`)
+				case strings.HasSuffix(r.URL.Path, "/ReadMachineTextFile"):
+					var req struct {
+						Path string `json:"path"`
+					}
+					_ = json.NewDecoder(r.Body).Decode(&req)
+					if req.Path == bootLockPath(topic) {
+						if tc.lockPresent {
+							fmt.Fprint(w, `{"content":""}`)
+						} else {
+							http.Error(w, noFileReply, http.StatusNotFound)
+						}
+						return
+					}
+					http.Error(w, noFileReply, http.StatusNotFound)
+				case strings.HasSuffix(r.URL.Path, "/AddAsyncFollowupBackgroundComposer"):
+					followups.Add(1)
+					fmt.Fprint(w, `{}`)
+				default:
+					fmt.Fprint(w, `{}`)
+				}
+			}))
+			defer srv.Close()
+			stubRPC(t, srv)
+			oldAddr := AddressTimeout
+			AddressTimeout = 3 * time.Second
+			t.Cleanup(func() { AddressTimeout = oldAddr })
+
+			rv := &BootRendezvous{
+				TailcatRendezvous: &TailcatRendezvous{Timing: &ntfy.Client{PollEvery: 5 * time.Millisecond}, listen: listenLocal(nil)},
+				agent:             "bc-noholdboot",
+				topic:             topic,
+				write:             func(context.Context, string, string, string) error { return nil },
+			}
+			go func() {
+				for statusPolls.Load() < 3 || (!tc.lockPresent && followups.Load() == 0) {
+					time.Sleep(5 * time.Millisecond)
+				}
+				for rv.ln == nil {
+					time.Sleep(5 * time.Millisecond)
+				}
+				rv.mu.Lock()
+				rv.addr = wantAddr
+				arrived := rv.arrived
+				rv.mu.Unlock()
+				if arrived != nil {
+					select {
+					case arrived <- struct{}{}:
+					default:
+					}
+				}
+			}()
+			s := &session.Session{ID: "20261226-030100", Backend: "grok", Repo: "o/r", Branch: "main", Topic: topic, Profile: "shell", NoHold: true}
+			err := provisionCloudBoot(t.Context(), grok{}, s, Env{Rendezvous: rv, PubKey: bootTestKey, NoHold: true}, grokWaitS, func(_ context.Context, s *session.Session, _ string) (string, error) {
+				s.Agent = "bc-noholdboot"
+				return "Boot SSH did not start. Run the full SSH setup now.\nFULL_BOOTSTRAP", nil
+			})
+			if err != nil {
+				t.Fatalf("provisionCloudBoot: %v", err)
+			}
+			if s.Addr != wantAddr {
+				t.Fatalf("s.Addr = %q, want %q", s.Addr, wantAddr)
+			}
+			if got := followups.Load(); got != tc.wantFollowups {
+				t.Fatalf("followups = %d, want %d", got, tc.wantFollowups)
+			}
+		})
+	}
+}
