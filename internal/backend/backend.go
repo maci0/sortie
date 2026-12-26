@@ -103,13 +103,18 @@ type Backend interface {
 	Release(ctx context.Context, s *session.Session) error
 }
 
-// Usage holds token and cache counters for one cloud agent.
+// Usage holds token, cache, and overhead counters for one cloud agent.
 type Usage struct {
 	CacheReadTokens  uint64 `json:"cache_read_tokens"`
 	CacheWriteTokens uint64 `json:"cache_write_tokens"`
 	InputTokens      uint64 `json:"input_tokens"`
 	OutputTokens     uint64 `json:"output_tokens"`
 	TotalTokens      uint64 `json:"total_tokens"`
+	Source           string `json:"source,omitempty"`
+	ModelSteps       uint64 `json:"model_steps,omitempty"`
+	Followups        uint64 `json:"followups,omitempty"`
+	LaunchTokens     uint64 `json:"launch_tokens,omitempty"`
+	FollowupTokens   uint64 `json:"followup_tokens,omitempty"`
 }
 
 // ErrUsageUnavailable reports a backend that cannot read agent usage.

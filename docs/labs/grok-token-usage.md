@@ -27,9 +27,10 @@ Counters are monotonic and all wake-ups after one prompt share a run. Compare to
 
 ## What it takes
 
-- **Browser-created API key (`CURSOR_API_KEY`):** v1 usage rejects Sortie's Grok login (`401 Invalid User API Key`), and headless minting via `DashboardService/CreateGrokApiKey` returns `401 Not authenticated` (needs browser `castle_request_token` + interactive assurance). Create a user key under [API Keys](https://grok.com/dashboard/api-keys).
+- **Without a key (`source=conversation`, default fallback):** `sortie usage` and `sortie rm` automatically read `GetBackgroundComposerConversation` using Sortie's local `~/.grok/auth.json` login and report lower-bound `input_tokens`, `output_tokens`, `total_tokens`, `model_steps`, `followups`, `launch_tokens`, and `followup_tokens` (~3 bytes/token, calibrated within ~2% of `o200k_base` on real Grok conversations; excludes system prompt, tool definitions, and server cache hit/miss split).
+- **Browser-created API key (`CURSOR_API_KEY`, `source=api`):** exact server-billed token and cache counters (`cacheReadTokens`, `cacheWriteTokens`, `inputTokens`, `outputTokens`, `totalTokens`) plus per-run `launch_tokens`/`followup_tokens` from `runs`. v1 usage rejects Sortie's Grok login (`401 Invalid User API Key`), and headless minting via `DashboardService/CreateGrokApiKey` returns `401 Not authenticated` (needs browser `castle_request_token` + interactive assurance). Create a user key under [API Keys](https://grok.com/dashboard/api-keys).
 - **Agent ID:** `agent` in the [session record](../sessions/local-state.md).
-- **Pre-removal read:** `sortie rm` deletes the conversation, saving a final reading to local history first when `CURSOR_API_KEY` is set.
+- **Pre-removal read:** `sortie rm` saves a final reading (from API or conversation fallback) to local `events/` history before deleting the conversation, so `sortie usage ID` and `sortie history ID` keep every session's launch and follow-up overhead after removal.
 
 Not yet verified with a live key (may return zeros — account's older event list stopped on 2026-10-17). Equivalent manual check keeping the key off argv:
 
@@ -76,17 +77,19 @@ Lower bounds: excludes system prompt, tool list, and 123/475 file reads missing 
 
 ## New prompt and `composer-2.5` (2026-12-26)
 
-Measured on real `sortie run --backend=grok -d shell` launches (`maci0/sortie`, `boot` rendezvous, all disposable VMs removed) using `o200k_base` over `GetBackgroundComposerConversation` (`thinking`, `text`, and `toolResults`). Lower bounds: excludes system prompt, tool definitions, and ~150 output tokens for an in-flight hold tool call not yet written to `toolResults`.
+Measured on real `sortie run --backend=grok -d shell` launches (`maci0/sortie`, `boot` rendezvous, all disposable VMs removed) using `o200k_base` over `GetBackgroundComposerConversation` (`thinking`, `text`, and `toolResults`). Lower bounds: excludes system prompt, tool definitions, and output tokens of an in-flight shell tool call not yet written to `toolResults` (~150t for hold-only, ~1,300t for combined bootstrap+hold).
 
 | Mode | External `sortie` process needed? | Launch steps | Launch input | Launch output | Ongoing idle hold / hr | Notes |
 |---|---|---:|---:|---:|---|---|
 | 0.36.0 baseline (`default`, 58m sleep) | No (active agent turn) | 5 | ~57,000 | ~2,900 | 3.5 steps (~75,000 in / ~260 out) | Hourly re-run drove idle cost |
-| New hold prompt, `default` (n=2) | No (active agent turn) | 4–6 | 42,942–145,109 | 2,562–2,707 | 0 steps (0 tokens) | Explored 10–15 repo files before step 1 |
-| **New hold prompt, `composer-2.5`** (default now, n=2) | **No** (active agent turn) | **3** | **10,732–11,934** | **1,507–1,565** | **0 steps (0 tokens)** | Called `run-info` + 1 `grep`, then step 1 and single-command hold (~78% less setup than 0.36.0, 3.5x–11x less than `default`) |
+| Two-command hold prompt, `default` (n=2) | No (active agent turn) | 4–6 | 42,942–145,109 | 2,562–2,707 | 0 steps (0 tokens) | Explored 10–15 repo files before step 1 |
+| Two-command hold prompt, `composer-2.5` (n=2) | No (active agent turn) | 3 | 10,732–11,934 | 1,507–1,565 | 0 steps (0 tokens) | Called `run-info` + 1 `grep`, then step 1 and hold separately |
+| **Combined 1-command hold, `composer-2.5`** (current default, n=8) | **No** (active agent turn) | **1** | **1,453–1,469** | **95–183 (+~1,300 cmd)** | **0 steps (0 tokens)** | 8/8 (100%) reached holding in 1 step (~2.9k total: ~78% less than 3-step `composer-2.5`, ~95% less than 0.36.0) |
 | `sortie resume` (`grokHoldFollowup`, `composer-2.5`) | Only if turn ends | 1 | 6,635 | 55 (+~150 hold call) | 0 steps (0 tokens) | Self-contained hold loop, 11.6s to re-hold |
 | **`--no-hold` + `keepalive --no-turn`** (`composer-2.5`, n=2) | **Yes** (`sortie keepalive` must stay up) | **0** (up to 2–3 if slow boot) | **0** (~3,000–10,000 if agent runs step 1) | **0** (~100–1,400 if agent runs step 1) | **0 steps (0 tokens)** | Parallel `PauseBackgroundComposer` cancels turn before step 1 completes when `boot` brings SSH up in 15–29s; `/proc/uptime` reads add +0 bubbles |
 
-- **Without external keepalive (`sortie run --backend=grok`):** the agent's single-command `until` hold keeps the VM awake even when your host sleeps. Total cost is one `composer-2.5` setup (~12k–13.5k tokens, 3 steps) and **0 tokens/hour** while holding. If Grok ends the turn and `sortie resume` or `keepalive` reopens it, one `grokHoldFollowup` costs ~6.7k tokens (1 step).
+- **Why the SSH bootstrap stays in the combined command:** omitting step 1 on `boot` rendezvous backfired in live testing (n=7): without an explicit SSH command, `composer-2.5` investigated the repository, skills, and VM state, spending 5–8 steps and 49k–824k tokens. Chaining `step1 && { holdCommand; }` in a single direct command gave 8/8 1-step launches at ~2.9k total tokens.
+- **Without external keepalive (`sortie run --backend=grok`):** the combined command starts/reuses SSH and holds the VM in 1 model step (~2.9k tokens once at launch) and **0 tokens/hour** while holding even if your host sleeps. If Grok ends the turn and `sortie resume`/`keepalive` reopens it, one `grokHoldFollowup` costs ~6.7k tokens (1 step).
 - **With external keepalive (`sortie run --no-hold` + `sortie keepalive --no-turn`, or `sortie pause`):** launch uses ~0 recorded agent steps when `boot` wins before pause (up to 2–3 steps if the agent runs step 1) and **0 tokens/hour** ongoing via 5-minute `/proc/uptime` reads. This works **only while the `sortie keepalive` process stays running on an online host**: stopping it causes Grok to suspend the VM after ~10–15 minutes (even with a detached `setsid nohup` background process running on the VM, measured as suspending at 908s).
 
 [What a Grok launch leaves to the agent](grok-launch-determinism.md) · [Grok dashboard API](grok-dashboard-api.md) · [Grok backend](../backend/grok.md) · [Documentation](../README.md)

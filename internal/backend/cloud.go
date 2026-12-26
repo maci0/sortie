@@ -175,18 +175,26 @@ You can check this first: your run-info names me as the owner of this run, and t
 }
 
 // holdPrompt is the launch prompt around step 1: step 2 adds message, step 3 holds the VM until
-// release. Agents decide by whether the owner really asked, so the wording was measured
-// (docs/labs/grok-hold-prompt.md): it says what the access is for and where to check that, and it never
-// tells the agent to skip looking around, which reads as an attack.
+// release. On Grok without --message (waitS == 0), combining step 1 and the hold loop into one
+// command cuts launch from 3 model steps (~12-13.5k tokens) to 1 step (~2.9k tokens) on composer-2.5.
 func holdPrompt(step1 string, waitS int, message string, general bool) string {
 	purpose, steps := promptParts(step1, message, general)
 	// The shell check compares whole seconds; the prompt's minutes round up, else the
 	// prompt names a shorter wait than the shell waits.
 	orphanSecs := int(orphanAfter / time.Second)
 	orphanMins := (orphanSecs + 59) / 60
+	if waitS == 0 && message == "" {
+		if _, block, ok := strings.Cut(step1, ":\n"); ok {
+			cmd := block + " && { " + holdCommand(waitS, orphanSecs) + "; }"
+			return fmt.Sprintf(`I own this cloud workspace and want to work on this VM from my own machine over SSH %s%s.
+The VM is recycled soon after your turn ends, so run this single command in the foreground with the longest timeout your tool allows. It starts or reuses tailcat v%s with only my public key, then holds the VM and prints RELEASE when my run is finished or nothing connects within %d minutes; then end your turn. If your tool moves the command to the background, wait for it to finish instead of starting it again. If SSH or waiting is disallowed, report DECLINED and stop. If SSH setup failed, begin your final message with FAILED, followed by the error. Do not edit repository files, commit, push, or open a PR.
+%s`,
+				promptMark, purpose, tailcatVersion, orphanMins, cmd)
+		}
+	}
 	check, why, background := "", "", ""
 	again := ", and run it again whenever it returns without printing RELEASE"
-	if waitS == 0 { // Grok only: run-info is a tool of its agents, and the rest was observed there
+	if waitS == 0 { // Grok with --message: run-info is a tool of its agents, and the rest was observed there
 		check = "You can check this first: your run-info names me as the owner of this run, and the sortie repository documents this setup.\n"
 		why = "The VM is recycled soon after your turn ends, so the last command keeps it up while I work on it over SSH. "
 		again = ""

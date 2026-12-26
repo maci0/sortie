@@ -12,7 +12,8 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ### Changed
 
-- Grok launches and follow-up resumes pin `modelName` to `composer-2.5` (faster setup, fewer model steps/tokens, and avoids additional-usage pricing errors) and set the composer name in `StartBackgroundComposerFromSnapshot` field 50.
+- Grok launches and follow-up resumes pin `modelName` to `composer-2.5` (faster setup, fewer model steps/tokens, and avoids additional-usage pricing errors), set the composer name in `StartBackgroundComposerFromSnapshot` field 50, and combine SSH bootstrap and the single-command hold loop into one command when `--message` is unset (cutting launch from 3 steps / ~12–13.5k tokens to 1 step / ~2.9k tokens).
+- `sortie usage` and `sortie rm` track token overhead (`source`, `model_steps`, `followups`, `launch_tokens`, `followup_tokens`): exact per-run counters when `CURSOR_API_KEY` is set (`source=api`), with automatic lower-bound fallback from `GetBackgroundComposerConversation` (`source=conversation`) when `CURSOR_API_KEY` is absent.
 - `grok.Resume` sends a self-contained single-command hold loop (`holdCommand` + background wait instruction), detects explicit hold refusals without `DECLINED` (`refusedHold`), and retries idempotent `PauseBackgroundComposer` calls on transient errors.
 - `grok.Provision` on `--no-hold` calls `PauseBackgroundComposer` immediately in parallel once SSH is up instead of waiting for startup warnings and rename.
 - `sortie keepalive` applies exponential backoff on rapid consecutive turn-ends, warns on startup when using `--no-turn` (or `no_hold` sessions) that VMs stay awake only while the `sortie` process stays running on an online host, and automatically falls back to zero-token `/proc/uptime` reads (5m interval) if a Grok agent declines to hold or ends its turn repeatedly without holding.

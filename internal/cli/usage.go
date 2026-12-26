@@ -21,15 +21,16 @@ var usageOf = backend.UsageOf
 func init() {
 	addCommand((*App).usage,
 		"usage [--watch] [ID | --all]",
-		"Show Grok agent token and cache use; --watch prints the difference between readings.",
+		"Show Grok agent token, cache, and launch/follow-up overhead; uses CURSOR_API_KEY when set, else estimates from the conversation. --watch prints deltas.",
 		"usage --watch worker", "read_only", []schemaArg{
 			idArg,
 			{Name: "--all", Short: "-a", Type: "boolean", Description: "read all saved sessions"},
 			{Name: "--watch", Type: "boolean", Description: "keep reading every minute and print the change since the previous reading"},
 		},
-		str("id"), boolean("delta"),
+		str("id"), boolean("delta"), str("source"),
 		integer("cache_read_tokens"), integer("cache_write_tokens"), integer("input_tokens"), integer("output_tokens"), integer("total_tokens"),
-		schemaField{Name: "cache_hit_percent", Type: "number", Nullable: true})
+		schemaField{Name: "cache_hit_percent", Type: "number", Nullable: true},
+		integer("model_steps"), integer("followups"), integer("launch_tokens"), integer("followup_tokens"))
 }
 
 func (a *App) usage(ctx context.Context, args []string) error {
@@ -143,35 +144,37 @@ func (a *App) readUsage(ctx context.Context, s *session.Session) (backend.Usage,
 type usageOutput struct {
 	ID               string   `json:"id"`
 	Delta            bool     `json:"delta"`
+	Source           string   `json:"source"`
 	CacheReadTokens  uint64   `json:"cache_read_tokens"`
 	CacheWriteTokens uint64   `json:"cache_write_tokens"`
 	InputTokens      uint64   `json:"input_tokens"`
 	OutputTokens     uint64   `json:"output_tokens"`
 	TotalTokens      uint64   `json:"total_tokens"`
 	CacheHitPercent  *float64 `json:"cache_hit_percent"`
+	ModelSteps       uint64   `json:"model_steps"`
+	Followups        uint64   `json:"followups"`
+	LaunchTokens     uint64   `json:"launch_tokens"`
+	FollowupTokens   uint64   `json:"followup_tokens"`
 }
 
 func (a *App) emitUsage(id string, delta bool, u backend.Usage) error {
 	hit := usageHitPercent(u)
 	out := usageOutput{
-		ID: id, Delta: delta,
+		ID: id, Delta: delta, Source: u.Source,
 		CacheReadTokens: u.CacheReadTokens, CacheWriteTokens: u.CacheWriteTokens,
 		InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, TotalTokens: u.TotalTokens,
 		CacheHitPercent: hit,
+		ModelSteps:      u.ModelSteps, Followups: u.Followups,
+		LaunchTokens: u.LaunchTokens, FollowupTokens: u.FollowupTokens,
 	}
 	if a.json {
 		return a.emit(out)
-	}
-	hitText := "-"
-	if hit != nil {
-		hitText = strconv.FormatFloat(*hit, 'f', 1, 64) + "%"
 	}
 	marker := ""
 	if delta {
 		marker = "delta "
 	}
-	_, err := fmt.Fprintf(a.Out, "%s  %sinput=%d cache_write=%d cache_read=%d output=%d total=%d hit=%s\n",
-		id, marker, u.InputTokens, u.CacheWriteTokens, u.CacheReadTokens, u.OutputTokens, u.TotalTokens, hitText)
+	_, err := fmt.Fprintf(a.Out, "%s  %s%s\n", id, marker, formatUsage(u))
 	return err
 }
 
@@ -182,6 +185,11 @@ func usageDiff(newer, older backend.Usage) backend.Usage {
 		InputTokens:      subCount(newer.InputTokens, older.InputTokens),
 		OutputTokens:     subCount(newer.OutputTokens, older.OutputTokens),
 		TotalTokens:      subCount(newer.TotalTokens, older.TotalTokens),
+		Source:           newer.Source,
+		ModelSteps:       subCount(newer.ModelSteps, older.ModelSteps),
+		Followups:        subCount(newer.Followups, older.Followups),
+		LaunchTokens:     subCount(newer.LaunchTokens, older.LaunchTokens),
+		FollowupTokens:   subCount(newer.FollowupTokens, older.FollowupTokens),
 	}
 }
 
@@ -193,6 +201,9 @@ func subCount(newer, older uint64) uint64 {
 }
 
 func usageHitPercent(u backend.Usage) *float64 {
+	if u.Source == backend.UsageSourceConversation {
+		return nil
+	}
 	denom := u.CacheReadTokens + u.CacheWriteTokens + u.InputTokens
 	if denom == 0 {
 		return nil
@@ -206,6 +217,22 @@ func formatUsage(u backend.Usage) string {
 	if p := usageHitPercent(u); p != nil {
 		hit = strconv.FormatFloat(*p, 'f', 1, 64) + "%"
 	}
-	return fmt.Sprintf("input=%d cache_write=%d cache_read=%d output=%d total=%d hit=%s",
+	s := fmt.Sprintf("input=%d cache_write=%d cache_read=%d output=%d total=%d hit=%s",
 		u.InputTokens, u.CacheWriteTokens, u.CacheReadTokens, u.OutputTokens, u.TotalTokens, hit)
+	if u.Source != "" {
+		s += " source=" + u.Source
+	}
+	if u.ModelSteps > 0 {
+		s += fmt.Sprintf(" steps=%d", u.ModelSteps)
+	}
+	if u.Followups > 0 || u.FollowupTokens > 0 {
+		s += fmt.Sprintf(" followups=%d", u.Followups)
+	}
+	if u.LaunchTokens > 0 {
+		s += fmt.Sprintf(" launch=%d", u.LaunchTokens)
+	}
+	if u.FollowupTokens > 0 {
+		s += fmt.Sprintf(" followup=%d", u.FollowupTokens)
+	}
+	return s
 }

@@ -35,7 +35,10 @@ func init() {
 	for _, cmd := range []string{"events", "history"} {
 		f := integer("exit_code")
 		f.Nullable = true
-		usageFields := []schemaField{integer("cache_read_tokens"), integer("cache_write_tokens"), integer("input_tokens"), integer("output_tokens"), integer("total_tokens")}
+		usageFields := []schemaField{
+			integer("cache_read_tokens"), integer("cache_write_tokens"), integer("input_tokens"), integer("output_tokens"), integer("total_tokens"),
+			optStr("source"), integer("model_steps"), integer("followups"), integer("launch_tokens"), integer("followup_tokens"),
+		}
 		fields := []schemaField{str("time"), str("id"), str("action"), str("backend"), str("profile"), f,
 			{Name: "usage", Type: "object", Nullable: true, Fields: usageFields}}
 		if cmd == "history" {

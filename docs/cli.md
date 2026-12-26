@@ -604,13 +604,13 @@ JSON fields · `current`, `latest`, `update_available`, `changed`, `previous`
 
 ## sortie usage
 
-Show Grok agent token and cache use; --watch prints the difference between readings.
+Show Grok agent token, cache, and launch/follow-up overhead; uses CURSOR_API_KEY when set, else estimates from the conversation. --watch prints deltas.
 
 - `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
 - `-a, --all` (boolean) read all saved sessions
 - `--watch` (boolean) keep reading every minute and print the change since the previous reading
 
-JSON fields · `id`, `delta`, `cache_read_tokens`, `cache_write_tokens`, `input_tokens`, `output_tokens`, `total_tokens`, `cache_hit_percent`
+JSON fields · `id`, `delta`, `source`, `cache_read_tokens`, `cache_write_tokens`, `input_tokens`, `output_tokens`, `total_tokens`, `cache_hit_percent`, `model_steps`, `followups`, `launch_tokens`, `followup_tokens`
 
 ## sortie version
 

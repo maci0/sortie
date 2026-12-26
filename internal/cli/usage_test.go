@@ -37,7 +37,10 @@ func stubUsageOf(t *testing.T, fn func(context.Context, backend.Backend, *sessio
 
 func TestUsageJSONMatchesSchemaAndOutlivesSession(t *testing.T) {
 	a, out, _, s := usageFixture(t)
-	readings := []backend.Usage{{CacheReadTokens: 70, CacheWriteTokens: 10, InputTokens: 5, OutputTokens: 15, TotalTokens: 100}}
+	readings := []backend.Usage{{
+		CacheReadTokens: 70, CacheWriteTokens: 10, InputTokens: 5, OutputTokens: 15, TotalTokens: 100,
+		Source: backend.UsageSourceAPI, ModelSteps: 3, Followups: 1, LaunchTokens: 60, FollowupTokens: 40,
+	}}
 	stubUsageOf(t, func(_ context.Context, _ backend.Backend, _ *session.Session) (backend.Usage, error) {
 		return readings[0], nil
 	})
@@ -54,6 +57,7 @@ func TestUsageJSONMatchesSchemaAndOutlivesSession(t *testing.T) {
 	}
 	var got usageOutput
 	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.ID != s.ID || got.Delta || got.TotalTokens != 100 ||
+		got.Source != backend.UsageSourceAPI || got.ModelSteps != 3 || got.Followups != 1 || got.LaunchTokens != 60 || got.FollowupTokens != 40 ||
 		got.CacheHitPercent == nil || *got.CacheHitPercent < 82.3 || *got.CacheHitPercent > 82.4 {
 		t.Fatalf("usage output = %+v, %v", got, err)
 	}

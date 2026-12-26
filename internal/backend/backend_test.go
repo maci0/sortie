@@ -152,10 +152,9 @@ func TestCloudPromptGrokHold(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		// where the agent can check that the owner asked, and why it should wait
-		"your run-info names me as the owner", "sortie repository documents this setup", "recycled soon after your turn ends",
-		// one loop that ends only at release, so the agent runs it once
-		"'touch ~/.sortie-holding; tc_mtime()", "until test -e ~/.sortie-release", "; do sleep 30; done; echo RELEASE",
+		promptMark, "recycled soon after your turn ends", "run this single command in the foreground",
+		// step 1 bootstrap chained directly to the single-command hold loop
+		`[ "$tc_rc" -eq 0 ] && { touch ~/.sortie-holding; tc_mtime()`, "until test -e ~/.sortie-release", "; do sleep 30; done; echo RELEASE; }",
 		// same orphan-release check as the timed hold, evaluated each pass
 		"test ! -e ~/.sortie-connected", "-gt 1200", "tc_mtime /tmp/tc.log", "stat -c %Y", "stat -f %m",
 		// a backgrounded command must hold the turn open, not be re-run or abandoned
@@ -164,6 +163,16 @@ func TestCloudPromptGrokHold(t *testing.T) {
 	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("hold prompt lacks %q:\n%s", want, p)
+		}
+	}
+	// With --message, step 1, message, and hold stay separate so the message runs before holding.
+	withMsg, err := cloudPrompt(NtfyRendezvous{&ntfy.Client{Base: "https://ntfy.sh/"}}, "sortie-abc", key, grokWaitS, "install jq", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"2. Then do this", "install jq", "'touch ~/.sortie-holding; tc_mtime()", "your run-info names me as the owner"} {
+		if !strings.Contains(withMsg, want) {
+			t.Errorf("hold prompt with --message lacks %q:\n%s", want, withMsg)
 		}
 	}
 	// No timed sleep: the old hour-long sleep, and a degenerate "sleep 0" from a
