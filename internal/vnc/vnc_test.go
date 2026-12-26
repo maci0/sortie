@@ -1069,3 +1069,55 @@ func FuzzMessages(f *testing.F) {
 		}
 	})
 }
+
+func TestZeroHeightDisplayDoesNotPanic(t *testing.T) {
+	s, err := newScreen(100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := &onWrite{}
+	v := newViewer(conn, 100, 0)
+	s.setEncodings(v, map[int32]bool{encDesktopSize: true})
+	s.attach(v)
+	if err := paint(s, rect(0, 0, 100, 0, encDesktopSize)); err != nil {
+		t.Fatal(err)
+	}
+	s.ask(v, true)
+	if err := s.send(v); err != nil {
+		t.Fatalf("send on zero-height display failed: %v", err)
+	}
+}
+
+func TestUnviewedClipboardEnforcesMaxUnseen(t *testing.T) {
+	server, near := pair(t)
+	write(t, server, hello(100, 50))
+	s, err := Handshake(near)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Prefetch(); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, _ = io.Copy(io.Discard, server) }()
+	// Pre-seed unseen near the limit so the test stays fast while exercising Read crossing maxUnseen.
+	s.unseen.Store(maxUnseen - 1<<16)
+	// Send a 2 GiB clipboard header followed by zeros; the unviewed server must abort once maxUnseen is crossed.
+	go func() {
+		_, _ = server.Write(be(uint8(3), [3]byte{}, uint32(0x7fffffff)))
+		chunk := make([]byte, 1<<16)
+		for written := 0; written < 4<<20; written += len(chunk) {
+			if _, err := server.Write(chunk); err != nil {
+				return
+			}
+		}
+	}()
+	select {
+	case <-s.Ended():
+	case <-time.After(10 * time.Second):
+		s.Close()
+		t.Fatal("unviewed server did not stop on oversized clipboard")
+	}
+	if s.err != errFull {
+		t.Fatalf("s.err = %v, want %v", s.err, errFull)
+	}
+}

@@ -1411,3 +1411,62 @@ func TestEditAndPMRPCs(t *testing.T) {
 		t.Fatalf("gotEdit after defineXMLFlags = %+v", gotEdit)
 	}
 }
+
+func TestAllStatsRejectsInflatedDomainCount(t *testing.T) {
+	s := &Server{}
+	s.Update([]Domain{worker(Running)})
+	c := serve(t, s)
+	if _, code, _ := c.call(procGetAllDomainStats, func(e *encoder) {
+		e.u32(10000)
+		e.u32(0)
+		e.u32(0)
+	}); code == 0 {
+		t.Fatal("inflated domain count in allStats was accepted")
+	}
+}
+
+func TestTruncatedOpenGraphicsAndConsole(t *testing.T) {
+	called := false
+	s := &Server{
+		Graphics: func(_ context.Context, _ UUID, _ net.Conn) { called = true },
+		Console:  func(_ context.Context, _ UUID, _ io.Reader, _ io.Writer) error { called = true; return nil },
+	}
+	d := worker(Running)
+	d.VNC = 5900
+	s.Update([]Domain{d})
+	c := serve(t, s)
+	if _, code, _ := c.call(procDomainOpenGraphicsFD, domainArg(d.UUID)); code == 0 {
+		t.Fatal("truncated openGraphicsFD succeeded")
+	}
+	if _, code, _ := c.call(procDomainOpenConsole, domainArg(d.UUID)); code == 0 {
+		t.Fatal("truncated openConsole succeeded")
+	}
+	if called {
+		t.Fatal("callback invoked on truncated request")
+	}
+}
+
+func TestEventCallbackLimit(t *testing.T) {
+	s := &Server{}
+	s.Update([]Domain{worker(Running)})
+	c := serve(t, s)
+	var firstCB int32
+	for i := range maxCallbacks {
+		r, code, msg := c.call(procDomainEventRegister, func(e *encoder) { e.i32(eventIDLifecycle); e.flag(false) })
+		if code != 0 {
+			t.Fatalf("register %d failed: %d %q", i, code, msg)
+		}
+		if i == 0 {
+			firstCB = r.i32()
+		}
+	}
+	if _, code, _ := c.call(procDomainEventRegister, func(e *encoder) { e.i32(eventIDLifecycle); e.flag(false) }); code != errInvalid {
+		t.Fatalf("exceeding maxCallbacks: code=%d, want %d", code, errInvalid)
+	}
+	if _, code, msg := c.call(procDomainEventDeregister, func(e *encoder) { e.i32(firstCB) }); code != 0 {
+		t.Fatalf("deregister: %d %q", code, msg)
+	}
+	if _, code, msg := c.call(procDomainEventRegister, func(e *encoder) { e.i32(eventIDLifecycle); e.flag(false) }); code != 0 {
+		t.Fatalf("register after deregister: %d %q", code, msg)
+	}
+}

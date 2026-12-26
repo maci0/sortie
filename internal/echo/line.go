@@ -174,7 +174,16 @@ const (
 )
 
 func (l *line) color(args string) {
-	for a := range strings.SplitSeq(args, ";") {
+	rest, more := args, true
+	next := func() (string, bool) {
+		if !more {
+			return "", false
+		}
+		var a string
+		a, rest, more = strings.Cut(rest, ";")
+		return a, true
+	}
+	for a, ok := next(); ok; a, ok = next() {
 		n, err := strconv.Atoi(a)
 		switch {
 		case a == "" || err == nil && n == 0:
@@ -195,12 +204,29 @@ func (l *line) color(args string) {
 			l.style |= foreground
 		case n >= 40 && n < 48 || n >= 100 && n < 108:
 			l.style |= background
-		case n == 38: // the rest names the color
-			l.style |= foreground
-			return
-		case n == 48:
-			l.style |= background
-			return
+		case n == 38, n == 48:
+			if n == 38 {
+				l.style |= foreground
+			} else {
+				l.style |= background
+			}
+			mode, _ := next()
+			skip := 0
+			switch mode {
+			case "5":
+				skip = 1
+			case "2":
+				skip = 3
+			default:
+				l.style |= unknown
+				return
+			}
+			for range skip {
+				if _, ok := next(); !ok {
+					l.style |= unknown
+					return
+				}
+			}
 		default:
 			l.style |= unknown
 		}

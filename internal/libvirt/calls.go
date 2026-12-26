@@ -626,9 +626,22 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 		return e.found(s.find(func(x *domain) bool { return x.id == id && x.State.active() }))
 	case procDomainEventRegister, procNetworkEventRegister, procPoolEventRegister, procNodeDevEventRegister:
 		// Any other event never fires. Registering stops the client from polling.
-		c.nextCB++
-		if event, ok := registerEvents[[2]int32{proc, d.i32()}]; ok && d.err == nil {
+		eventID := d.i32()
+		if d.err != nil {
+			return d.err
+		}
+		if event, ok := registerEvents[[2]int32{proc, eventID}]; ok {
+			total := 0
+			for _, list := range c.callbacks {
+				total += len(list)
+			}
+			if total >= maxCallbacks {
+				return &rpcError{errInvalid, "too many event callbacks"}
+			}
+			c.nextCB++
 			c.callbacks[event] = append(c.callbacks[event], c.nextCB)
+		} else {
+			c.nextCB++
 		}
 		e.i32(c.nextCB)
 	case procDomainEventDeregister, procNetworkEventDeregister, procPoolEventDeregister, procNodeDevEventDeregister:
@@ -1169,9 +1182,19 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 		}
 		return c.openScreenshot(h, dom)
 	case procDomainOpenConsole:
+		d.optStr() // dev_name
+		d.u32()    // flags
+		if d.err != nil {
+			return d.err
+		}
 		return c.openConsole(h, dom) // each domain has one console, whatever name the client gives
 	case procDomainOpenGraphicsFD:
-		if d.u32() != 0 {
+		idx := d.u32()
+		d.u32() // flags
+		if d.err != nil {
+			return d.err
+		}
+		if idx != 0 {
 			return &rpcError{errInvalid, "no such display"}
 		}
 		if err := c.openGraphics(h, dom); err != nil {
@@ -1367,16 +1390,19 @@ func (c *client) encodeGuestInfo(dom *domain, types uint32, e *encoder) {
 
 func (s *Server) allStats(d *decoder, e *encoder) error {
 	n := d.u32()
-	if uint64(n) > uint64(len(d.b)) {
+	if uint64(n) > uint64(len(d.b)/24) {
 		return errShort
 	}
 	var want map[UUID]struct{}
 	if n > 0 {
-		want = make(map[UUID]struct{}, min(n, uint32(len(d.b)/24)+1))
+		want = make(map[UUID]struct{}, n)
 		for range n {
 			d.str()
 			want[d.uuid()] = struct{}{}
 			d.i32()
+			if d.err != nil {
+				return d.err
+			}
 		}
 	}
 	d.u32() // stats: which groups; the client ignores more than it asked for

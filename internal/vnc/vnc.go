@@ -188,7 +188,15 @@ func Handshake(conn net.Conn) (*Server, error) {
 // Read counts what the server sends.
 func (s *Server) Read(b []byte) (int, error) {
 	n, err := s.conn.Read(b)
-	s.unseen.Add(int64(n))
+	if s.unseen.Add(int64(n)) > maxUnseen {
+		s.mu.Lock()
+		viewed := s.viewed
+		s.mu.Unlock()
+		if !viewed {
+			return 0, errFull
+		}
+		s.unseen.Store(0)
+	}
 	return n, err
 }
 
@@ -754,7 +762,7 @@ func (s *Server) rect() (last bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	unseen := s.unseen.Add(int64(area.Dx() * area.Dy()))
+	unseen := s.unseen.Add(int64(area.Dx()) * int64(area.Dy()))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.viewed && unseen > maxUnseen {

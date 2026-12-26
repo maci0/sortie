@@ -115,6 +115,7 @@ const (
 	maxMessage = 1 << 20
 	// maxQueued bounds the replies and events a client has not read.
 	maxQueued    = 1024
+	maxCallbacks = 256
 	writeTimeout = 10 * time.Second
 )
 

@@ -85,3 +85,39 @@ func TestParseDomainXML(t *testing.T) {
 		}
 	}
 }
+
+func TestParseDomainXMLRejectsMalformedAndOverflow(t *testing.T) {
+	const id = "01234567-89ab-cdef-1020-304050607080"
+	for _, bad := range []string{
+		"<domain><uuid>" + id + "</uuid><name>foo</bar><x>INJECTED</name></domain>",
+		"<domain><uuid>" + id + "</uuid><vcpu>16</bad><x></x></domain>",
+		"<domain><uuid>" + id + "</uuid></domain><domain><uuid>" + id + "</uuid></domain>",
+		"<domain><uuid>" + id + "</uuid><name>a&#0;b</name></domain>",
+		"<domain><uuid>" + id + "</uuid><name>a&#x01;b</name></domain>",
+		"<domain><uuid>" + id + "</uuid><memory unit='KB'>18446744073709552</memory></domain>",
+		"<domain><uuid>" + id + "</uuid><memory unit='MB'>18446744073710</memory></domain>",
+		"<domain><uuid>" + id + "</uuid><memory unit='GB'>18446744074</memory></domain>",
+		"<domain>< /></domain>",
+	} {
+		if p, ok := parseDomainXML(bad); ok {
+			t.Errorf("parseDomainXML(%q) unexpectedly succeeded: %+v", bad, p)
+		}
+	}
+	for _, tc := range []struct {
+		unit string
+		val  uint64
+	}{
+		{"KB", (^uint64(0))/1000 + 1},
+		{"MB", (^uint64(0))/(1000*1000) + 1},
+		{"GB", (^uint64(0))/(1000*1000*1000) + 1},
+	} {
+		if got, ok := scaleMemoryKiB(tc.val, tc.unit); ok {
+			t.Errorf("scaleMemoryKiB(%d, %q) = %d, want overflow rejection", tc.val, tc.unit, got)
+		}
+	}
+	// DOCTYPE with internal subset containing '>' must not break parsing.
+	withDoctype := "<!DOCTYPE domain [<!ELEMENT domain ANY>]><domain><uuid>" + id + "</uuid><name>ok</name></domain>"
+	if p, ok := parseDomainXML(withDoctype); !ok || !p.hasUUID || p.name != "ok" {
+		t.Fatalf("parseDomainXML(withDoctype) = (%+v, %t), want ok", p, ok)
+	}
+}

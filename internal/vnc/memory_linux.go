@@ -8,5 +8,5 @@ func memory() uint64 {
 	if unix.Sysinfo(&i) != nil {
 		return 0
 	}
-	return i.Totalram * uint64(i.Unit)
+	return uint64(i.Totalram) * uint64(i.Unit)
 }

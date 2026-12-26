@@ -145,7 +145,7 @@ func (s *screen) next(v *viewer, b []byte) ([]byte, []image.Rectangle, error) {
 	if len(areas)+len(v.news) == 0 {
 		return b, nil, nil
 	}
-	if all := image.Rect(0, 0, s.width, s.height); v.fresh && len(areas) == tiles(s.height) && areas[0].Dx() == s.width {
+	if all := image.Rect(0, 0, s.width, s.height); v.fresh && len(areas) > 0 && len(areas) == tiles(s.height) && areas[0].Dx() == s.width {
 		areas = []image.Rectangle{all} // so that the first redraw shows everything
 	}
 	v.fresh = v.fresh && len(areas) == 0

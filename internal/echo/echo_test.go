@@ -597,3 +597,72 @@ func BenchmarkReceiveEcho(b *testing.B) {
 		term.receive(seq)
 	}
 }
+
+func TestLateUndoResetsOwn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		quiet := false
+		bash := shell("$ ")
+		s := startAt(rtt, func(keys string) string {
+			if quiet {
+				return ""
+			}
+			return bash(keys)
+		})
+		defer s.end()
+		s.answer("$ ")
+		time.Sleep(rtt)
+		s.order.Lock()
+		quiet = true
+		s.order.Unlock()
+		if got := s.press("abc"); got != "abc" {
+			t.Fatalf("predicted %q, want abc", got)
+		}
+		// Let the late timer erase the un-echoed guesses.
+		time.Sleep(3 * patience)
+		synctest.Wait()
+		s.mu.Lock()
+		ownAfterUndo := s.own
+		s.mu.Unlock()
+		if ownAfterUndo != 0 {
+			t.Fatalf("own after late undo = %d, want 0", ownAfterUndo)
+		}
+		// Once echoing resumes, backspaces must not predictively erase into the prompt.
+		s.order.Lock()
+		quiet = false
+		s.order.Unlock()
+		s.press("d")
+		time.Sleep(2 * rtt)
+		if got := s.press("\x7f"); got != erase {
+			t.Fatalf("first backspace showed %q, want erase", got)
+		}
+		if got := s.press("\x7f"); got != "" {
+			t.Fatalf("second backspace erased into prompt: %q", got)
+		}
+		s.settle(t)
+	})
+}
+
+func TestCompoundExtendedColorSGR(t *testing.T) {
+	var l line
+	// 256-color fg + 256-color bg in one sequence, then only fg reset: bg must remain active.
+	l.output([]byte("\x1b[38;5;208;48;5;234mhi\x1b[39m$ "))
+	if l.style == 0 || l.end(1) {
+		t.Fatalf("background color lost after 38;5;...;48;5;... + 39: style=%#x", l.style)
+	}
+	l.output([]byte("\x1b[49m"))
+	if l.style != 0 || !l.end(1) {
+		t.Fatalf("style not cleared after 49: style=%#x", l.style)
+	}
+	// Truecolor followed by reset in the same sequence must clear style.
+	l = line{}
+	l.output([]byte("\x1b[38;2;255;128;0;0m$ "))
+	if l.style != 0 || !l.end(1) {
+		t.Fatalf("style not cleared by trailing ;0 after 38;2: style=%#x", l.style)
+	}
+	// Truncated extended color must mark unknown rather than clearing style.
+	l = line{}
+	l.output([]byte("\x1b[38;5m$ "))
+	if l.style&unknown == 0 || l.end(1) {
+		t.Fatalf("truncated 38;5 did not set unknown: style=%#x", l.style)
+	}
+}

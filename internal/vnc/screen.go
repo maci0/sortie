@@ -56,7 +56,7 @@ func (s *screen) size() int64 { return int64(len(s.pixels)) }
 
 // resize keeps what fits. The caller holds s.mu.
 func (s *screen) resize(w, h int) error {
-	if w*h > maxPixels {
+	if w < 0 || h < 0 || int64(w)*int64(h) > maxPixels {
 		return errors.New("the VNC display is too large")
 	}
 	if w == s.width && h == s.height {
@@ -170,7 +170,7 @@ func (s *screen) mark(r *bufio.Reader, head []byte, encoding int32, w, h int) er
 	case encLEDState:
 		_, err = more(1)
 	case encCursor, encAlphaCursor:
-		if w*h > maxCursor {
+		if int64(w)*int64(h) > maxCursor {
 			return errRect
 		}
 		n := 4*w*h + (w+7)/8*h
@@ -564,6 +564,9 @@ func (s *screen) paintJPEG(b []byte, area image.Rectangle) error {
 	if err != nil {
 		return err
 	}
+	if img.Bounds() != image.Rect(0, 0, w, h) {
+		return errRect
+	}
 	switch img := img.(type) {
 	case *image.YCbCr:
 		s.mu.Lock()
@@ -648,22 +651,47 @@ func (s *screen) paintJPEG(b []byte, area image.Rectangle) error {
 // baseline refuses a progressive JPEG, whose size says nothing about the time it takes to decode,
 // and extracts the frame width and height from SOF0/SOF1.
 func baseline(b []byte) (w, h int, err error) {
-	for i := 2; i+4 <= len(b) && b[i] == 0xff; {
-		marker := b[i+1]
-		segLen := int(binary.BigEndian.Uint16(b[i+2:]))
+	if len(b) < 2 || b[0] != 0xff || b[1] != 0xd8 {
+		return 0, 0, errRect
+	}
+	for i := 2; i < len(b); {
+		if b[i] != 0xff {
+			return 0, 0, errRect
+		}
+		for i < len(b) && b[i] == 0xff {
+			i++
+		}
+		if i >= len(b) {
+			return 0, 0, errRect
+		}
+		marker := b[i]
+		i++
+		if marker == 0x00 {
+			return 0, 0, errRect
+		}
+		if marker == 0x01 || (marker >= 0xd0 && marker <= 0xd8) {
+			continue
+		}
+		if marker == 0xd9 || marker == 0xda {
+			return 0, 0, errRect
+		}
+		if i+2 > len(b) {
+			return 0, 0, errRect
+		}
+		segLen := int(binary.BigEndian.Uint16(b[i:]))
+		if segLen < 2 || i+segLen > len(b) {
+			return 0, 0, errRect
+		}
 		switch marker {
 		case 0xc0, 0xc1:
-			if segLen < 8 || i+9 > len(b) {
+			if segLen < 8 {
 				return 0, 0, errRect
 			}
-			return int(binary.BigEndian.Uint16(b[i+7:])), int(binary.BigEndian.Uint16(b[i+5:])), nil
-		case 0xc2:
+			return int(binary.BigEndian.Uint16(b[i+5:])), int(binary.BigEndian.Uint16(b[i+3:])), nil
+		case 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf:
 			return 0, 0, errRect
 		}
-		if segLen < 2 {
-			return 0, 0, errRect
-		}
-		i += 2 + segLen
+		i += segLen
 	}
 	return 0, 0, errRect
 }

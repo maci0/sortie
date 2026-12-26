@@ -423,7 +423,7 @@ func unescapeXMLText(s string) (string, bool) {
 			} else {
 				r, err = strconv.ParseUint(ent[1:], 10, 32)
 			}
-			if err != nil || !utf8.ValidRune(rune(r)) {
+			if err != nil || !isInXMLCharRange(rune(r)) {
 				return "", false
 			}
 			b.WriteRune(rune(r))
@@ -480,6 +480,9 @@ func scaleMemoryKiB(val uint64, unit string) (uint64, bool) {
 	switch unit {
 	case "", "KiB", "k", "K", "KB":
 		if unit == "KB" {
+			if val > (^uint64(0))/1000 {
+				return 0, false
+			}
 			return (val * 1000) / 1024, true
 		}
 		return val, true
@@ -491,6 +494,9 @@ func scaleMemoryKiB(val uint64, unit string) (uint64, bool) {
 		}
 		return val << 10, true
 	case "MB":
+		if val > (^uint64(0))/(1000*1000) {
+			return 0, false
+		}
 		return (val * 1000 * 1000) / 1024, true
 	case "GiB", "G":
 		if val > (^uint64(0))>>20 {
@@ -498,6 +504,9 @@ func scaleMemoryKiB(val uint64, unit string) (uint64, bool) {
 		}
 		return val << 20, true
 	case "GB":
+		if val > (^uint64(0))/(1000*1000*1000) {
+			return 0, false
+		}
 		return (val * 1000 * 1000 * 1000) / 1024, true
 	default:
 		return 0, false
@@ -508,7 +517,7 @@ func scaleMemoryKiB(val uint64, unit string) (uint64, bool) {
 // importing encoding/xml.
 func parseDomainXML(raw string) (parsedDomain, bool) {
 	var p parsedDomain
-	depth := 0
+	var stack []string
 	inDomain := false
 	captureTag := ""
 	captureUnit := ""
@@ -555,7 +564,7 @@ func parseDomainXML(raw string) (parsedDomain, bool) {
 		if lt < 0 {
 			break
 		}
-		if captureTag != "" && depth == 2 && lt > 0 {
+		if captureTag != "" && len(stack) == 2 && lt > 0 {
 			text, ok := unescapeXMLText(raw[i : i+lt])
 			if !ok {
 				return p, false
@@ -576,7 +585,7 @@ func parseDomainXML(raw string) (parsedDomain, bool) {
 			if end < 0 {
 				return p, false
 			}
-			if captureTag != "" && depth == 2 {
+			if captureTag != "" && len(stack) == 2 {
 				captureBuf.WriteString(raw[i+9 : i+9+end])
 			}
 			i += 9 + end + 3
@@ -589,11 +598,30 @@ func parseDomainXML(raw string) (parsedDomain, bool) {
 			i += 2 + end + 2
 			continue
 		case strings.HasPrefix(raw[i:], "<!"):
-			gt := strings.IndexByte(raw[i:], '>')
-			if gt < 0 {
+			j := i + 2
+			brackets := 0
+			var quote byte
+			for j < len(raw) {
+				c := raw[j]
+				if quote != 0 {
+					if c == quote {
+						quote = 0
+					}
+				} else if c == '"' || c == '\'' {
+					quote = c
+				} else if c == '[' {
+					brackets++
+				} else if c == ']' && brackets > 0 {
+					brackets--
+				} else if c == '>' && brackets == 0 {
+					break
+				}
+				j++
+			}
+			if j >= len(raw) {
 				return p, false
 			}
-			i += gt + 1
+			i = j + 1
 			continue
 		}
 		// Find closing '>' outside quoted attributes.
@@ -622,17 +650,17 @@ func parseDomainXML(raw string) (parsedDomain, bool) {
 		}
 		if strings.HasPrefix(tagBody, "/") {
 			name := strings.TrimSpace(tagBody[1:])
-			if captureTag != "" && depth == 2 && name == captureTag {
+			if len(stack) == 0 || stack[len(stack)-1] != name {
+				return p, false
+			}
+			if captureTag != "" && len(stack) == 2 && name == captureTag {
 				if !apply(captureTag, captureUnit, captureBuf.String()) {
 					return p, false
 				}
 				captureTag, captureUnit = "", ""
 				captureBuf.Reset()
 			}
-			depth--
-			if depth < 0 {
-				return p, false
-			}
+			stack = stack[:len(stack)-1]
 			continue
 		}
 		selfClose := strings.HasSuffix(tagBody, "/")
@@ -644,12 +672,15 @@ func parseDomainXML(raw string) (parsedDomain, bool) {
 		if nameEnd >= 0 {
 			name, attrs = tagBody[:nameEnd], tagBody[nameEnd+1:]
 		}
-		if depth == 0 {
-			if name != "domain" {
+		if name == "" {
+			return p, false
+		}
+		if len(stack) == 0 {
+			if inDomain || name != "domain" {
 				return p, false
 			}
 			inDomain = true
-		} else if inDomain && depth == 1 {
+		} else if inDomain && len(stack) == 1 {
 			switch name {
 			case "uuid", "name", "title", "description", "vcpu", "memory", "currentMemory":
 				unit := parseXMLAttr(attrs, "unit")
@@ -664,8 +695,8 @@ func parseDomainXML(raw string) (parsedDomain, bool) {
 			}
 		}
 		if !selfClose {
-			depth++
+			stack = append(stack, name)
 		}
 	}
-	return p, inDomain && depth == 0
+	return p, inDomain && len(stack) == 0
 }

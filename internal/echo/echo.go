@@ -167,7 +167,7 @@ func (t *Terminal) undo() []byte {
 	t.line.output(b)
 	rest := t.part
 	t.shown, t.hidden, t.part = nil, nil, nil
-	t.sure = false
+	t.own, t.sure = 0, false
 	t.wrong++
 	return append(b, t.pass(rest)...)
 }
