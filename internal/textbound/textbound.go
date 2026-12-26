@@ -155,19 +155,14 @@ func TrimEnvToken(s string) string {
 // selectors (U+FE00..U+FE0F, U+E0100..U+E01EF, Mongolian U+180B..U+180D/U+180F,
 // which IDNA silently drops). HasControl exempts only emoji variation selectors.
 func isFormat(r rune) bool {
-	return r == 0xad || r == 0x061c || r == 0x180e ||
+	return unicode.Is(unicode.Cf, r) ||
 		unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r) ||
-		(r >= 0x200b && r <= 0x200f) ||
+		r == 0x180e ||
 		(r >= 0x2028 && r <= 0x2029) ||
-		(r >= 0x202a && r <= 0x202e) || (r >= 0x2060 && r <= 0x206f) ||
 		(r >= 0xfe00 && r <= 0xfe0f) ||
-		r == 0xfeff || (r >= 0xe0100 && r <= 0xe01ef) ||
-		(r >= 0xfff9 && r <= 0xfffb) ||
-		(r >= 0x0600 && r <= 0x0605) || r == 0x06dd || r == 0x070f ||
-		(r >= 0x0890 && r <= 0x0891) || r == 0x08e2 ||
+		(r >= 0xe0100 && r <= 0xe01ef) ||
 		(r >= 0x180b && r <= 0x180d) || r == 0x180f ||
-		(r >= 0x1bca0 && r <= 0x1bca3) || (r >= 0x1d173 && r <= 0x1d182) ||
-		r == 0xe0001 || (r >= 0xe0020 && r <= 0xe007f)
+		(r >= 0x1d173 && r <= 0x1d182)
 }
 
 // isGraphemeTailRune reports runes extending a preceding base (combining marks,

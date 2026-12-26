@@ -3,6 +3,7 @@ package textbound
 import (
 	"strings"
 	"testing"
+	"unicode"
 )
 
 // Invisible Cf/Mn runes (Arabic number/head marks, shorthand/musical
@@ -44,5 +45,22 @@ func TestInvisibleFormatRunesRefusedAndDropped(t *testing.T) {
 	}
 	if HasControl("✈️-fix") {
 		t.Error("HasControl refused emoji VS-bearing branch")
+	}
+	// Every Unicode Format (Cf) code point (including Kaithi U+110BD/U+110CD
+	// and Egyptian Hieroglyph format controls U+13430..U+1343F) must be gated.
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if !unicode.Is(unicode.Cf, r) {
+			continue
+		}
+		s := "a" + string(r) + "b"
+		if !HasControl(s) {
+			t.Errorf("HasControl missed Cf U+%04X", r)
+		}
+		if got := Snippet(s); strings.ContainsRune(got, r) {
+			t.Errorf("Snippet kept Cf U+%04X: %q", r, got)
+		}
+		if got := TruncateBytes([]byte(s), 64); strings.ContainsRune(got, r) {
+			t.Errorf("TruncateBytes kept Cf U+%04X: %q", r, got)
+		}
 	}
 }

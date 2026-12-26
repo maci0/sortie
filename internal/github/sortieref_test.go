@@ -124,3 +124,22 @@ func TestSortieRefInEmptyRepo(t *testing.T) {
 		t.Error("other 409 on delete = nil, want an error")
 	}
 }
+
+func TestSortieRefRejectsInvalidName(t *testing.T) {
+	called := false
+	c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	for _, bad := range []string{"", ".", "..", "a/b", `a\b`, "bad\nref"} {
+		if _, err := c.SortieRefMessage(t.Context(), "o/r", bad); err == nil || !retry.IsPermanent(err) {
+			t.Errorf("SortieRefMessage(%q) = %v, want permanent error", bad, err)
+		}
+		if err := c.DeleteSortieRef(t.Context(), "o/r", bad); err == nil {
+			t.Errorf("DeleteSortieRef(%q) = nil, want error", bad)
+		}
+	}
+	if called {
+		t.Error("HTTP request was sent for an invalid sortie ref name")
+	}
+}

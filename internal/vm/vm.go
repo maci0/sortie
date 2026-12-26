@@ -1148,6 +1148,17 @@ func (g *writeGate) failure() error {
 	return g.err
 }
 
+// stop synchronizes with any in-flight Write and blocks all subsequent writes
+// so the caller can safely read or release the wrapped writer after returning.
+func (g *writeGate) stop(err error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.err == nil {
+		g.err = err
+		close(g.failed)
+	}
+}
+
 func (g *writeGate) wrap(w io.Writer) io.Writer {
 	if w == nil {
 		return nil
@@ -1512,10 +1523,14 @@ func (v *VM) openShared(ctx context.Context, terminal bool) (Session, error) {
 		go func() { done <- runSession(s, cmd) }()
 		select {
 		case err := <-done:
+			if err == nil {
+				err = gate.failure()
+			}
 			return err
 		case <-gate.failed: // the copy stopped, which leaves the command waiting
 			return gate.err
 		case <-ctx.Done(): // a command that ignores the hangup would keep Wait from returning
+			gate.stop(ctx.Err())
 			return ctx.Err()
 		}
 	}, nil

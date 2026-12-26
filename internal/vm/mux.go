@@ -21,11 +21,14 @@ import (
 
 const (
 	muxMaxLine       = 16 << 10
-	muxHeaderTimeout = 10 * time.Second
 	muxMaxConns      = 64
 	muxMaxClients    = 128
 	muxKnownHostsCap = 4 << 20
 )
+
+// muxHeaderTimeout bounds reading/writing the single-line mux control framing
+// and the local Unix-socket SSH handshake. Var so tests can shrink it.
+var muxHeaderTimeout = 10 * time.Second
 
 var (
 	muxMu         sync.Mutex
@@ -96,6 +99,7 @@ type muxResponse struct {
 	OK          bool          `json:"ok"`
 	Error       string        `json:"error,omitempty"`
 	Permanent   bool          `json:"permanent,omitempty"`
+	Fallback    bool          `json:"fallback,omitempty"`
 	HostKey     string        `json:"host_key,omitempty"`
 	Connections []MuxConnInfo `json:"connections,omitempty"`
 }

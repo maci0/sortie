@@ -249,6 +249,20 @@ func (s *Session) validate() error {
 	if slices.ContainsFunc(s.Args, textbound.HasControl) {
 		return errors.New("args contain control characters")
 	}
+	for _, p := range s.CachePaths {
+		if p == "" || textbound.HasControl(p) || (strings.HasPrefix(p, "~") && !strings.HasPrefix(p, "~/")) || hasDotDotComponent(p) {
+			return errors.New("bad cache_paths")
+		}
+	}
+	if s.NomadIP != "" {
+		if s.Profile != remote.ProfileNomad {
+			return errors.New("nomad_ip on non-nomad profile")
+		}
+		ip := net.ParseIP(s.NomadIP)
+		if ip == nil || ip.To4() == nil || ip.String() != s.NomadIP {
+			return errors.New("bad nomad_ip")
+		}
+	}
 	for _, v := range []string{s.SortieVersion, s.GauntletVersion, s.MicroagentVersion} {
 		if !validVersion(v) {
 			return errors.New("bad version")
@@ -600,7 +614,7 @@ func (s *Session) validUTF8Fields() error {
 	for _, f := range []struct{ name, v string }{
 		{"id", s.ID}, {"backend", s.Backend}, {"provider", s.Provider}, {"agent", s.Agent}, {"transport", s.Transport},
 		{"addr", s.Addr}, {"host_key", s.HostKey}, {"topic", s.Topic}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
-		{"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir}, {"tmux_dir", s.TmuxDir},
+		{"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir}, {"tmux_dir", s.TmuxDir}, {"nomad_ip", s.NomadIP},
 	} {
 		if err := validUTF8(f.name, f.v); err != nil {
 			return err

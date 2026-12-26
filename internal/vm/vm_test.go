@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/maci0/sortie/internal/sshtest"
 )
@@ -117,5 +118,59 @@ func TestUploadVerifiedBackslashPath(t *testing.T) {
 	}
 	if b, err := os.ReadFile(filepath.Join(srv.Home, `a\b`, "f")); err != nil || string(b) != "data" {
 		t.Errorf("uploaded = %q, %v", b, err)
+	}
+}
+
+type nonConcurrentWriter struct {
+	n      int
+	closed bool
+	err    error
+	onHit  func()
+}
+
+func (w *nonConcurrentWriter) Write(p []byte) (int, error) {
+	if w.closed {
+		panic("write after OpenSession returned")
+	}
+	w.n += len(p)
+	if w.onHit != nil {
+		w.onHit()
+	}
+	if w.err != nil {
+		return 0, w.err
+	}
+	return len(p), nil
+}
+
+// Cancelling OpenSession's ctx must stop all writes to out before returning,
+// and a write error on out must not be masked by a clean command exit.
+func TestOpenSessionCancelStopsWriterBeforeReturn(t *testing.T) {
+	_, s := setup(t)
+	v := dialTest(t, s)
+
+	run, err := v.OpenSession(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	w := &nonConcurrentWriter{onHit: cancel}
+	err = run(ctx, `python3 -c 'import sys; [sys.stdout.write("x"*4096) for _ in range(500)]'`, nil, w)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled OpenSession = %v, want context.Canceled", err)
+	}
+	// Mutate and read w immediately after return; any lingering SSH copy
+	// goroutine touching w will trigger -race or panic.
+	w.closed = true
+	_ = w.n
+	time.Sleep(50 * time.Millisecond)
+
+	run2, err := v.OpenSession(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	boom := errors.New("writer boom")
+	if err := run2(t.Context(), "echo hi", nil, &nonConcurrentWriter{err: boom}); !errors.Is(err, boom) {
+		t.Fatalf("OpenSession write error = %v, want %v", err, boom)
 	}
 }

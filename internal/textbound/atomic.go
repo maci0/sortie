@@ -28,7 +28,11 @@ type AtomicWriteOptions struct {
 // Any temporary file left after a failure (or after Exclusive links path) is removed.
 func WriteFileAtomic(path string, data []byte, opts AtomicWriteOptions) error {
 	dir := filepath.Dir(path)
+	var created []string
 	if opts.DirPerm != 0 {
+		if opts.SyncDir {
+			created = MissingDirs(dir)
+		}
 		if err := os.MkdirAll(dir, opts.DirPerm); err != nil {
 			return err
 		}
@@ -82,6 +86,11 @@ func WriteFileAtomic(path string, data []byte, opts AtomicWriteOptions) error {
 	if opts.SyncDir {
 		if err := SyncDir(dir); err != nil {
 			return err
+		}
+		for _, d := range created {
+			if err := SyncDir(filepath.Dir(d)); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

@@ -52,6 +52,14 @@ func TestLoadRejectsCraftedFields(t *testing.T) {
 		"0124-000000": `{"id":"0124-000000","backend":"grok","tmux_dir":"/tmp"}`,
 		"0125-000000": `{"id":"0125-000000","backend":"agy","tmux_dir":"run/user/1000"}`,
 		"0126-000000": `{"id":"0126-000000","backend":"agy","tmux_dir":"/tmp\u001b[31m"}`,
+		"0127-000000": `{"id":"0127-000000","backend":"ssh","nomad_ip":"127.0.0.1"}`,
+		"0128-000000": `{"id":"0128-000000","backend":"ssh","profile":"nomad","nomad_ip":"127.0.0.1\u001b[31m"}`,
+		"0129-000000": `{"id":"0129-000000","backend":"ssh","profile":"nomad","nomad_ip":"not-an-ip"}`,
+		"0130-000000": `{"id":"0130-000000","backend":"ssh","profile":"nomad","nomad_ip":"::1"}`,
+		"0131-000000": `{"id":"0131-000000","backend":"ssh","cache_paths":[""]}`,
+		"0211-000000": `{"id":"0211-000000","backend":"ssh","cache_paths":["~/ok\u001b[31m"]}`,
+		"0212-000000": `{"id":"0212-000000","backend":"ssh","cache_paths":["~root/x"]}`,
+		"0213-000000": `{"id":"0213-000000","backend":"ssh","cache_paths":["~/a/../b"]}`,
 	}
 	for id, body := range cases {
 		if err := os.WriteFile(filepath.Join(st.Dir, id+".json"), []byte(body), 0o600); err != nil {
@@ -128,5 +136,32 @@ func TestTmuxDirRoundTrip(t *testing.T) {
 	s.TmuxDir = "/tmp/\xff" // JSON would store another directory
 	if err := st.Save(s); err == nil {
 		t.Error("Save accepted a tmux_dir that is not UTF-8")
+	}
+}
+
+func TestNomadIPAndCachePathsRoundTrip(t *testing.T) {
+	st := Store{Dir: t.TempDir()}
+	s := &Session{
+		ID:         NewID(time.Now()),
+		Backend:    "ssh",
+		Profile:    "nomad",
+		NomadIP:    "127.0.0.1",
+		CachePaths: []string{"build cache", "~/missing"},
+	}
+	if err := st.Save(s); err != nil {
+		t.Fatalf("Save valid nomad_ip/cache_paths: %v", err)
+	}
+	got, err := st.Load(s.ID)
+	if err != nil || got.NomadIP != "127.0.0.1" || len(got.CachePaths) != 2 {
+		t.Fatalf("Load = %+v, %v", got, err)
+	}
+	for _, bad := range []*Session{
+		{ID: NewID(time.Now()), Backend: "ssh", NomadIP: "127.0.0.1"},
+		{ID: NewID(time.Now()), Backend: "ssh", Profile: "nomad", NomadIP: "127.0.0.\xff"},
+		{ID: NewID(time.Now()), Backend: "ssh", CachePaths: []string{"../escape"}},
+	} {
+		if err := st.Save(bad); err == nil {
+			t.Errorf("Save accepted invalid %+v", bad)
+		}
 	}
 }

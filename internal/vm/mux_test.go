@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -362,4 +364,112 @@ func TestMuxReapEventDriven(t *testing.T) {
 		cancel()
 		m.wg.Wait()
 	})
+}
+
+// A slow remote dial (taking longer than muxHeaderTimeout) must not fail
+// writeMuxResp with i/o timeout from the stale request-header deadline.
+func TestMuxSlowDialOutlivesHeaderTimeout(t *testing.T) {
+	srv, conn := setup(t)
+	// Proxy TCP connections to srv.Addr with a delay exceeding muxHeaderTimeout.
+	proxy, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+	go func() {
+		for {
+			in, err := proxy.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				time.Sleep(120 * time.Millisecond)
+				out, err := net.Dial("tcp4", srv.Addr)
+				if err != nil {
+					return
+				}
+				defer out.Close()
+				go func() { _, _ = io.Copy(out, c); _ = out.Close() }()
+				_, _ = io.Copy(c, out)
+			}(in)
+		}
+	}()
+	// Record the host key under the proxy address too.
+	khPath := filepath.Join(os.Getenv("HOME"), ".ssh", "known_hosts")
+	khData, err := os.ReadFile(khPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ph, pp, _ := net.SplitHostPort(proxy.Addr().String())
+	_, keyPart, _ := strings.Cut(string(khData), " ")
+	if err := os.WriteFile(khPath, []byte(string(khData)+"["+ph+"]:"+pp+" "+keyPart), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	conn.Addr = proxy.Addr().String()
+
+	oldTimeout := muxHeaderTimeout
+	muxHeaderTimeout = 40 * time.Millisecond
+	t.Cleanup(func() { muxHeaderTimeout = oldTimeout })
+
+	startTestMux(t, 10*time.Second)
+	v, err := Probe(t.Context(), conn)
+	if err != nil {
+		t.Fatalf("slow mux dial failed: %v", err)
+	}
+	defer v.Close()
+	if out, err := v.OutputCtx(t.Context(), "echo ok"); err != nil || out != "ok" {
+		t.Fatalf("OutputCtx = %q, %v", out, err)
+	}
+}
+
+// Stderr must not race CloseWrite or truncate when stdout finishes earlier.
+func TestMuxBridgeStderrNoRaceOrTruncation(t *testing.T) {
+	_, conn := setup(t)
+	startTestMux(t, 10*time.Second)
+
+	v, err := Dial(t.Context(), conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+
+	wantErr := strings.Repeat("e", 32<<10) + "\n"
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			var out, errb bytes.Buffer
+			cmd := `printf out; exec 1>&-; python3 -c 'import sys; sys.stderr.write("e"*32768 + "\n")'`
+			if err := v.RunCtx(t.Context(), cmd, nil, &out, &errb); err != nil {
+				t.Errorf("RunCtx: %v", err)
+				return
+			}
+			if out.String() != "out" {
+				t.Errorf("stdout = %q, want %q", out.String(), "out")
+			}
+			if errb.String() != wantErr {
+				t.Errorf("stderr len = %d, want %d", errb.Len(), len(wantErr))
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// A client whose authFP does not match the mux daemon's credentials/known_hosts
+// must receive a fallback response instead of having the daemon substitute its
+// own keys and cache the connection under the client's fingerprint.
+func TestMuxAuthFingerprintMismatchFallsBack(t *testing.T) {
+	srv, conn := setup(t)
+	sock, _ := startTestMux(t, 10*time.Second)
+
+	v, used, perm, err := dialMux(t.Context(), sock, conn, "mismatched-client-fp", DialRetry)
+	if used || perm || err != nil || v != nil {
+		t.Fatalf("dialMux mismatch = (v=%v, used=%v, perm=%v, err=%v), want fallback (nil, false, false, nil)", v, used, perm, err)
+	}
+	if conns := srv.Conns(); conns != 0 {
+		t.Fatalf("daemon dialed remote %d times on mismatched authFP, want 0", conns)
+	}
+	if list, err := MuxStatus(t.Context(), sock); err != nil || len(list) != 0 {
+		t.Fatalf("MuxStatus after mismatch = %+v, %v; want empty", list, err)
+	}
 }

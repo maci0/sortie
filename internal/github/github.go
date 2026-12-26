@@ -125,11 +125,12 @@ func safeParsedDownloadURL(u *neturl.URL) error {
 	if u.Scheme != "https" {
 		return fmt.Errorf("refusing non-https download URL")
 	}
-	switch u.Hostname() {
+	host := u.Hostname()
+	switch host {
 	case "github.com", "api.github.com", "objects.githubusercontent.com", "githubusercontent.com":
 	default:
-		if !strings.HasSuffix(u.Hostname(), ".githubusercontent.com") {
-			return fmt.Errorf("refusing download from untrusted host %q", u.Hostname())
+		if !strings.HasSuffix(host, ".githubusercontent.com") || host == ".githubusercontent.com" || strings.HasPrefix(host, ".") || strings.Contains(host, "..") {
+			return fmt.Errorf("refusing download from untrusted host %q", host)
 		}
 	}
 	return nil
@@ -593,6 +594,9 @@ func (c *Client) FetchVersion(ctx context.Context, a Asset, cacheDir, version st
 // FetchRelease is FetchLatest over rel, which must come from release
 // for a.Repo. Its tag is re-validated here.
 func (c *Client) FetchRelease(ctx context.Context, a Asset, cacheDir string, rel Release) (path, tag, sum string, err error) {
+	if _, err := repoEscaped(a.Repo); err != nil {
+		return "", "", "", err
+	}
 	if rel.Tag == "" {
 		return "", "", "", fmt.Errorf("%s: release response has no tag_name", a.Repo)
 	}
@@ -990,12 +994,21 @@ func (c *Client) RepoPrivate(ctx context.Context, repo string) (bool, error) {
 	return r.Private, nil
 }
 
+// validSortieRefName rejects empty, dot-segment, path-separator, or control
+// ref names so PathEscape cannot traverse out of /git/ref[s]/sortie/.
+func validSortieRefName(name string) bool {
+	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, `/\`) && !textbound.HasControl(name)
+}
+
 // SortieRefMessage returns the commit message at refs/sortie/<name> in repo, or "" when the ref
 // does not exist. A non-retryable status comes back marked retry.Permanent.
 func (c *Client) SortieRefMessage(ctx context.Context, repo, name string) (string, error) {
 	esc, err := repoEscaped(repo)
 	if err != nil {
 		return "", retry.Permanent(err)
+	}
+	if !validSortieRefName(name) {
+		return "", retry.Permanent(fmt.Errorf("invalid sortie ref name %q", name))
 	}
 	var ref struct {
 		Object struct {
@@ -1026,6 +1039,9 @@ func (c *Client) DeleteSortieRef(ctx context.Context, repo, name string) error {
 	esc, err := repoEscaped(repo)
 	if err != nil {
 		return err
+	}
+	if !validSortieRefName(name) {
+		return fmt.Errorf("invalid sortie ref name %q", name)
 	}
 	err = c.api(ctx, http.MethodDelete, "/repos/"+esc+"/git/refs/sortie/"+neturl.PathEscape(name), nil, nil)
 	// GitHub answers 422 "Reference does not exist" for a deleted ref.

@@ -42,10 +42,11 @@ type muxEntry struct {
 }
 
 type muxFlight struct {
-	done  chan struct{}
-	entry *muxEntry
-	err   error
-	perm  bool
+	done     chan struct{}
+	entry    *muxEntry
+	err      error
+	perm     bool
+	fallback bool
 }
 
 type muxServer struct {
@@ -349,7 +350,10 @@ func (m *muxServer) handleConn(c net.Conn) {
 	}
 }
 
-func (m *muxServer) acquire(req muxRequest) (*muxEntry, bool, error) {
+func (m *muxServer) acquire(req muxRequest) (entry *muxEntry, perm, fallback bool, err error) {
+	if req.AuthFP == "" {
+		return nil, false, true, nil
+	}
 	k := muxKey{
 		transport: req.Conn.Transport,
 		addr:      req.Conn.Addr,
@@ -361,7 +365,7 @@ func (m *muxServer) acquire(req muxRequest) (*muxEntry, bool, error) {
 		m.mu.Lock()
 		if m.stopped {
 			m.mu.Unlock()
-			return nil, true, errors.New("SSH mux daemon stopping")
+			return nil, true, false, errors.New("SSH mux daemon stopping")
 		}
 		if e := m.entries[k]; e != nil && !e.dead {
 			wasIdle := !e.idleSince.IsZero()
@@ -371,23 +375,26 @@ func (m *muxServer) acquire(req muxRequest) (*muxEntry, bool, error) {
 			if wasIdle {
 				m.wakeReap()
 			}
-			return e, false, nil
+			return e, false, false, nil
 		}
 		if f := m.flights[k]; f != nil {
 			m.mu.Unlock()
 			select {
 			case <-f.done:
 			case <-m.ctx.Done():
-				return nil, true, m.ctx.Err()
+				return nil, true, false, m.ctx.Err()
+			}
+			if f.fallback {
+				return nil, false, true, nil
 			}
 			if f.err != nil {
-				return nil, f.perm, f.err
+				return nil, f.perm, false, f.err
 			}
 			continue
 		}
 		if len(m.entries)+len(m.flights) >= muxMaxConns {
 			m.mu.Unlock()
-			return nil, false, errors.New("SSH mux connection limit reached")
+			return nil, false, false, errors.New("SSH mux connection limit reached")
 		}
 		f := &muxFlight{done: make(chan struct{})}
 		m.flights[k] = f
@@ -402,38 +409,69 @@ func (m *muxServer) acquire(req muxRequest) (*muxEntry, bool, error) {
 		if policy.Sleep == nil {
 			policy.Sleep = dialSleepFn()
 		}
-		v, perm, err := dialNoMux(m.ctx, req.Conn, policy)
+		v, perm, fb, err := m.dialVerified(req.Conn, req.AuthFP, policy)
 		perm = perm || errors.Is(err, errHostKey)
 
-		var entry *muxEntry
+		var newEntry *muxEntry
 		m.mu.Lock()
 		delete(m.flights, k)
-		if err == nil && !m.stopped {
-			entry = &muxEntry{
+		if !fb && err == nil && !m.stopped {
+			newEntry = &muxEntry{
 				key:     k,
 				id:      req.Conn.ID,
 				v:       v,
 				users:   1,
 				clients: make(map[net.Conn]struct{}),
 			}
-			m.entries[k] = entry
-			m.wg.Go(func() { m.watchEntry(entry) })
-		} else if err == nil {
+			m.entries[k] = newEntry
+			m.wg.Go(func() { m.watchEntry(newEntry) })
+		} else if !fb && err == nil {
 			err = errors.New("SSH mux daemon stopping")
 			perm = true
 		}
-		f.entry, f.err, f.perm = entry, err, perm
+		f.entry, f.err, f.perm, f.fallback = newEntry, err, perm, fb
 		close(f.done)
 		m.mu.Unlock()
 
+		if fb {
+			return nil, false, true, nil
+		}
 		if err != nil {
 			if v != nil {
 				v.Close()
 			}
-			return nil, perm, err
+			return nil, perm, false, err
 		}
-		return entry, false, nil
+		return newEntry, false, false, nil
 	}
+}
+
+// dialVerified checks that the daemon's own signers and host-key verification
+// material match the client's authFP before dialing; on mismatch it signals
+// fallback so the client dials directly with its own credentials and policy.
+func (m *muxServer) dialVerified(s Conn, wantFP string, policy retry.Policy) (v *VM, perm, fallback bool, err error) {
+	signers, am, done, err := signersFor(m.ctx, s.Transport)
+	if err != nil {
+		return nil, false, true, nil
+	}
+	defer done()
+	defer context.AfterFunc(m.ctx, done)()
+	hk, algos, khBytes, herr := sshHostKey(s)
+	if herr != nil {
+		return nil, false, true, nil
+	}
+	if s.Transport == transportSSH && s.HostKey == "" && khBytes == nil {
+		khBytes, err = readKnownHosts()
+		if err != nil {
+			return nil, false, true, nil
+		}
+	}
+	fp, err := authFingerprintFrom(s, signers, khBytes)
+	if err != nil || fp != wantFP {
+		return nil, false, true, nil
+	}
+	v, perm, err = dialNoMuxWith(m.ctx, s, policy, am, hk, algos)
+	return v, perm, false, err
 }
 
 func (m *muxServer) watchEntry(e *muxEntry) {
@@ -477,8 +515,18 @@ func (m *muxServer) release(e *muxEntry, c net.Conn) {
 }
 
 func (m *muxServer) handleDial(c net.Conn, req muxRequest) {
-	e, perm, err := m.acquire(req)
+	// Clear the request-header deadline before acquire, which may dial the remote
+	// host for up to dialTimeout (plus retries).
+	_ = c.SetDeadline(time.Time{})
+	e, perm, fallback, err := m.acquire(req)
+	if fallback {
+		_ = c.SetDeadline(time.Now().Add(muxHeaderTimeout))
+		_ = writeMuxResp(c, muxResponse{Fallback: true})
+		_ = c.Close()
+		return
+	}
 	if err != nil {
+		_ = c.SetDeadline(time.Now().Add(muxHeaderTimeout))
 		_ = writeMuxResp(c, muxResponse{Error: err.Error(), Permanent: perm})
 		_ = c.Close()
 		return
@@ -487,6 +535,7 @@ func (m *muxServer) handleDial(c net.Conn, req muxRequest) {
 	if e.dead {
 		m.mu.Unlock()
 		m.release(e, c)
+		_ = c.SetDeadline(time.Now().Add(muxHeaderTimeout))
 		_ = writeMuxResp(c, muxResponse{Error: "remote SSH connection lost"})
 		_ = c.Close()
 		return
@@ -496,10 +545,12 @@ func (m *muxServer) handleDial(c net.Conn, req muxRequest) {
 	defer m.release(e, c)
 	defer c.Close()
 
+	// Bound both the response write and the local SSH handshake so a stalled
+	// local client cannot wedge a worker slot or pin e.users indefinitely.
+	_ = c.SetDeadline(time.Now().Add(muxHeaderTimeout))
 	if err := writeMuxResp(c, muxResponse{OK: true, HostKey: m.hostKB}); err != nil {
 		return
 	}
-	_ = c.SetDeadline(time.Time{})
 
 	cfg := &ssh.ServerConfig{NoClientAuth: true}
 	cfg.AddHostKey(m.signer)
@@ -507,6 +558,7 @@ func (m *muxServer) handleDial(c net.Conn, req muxRequest) {
 	if err != nil {
 		return
 	}
+	_ = c.SetDeadline(time.Time{})
 	defer sc.Close()
 
 	var wg sync.WaitGroup
@@ -534,6 +586,7 @@ func (m *muxServer) handleDial(c net.Conn, req muxRequest) {
 		}
 		lch, lreqs, err := nc.Accept()
 		if err != nil {
+			go ssh.DiscardRequests(rreqs)
 			_ = rch.Close()
 			continue
 		}
@@ -543,16 +596,13 @@ func (m *muxServer) handleDial(c net.Conn, req muxRequest) {
 }
 
 func bridgeChannel(lch ssh.Channel, lreqs <-chan *ssh.Request, rch ssh.Channel, rreqs <-chan *ssh.Request) {
-	defer lch.Close()
-	defer rch.Close()
-
-	var copyWG sync.WaitGroup
+	var clientWG sync.WaitGroup
 	// Client -> remote
-	go func() {
+	clientWG.Go(func() {
 		_, _ = io.Copy(rch, lch)
 		_ = rch.CloseWrite()
-	}()
-	go func() {
+	})
+	clientWG.Go(func() {
 		for r := range lreqs {
 			ok, err := rch.SendRequest(r.Type, r.WantReply, r.Payload)
 			if r.WantReply {
@@ -560,14 +610,21 @@ func bridgeChannel(lch ssh.Channel, lreqs <-chan *ssh.Request, rch ssh.Channel, 
 			}
 		}
 		_ = rch.Close()
-	}()
-	// Remote -> client (join before closing lch so exit-status and output arrive intact)
-	copyWG.Go(func() {
-		_, _ = io.Copy(lch, rch)
-		_ = lch.CloseWrite()
 	})
+	// Remote -> client: drain both stdout and stderr before CloseWrite, since
+	// x/crypto/ssh CloseWrite sets sentEOF without synchronization and causes
+	// concurrent Stderr writes to race and fail with io.EOF.
+	var copyWG sync.WaitGroup
 	copyWG.Go(func() {
-		_, _ = io.Copy(lch.Stderr(), rch.Stderr())
+		var streamsWG sync.WaitGroup
+		streamsWG.Go(func() {
+			_, _ = io.Copy(lch, rch)
+		})
+		streamsWG.Go(func() {
+			_, _ = io.Copy(lch.Stderr(), rch.Stderr())
+		})
+		streamsWG.Wait()
+		_ = lch.CloseWrite()
 	})
 	copyWG.Go(func() {
 		for r := range rreqs {
@@ -578,6 +635,9 @@ func bridgeChannel(lch ssh.Channel, lreqs <-chan *ssh.Request, rch ssh.Channel, 
 		}
 	})
 	copyWG.Wait()
+	_ = lch.Close()
+	_ = rch.Close()
+	clientWG.Wait()
 }
 
 func dialMux(ctx context.Context, sock string, s Conn, authFP string, policy retry.Policy) (v *VM, used bool, permanent bool, err error) {
@@ -591,7 +651,10 @@ func dialMux(ctx context.Context, sock string, s Conn, authFP string, policy ret
 	}
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	defer stop()
-	_ = c.SetDeadline(time.Now().Add(dialTimeout))
+	attempts := max(policy.Attempts, 1)
+	waitLimit := time.Duration(attempts)*(dialTimeout+policy.Max) + muxHeaderTimeout
+	_ = c.SetWriteDeadline(time.Now().Add(muxHeaderTimeout))
+	_ = c.SetReadDeadline(time.Now().Add(waitLimit))
 
 	req := muxRequest{
 		Op:       "dial",
@@ -628,6 +691,9 @@ func dialMux(ctx context.Context, sock string, s Conn, authFP string, policy ret
 	}
 	if !resp.OK {
 		_ = c.Close()
+		if resp.Fallback {
+			return nil, false, false, nil
+		}
 		if strings.Contains(resp.Error, errHostKey.Error()) {
 			return nil, true, true, fmt.Errorf("%w: %s", errHostKey, resp.Error)
 		}

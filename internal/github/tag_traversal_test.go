@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"strings"
 	"testing"
 )
@@ -39,6 +40,31 @@ func TestFetchLatestRejectsTraversalTag(t *testing.T) {
 	for _, tag := range []string{"v1.2.3", "1.52.1", "v0.34.1", "v1"} {
 		if !validReleaseTag(tag) {
 			t.Errorf("valid tag %q rejected", tag)
+		}
+	}
+}
+
+func TestFetchReleaseRejectsBadRepoAndEmptySubdomain(t *testing.T) {
+	c := New("")
+	badAsset := Asset{
+		Repo:      "../evil",
+		Binary:    func(string) string { return "bin" },
+		Checksums: func(string) string { return "sums" },
+	}
+	if _, _, _, err := c.FetchRelease(t.Context(), badAsset, t.TempDir(), Release{Tag: "v1.0.0"}); err == nil {
+		t.Error("FetchRelease accepted traversal Asset.Repo")
+	}
+	for _, raw := range []string{
+		"https://.githubusercontent.com/a",
+		"https://..githubusercontent.com/a",
+		"https://a..githubusercontent.com/a",
+	} {
+		u, err := neturl.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := safeParsedDownloadURL(u); err == nil {
+			t.Errorf("safeParsedDownloadURL(%q) = nil, want refusal", raw)
 		}
 	}
 }
