@@ -271,7 +271,7 @@ func takesOption(command, action, option string) bool {
 
 func completionPosition(command string, positional []string, args []schemaArg) (string, []string) {
 	switch command {
-	case "keepalive", "rm", "start", "stop", "restart", "resume": // any number of IDs
+	case "keepalive", "rm", "start", "stop", "restart", "resume", "pause": // any number of IDs
 		return "sessions", nil
 	case "archive", "session":
 		if len(positional) == 1 {

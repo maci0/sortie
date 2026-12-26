@@ -234,7 +234,7 @@ PROFILE              see sortie profiles for built-ins and required environment 
 --keep               keep a cloud VM alive after the profile exits; --timeout, --publish, --download and
                      --restart=on-failure do the same, unless --ttl or --rm removes the session
 --no-hold            Grok only: end the agent turn once SSH is up (zero hold tokens; default from
-                     $SORTIE_NO_HOLD or config.yaml no_hold; keep alive with keepalive or auto-wake)
+                     $SORTIE_NO_HOLD or config.yaml no_hold; needs running keepalive --no-turn or auto-wake)
 --hold               Grok only: keep the agent hold turn even when $SORTIE_NO_HOLD or config.yaml sets no_hold
 --message=TEXT       extra instructions for a cloud agent (no secrets: it is part of the prompt)
 --rendezvous=NAME    how a cloud VM reports its address: boot (default on Grok), tailcat (default on Antigravity), ntfy, gitref or tailnet (Grok only); see docs/rendezvous/README.md

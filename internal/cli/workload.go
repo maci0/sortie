@@ -236,7 +236,7 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 func (a *App) keepalive(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("keepalive", flag.ContinueOnError)
 	every := durationFlag(fs, "interval", 10*time.Minute, "poll interval (default 5m with --no-turn)")
-	noTurn := fs.Bool("no-turn", false, "keep Grok VMs awake via machine reads without starting agent turns")
+	noTurn := fs.Bool("no-turn", false, "keep Grok VMs awake via machine reads without starting agent turns (only while this sortie process stays running)")
 	pause := fs.Bool("pause", false, "with --no-turn: pause active Grok agent turns and mark sessions no-hold first")
 	ids, help, err := a.parseMixed(fs, args)
 	if help || err != nil {
@@ -290,6 +290,9 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 	}
 	if allWake && !intervalSet {
 		*every = 5 * time.Minute
+	}
+	if *noTurn || len(wakeOnly) > 0 {
+		fmt.Fprintf(a.errWriter(), "warning: --no-turn only keeps VMs awake while this sortie process stays running on an online host; if it stops, Grok suspends idle VMs after ~10-15m\n")
 	}
 	if *pause {
 		errs := a.pollKeepalive(ctx, targets, func(ctx context.Context, s *session.Session, _ string) error {

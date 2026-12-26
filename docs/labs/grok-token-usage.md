@@ -74,4 +74,19 @@ Lower bounds: excludes system prompt, tool list, and 123/475 file reads missing 
 - **Hold:** Grok backgrounded the 58-min wait after 20–50 min; agent answered once, read output on completion, often checked marker files, and started the next wait.
 - **Setup:** prompt was 1,500 tokens; `environment-info` returned ~9,000 (half the conversation at first wait), plus unrequested reads of account memory/preferences.
 
+## New prompt and `composer-2.5` (2026-12-26)
+
+Measured on real `sortie run --backend=grok -d shell` launches (`maci0/sortie`, `boot` rendezvous, all disposable VMs removed) using `o200k_base` over `GetBackgroundComposerConversation` (`thinking`, `text`, and `toolResults`). Lower bounds: excludes system prompt, tool definitions, and ~150 output tokens for an in-flight hold tool call not yet written to `toolResults`.
+
+| Mode | External `sortie` process needed? | Launch steps | Launch input | Launch output | Ongoing idle hold / hr | Notes |
+|---|---|---:|---:|---:|---|---|
+| 0.36.0 baseline (`default`, 58m sleep) | No (active agent turn) | 5 | ~57,000 | ~2,900 | 3.5 steps (~75,000 in / ~260 out) | Hourly re-run drove idle cost |
+| New hold prompt, `default` (n=2) | No (active agent turn) | 4–6 | 42,942–145,109 | 2,562–2,707 | 0 steps (0 tokens) | Explored 10–15 repo files before step 1 |
+| **New hold prompt, `composer-2.5`** (default now, n=2) | **No** (active agent turn) | **3** | **10,732–11,934** | **1,507–1,565** | **0 steps (0 tokens)** | Called `run-info` + 1 `grep`, then step 1 and single-command hold (~78% less setup than 0.36.0, 3.5x–11x less than `default`) |
+| `sortie resume` (`grokHoldFollowup`, `composer-2.5`) | Only if turn ends | 1 | 6,635 | 55 (+~150 hold call) | 0 steps (0 tokens) | Self-contained hold loop, 11.6s to re-hold |
+| **`--no-hold` + `keepalive --no-turn`** (`composer-2.5`, n=2) | **Yes** (`sortie keepalive` must stay up) | **0** (up to 2–3 if slow boot) | **0** (~3,000–10,000 if agent runs step 1) | **0** (~100–1,400 if agent runs step 1) | **0 steps (0 tokens)** | Parallel `PauseBackgroundComposer` cancels turn before step 1 completes when `boot` brings SSH up in 15–29s; `/proc/uptime` reads add +0 bubbles |
+
+- **Without external keepalive (`sortie run --backend=grok`):** the agent's single-command `until` hold keeps the VM awake even when your host sleeps. Total cost is one `composer-2.5` setup (~12k–13.5k tokens, 3 steps) and **0 tokens/hour** while holding. If Grok ends the turn and `sortie resume` or `keepalive` reopens it, one `grokHoldFollowup` costs ~6.7k tokens (1 step).
+- **With external keepalive (`sortie run --no-hold` + `sortie keepalive --no-turn`, or `sortie pause`):** launch uses ~0 recorded agent steps when `boot` wins before pause (up to 2–3 steps if the agent runs step 1) and **0 tokens/hour** ongoing via 5-minute `/proc/uptime` reads. This works **only while the `sortie keepalive` process stays running on an online host**: stopping it causes Grok to suspend the VM after ~10–15 minutes (even with a detached `setsid nohup` background process running on the VM, measured as suspending at 908s).
+
 [What a Grok launch leaves to the agent](grok-launch-determinism.md) · [Grok dashboard API](grok-dashboard-api.md) · [Grok backend](../backend/grok.md) · [Documentation](../README.md)

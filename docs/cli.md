@@ -265,10 +265,10 @@ JSON fields · `items`
 
 ## sortie keepalive
 
-Resume ended turns of cloud agents until interrupted: Grok agents within seconds, others at each poll. Falls back to zero-token machine reads if an agent declines or stops holding. With --no-turn, poke Grok VMs via machine reads without starting agent turns; add --pause to end active turns first.
+Resume ended turns of cloud agents until interrupted: Grok agents within seconds, others at each poll. Falls back to zero-token machine reads if an agent declines or stops holding. With --no-turn, poke Grok VMs via machine reads without starting agent turns (only works while this sortie process stays running on an online host); add --pause to end active turns first.
 
 - `--interval` (duration) time between polls of every session; 5m with --no-turn · default `10m`
-- `--no-turn` (boolean) poke Grok VMs via machine reads without starting agent turns
+- `--no-turn` (boolean) poke Grok VMs via machine reads without starting agent turns (only works while this sortie process stays running)
 - `--pause` (boolean) with --no-turn: pause active Grok agent turns and mark sessions no-hold first
 - `ID` (string[], required) session IDs or names
 

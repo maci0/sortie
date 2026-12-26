@@ -139,9 +139,9 @@ func init() {
 		}, op+" [ID...]", action.description, op+" worker", write, ids, str("id"), str("action"))
 		schemaCommands[len(schemaCommands)-1].Extensions["x-multiple-output"] = []schemaField{{Name: "results", Type: "array", Items: &schemaItems{Type: "object", Fields: []schemaField{str("id"), str("action")}}}}
 	}
-	addCommand((*App).keepalive, "keepalive [--interval DUR] [--no-turn] [--pause] ID...", "Resume ended turns of cloud agents until interrupted: Grok agents within seconds, others at each poll. Falls back to zero-token machine reads if an agent declines or stops holding. With --no-turn, poke Grok VMs via machine reads without starting agent turns; add --pause to end active turns first.", "keepalive worker", "idempotent", []schemaArg{
+	addCommand((*App).keepalive, "keepalive [--interval DUR] [--no-turn] [--pause] ID...", "Resume ended turns of cloud agents until interrupted: Grok agents within seconds, others at each poll. Falls back to zero-token machine reads if an agent declines or stops holding. With --no-turn, poke Grok VMs via machine reads without starting agent turns (only works while this sortie process stays running on an online host); add --pause to end active turns first.", "keepalive worker", "idempotent", []schemaArg{
 		{Name: "--interval", Type: "duration", Default: "10m", Description: "time between polls of every session; 5m with --no-turn"},
-		{Name: "--no-turn", Type: "boolean", Description: "poke Grok VMs via machine reads without starting agent turns"},
+		{Name: "--no-turn", Type: "boolean", Description: "poke Grok VMs via machine reads without starting agent turns (only works while this sortie process stays running)"},
 		{Name: "--pause", Type: "boolean", Description: "with --no-turn: pause active Grok agent turns and mark sessions no-hold first"},
 		{Name: "ID", Type: "string[]", Required: true, Description: "session IDs or names"},
 	})

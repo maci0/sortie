@@ -212,6 +212,9 @@ func TestKeepaliveNoTurn(t *testing.T) {
 	if feed.started != 0 {
 		t.Errorf("started %d update streams for --no-turn, want 0", feed.started)
 	}
+	if !strings.Contains(errb.String(), "only keeps VMs awake while this sortie process stays running") {
+		t.Errorf("expected --no-turn process-stay-up warning, got %q", errb.String())
+	}
 	if !strings.Contains(errb.String(), "wake agent bc-0") {
 		t.Errorf("expected wake call error, got %q", errb.String())
 	}
@@ -386,6 +389,9 @@ func TestRunNoHoldValidationAndLifecycle(t *testing.T) {
 	}
 	if feed.started != 0 {
 		t.Fatalf("started %d update streams for no-hold keepalive, want 0", feed.started)
+	}
+	if !strings.Contains(errb.String(), "only keeps VMs awake while this sortie process stays running") {
+		t.Fatalf("expected --no-turn process-stay-up warning for no-hold session, got %q", errb.String())
 	}
 	if !strings.Contains(errb.String(), "wake agent bc-nh") {
 		t.Fatalf("expected wake call error for no-hold session, got %q", errb.String())
