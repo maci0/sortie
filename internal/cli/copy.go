@@ -112,6 +112,14 @@ func (a *App) cp(ctx context.Context, args []string) error {
 	}
 	if up {
 		if strings.HasSuffix(r, "/") {
+			if strings.HasPrefix(r, "~") && !strings.HasPrefix(r, "~/") {
+				return usageErrf("specify a remote file or subdirectory")
+			}
+			for part := range strings.SplitSeq(r, "/") {
+				if part == ".." {
+					return usageErrf("specify a remote file or subdirectory")
+				}
+			}
 			base := filepath.Base(local)
 			if base == "." || base == ".." {
 				if abs, err := filepath.Abs(local); err == nil {
@@ -370,7 +378,7 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 	defer closeArc()
 	f, bw, w := arc.file, arc.bw, arc.w
 	if !down {
-		stage := parent + "/.sortie-" + rand.Text()
+		stage := path.Join(parent, ".sortie-"+rand.Text())
 		q, gone := remote.Path(stage), remote.Path(stage+"-gone")
 		// sshd leaves a cancelled command running. Without its stage it cannot publish a tree that rm
 		// has begun to remove. An empty archive ends its tar, whose new files would fail every rm. -T

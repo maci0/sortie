@@ -241,13 +241,16 @@ func (a *App) history(ctx context.Context, args []string, follow bool) error {
 			seen[entry.Name()] = true
 			f, err := textbound.OpenNoFollowRegular(filepath.Join(dir, entry.Name()))
 			if err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					continue
+				}
 				return err
 			}
 			var e event
 			err = json.NewDecoder(io.LimitReader(f, 4096)).Decode(&e)
 			f.Close()
 			t, parseErr := time.Parse(time.RFC3339Nano, e.Time)
-			if err != nil || parseErr != nil || !session.ValidID(e.ID) || textbound.HasControl(e.Action+e.Backend+e.Profile) {
+			if err != nil || parseErr != nil || !session.ValidID(e.ID) || textbound.HasControl(e.Action+e.Backend+e.Profile) || (e.Usage != nil && textbound.HasControl(e.Usage.Source)) {
 				a.writeErrLocked(fmt.Sprintf("warning: skipped invalid event record %s\n", textbound.SingleLine(entry.Name())))
 				continue
 			}

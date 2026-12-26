@@ -46,6 +46,22 @@ type copyFingerprint struct {
 	sum  string
 }
 
+var errDownloadTooLarge = errors.New("download size or checksum mismatch")
+
+type cappedCopyWriter struct {
+	w   io.Writer
+	rem int64
+}
+
+func (w *cappedCopyWriter) Write(p []byte) (int, error) {
+	if int64(len(p)) > w.rem {
+		return 0, errDownloadTooLarge
+	}
+	n, err := w.w.Write(p)
+	w.rem -= int64(n)
+	return n, err
+}
+
 func parseCopyFingerprint(out string) (copyFingerprint, error) {
 	fields := strings.Fields(out)
 	if len(fields) < 2 {
@@ -56,7 +72,7 @@ func parseCopyFingerprint(out string) (copyFingerprint, error) {
 	if err != nil || size < 0 || sumErr != nil || len(sum) != sha256.Size {
 		return copyFingerprint{}, errors.New("invalid remote copy fingerprint")
 	}
-	return copyFingerprint{size, fields[1]}, nil
+	return copyFingerprint{size, hex.EncodeToString(sum)}, nil
 }
 
 func copyHash(ctx context.Context, r io.Reader) (string, int64, error) {
@@ -112,7 +128,10 @@ func resumeDownload(ctx context.Context, v *vm.VM, local, p, id string) error {
 		cmd := fmt.Sprintf("%shead -c %d < %s | tail -c +%d", regular, want.size, source, offset+1)
 		// Keep a private attempt file until SSH stops writing. Concurrent attempts
 		// can replace the checkpoint, but cannot mutate each other's files.
-		if err := v.RunCtx(ctx, cmd, nil, f, nil); err != nil {
+		if err := v.RunCtx(ctx, cmd, nil, &cappedCopyWriter{w: f, rem: want.size - offset}, nil); err != nil {
+			if errors.Is(err, errDownloadTooLarge) {
+				return errDownloadTooLarge
+			}
 			return errors.Join(err, saveDownloadPrefix(f, checkpoint, offset))
 		}
 	}
@@ -206,6 +225,10 @@ func resumeUpload(ctx context.Context, v *vm.VM, local, p string) error {
 		return err
 	}
 	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
 	sum, size, err := copyHash(ctx, f)
 	if err != nil {
 		return err
@@ -271,7 +294,7 @@ fingerprint() { wc -c < "$part" && ` + copySHA + ` < "$part"; }
 		}
 	}
 	mode := "600"
-	if info.Mode()&0100 != 0 {
+	if st.Mode()&0100 != 0 {
 		mode = "700"
 	}
 	body := `test "$(fingerprint)" = ` + remote.Quote(out) + ` || exit 1

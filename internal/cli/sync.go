@@ -447,7 +447,7 @@ func syncCollectedWith(ctx context.Context, v *vm.VM, dst string, dirs []string,
 	}
 
 	var in strings.Builder
-	for _, d := range missingDirs {
+	for _, d := range dirs {
 		fmt.Fprintf(&in, "D %s\n", d)
 	}
 	for i, item := range changed {

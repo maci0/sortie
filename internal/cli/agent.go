@@ -61,6 +61,21 @@ func agentDaemonEnabled() bool {
 	return strings.EqualFold(raw, "1") || strings.EqualFold(raw, "true")
 }
 
+var errAgentDaemonNotRunning = errors.New("sortie-agent daemon is not running")
+
+func validAgentToken(s string) bool {
+	if s == "" || len(s) > 32 {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
+}
+
 func normalizeRemoteArch(s string) string {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "x86_64", "amd64":
@@ -73,9 +88,12 @@ func normalizeRemoteArch(s string) string {
 }
 
 func (a *App) findAgentBinary(goos, goarch string) (string, string) {
+	if !validAgentToken(goos) || !validAgentToken(goarch) {
+		return "", ""
+	}
 	asset := "sortie-agent_" + goos + "_" + goarch
 	var candidates []string
-	if cache, err := cacheDir(); err == nil && a.Version != "" {
+	if cache, err := cacheDir(); err == nil && a.Version != "" && filepath.IsLocal(a.Version) && !strings.ContainsAny(a.Version, `/\`) {
 		candidates = append(candidates, filepath.Join(cache, "agent", a.Version, asset))
 	}
 	if exe, err := os.Executable(); err == nil {
@@ -131,6 +149,9 @@ func (a *App) locateAgentBinary(ctx context.Context, v *vm.VM) (localPath, sum s
 	}
 	goos := strings.ToLower(strings.TrimSpace(lines[0]))
 	goarch := normalizeRemoteArch(lines[1])
+	if !validAgentToken(goos) || !validAgentToken(goarch) {
+		return "", "", true, errors.New("remote host reported invalid OS or arch")
+	}
 	if path, sum := a.findAgentBinary(goos, goarch); path != "" {
 		return path, sum, true, nil
 	}
@@ -149,9 +170,10 @@ func (a *App) openAgentMode(ctx context.Context, v *vm.VM, daemon, startDaemon b
 	if !agentEnabled() {
 		return nil, nil
 	}
+	fallback := !daemon || startDaemon
 	localPath, sum, auto, err := a.locateAgentBinary(ctx, v)
 	if err != nil {
-		if auto {
+		if auto && fallback {
 			a.writeErrLocked("warning: " + textbound.SingleLine(textbound.RedactHome(err.Error())) + "; falling back to SSH shell\n")
 			return nil, nil
 		}
@@ -164,7 +186,7 @@ func (a *App) openAgentMode(ctx context.Context, v *vm.VM, daemon, startDaemon b
 	got, _ := v.OutputCtx(ctx, "if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi < "+remote.Path(dst)+" 2>/dev/null || true")
 	if first(strings.Fields(got)) != sum {
 		if err := v.UploadVerifiedCtx(ctx, localPath, dst, 0o755, sum); err != nil {
-			if auto {
+			if auto && fallback {
 				a.writeErrLocked("warning: upload sortie-agent failed; falling back to SSH shell\n")
 				return nil, nil
 			}
@@ -174,7 +196,7 @@ func (a *App) openAgentMode(ctx context.Context, v *vm.VM, daemon, startDaemon b
 	var execScript string
 	switch {
 	case daemon && startDaemon:
-		execScript = `_sha() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; }; _h=$(_sha < "$1") && [ "${_h%% *}" = "$2" ] || exit 1; _d="$HOME/.sortie/agent"; _s="$_d/daemon.sock"; mkdir -p "$_d" && chmod 700 "$_d" || exit 1; if ! "$1" --proxy --sock "$_s" </dev/null >/dev/null 2>&1; then nohup "$1" --daemon --sock "$_s" --state-dir "$_d" </dev/null >/dev/null 2>&1 & _i=0; while [ "$_i" -lt 60 ] && [ ! -S "$_s" ]; do sleep 0.05; _i=$((_i + 1)); done; fi; exec "$1" --proxy --sock "$_s"`
+		execScript = `_sha() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; }; _h=$(_sha < "$1") && [ "${_h%% *}" = "$2" ] || exit 1; _d="$HOME/.sortie/agent"; _s="$_d/daemon.sock"; mkdir -p "$_d" && chmod 700 "$_d" || exit 1; if ! "$1" --proxy --sock "$_s" </dev/null >/dev/null 2>&1; then nohup "$1" --daemon --sock "$_s" --state-dir "$_d" </dev/null >/dev/null 2>&1 & _i=0; while [ "$_i" -lt 60 ] && ! "$1" --proxy --sock "$_s" </dev/null >/dev/null 2>&1; do sleep 0.05; _i=$((_i + 1)); done; fi; exec "$1" --proxy --sock "$_s"`
 	case daemon:
 		execScript = `_sha() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; }; _h=$(_sha < "$1") && [ "${_h%% *}" = "$2" ] || exit 1; _s="$HOME/.sortie/agent/daemon.sock"; [ -S "$_s" ] || exit 42; exec "$1" --proxy --sock "$_s"`
 	default:
@@ -183,7 +205,7 @@ func (a *App) openAgentMode(ctx context.Context, v *vm.VM, daemon, startDaemon b
 	cmd := "sh -c " + remote.Quote(execScript) + " sh " + remote.Path(dst) + " " + remote.Quote(sum)
 	stdin, stdout, closeFn, err := v.OpenStdio(ctx, cmd)
 	if err != nil {
-		if auto {
+		if auto && fallback {
 			a.writeErrLocked("warning: start sortie-agent failed; falling back to SSH shell\n")
 			return nil, nil
 		}
@@ -193,6 +215,9 @@ func (a *App) openAgentMode(ctx context.Context, v *vm.VM, daemon, startDaemon b
 	var ping agent.PingResult
 	if err := c.Call(ctx, "ping", nil, &ping); err != nil {
 		c.Close()
+		if daemon && !startDaemon && ctx.Err() == nil {
+			return nil, fmt.Errorf("%w: %w", errAgentDaemonNotRunning, err)
+		}
 		if auto && startDaemon {
 			a.writeErrLocked("warning: sortie-agent ping failed; falling back to SSH shell\n")
 			return nil, nil

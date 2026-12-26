@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/maci0/sortie/internal/agent"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 func init() {
@@ -114,10 +115,16 @@ func (a *App) agentCmd(ctx context.Context, args []string) error {
 	}
 	if action == "stop" {
 		ag, err := a.openAgentDaemon(ctx, v, false)
-		if err != nil || ag == nil {
+		if errors.Is(err, errAgentDaemonNotRunning) {
 			stopped := true
 			out.Stopped = &stopped
 			return a.printAgentCmdOutput(out)
+		}
+		if err != nil {
+			return err
+		}
+		if ag == nil {
+			return errors.New("sortie-agent binary not found for remote host; set SORTIE_AGENT=/abs/path/to/sortie-agent")
 		}
 		defer ag.Close()
 		var res agent.DaemonStopResult
@@ -189,9 +196,9 @@ func (a *App) printAgentCmdOutput(out agentCmdOutput) error {
 		if out.EventCount != nil {
 			ec = *out.EventCount
 		}
-		fmt.Fprintf(a.Out, "%s  agent daemon %s (pid=%d)  supervised=%d  metrics=%d  events=%d\n", out.ID, ver, pid, len(out.Supervised), ms, ec)
+		fmt.Fprintf(a.Out, "%s  agent daemon %s (pid=%d)  supervised=%d  metrics=%d  events=%d\n", out.ID, textbound.SingleLine(ver), pid, len(out.Supervised), ms, ec)
 		for _, sup := range out.Supervised {
-			fmt.Fprintf(a.Out, "  %s  state=%s  retries=%d  timed_out=%t  released=%t  done=%t\n", sup.Spec.ID, sup.State, sup.Retries, sup.TimedOut, sup.Released, sup.Done)
+			fmt.Fprintf(a.Out, "  %s  state=%s  retries=%d  timed_out=%t  released=%t  done=%t\n", textbound.SingleLine(sup.Spec.ID), textbound.SingleLine(sup.State), sup.Retries, sup.TimedOut, sup.Released, sup.Done)
 		}
 	case "events":
 		if len(out.Events) == 0 {
@@ -200,12 +207,12 @@ func (a *App) printAgentCmdOutput(out agentCmdOutput) error {
 		}
 		for _, ev := range out.Events {
 			ts := time.Unix(ev.Timestamp, 0).UTC().Format(time.RFC3339)
-			fmt.Fprintf(a.Out, "#%d  %s  %s  %s", ev.Seq, ts, ev.Kind, ev.SessionID)
+			fmt.Fprintf(a.Out, "#%d  %s  %s  %s", ev.Seq, ts, textbound.SingleLine(ev.Kind), textbound.SingleLine(ev.SessionID))
 			if ev.ExitCode != nil {
 				fmt.Fprintf(a.Out, "  exit=%d", *ev.ExitCode)
 			}
 			if ev.Detail != "" {
-				fmt.Fprintf(a.Out, "  %s", ev.Detail)
+				fmt.Fprintf(a.Out, "  %s", textbound.SingleLine(ev.Detail))
 			}
 			fmt.Fprintln(a.Out)
 		}

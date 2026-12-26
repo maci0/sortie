@@ -44,6 +44,7 @@ type probePool struct {
 	openAgent func(context.Context, *vm.VM) (*agent.Client, error)
 	mu        sync.Mutex
 	conns     map[string]*probeConn
+	closed    bool
 }
 
 func newProbePool(spec probeSpec) *probePool {
@@ -87,6 +88,11 @@ func (p *probePool) take(id string, conn vm.Conn) *probeConn {
 
 func (p *probePool) put(id string, c *probeConn) {
 	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		c.close()
+		return
+	}
 	old := p.conns[id]
 	p.conns[id] = c
 	p.mu.Unlock()
@@ -97,6 +103,7 @@ func (p *probePool) put(id string, c *probeConn) {
 
 func (p *probePool) closeAll() {
 	p.mu.Lock()
+	p.closed = true
 	drop := make([]*probeConn, 0, len(p.conns))
 	for id, c := range p.conns {
 		drop = append(drop, c)

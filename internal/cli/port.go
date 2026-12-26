@@ -60,15 +60,20 @@ func (a *App) port(ctx context.Context, args []string) error {
 }
 
 type vmLease struct {
-	v    *vm.VM
-	dead chan struct{}
-	once sync.Once
-	refs int
-	drop bool
+	v         *vm.VM
+	dead      chan struct{}
+	once      sync.Once
+	closeOnce sync.Once
+	refs      int
+	drop      bool
 }
 
 func (l *vmLease) markDead() {
 	l.once.Do(func() { close(l.dead) })
+}
+
+func (l *vmLease) closeVM() {
+	l.closeOnce.Do(func() { l.v.Close() })
 }
 
 // sharedVM lets a supervisor's state probe and published port forwards share one SSH connection.
@@ -110,28 +115,13 @@ func (s *sharedVM) acquire(ctx context.Context, conn vm.Conn) (*vmLease, error) 
 		return nil, err
 	}
 	l := &vmLease{v: v, dead: make(chan struct{}), refs: 1}
-	go func() {
-		v.Wait()
-		s.mu.Lock()
-		l.drop = true
-		if s.current == l {
-			s.current = nil
-		}
-		closeVM := l.refs == 0
-		s.mu.Unlock()
-		l.markDead()
-		if closeVM {
-			v.Close()
-		}
-	}()
-
 	var old *vmLease
 	var closeOld bool
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
 		l.markDead()
-		v.Close()
+		l.closeVM()
 		return nil, errors.New("shared SSH connection closed")
 	}
 	if s.current != nil {
@@ -145,9 +135,23 @@ func (s *sharedVM) acquire(ctx context.Context, conn vm.Conn) (*vmLease, error) 
 	if old != nil {
 		old.markDead()
 		if closeOld {
-			old.v.Close()
+			old.closeVM()
 		}
 	}
+	go func() {
+		v.Wait()
+		s.mu.Lock()
+		l.drop = true
+		if s.current == l {
+			s.current = nil
+		}
+		closeVM := l.refs == 0
+		s.mu.Unlock()
+		l.markDead()
+		if closeVM {
+			l.closeVM()
+		}
+	}()
 	return l, nil
 }
 
@@ -164,7 +168,7 @@ func (s *sharedVM) release(l *vmLease, broken bool) {
 	closeVM := l.drop && l.refs == 0
 	s.mu.Unlock()
 	if closeVM {
-		l.v.Close()
+		l.closeVM()
 	}
 }
 
@@ -181,7 +185,7 @@ func (s *sharedVM) close() {
 	}
 	s.mu.Unlock()
 	if closeVM {
-		l.v.Close()
+		l.closeVM()
 	}
 }
 
@@ -241,13 +245,13 @@ func (a *App) forwardPortOnce(ctx context.Context, shared *sharedVM, s *session.
 		}
 	}
 	connected := a.now()
-	var wg sync.WaitGroup
-	defer wg.Wait()
 	if shared != nil {
 		defer shared.release(lease, false)
 	} else {
 		defer v.Close()
 	}
+	var wg sync.WaitGroup
+	defer wg.Wait()
 	parent := ctx
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
@@ -262,7 +266,8 @@ func (a *App) forwardPortOnce(ctx context.Context, shared *sharedVM, s *session.
 	} else {
 		go func() { v.Wait(); cancel() }()
 	}
-	context.AfterFunc(ctx, func() { listener.Close() })
+	stopAccept := context.AfterFunc(ctx, func() { listener.Close() })
+	defer stopAccept()
 	a.step("%s -> %s on %s", l, r, s.ID)
 	slots := make(chan struct{}, portConns)
 	for {
@@ -290,6 +295,8 @@ func (a *App) forwardPortOnce(ctx context.Context, shared *sharedVM, s *session.
 				return
 			}
 			defer d.Close()
+			stopD := context.AfterFunc(ctx, func() { d.Close() })
+			defer stopD()
 			relay(c, d)
 		})
 	}

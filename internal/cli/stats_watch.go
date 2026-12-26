@@ -103,6 +103,20 @@ func (a *App) watchStats(ctx context.Context, targets func() ([]*session.Session
 	}
 }
 
+func truncateRunes(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	n := 0
+	for i := range s {
+		if n == max {
+			return s[:i]
+		}
+		n++
+	}
+	return s
+}
+
 func statsFrame(rows []string, width, height int) string {
 	var frame strings.Builder
 	frame.WriteString(statsClearFrame)
@@ -110,10 +124,10 @@ func statsFrame(rows []string, width, height int) string {
 	if hidden := len(rows) - (height - 1); hidden > 0 {
 		header = fmt.Sprintf("Sortie stats  |  %d more  |  Ctrl-C to stop", hidden)
 	}
-	frame.WriteString(header[:min(len(header), width-1)])
+	frame.WriteString(truncateRunes(header, width-1))
 	for _, row := range rows[:min(len(rows), height-1)] {
 		frame.WriteString("\r\n")
-		frame.WriteString(row[:min(len(row), width-1)])
+		frame.WriteString(truncateRunes(row, width-1))
 	}
 	return frame.String()
 }
