@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -47,7 +48,7 @@ func (a *App) compose(ctx context.Context, args []string) error {
 		if err := checkParallel(*parallel); err != nil {
 			return err
 		}
-		return usageErrf("unknown Compose action; use %s", orList(composeActions))
+		return usageErrf("unknown Compose action; use %s%s", orList(composeActions), didYouMean(op, composeActions))
 	}
 	const snapshot = "compose logs prints a snapshot; follow one session with sortie logs -f NAME"
 	if !ended && !anyHelpArg(rest) && (op == "logs" || op == "events") {
@@ -134,7 +135,7 @@ func (a *App) compose(ctx context.Context, args []string) error {
 		}
 	case op == "restart" && len(rest) > 0:
 		if _, ok := cfg.Services[rest[0]]; !ok {
-			return usageErrf("unknown Compose service")
+			return usageErrf("unknown Compose service%s", didYouMean(rest[0], slices.Sorted(maps.Keys(cfg.Services))))
 		}
 	}
 	if slices.Contains([]string{"down", "scale", "restart"}, op) && !*yes && !*dry {
@@ -293,7 +294,7 @@ func (a *App) composeScale(ctx context.Context, cfg composeSpec, st fleetState, 
 func (cfg composeSpec) parseScale(spec string) (string, int, error) {
 	name, raw, _ := strings.Cut(spec, "=")
 	if _, ok := cfg.Services[name]; !ok {
-		return "", 0, usageErrf("unknown Compose service")
+		return "", 0, usageErrf("unknown Compose service%s", didYouMean(name, slices.Sorted(maps.Keys(cfg.Services))))
 	}
 	if strings.HasPrefix(raw, "+") {
 		return "", 0, usageErrf("scale expects SERVICE=N with a whole number N")

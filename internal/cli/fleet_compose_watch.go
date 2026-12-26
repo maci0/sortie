@@ -5,8 +5,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"path"
+	"slices"
 	"time"
 
 	"github.com/maci0/sortie/internal/session"
@@ -53,7 +55,7 @@ func (a *App) composeWatch(ctx context.Context, args []string) error {
 		return err
 	}
 	if _, ok := cfg.Services[name]; !ok {
-		return usageErrf("unknown Compose service")
+		return usageErrf("unknown Compose service%s", didYouMean(name, slices.Sorted(maps.Keys(cfg.Services))))
 	}
 	if _, err := os.Lstat(local); err != nil {
 		return textbound.RedactFSErr(err)

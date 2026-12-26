@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -21,7 +22,7 @@ func (a *App) composeRolling(ctx context.Context, args []string) error {
 	fs.BoolVar(yes, "y", false, "short for --yes")
 	fs.StringVar(file, "f", "sortie.yaml", "short for --file")
 	dry := fs.Bool("dry-run", false, previewArg.Description)
-	a.setUsage(fs, "sortie compose rolling-update [OPTIONS] SERVICE", "Replace one replica at a time after its replacement passes the service healthcheck. Previews unless --yes is given.\n\nExample: sortie compose rolling-update --yes worker")
+	a.setUsage(fs, "sortie compose rolling-update [OPTIONS] SERVICE", "Replace one replica at a time after its replacement passes the service healthcheck.\nPreviews unless --yes is given.\n\nExample: sortie compose rolling-update --yes worker")
 	services, help, err := a.parseExact(fs, args, 1, "rolling-update expects one service")
 	if help || err != nil {
 		return err
@@ -44,7 +45,7 @@ func (a *App) composeRolling(ctx context.Context, args []string) error {
 	name := services[0]
 	s, ok := cfg.Services[name]
 	if !ok {
-		return usageErrf("unknown Compose service")
+		return usageErrf("unknown Compose service%s", didYouMean(name, slices.Sorted(maps.Keys(cfg.Services))))
 	}
 	if s.Labels["rolling"] != "true" || s.Healthcheck == nil || s.Profile == "" || s.Profile == remote.ProfileShell {
 		return usageErrf("rolling-update requires a script service with labels.rolling set to \"true\" and a healthcheck")

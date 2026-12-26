@@ -662,7 +662,7 @@ func (a *App) workFiles(ctx context.Context, op string, args []string) error {
 			op, name = "export", "artifacts pull"
 		case "ls":
 		default:
-			return usageErrf("expected artifacts ls [ID] or artifacts pull ID DEST")
+			return usageErrf("expected artifacts ls [ID] or artifacts pull ID DEST%s", didYouMean(first(args), []string{"ls", "pull"}))
 		}
 		args = args[1:]
 	}

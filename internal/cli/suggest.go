@@ -35,7 +35,7 @@ var commandSynonyms = map[string]string{
 }
 
 // closest returns the choice one or two edits from name, nearest first and then in order, or "" when
-// none is that close. rm and prune delete, so they need a single edit.
+// none is that close. Short choices (at most 4 runes) and prune need a single edit or adjacent swap.
 func closest(name string, choices []string) string {
 	// Beyond two edits, or with every character replaced, a suggestion would be a guess.
 	rn := []rune(name)
@@ -53,7 +53,7 @@ func closest(name string, choices []string) string {
 				break
 			}
 		}
-		if d := editDistance(name, cmd, bestDist-1); d < bestDist && (d < 2 || cmd != "rm" && cmd != "prune") {
+		if d := editDistance(name, cmd, bestDist-1); d < bestDist && (d < 2 || len(rc) > 4 && cmd != "prune") {
 			best, bestDist = cmd, d
 		}
 	}

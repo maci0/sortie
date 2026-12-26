@@ -1153,10 +1153,10 @@ func (a *App) list(ctx context.Context, name string, args ...string) error {
 		case "backend", "name", "profile", "label":
 		case "status":
 			if !backend.Status(val).Valid() {
-				return errors.New("unknown status; use " + orList(backend.StatusNames()))
+				return errors.New("unknown status; use " + orList(backend.StatusNames()) + didYouMean(val, backend.StatusNames()))
 			}
 		default:
-			return errors.New("unknown filter; use " + orList(listFilterKeys))
+			return errors.New("unknown filter; use " + orList(listFilterKeys) + didYouMean(k, listFilterKeys))
 		}
 		filters = append(filters, v)
 		return nil
@@ -1194,7 +1194,7 @@ func (a *App) list(ctx context.Context, name string, args ...string) error {
 		filters = append(filters, "status=running")
 	}
 	if !slices.Contains(listSortKeys, *sort) {
-		return usageErrf("--sort expects %s", orList(listSortKeys))
+		return usageErrf("--sort expects %s%s", orList(listSortKeys), didYouMean(*sort, listSortKeys))
 	}
 	if !*watch {
 		return a.listOnce(ctx, filters, *quiet, *sort, tmpl, nil, nil)

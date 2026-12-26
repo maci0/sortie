@@ -112,7 +112,7 @@ func (a *App) composeTemplate(ctx context.Context, args []string) error {
 		}
 		return a.fleetResults(ctx, []outcome{{Target: args[1], Output: action, dry: *dry}}, *dry, "")
 	default:
-		return usageErrf("template expects save NAME or ls")
+		return usageErrf("template expects save NAME or ls%s", didYouMean(first(args), []string{"save", "ls"}))
 	}
 }
 

@@ -2,6 +2,21 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Changed
+
+- `sortie help CMD ACTION` prints subcommand help matching `CMD ACTION --help` (including `compose init`, `watch`, `rolling-update`, and `template`).
+- Multi-action commands, `help TYPE NAME`, `run` enum flags, `ls --sort`/`--filter`, and Compose service lookups suggest close matches (`did you mean ...?`) on typos without echoing user tokens, while requiring a single edit or adjacent swap for short (<=4-rune) targets.
+- Shell completion scopes flags for `agent` and `mux` actions, omits experimental `agy` from `--backend` unless `SORTIE_EXPERIMENTAL_AGY=1` (keeping `help backend agy`), completes `ls --filter` keys/values, `batch --label` values, `--template` names, `help CMD` actions, and top-level `-h`/`--help`/`-v`/`--version` flags.
+- `sortie context` exposes nullable `no_hold` in JSON (matching `schema`) and `No-hold:` in text `context show` for Grok contexts; `SORTIE_NO_HOLD` accepts `off` and is documented in `sortie --help` `ENVIRONMENT`.
+
+### Fixed
+
+- `sortie mux start --idle=0s` reports `--idle` instead of `--interval`, and `mux status`/`stop` reject `--foreground=false` and `--idle` consistently with other action-scoped commands.
+- `sortie agent` rejects misplaced `--force` and `--limit` flags before validating flag values.
+- Wrapped long help lines in `doctor`, `attach`, `ssh`, `exec`, `profiles`, `schema`, `compose rolling-update`, and the `session` line in `sortie --help`, and removed unused `not_found` errors from `completion` and `libvirt` in `schema`.
+
 ## 0.40.0
 
 ### Changed

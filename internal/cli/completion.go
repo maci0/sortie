@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -59,7 +61,11 @@ func (a *App) completionSource(source string) ([]string, error) {
 	case "profiles":
 		return launchProfiles(), nil
 	case "backends":
-		return backend.Names(), nil
+		names := backend.Names()
+		if ok, _ := experimentalAgyEnabled(); !ok {
+			names = slices.DeleteFunc(slices.Clone(names), func(b string) bool { return b == "agy" })
+		}
+		return names, nil
 	case "contexts":
 		path, err := configPath()
 		if err != nil {
@@ -86,6 +92,9 @@ func (a *App) completionSource(source string) ([]string, error) {
 		}
 		return choices, nil
 	default:
+		if hint := didYouMean(source, completionKinds); hint != "" {
+			return nil, usageErrf("expected bash, zsh, fish or powershell, or a candidate source: sessions, profiles, contexts or backends%s (see sortie completion --help)", hint)
+		}
 		return nil, errCompletionSource
 	}
 }
@@ -111,7 +120,7 @@ func (a *App) completionCandidates(prefix string, words []string) ([]string, err
 			return filterCandidates(outputs, name+"=", value), nil
 		}
 		if strings.HasPrefix(prefix, "-") {
-			return filterCandidates([]string{"-o", "--output"}, "", prefix), nil
+			return filterCandidates([]string{"-h", "--help", "-o", "--output", "-v", "--version"}, "", prefix), nil
 		}
 		return filterCandidates(commandNames, "", prefix), nil
 	}
@@ -190,6 +199,42 @@ func (a *App) completionCandidates(prefix string, words []string) ([]string, err
 		source = "backends"
 	case "--profile":
 		source = "profiles"
+	case "--template":
+		choices = a.savedTemplates()
+	case "--label":
+		if command == "batch" {
+			if all, err := a.readableSessions(); err == nil {
+				for _, s := range all {
+					choices = append(choices, s.Labels...)
+				}
+			}
+		}
+	case "--filter":
+		if key, val, hasEq := strings.Cut(prefix, "="); hasEq {
+			lead, prefix = lead+key+"=", val
+			switch key {
+			case "backend":
+				choices = backend.Names()
+			case "profile":
+				choices = remote.Profiles()
+			case "status":
+				choices = backend.StatusNames()
+			case "name", "label":
+				if all, err := a.readableSessions(); err == nil {
+					for _, s := range all {
+						if key == "name" && s.Name != "" {
+							choices = append(choices, s.Name)
+						} else if key == "label" {
+							choices = append(choices, s.Labels...)
+						}
+					}
+				}
+			}
+		} else {
+			for _, key := range listFilterKeys {
+				choices = append(choices, key+"=")
+			}
+		}
 	case "":
 		source, choices = completionPosition(command, positional, args)
 	default:
@@ -226,6 +271,24 @@ func operandsEndOptions(command string, positional []string) bool {
 	return false
 }
 
+// savedTemplates returns the valid saved Compose template names from the local store.
+func (a *App) savedTemplates() []string {
+	if a.Store.Dir == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(filepath.Join(a.Store.Dir, "templates"))
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, entry := range entries {
+		if name, ok := strings.CutSuffix(entry.Name(), ".yaml"); ok && session.ValidName(name) && entry.Type().IsRegular() {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 // takesOption reports whether command accepts option after action, which is empty before the action.
 func takesOption(command, action, option string) bool {
 	switch command {
@@ -233,6 +296,16 @@ func takesOption(command, action, option string) bool {
 		return action == "prune" || action == "prune-boot"
 	case "job":
 		return action == "logs"
+	case "mux":
+		return action == "start"
+	case "agent":
+		switch option {
+		case "--limit":
+			return action == "events" || action == "metrics"
+		case "--force":
+			return action == "stop"
+		}
+		return false
 	case "config": // --file replaces the action
 		return action == ""
 	case "batch":
@@ -303,7 +376,14 @@ func completionPosition(command string, positional []string, args []schemaArg) (
 		case 0:
 			return "", append(slices.Clone(commandNames), "backend", "profile", "rendezvous")
 		case 1:
-			return "", topicNames(positional[0])
+			if names := topicNames(positional[0]); names != nil {
+				return "", names
+			}
+			if i := schemaIndex(positional[0]); i >= 0 {
+				if j := slices.IndexFunc(schemaCommands[i].Args, func(arg schemaArg) bool { return arg.Name == "ACTION" }); j >= 0 {
+					return "", schemaCommands[i].Args[j].Enum
+				}
+			}
 		}
 	case "schema":
 		if len(positional) == 0 {

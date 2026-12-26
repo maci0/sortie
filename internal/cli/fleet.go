@@ -151,7 +151,7 @@ func (a *App) batch(ctx context.Context, args []string) error {
 		if err := checkParallel(*limit); err != nil {
 			return err
 		}
-		return usageErrf("unknown batch action; use %s", orList(batchActions))
+		return usageErrf("unknown batch action; use %s%s", orList(batchActions), didYouMean(op, batchActions))
 	}
 	if op == "exec" && !ended && len(rest) > 0 && isFlagArg(rest[0]) && rest[0] != "--" {
 		if isHelpToken(rest[0]) {
@@ -301,6 +301,9 @@ func (cfg composeSpec) plan(state fleetState, launch bool) ([]job, error) {
 			}
 		}
 		if _, err = backend.New(f.backend, f.options()); err != nil {
+			if !session.KnownBackend(f.backend) {
+				return nil, usageErrf("%s: %s%s", name, err, didYouMean(f.backend, backend.Names()))
+			}
 			return nil, usageErrf("%s: %s", name, err)
 		}
 		if s.Reconcile && (f.profile == "" || f.profile == remote.ProfileShell) {

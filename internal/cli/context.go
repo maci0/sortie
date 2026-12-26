@@ -16,14 +16,18 @@ func init() {
 		[]schemaArg{
 			{Name: "ACTION", Type: "string", Required: true, Enum: []string{"ls", "show", "use"}, Description: "list, show or select a backend context"},
 			{Name: "NAME", Type: "string", Description: "required for use, optional for show"},
-		}, str("current_context"), stringsField("contexts"), str("name"), str("backend"), str("host"), str("provider"))
+		}, str("current_context"), stringsField("contexts"), str("name"), str("backend"), str("host"), str("provider"),
+		schemaField{Name: "no_hold", Type: "boolean", Nullable: true})
 }
 
 type contextOutput struct {
 	CurrentContext string   `json:"current_context"`
 	Contexts       []string `json:"contexts"`
 	Name           string   `json:"name"`
-	backendDefaults
+	Backend        string   `json:"backend"`
+	Host           string   `json:"host"`
+	Provider       string   `json:"provider"`
+	NoHold         *bool    `json:"no_hold"`
 }
 
 func (a *App) contextCommand(_ context.Context, args []string) error {
@@ -53,7 +57,7 @@ func (a *App) contextCommand(_ context.Context, args []string) error {
 			return usageErrf("invalid context name (%s)", nameRules)
 		}
 	default:
-		return usageErrf("expected context ls, show [NAME] or use NAME")
+		return usageErrf("expected context ls, show [NAME] or use NAME%s", didYouMean(action, []string{"ls", "show", "use"}))
 	}
 
 	path, err := configPath()
@@ -78,21 +82,27 @@ func (a *App) contextCommand(_ context.Context, args []string) error {
 	if name == "" {
 		name = cfg.CurrentContext
 	}
+	defs := cfg.backendForContext(name)
 	out := contextOutput{
-		CurrentContext:  cfg.CurrentContext,
-		Contexts:        slices.Sorted(maps.Keys(cfg.Contexts)),
-		Name:            name,
-		backendDefaults: cfg.backendForContext(name),
+		CurrentContext: cfg.CurrentContext,
+		Contexts:       slices.Sorted(maps.Keys(cfg.Contexts)),
+		Name:           name,
+		Backend:        cmp.Or(defs.Backend, defaultBackend),
+		Host:           defs.Host,
+		Provider:       defs.Provider,
+		NoHold:         defs.NoHold,
 	}
 	if out.Contexts == nil {
 		out.Contexts = []string{}
 	}
-	out.Backend = cmp.Or(out.Backend, defaultBackend)
 	if out.Backend != "ssh" {
 		out.Host = ""
 	}
 	if out.Backend != "provider" {
 		out.Provider = ""
+	}
+	if out.Backend != "grok" {
+		out.NoHold = nil
 	}
 	if a.json {
 		return a.emit(out)
@@ -118,6 +128,9 @@ func (a *App) contextCommand(_ context.Context, args []string) error {
 		}
 		if err == nil && out.Provider != "" {
 			_, err = fmt.Fprintf(a.Out, "Provider: %s\n", out.Provider)
+		}
+		if err == nil && out.NoHold != nil {
+			_, err = fmt.Fprintf(a.Out, "No-hold: %t\n", *out.NoHold)
 		}
 	case "use":
 		_, err = fmt.Fprintln(a.Out, name)

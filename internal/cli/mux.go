@@ -32,47 +32,34 @@ type muxOutput struct {
 }
 
 func (a *App) mux(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("mux", flag.ContinueOnError)
-	idle := durationFlag(fs, "idle", 10*time.Minute, "close idle connections after this duration")
-	fg := fs.Bool("foreground", false, "serve in the foreground until interrupted")
-	rest, help, err := a.parseMixed(fs, args)
-	if help || err != nil {
-		return err
-	}
-	if len(rest) == 0 {
-		return usageErrf("expected mux start, status or stop")
-	}
-	action := rest[0]
-	if action != "start" && action != "status" && action != "stop" {
-		return usageErrf("expected mux start, status or stop")
-	}
-	if len(rest) != 1 {
-		return usageErrf("mux %s takes no arguments", action)
-	}
-	idleSet := false
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "idle" {
-			idleSet = true
-		}
-	})
+	action := first(args)
 	switch action {
 	case "start":
-		if err := checkInterval(*idle); err != nil {
+		fs := flag.NewFlagSet("mux", flag.ContinueOnError)
+		idle := durationFlag(fs, "idle", 10*time.Minute, "close idle connections after this duration")
+		fg := fs.Bool("foreground", false, "serve in the foreground until interrupted")
+		help, err := a.parseNoArgs(fs, args[1:], "mux start takes no arguments")
+		if help || err != nil {
 			return err
 		}
-		return a.muxStart(ctx, *idle, *fg)
-	case "status":
-		if idleSet || *fg {
-			return usageErrf("mux status takes no flags")
+		if *idle <= 0 {
+			return usageErrf("--idle expects a positive duration")
 		}
-		return a.muxStatus(ctx)
-	case "stop":
-		if idleSet || *fg {
-			return usageErrf("mux stop takes no flags")
+		return a.muxStart(ctx, *idle, *fg)
+	case "status", "stop":
+		operands, help, err := a.noFlags("mux", args[1:])
+		if help || err != nil {
+			return err
+		}
+		if len(operands) != 0 {
+			return usageErrf("mux %s takes no arguments", action)
+		}
+		if action == "status" {
+			return a.muxStatus(ctx)
 		}
 		return a.muxStop(ctx)
 	default:
-		return usageErrf("expected mux start, status or stop")
+		return a.badAction("mux", "start, status or stop", args)
 	}
 }
 

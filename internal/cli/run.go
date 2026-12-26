@@ -82,6 +82,9 @@ func (a *App) run(ctx context.Context, args []string) error {
 	// and before the state gate: an unknown backend is a usage error (exit 2), not a
 	// state error.
 	if _, err := backend.New(f.backend, f.options()); err != nil {
+		if !session.KnownBackend(f.backend) {
+			return usageErrf("%s%s", err.Error(), didYouMean(f.backend, backend.Names()))
+		}
 		return usageErrf("%s", err.Error())
 	}
 	// start saves a session, so run gets dispatch's relative XDG_STATE_HOME gate

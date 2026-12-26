@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"flag"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -86,6 +87,17 @@ func withHelpHint(cmd string, err error) error {
 	return hintError{err, "(see sortie " + cmd + " --help)"}
 }
 
+// didYouMean returns a suggestion clause when raw is within two edits of choices, without echoing raw.
+func didYouMean(raw string, choices []string) string {
+	if raw == "" {
+		return ""
+	}
+	if near := closest(raw, choices); near != "" {
+		return fmt.Sprintf("; did you mean %q?", near)
+	}
+	return ""
+}
+
 // badAction answers a missing or unknown action, or an option in the action's place.
 func (a *App) badAction(cmd, actions string, args []string) error {
 	if !takesNoFlags(cmd) { // else dispatch checked them, and args are operands
@@ -93,7 +105,15 @@ func (a *App) badAction(cmd, actions string, args []string) error {
 			return err
 		}
 	}
-	return usageErrf("expected %s %s", cmd, actions)
+	hint := ""
+	if len(args) > 0 {
+		if i := schemaIndex(cmd); i >= 0 {
+			if j := slices.IndexFunc(schemaCommands[i].Args, func(arg schemaArg) bool { return arg.Name == "ACTION" }); j >= 0 {
+				hint = didYouMean(args[0], schemaCommands[i].Args[j].Enum)
+			}
+		}
+	}
+	return usageErrf("expected %s %s%s", cmd, actions, hint)
 }
 
 // typedFlag spells the flag called name as in args.

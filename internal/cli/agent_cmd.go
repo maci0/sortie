@@ -57,43 +57,44 @@ type agentCmdOutput struct {
 }
 
 func (a *App) agentCmd(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("agent", flag.ContinueOnError)
-	limit := fs.Int("limit", 50, "with events or metrics: maximum entries to return")
-	force := fs.Bool("force", false, "with stop: stop even if guest supervision plans are active")
-	rest, help, err := a.parseMixed(fs, args)
+	action := first(args)
+	limit := 50
+	force := false
+	var operands []string
+	var help bool
+	var err error
+	switch action {
+	case "status":
+		operands, help, err = a.noFlags("agent", args[1:])
+	case "events", "metrics":
+		fs := flag.NewFlagSet("agent", flag.ContinueOnError)
+		fs.IntVar(&limit, "limit", 50, "with events or metrics: maximum entries to return")
+		operands, help, err = a.parseMixed(fs, args[1:])
+	case "stop":
+		fs := flag.NewFlagSet("agent", flag.ContinueOnError)
+		fs.BoolVar(&force, "force", false, "with stop: stop even if guest supervision plans are active")
+		operands, help, err = a.parseMixed(fs, args[1:])
+	default:
+		return a.badAction("agent", "status, events, metrics or stop", args)
+	}
 	if help || err != nil {
 		return err
 	}
-	if len(rest) == 0 {
-		return usageErrf("expected agent status, events, metrics or stop")
-	}
-	action := rest[0]
-	switch action {
-	case "status", "events", "metrics", "stop":
-	default:
-		return usageErrf("expected agent status, events, metrics or stop")
-	}
-	if len(rest) > 2 {
+	if len(operands) > 1 {
 		return usageErrf("agent %s accepts at most one session ID", action)
 	}
-	if *limit <= 0 {
+	if (action == "events" || action == "metrics") && limit <= 0 {
 		return usageErrf("--limit must be positive")
-	}
-	if flagWasSet(fs, "limit") && action != "events" && action != "metrics" {
-		return usageErrf("--limit only applies to agent events and agent metrics")
-	}
-	if flagWasSet(fs, "force") && action != "stop" {
-		return usageErrf("--force only applies to agent stop")
 	}
 	if !agentEnabled() {
 		return errors.New("sortie-agent is opt-in and disabled by default; set SORTIE_AGENT=1 or an absolute binary path")
 	}
 	id := ""
-	if len(rest) == 2 {
-		if rest[1] == "" {
+	if len(operands) == 1 {
+		if operands[0] == "" {
 			return errEmptyID
 		}
-		id = rest[1]
+		id = operands[0]
 	}
 	s, err := a.resolve(ctx, id)
 	if err != nil {
@@ -120,7 +121,7 @@ func (a *App) agentCmd(ctx context.Context, args []string) error {
 		}
 		defer ag.Close()
 		var res agent.DaemonStopResult
-		if err := ag.Call(ctx, "daemon_stop", agent.DaemonStopParams{Force: *force}, &res); err != nil {
+		if err := ag.Call(ctx, "daemon_stop", agent.DaemonStopParams{Force: force}, &res); err != nil {
 			return err
 		}
 		out.Stopped = &res.Stopped
@@ -151,7 +152,7 @@ func (a *App) agentCmd(ctx context.Context, args []string) error {
 		}
 	case "events":
 		var res agent.EventsResult
-		if err := ag.Call(ctx, "events", agent.EventsParams{Limit: *limit}, &res); err != nil {
+		if err := ag.Call(ctx, "events", agent.EventsParams{Limit: limit}, &res); err != nil {
 			return err
 		}
 		if res.Events != nil {
@@ -159,7 +160,7 @@ func (a *App) agentCmd(ctx context.Context, args []string) error {
 		}
 	case "metrics":
 		var res agent.MetricsHistoryResult
-		if err := ag.Call(ctx, "metrics_history", agent.MetricsHistoryParams{Limit: *limit}, &res); err != nil {
+		if err := ag.Call(ctx, "metrics_history", agent.MetricsHistoryParams{Limit: limit}, &res); err != nil {
 			return err
 		}
 		if res.Samples != nil {

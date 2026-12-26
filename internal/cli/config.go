@@ -53,7 +53,7 @@ func (a *App) configCommand(ctx context.Context, args []string) error {
 	case (args[0] == "validate" || args[0] == "view") && len(args) != 1:
 		return usageErrf("config %s takes no arguments", args[0])
 	case args[0] != "validate" && args[0] != "view":
-		return usageErrf("expected config validate, config view or config [--file PATH]")
+		return usageErrf("expected config validate, config view or config [--file PATH]%s", didYouMean(args[0], []string{"validate", "view"}))
 	}
 	path, err := configPath()
 	if err != nil {
@@ -243,11 +243,15 @@ func applyRunConfig(f *runFlags) error {
 	case "grok":
 		if !f.noHoldSet {
 			if raw := textbound.TrimEnvToken(os.Getenv("SORTIE_NO_HOLD")); raw != "" {
-				v, perr := strconv.ParseBool(raw)
-				if perr != nil {
-					return usageErrf("SORTIE_NO_HOLD expects true or false (or 1/0)")
+				if strings.EqualFold(raw, "off") {
+					f.noHold = false
+				} else {
+					v, perr := strconv.ParseBool(raw)
+					if perr != nil {
+						return usageErrf("SORTIE_NO_HOLD expects true or false (or 1/0)")
+					}
+					f.noHold = v
 				}
-				f.noHold = v
 			} else if defaults.NoHold != nil {
 				f.noHold = *defaults.NoHold
 			}

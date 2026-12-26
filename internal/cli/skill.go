@@ -18,7 +18,7 @@ func init() {
 
 func (a *App) installSkill(_ context.Context, args []string) error {
 	if first(args) != "install" {
-		return usageErrf("expected skill install [DIRECTORY]")
+		return usageErrf("expected skill install [DIRECTORY]%s", didYouMean(first(args), []string{"install"}))
 	}
 	if len(args) > 2 {
 		return usageErrf("skill install takes at most one DIRECTORY")

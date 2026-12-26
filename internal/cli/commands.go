@@ -72,7 +72,7 @@ func addCommand(fn handler, usage, summary, example, effects string, args []sche
 	}
 	cmdUsage[name] = help.String() + "\n  -h, --help           show this help\n\nExample: sortie " + example + "\n"
 	errs := sessionErrors
-	if slices.Contains([]string{"info", "nomad", "job", "node", "cache", "system", "config", "skill", "manager", "supervisor", "lock", "budget", "mux"}, name) {
+	if slices.Contains([]string{"info", "nomad", "job", "node", "cache", "system", "config", "skill", "manager", "supervisor", "lock", "budget", "mux", "completion", "libvirt"}, name) {
 		errs = baseErrors
 	}
 	c := schemaCommand{Name: name, Description: summary, Effects: effects, Args: args, Errors: errs, OutputFields: fields, OutputKind: "data", Cardinality: "single"}
@@ -356,7 +356,7 @@ func (a *App) topicHelp(kind, name string) error {
 	switch kind {
 	case "profile":
 		if !slices.Contains(launchProfiles(), name) {
-			return usageErrf("unknown profile (see sortie profiles)")
+			return usageErrf("unknown profile%s (see sortie profiles)", didYouMean(name, launchProfiles()))
 		}
 		if name == "docker" {
 			fmt.Fprintln(a.Out, "Usage: sortie run -d --keep docker\n\nInstall and start Docker Engine on the worker. Use --keep to retain a cloud VM after readiness.\nSee docs/profiles/docker.md")
@@ -380,7 +380,7 @@ func (a *App) topicHelp(kind, name string) error {
 		fmt.Fprintf(a.Out, "Check prerequisites with sortie doctor --profile=%s\nSee docs/profiles/%s.md\n", name, name)
 	case "backend":
 		if !slices.Contains(backend.Names(), name) {
-			return usageErrf("unknown backend (see sortie run --help)")
+			return usageErrf("unknown backend%s (see sortie run --help)", didYouMean(name, backend.Names()))
 		}
 		if name == "agy" {
 			fmt.Fprintln(a.Out, "Experimental backend (Antigravity enforces strict agent-environment quotas and declines SSH setup; opt in with SORTIE_EXPERIMENTAL_AGY=1).")
@@ -394,7 +394,7 @@ func (a *App) topicHelp(kind, name string) error {
 	case "rendezvous":
 		desc := map[string]string{"tailcat": "report the address straight to this machine", "ntfy": "post the address to a temporary topic on ntfy.sh", "gitref": "use a hidden ref in the private repository", "tailnet": "use a Grok TS_AUTHKEY secret and MagicDNS", "boot": "start SSH from the Grok environment and report the address straight to this machine"}[name]
 		if desc == "" {
-			return usageErrf("unknown rendezvous (see sortie run --help)")
+			return usageErrf("unknown rendezvous%s (see sortie run --help)", didYouMean(name, topicNames("rendezvous")))
 		}
 		fmt.Fprintf(a.Out, "Usage: sortie run --rendezvous=%s PROFILE [ARGS...]\nCloud address discovery: %s\nSee docs/rendezvous/%s.md\n", name, desc, name)
 	}

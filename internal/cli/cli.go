@@ -97,7 +97,8 @@ MACHINES
   sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
   sortie prune [--dry-run | --yes]     preview or forget archived or cancelled Grok sessions, delete their deploy keys
   sortie recover --scan | ID           find untracked Grok agents, finish an interrupted launch or save a run log
-  sortie session export|import|recover export, import or recover sessions
+  sortie session export|import|recover
+                                       export, import or recover sessions
 
 FLEETS
   sortie compose [OPTIONS] ACTION      manage a sortie.yaml project
@@ -148,6 +149,8 @@ ENVIRONMENT
   SORTIE_EXPERIMENTAL_AGY
                        set 1/true to opt in to the experimental agy backend (Antigravity enforces
                        agent-environment quotas and its remote agent declines SSH setup)
+  SORTIE_NO_HOLD       set 1/true to default Grok launches to --no-hold (zero hold tokens; overridden
+                       by --hold or --no-hold; default from config.yaml no_hold)
   SORTIE_HOST          default server for the ssh backend, [USER@]HOST[:PORT]; when unset, the
                        config.yaml context
   SORTIE_RESTART_RETRIES
@@ -322,20 +325,20 @@ session is the newest for the current repo or, outside a repo, the only one.`
 // text. wait, rm and update use their FlagSet usage so flag defaults cannot drift; run and doctor
 // parse flags by hand, so their entries list them.
 var cmdUsage = map[string]string{
-	"profiles": "Usage: sortie profiles\n\nList built-in profiles and their required or paired environment keys. Supply paired keys together or omit both. No machine is started.\n\n  -h, --help           show this help\n\nExample: sortie -o json profiles\n",
+	"profiles": "Usage: sortie profiles\n\nList built-in profiles and their required or paired environment keys.\nSupply paired keys together or omit both. No machine is started.\n\n  -h, --help           show this help\n\nExample: sortie -o json profiles\n",
 	"run":      runUsage,
-	"attach":   "Usage: sortie attach [ID]\n\n" + idDefaultHelp + " Needs a terminal; detach with Ctrl-b d.\n\n  -h, --help           show this help\n\nExample: sortie attach 1207-150000\n",
+	"attach":   "Usage: sortie attach [ID]\n\n" + wrapText(idDefaultHelp+" Needs a terminal; detach with Ctrl-b d.", 0) + "\n\n  -h, --help           show this help\n\nExample: sortie attach 1207-150000\n",
 	"ps":       "Usage: sortie ps" + listUsageBody,
 	"status":   statusUsage,
 	"pull":     "Usage: sortie pull [ID]\n\nFetch a gauntlet run's commits and uncommitted work (sortie-ID/wip). ID defaults as for attach.\n\n  -h, --help           show this help\n\nExample: sortie pull 1207-150000\n",
-	"ssh":      "Usage: sortie ssh [ID|--] [COMMAND...]\n\nShell, or one command, on the machine (in the checkout for the gauntlet profile). A shell needs a terminal; COMMAND exits with the remote command's status.\n\n" + firstWordHelp + "\n\n  -h, --help           show this help\n\nExamples: sortie ssh 1207-150000\n          sortie ssh -- uname -a\n",
+	"ssh":      "Usage: sortie ssh [ID|--] [COMMAND...]\n\nShell, or one command, on the machine (in the checkout for the gauntlet profile).\nA shell needs a terminal; COMMAND exits with the remote command's status.\n\n" + firstWordHelp + "\n\n  -h, --help           show this help\n\nExamples: sortie ssh 1207-150000\n          sortie ssh -- uname -a\n",
 	"ls":       "Usage: sortie ls" + listUsageBody,
-	"exec":     "Usage: sortie exec [-it] ID|-- COMMAND...\n\nRun one command on the machine (in the checkout for the gauntlet profile) and exit with its status, like docker exec. Same as sortie ssh with a COMMAND; a missing COMMAND is a usage error, never a shell.\n\n" + firstWordHelp + "\n\n  -i, --interactive    accepted for docker exec compatibility; stdin is always forwarded\n  -t, --tty            fail without a terminal (a terminal gets a TTY by default)\n  -h, --help           show this help\n\nExamples: sortie exec 1207-150000 uname -a\n          sortie exec -- uname -a\n",
+	"exec":     "Usage: sortie exec [-it] ID|-- COMMAND...\n\nRun one command on the machine (in the checkout for the gauntlet profile) and exit with its status,\nlike docker exec. Same as sortie ssh with a COMMAND; a missing COMMAND is a usage error, never a shell.\n\n" + firstWordHelp + "\n\n  -i, --interactive    accepted for docker exec compatibility; stdin is always forwarded\n  -t, --tty            fail without a terminal (a terminal gets a TTY by default)\n  -h, --help           show this help\n\nExamples: sortie exec 1207-150000 uname -a\n          sortie exec -- uname -a\n",
 	"list":     "Usage: sortie list" + listUsageBody,
 	"prune":    "Usage: sortie prune [--dry-run | --yes]\n\nPreview or forget archived or cancelled Grok sessions and delete their deploy keys. Saved logs are\npreserved. Previews unless --yes is given.\n\n  --dry-run            " + previewArg.Description + "\n  -y, --yes            " + applyArg.Description + "\n  -h, --help           show this help\n\nExample: sortie prune --yes\n",
 	"doctor":   "Usage: sortie doctor [OPTIONS]\n\nCheck local prerequisites for a backend and profile without starting anything.\n\n  --backend=NAME       %s (agy is experimental: set SORTIE_EXPERIMENTAL_AGY=1)\n                       (default: $SORTIE_BACKEND, else the config.yaml context, else %s)\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n                       (default: $SORTIE_HOST, else the config.yaml context)\n  --provider=NAME      external provider for the provider backend\n                       (default: $SORTIE_PROVIDER, else the config.yaml context)\n  --profile=NAME       profile to check for: %s (default gauntlet)\n  -a, --all            also check other backends, rendezvous, workers and local services\n  -h, --help           show this help\n\nExample: sortie doctor --profile=bench\n",
 	"version":  "Usage: sortie version|--version|-v\n\nPrint the version.\n\n  -h, --help           show this help\n\nExample: sortie -o json version\n",
-	"schema":   "Usage: sortie schema [COMMAND]\n\nPrint the capability document (https://clispec.dev, version " + clispecVersion + ") as JSON: commands, arguments, output fields, error kinds and exit codes. With COMMAND, only that command's entry. Needs no network, credentials, or session store.\n\n  -h, --help           show this help\n\nExample: sortie schema logs\n",
+	"schema":   "Usage: sortie schema [COMMAND]\n\nPrint the capability document (https://clispec.dev, version " + clispecVersion + ") as JSON: commands, arguments,\noutput fields, error kinds and exit codes. With COMMAND, only that command's entry.\nNeeds no network, credentials, or session store.\n\n  -h, --help           show this help\n\nExample: sortie schema logs\n",
 }
 
 // cmdHelp prints the global header plus cmdUsage[cmd]. run's and doctor's entries carry format
@@ -349,18 +352,19 @@ func (a *App) cmdHelp(cmd string) {
 	fmt.Fprint(a.Out, usageHeader)
 	switch cmd {
 	case "run":
-		fmt.Fprintf(a.Out, text, strings.Join(backend.Names(), ", "), defaultBackend, wrapNames(launchProfiles(), 23))
+		fmt.Fprintf(a.Out, text, strings.Join(backend.Names(), ", "), defaultBackend, wrapNamesAt(launchProfiles(), flagDescCol, flagDescCol))
 	case "doctor":
-		fmt.Fprintf(a.Out, text, strings.Join(backend.Names(), ", "), defaultBackend, wrapNames(launchProfiles(), 23))
+		fmt.Fprintf(a.Out, text, strings.Join(backend.Names(), ", "), defaultBackend, wrapNamesAt(launchProfiles(), flagDescCol+len("profile to check for: "), flagDescCol))
 	default:
 		fmt.Fprint(a.Out, text)
 	}
 }
 
-// wrapNames joins names with commas into lines of at most 110 columns, indented after the first.
-func wrapNames(names []string, indent int) string {
+// wrapNamesAt joins names with commas into lines of at most 110 columns, starting at startCol and
+// indented to indent after the first line.
+func wrapNamesAt(names []string, startCol, indent int) string {
 	var b strings.Builder
-	col := indent
+	col := startCol
 	for i, name := range names {
 		if i > 0 {
 			b.WriteByte(',')
@@ -751,8 +755,15 @@ func (a *App) dispatch(ctx context.Context, args []string) (err error) {
 	case "schema":
 		return a.schema(rest)
 	case "help":
-		if len(rest) == 2 && topicNames(rest[0]) != nil {
-			return a.topicHelp(rest[0], rest[1])
+		if len(rest) == 2 {
+			if topicNames(rest[0]) != nil {
+				return a.topicHelp(rest[0], rest[1])
+			}
+			if i := schemaIndex(rest[0]); i >= 0 {
+				if j := slices.IndexFunc(schemaCommands[i].Args, func(arg schemaArg) bool { return arg.Name == "ACTION" }); j >= 0 && slices.Contains(schemaCommands[i].Args[j].Enum, rest[1]) {
+					return a.dispatch(ctx, []string{rest[0], rest[1], "--help"})
+				}
+			}
 		}
 		if len(rest) > 1 {
 			return usageErrf("help expects at most one command")
@@ -1451,7 +1462,15 @@ func parseRunOptions(args []string) (runFlags, error) {
 		case "connect-attempts":
 			err = intRange(&f.connectAttempts, 1, 20)
 		case "restart":
-			err = checkedStr(&f.restart, func(v string) bool { return v == "no" || v == "on-failure" }, "--restart expects no or on-failure")
+			var v string
+			if v, err = value(); err == nil {
+				choices := []string{"no", "on-failure"}
+				if !slices.Contains(choices, v) {
+					err = usageErrf("--restart expects no or on-failure%s", didYouMean(v, choices))
+				} else {
+					f.restart = v
+				}
+			}
 		case "supervise":
 			err = boolean(&f.supervise)
 		case "publish":
@@ -1468,7 +1487,15 @@ func parseRunOptions(args []string) (runFlags, error) {
 			}
 			f.publish = append(f.publish, v)
 		case "pull":
-			err = checkedStr(&f.pull, func(v string) bool { return slices.Contains([]string{"always", "missing", "never"}, v) }, "--pull expects always, missing or never")
+			var v string
+			if v, err = value(); err == nil {
+				choices := []string{"always", "missing", "never"}
+				if !slices.Contains(choices, v) {
+					err = usageErrf("--pull expects always, missing or never%s", didYouMean(v, choices))
+				} else {
+					f.pull = v
+				}
+			}
 		case "upload", "download":
 			var v string
 			if v, err = value(); err == nil {
@@ -1517,9 +1544,15 @@ func parseRunOptions(args []string) (runFlags, error) {
 				}
 			}
 		case "rendezvous":
-			err = checkedStr(&f.rendezvous, func(v string) bool {
-				return slices.Contains([]string{backend.RendezvousTailcat, backend.RendezvousNtfy, backend.RendezvousGitRef, backend.RendezvousTailnet, backend.RendezvousBoot}, v)
-			}, "--rendezvous expects tailcat, ntfy, gitref, tailnet or boot")
+			var v string
+			if v, err = value(); err == nil {
+				choices := []string{backend.RendezvousTailcat, backend.RendezvousNtfy, backend.RendezvousGitRef, backend.RendezvousTailnet, backend.RendezvousBoot}
+				if !slices.Contains(choices, v) {
+					err = usageErrf("--rendezvous expects tailcat, ntfy, gitref, tailnet or boot%s", didYouMean(v, choices))
+				} else {
+					f.rendezvous = v
+				}
+			}
 		case "detach":
 			err = boolean(&f.detach)
 		case "env-file":

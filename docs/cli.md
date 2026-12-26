@@ -126,7 +126,7 @@ List, show or select a backend context from config.yaml.
 - `ACTION` (string, required) list, show or select a backend context · `ls`, `show`, `use`
 - `NAME` (string) required for use, optional for show
 
-JSON fields · `current_context`, `contexts`, `name`, `backend`, `host`, `provider`
+JSON fields · `current_context`, `contexts`, `name`, `backend`, `host`, `provider`, `no_hold`
 
 ## sortie cp
 
