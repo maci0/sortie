@@ -182,8 +182,19 @@ func TestRefusals(t *testing.T) {
 		code int32
 		want string
 	}{
+		{procDomainCreate, UUID{1}, errUnsupported, "sortie start worker"},
+		{procDomainCreateWithFlags, UUID{1}, errUnsupported, "sortie start worker"},
+		{procDomainShutdown, UUID{1}, errUnsupported, "sortie stop worker"},
+		{procDomainShutdownFlags, UUID{1}, errUnsupported, "sortie stop worker"},
 		{procDomainDestroy, UUID{1}, errUnsupported, "sortie stop worker"},
+		{procDomainDestroyFlags, UUID{1}, errUnsupported, "sortie stop worker"},
+		{procDomainReboot, UUID{1}, errUnsupported, "sortie restart worker"},
+		{procDomainReset, UUID{1}, errUnsupported, "sortie restart worker"},
+		{procDomainSuspend, UUID{1}, errUnsupported, "sortie pause worker"},
+		{procDomainResume, UUID{1}, errUnsupported, "sortie resume worker"},
+		{procDomainUndefine, UUID{1}, errUnsupported, "sortie rm worker"},
 		{procDomainUndefineFlags, UUID{1}, errUnsupported, "sortie rm worker"},
+		{procDomainScreenshot, UUID{1}, errNoSupport, "no screenshot"},
 		{procDomainGetInfo, UUID{9}, errNoDomain, "no such"},
 		{9999, UUID{1}, errNoSupport, "9999"},
 		{procDomainOpenGraphicsFD, UUID{1}, errInvalid, "no VNC"},
@@ -192,6 +203,9 @@ func TestRefusals(t *testing.T) {
 		if code != tc.code || !strings.Contains(msg, tc.want) {
 			t.Errorf("procedure %d: %d %q", tc.proc, code, msg)
 		}
+	}
+	if _, code, msg := c.call(procDomainRename, func(e *encoder) { domainArg(UUID{1})(e); e.optStr("other"); e.u32(0) }); code != errUnsupported || !strings.Contains(msg, "sortie rename worker other") {
+		t.Errorf("rename refusal: %d %q", code, msg)
 	}
 	if _, code, _ := c.call(procLookupByName, func(e *encoder) { e.u32(1 << 31) }); code == 0 {
 		t.Error("a truncated string was accepted")
@@ -691,7 +705,18 @@ func FuzzCall(f *testing.F) {
 	var e encoder
 	domainArg(UUID{1})(&e)
 	e.u32(0)
-	for _, proc := range []int32{procDomainGetXMLDesc, procGetAllDomainStats, procListAllDomains, procLookupByName, procStoragePoolGetXMLDesc, procStorageVolGetXMLDesc, procDomainInterfaceAddresses} {
+	for _, proc := range []int32{
+		procDomainGetXMLDesc, procGetAllDomainStats, procListAllDomains, procLookupByName,
+		procStoragePoolGetXMLDesc, procStorageVolGetXMLDesc, procStorageVolDelete, procDomainInterfaceAddresses,
+		procDomainCreateWithFlags, procDomainShutdownFlags, procDomainDestroyFlags, procDomainReboot, procDomainReset,
+		procDomainSuspend, procDomainResume, procDomainPMSuspendForDuration, procDomainPMWakeup,
+		procDomainUndefine, procDomainUndefineFlags, procDomainRename, procDomainScreenshot,
+		procDomainDefineXML, procDomainDefineXMLFlags, procDomainSetMetadata, procDomainGetMetadata,
+		procDomainMemoryStats, procDomainBlockStats, procDomainBlockStatsFlags, procDomainGetBlockInfo,
+		procDomainInterfaceStats, procDomainGetVcpusFlags, procDomainGetHostname, procDomainGetFSInfo,
+		procDomainGetGuestInfo, procDomainGetControlInfo, procDomainGetJobInfo, procDomainGetJobStats,
+		procDomainGetTime, procNetworkGetDHCPLeases, procConnectGetDomainCapabilities,
+	} {
 		f.Add(proc, e.b)
 	}
 	f.Fuzz(func(t *testing.T, proc int32, args []byte) {
@@ -951,4 +976,438 @@ func TestEventQueueCompactionAndDedup(t *testing.T) {
 			t.Fatalf("got %d total events after second batch, want %d", got, 2*n)
 		}
 	})
+}
+
+func TestDomainLifecycleActions(t *testing.T) {
+	dom := worker(Running)
+	dom.DiskKiB, dom.DiskDevice = 20000, "/dev/vda1"
+	var log []string
+	var s *Server
+	s = &Server{
+		Start: func(_ context.Context, id UUID) error {
+			log = append(log, "start")
+			dom.State = Running
+			s.Update([]Domain{dom})
+			return nil
+		},
+		Stop: func(_ context.Context, id UUID, force bool) error {
+			log = append(log, fmt.Sprintf("stop:%t", force))
+			dom.State = Shutoff
+			s.Update([]Domain{dom})
+			return nil
+		},
+		Reboot: func(_ context.Context, id UUID, force bool) error {
+			log = append(log, fmt.Sprintf("reboot:%t", force))
+			return nil
+		},
+		Suspend: func(_ context.Context, id UUID) error {
+			log = append(log, "suspend")
+			dom.State = Paused
+			s.Update([]Domain{dom})
+			return nil
+		},
+		Resume: func(_ context.Context, id UUID) error {
+			log = append(log, "resume")
+			dom.State = Running
+			s.Update([]Domain{dom})
+			return nil
+		},
+		Rename: func(_ context.Context, id UUID, name string) error {
+			log = append(log, "rename:"+name)
+			dom.Name = name
+			s.Update([]Domain{dom})
+			return nil
+		},
+		Delete: func(_ context.Context, id UUID) error {
+			log = append(log, "delete")
+			s.Update(nil)
+			return nil
+		},
+	}
+	s.Update([]Domain{dom})
+	c := serve(t, s)
+
+	// Precondition errors on Running domain.
+	for _, proc := range []int32{procDomainCreate, procDomainCreateWithFlags, procDomainResume} {
+		if _, code, msg := c.call(proc, func(e *encoder) { domainArg(dom.UUID)(e); e.u32(0) }); code != errInvalid {
+			t.Errorf("proc %d on Running: code=%d msg=%q, want errInvalid", proc, code, msg)
+		}
+	}
+	if _, code, _ := c.call(procDomainRename, func(e *encoder) { domainArg(dom.UUID)(e); e.optStr(""); e.u32(0) }); code != errInvalid {
+		t.Errorf("empty rename: code=%d, want errInvalid", code)
+	}
+	vol := func(e *encoder) { e.str(dom.Name); e.str("vda1"); e.str(dom.Name + ":/dev/vda1"); e.u32(0) }
+	if _, code, _ := c.call(procStorageVolDelete, vol); code != errInvalid {
+		t.Errorf("storage vol delete on active domain: code=%d, want errInvalid", code)
+	}
+
+	// Suspend -> Resume -> Reboot -> Reset -> Shutdown -> CreateWithFlags -> Destroy -> VolDelete -> Rename -> UndefineFlags.
+	if _, code, msg := c.call(procDomainSuspend, domainArg(dom.UUID)); code != 0 {
+		t.Fatalf("suspend: %d %q", code, msg)
+	}
+	if _, code, _ := c.call(procDomainSuspend, domainArg(dom.UUID)); code != errInvalid {
+		t.Errorf("suspend while paused: code=%d, want errInvalid", code)
+	}
+	if _, code, msg := c.call(procDomainResume, domainArg(dom.UUID)); code != 0 {
+		t.Fatalf("resume: %d %q", code, msg)
+	}
+	if _, code, msg := c.call(procDomainReboot, func(e *encoder) { domainArg(dom.UUID)(e); e.u32(0) }); code != 0 {
+		t.Fatalf("reboot: %d %q", code, msg)
+	}
+	if _, code, msg := c.call(procDomainReset, func(e *encoder) { domainArg(dom.UUID)(e); e.u32(0) }); code != 0 {
+		t.Fatalf("reset: %d %q", code, msg)
+	}
+	if _, code, msg := c.call(procDomainShutdownFlags, func(e *encoder) { domainArg(dom.UUID)(e); e.u32(0) }); code != 0 {
+		t.Fatalf("shutdownFlags: %d %q", code, msg)
+	}
+	for _, proc := range []int32{procDomainShutdown, procDomainDestroy, procDomainReboot, procDomainReset, procDomainSuspend, procDomainResume} {
+		if _, code, _ := c.call(proc, func(e *encoder) { domainArg(dom.UUID)(e); e.u32(0) }); code != errInvalid {
+			t.Errorf("proc %d on Shutoff: code=%d, want errInvalid", proc, code)
+		}
+	}
+	// CreateWithFlags returns the newly active domain with positive ID.
+	r, code, msg := c.call(procDomainCreateWithFlags, func(e *encoder) { domainArg(dom.UUID)(e); e.u32(0) })
+	if code != 0 {
+		t.Fatalf("createWithFlags: %d %q", code, msg)
+	}
+	if name, u, id := r.str(), r.uuid(), r.i32(); name != "worker" || u != dom.UUID || id <= 0 || r.err != nil {
+		t.Fatalf("createWithFlags reply: %q %v id=%d err=%v", name, u, id, r.err)
+	}
+	if _, code, msg := c.call(procDomainDestroy, domainArg(dom.UUID)); code != 0 {
+		t.Fatalf("destroy: %d %q", code, msg)
+	}
+	if _, code, msg := c.call(procStorageVolDelete, vol); code != 0 {
+		t.Fatalf("storage vol delete on shutoff domain: %d %q", code, msg)
+	}
+	r, code, msg = c.call(procDomainRename, func(e *encoder) { domainArg(dom.UUID)(e); e.optStr("renamed"); e.u32(0) })
+	if code != 0 || r.i32() != 0 || r.err != nil {
+		t.Fatalf("rename: code=%d msg=%q err=%v", code, msg, r.err)
+	}
+	if _, code, msg := c.call(procDomainUndefineFlags, func(e *encoder) { domainArg(dom.UUID)(e); e.u32(3) }); code != 0 {
+		t.Fatalf("undefineFlags: %d %q", code, msg)
+	}
+	want := []string{"suspend", "resume", "reboot:false", "reboot:true", "stop:false", "start", "stop:true", "rename:renamed", "delete"}
+	if !slices.Equal(log, want) {
+		t.Fatalf("actions = %v, want %v", log, want)
+	}
+}
+
+func TestActionsRunAsynchronouslyAndAreBounded(t *testing.T) {
+	started := make(chan struct{}, maxActions+1)
+	release := make(chan struct{})
+	s := &Server{
+		Reboot: func(_ context.Context, _ UUID, _ bool) error {
+			started <- struct{}{}
+			<-release
+			return errors.New("boom")
+		},
+	}
+	s.Update([]Domain{worker(Running)})
+	c := serve(t, s)
+
+	// Start maxActions concurrent reboots; the client must remain responsive to other RPCs.
+	for range maxActions {
+		c.serial++
+		var e encoder
+		domainArg(UUID{1})(&e)
+		e.u32(0)
+		c.send(header{prog: program, vers: 1, proc: procDomainReboot, serial: c.serial}, e.b)
+	}
+	for range maxActions {
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("actions did not start concurrently")
+		}
+	}
+	// A synchronous read RPC must finish while all action slots are occupied.
+	if r, code, msg := c.call(procGetType, nil); code != 0 || r.str() != "QEMU" {
+		t.Fatalf("GetType while actions blocked: code=%d msg=%q", code, msg)
+	}
+	// One more action exceeds maxActions.
+	if _, code, msg := c.call(procDomainReboot, func(e *encoder) { domainArg(UUID{1})(e); e.u32(0) }); code != errInvalid || !strings.Contains(msg, "too many") {
+		t.Fatalf("overflow action: code=%d msg=%q", code, msg)
+	}
+	close(release)
+	for range maxActions {
+		h, d := c.next()
+		if h.proc != procDomainReboot || h.status != statusError {
+			t.Fatalf("expected error reply for reboot, got %+v", h)
+		}
+		d.i32()
+		d.i32()
+		d.u32()
+		if msg := d.str(); msg != "boom" {
+			t.Fatalf("error msg = %q, want boom", msg)
+		}
+	}
+}
+
+func TestScreenshotStream(t *testing.T) {
+	payload := append([]byte("\x89PNG\r\n\x1a\n"), []byte(strings.Repeat("a", 2*streamChunk+17))...)
+	var failErr error
+	s := &Server{
+		Screenshot: func(_ context.Context, id UUID) ([]byte, string, error) {
+			if id != (UUID{1}) {
+				return nil, "", errors.New("wrong domain")
+			}
+			if failErr != nil {
+				return nil, "", failErr
+			}
+			return payload, "image/png", nil
+		},
+	}
+	d := worker(Running)
+	d.VNC = 5901
+	s.Update([]Domain{d})
+	c := serve(t, s)
+
+	// Invalid screen number.
+	if _, code, _ := c.call(procDomainScreenshot, func(e *encoder) { domainArg(UUID{1})(e); e.u32(1); e.u32(0) }); code != errInvalid {
+		t.Fatalf("screen=1: code=%d, want errInvalid", code)
+	}
+	// Callback error returns RPC error and does not leak stream slot.
+	failErr = errors.New("vnc failed")
+	if _, code, msg := c.call(procDomainScreenshot, func(e *encoder) { domainArg(UUID{1})(e); e.u32(0); e.u32(0) }); code == 0 || !strings.Contains(msg, "vnc failed") {
+		t.Fatalf("failed screenshot: code=%d msg=%q", code, msg)
+	}
+	failErr = nil
+
+	// Successful screenshot: reply carries MIME, followed by stream chunks and EOF.
+	r, code, msg := c.call(procDomainScreenshot, func(e *encoder) { domainArg(UUID{1})(e); e.u32(0); e.u32(0) })
+	if code != 0 || r.optStr() != "image/png" || r.err != nil {
+		t.Fatalf("screenshot reply: code=%d msg=%q err=%v", code, msg, r.err)
+	}
+	sh := header{prog: program, vers: 1, proc: procDomainScreenshot, kind: kindStream, serial: c.serial, status: statusContinue}
+	var got []byte
+	for {
+		h, rd := c.next()
+		if h != sh {
+			t.Fatalf("stream packet %+v, want %+v", h, sh)
+		}
+		if len(rd.b) == 0 {
+			break
+		}
+		got = append(got, rd.b...)
+	}
+	if !slices.Equal(got, payload) {
+		t.Fatalf("screenshot got %d bytes, want %d", len(got), len(payload))
+	}
+	sh.status = statusOK
+	c.send(sh, nil)
+	if h, rd := c.next(); h.serial != sh.serial || h.status != statusOK || len(rd.b) != 0 {
+		t.Fatalf("finish reply: %+v", h)
+	}
+}
+
+func TestReadAndMonitorRPCs(t *testing.T) {
+	at := time.Unix(1700000000, 123456)
+	d := worker(Running)
+	d.Title = "worker (shell)"
+	d.Description = "Backend: grok"
+	d.GuestHostname = "vm-guest"
+	d.OSName = "Ubuntu 24.04 LTS"
+	d.KernelRelease = "6.8.0"
+	d.Arch = "x86_64"
+	d.OS = "http://ubuntu.com/ubuntu/24.04"
+	d.DiskKiB, d.DiskUsedKiB, d.DiskDevice, d.DiskFormat = 20000, 5000, "/dev/vda1", "ext4"
+	d.NIC, d.MAC, d.IPv4 = "eth0", "52:54:00:00:00:01", netip.MustParsePrefix("10.0.0.5/24")
+	d.Sample = Sample{At: at, UsedKiB: 1024, CPUTime: time.Second, RxBytes: 111, TxBytes: 222, ReadBytes: 333, WriteBytes: 444}
+	s := &Server{Now: func() time.Time { return at }}
+	s.Update([]Domain{d})
+	c := serve(t, s)
+
+	// MemoryStats + SetMemoryStatsPeriod.
+	if _, code, msg := c.call(procDomainSetMemoryStatsPeriod, func(e *encoder) { domainArg(d.UUID)(e); e.i32(5); e.u32(1) }); code != 0 {
+		t.Fatalf("setMemoryStatsPeriod: %d %q", code, msg)
+	}
+	r, code, msg := c.call(procDomainMemoryStats, func(e *encoder) { domainArg(d.UUID)(e); e.u32(10); e.u32(0) })
+	if code != 0 || r.u32() != 5 {
+		t.Fatalf("memoryStats: code=%d msg=%q", code, msg)
+	}
+
+	// BlockStats + BlockStatsFlags (two-phase: nparams=0 then nparams=2).
+	r, code, msg = c.call(procDomainBlockStats, func(e *encoder) { domainArg(d.UUID)(e); e.str("vda1") })
+	if code != 0 {
+		t.Fatalf("blockStats: %d %q", code, msg)
+	}
+	r.u64() // rd_req
+	rdBytes := r.u64()
+	r.u64() // wr_req
+	wrBytes := r.u64()
+	if rdBytes != 333 || wrBytes != 444 {
+		t.Fatalf("blockStats bytes = (%d,%d), want (333,444)", rdBytes, wrBytes)
+	}
+	r, code, msg = c.call(procDomainBlockStatsFlags, func(e *encoder) { domainArg(d.UUID)(e); e.str("vda1"); e.i32(0); e.u32(0) })
+	if code != 0 || r.u32() != 0 || r.i32() != 2 {
+		t.Fatalf("blockStatsFlags(0): code=%d msg=%q", code, msg)
+	}
+	r, code, msg = c.call(procDomainBlockStatsFlags, func(e *encoder) { domainArg(d.UUID)(e); e.str(""); e.i32(2); e.u32(0) })
+	if code != 0 || r.u32() != 2 {
+		t.Fatalf("blockStatsFlags(2): code=%d msg=%q", code, msg)
+	}
+	if _, code, _ := c.call(procDomainBlockStats, func(e *encoder) { domainArg(d.UUID)(e); e.str("bogus") }); code != errInvalid {
+		t.Errorf("unknown block dev: code=%d", code)
+	}
+
+	// GetBlockInfo.
+	r, code, msg = c.call(procDomainGetBlockInfo, func(e *encoder) { domainArg(d.UUID)(e); e.str("vda1"); e.u32(0) })
+	if code != 0 || r.u64() != 5000*1024 || r.u64() != 20000*1024 || r.u64() != 5000*1024 {
+		t.Fatalf("getBlockInfo: code=%d msg=%q", code, msg)
+	}
+
+	// InterfaceStats.
+	r, code, msg = c.call(procDomainInterfaceStats, func(e *encoder) { domainArg(d.UUID)(e); e.str("eth0") })
+	if code != 0 || r.u64() != 111 {
+		t.Fatalf("interfaceStats: code=%d msg=%q", code, msg)
+	}
+
+	// GetVcpusFlags, GetHostname, GetFSInfo, GetGuestInfo, GetControlInfo, GetJobInfo, GetJobStats, GetTime.
+	if r, code, _ := c.call(procDomainGetVcpusFlags, func(e *encoder) { domainArg(d.UUID)(e); e.u32(0) }); code != 0 || r.i32() != 4 {
+		t.Fatalf("getVcpusFlags: code=%d", code)
+	}
+	if r, code, _ := c.call(procDomainGetHostname, func(e *encoder) { domainArg(d.UUID)(e); e.u32(0) }); code != 0 || r.str() != "vm-guest" {
+		t.Fatalf("getHostname: code=%d", code)
+	}
+	if r, code, _ := c.call(procDomainGetFSInfo, func(e *encoder) { domainArg(d.UUID)(e); e.u32(0) }); code != 0 || r.u32() != 1 || r.str() != "/" || r.str() != "/dev/vda1" || r.str() != "ext4" {
+		t.Fatalf("getFSInfo: code=%d", code)
+	}
+	if r, code, _ := c.call(procDomainGetGuestInfo, func(e *encoder) { domainArg(d.UUID)(e); e.u32(guestInfoHostname); e.u32(0) }); code != 0 || r.u32() != 1 || r.str() != "hostname" || r.i32() != paramString || r.str() != "vm-guest" {
+		t.Fatalf("getGuestInfo: code=%d", code)
+	}
+	if r, code, _ := c.call(procDomainGetControlInfo, func(e *encoder) { domainArg(d.UUID)(e); e.u32(0) }); code != 0 || r.u32() != 0 {
+		t.Fatalf("getControlInfo: code=%d", code)
+	}
+	if r, code, _ := c.call(procDomainGetJobInfo, domainArg(d.UUID)); code != 0 || r.u32() != 0 {
+		t.Fatalf("getJobInfo: code=%d", code)
+	}
+	if r, code, _ := c.call(procDomainGetJobStats, func(e *encoder) { domainArg(d.UUID)(e); e.u32(0) }); code != 0 || r.i32() != 0 || r.u32() != 0 {
+		t.Fatalf("getJobStats: code=%d", code)
+	}
+	if r, code, _ := c.call(procDomainGetTime, func(e *encoder) { domainArg(d.UUID)(e); e.u32(0) }); code != 0 || r.u64() != 1700000000 || r.u32() != 123456 {
+		t.Fatalf("getTime: code=%d", code)
+	}
+
+	// GetMetadata (description, title, libosinfo, missing).
+	if r, code, _ := c.call(procDomainGetMetadata, func(e *encoder) { domainArg(d.UUID)(e); e.i32(0); e.optStr(""); e.u32(0) }); code != 0 || r.str() != "Backend: grok" {
+		t.Fatalf("getMetadata desc: code=%d", code)
+	}
+	if r, code, _ := c.call(procDomainGetMetadata, func(e *encoder) { domainArg(d.UUID)(e); e.i32(1); e.optStr(""); e.u32(0) }); code != 0 || r.str() != "worker (shell)" {
+		t.Fatalf("getMetadata title: code=%d", code)
+	}
+	if _, code, _ := c.call(procDomainGetMetadata, func(e *encoder) { domainArg(d.UUID)(e); e.i32(2); e.optStr("http://other"); e.u32(0) }); code != errNoDomainMetadata {
+		t.Fatalf("missing metadata: code=%d, want %d", code, errNoDomainMetadata)
+	}
+
+	// NetworkGetDHCPLeases + ConnectGetDomainCapabilities.
+	if r, code, _ := c.call(procNetworkGetDHCPLeases, func(e *encoder) { poolArg(d.UUID)(e); e.optStr(""); e.u32(0) }); code != 0 || r.u32() != 1 || r.str() != "eth0" {
+		t.Fatalf("dhcpLeases: code=%d", code)
+	}
+	if r, code, _ := c.call(procNetworkGetDHCPLeases, func(e *encoder) { poolArg(d.UUID)(e); e.optStr("00:00:00:00:00:00"); e.u32(0) }); code != 0 || r.u32() != 0 {
+		t.Fatalf("dhcpLeases filtered: code=%d", code)
+	}
+	if r, code, _ := c.call(procConnectGetDomainCapabilities, func(e *encoder) { e.optStr(""); e.optStr("aarch64"); e.optStr(""); e.optStr(""); e.u32(0) }); code != 0 || !strings.Contains(r.str(), "<arch>aarch64</arch>") {
+		t.Fatalf("domcapabilities: code=%d", code)
+	}
+}
+
+func TestEditAndPMRPCs(t *testing.T) {
+	dom := worker(Running)
+	dom.Title = "worker (shell)"
+	dom.Description = "Backend: grok"
+	var gotEdit DomainEdit
+	var suspended, woken int
+	var s *Server
+	s = &Server{
+		Suspend: func(_ context.Context, _ UUID) error {
+			suspended++
+			dom.State = Paused
+			s.Update([]Domain{dom})
+			return nil
+		},
+		Wake: func(_ context.Context, _ UUID) error {
+			woken++
+			dom.State = Running
+			s.Update([]Domain{dom})
+			return nil
+		},
+		Edit: func(_ context.Context, _ UUID, edit DomainEdit) error {
+			gotEdit = edit
+			if edit.Name != "" {
+				dom.Name = edit.Name
+			}
+			if edit.HasDescription {
+				dom.Description = edit.Description
+			}
+			s.Update([]Domain{dom})
+			return nil
+		},
+	}
+	s.Update([]Domain{dom})
+	c := serve(t, s)
+
+	// PMSuspendForDuration -> Suspend, PMWakeup -> Wake.
+	if _, code, msg := c.call(procDomainPMSuspendForDuration, func(e *encoder) { domainArg(dom.UUID)(e); e.u32(0); e.u64(0); e.u32(0) }); code != 0 {
+		t.Fatalf("pmSuspend: %d %q", code, msg)
+	}
+	if _, code, msg := c.call(procDomainPMWakeup, func(e *encoder) { domainArg(dom.UUID)(e); e.u32(0) }); code != 0 {
+		t.Fatalf("pmWakeup: %d %q", code, msg)
+	}
+	if suspended != 1 || woken != 1 {
+		t.Fatalf("suspended=%d woken=%d", suspended, woken)
+	}
+
+	// SetMetadata description -> Edit; unchanged title -> ok; changed title -> refused.
+	if _, code, msg := c.call(procDomainSetMetadata, func(e *encoder) {
+		domainArg(dom.UUID)(e)
+		e.i32(0)
+		e.optStr("Labels: role=gpu")
+		e.optStr("")
+		e.optStr("")
+		e.u32(0)
+	}); code != 0 {
+		t.Fatalf("setMetadata desc: %d %q", code, msg)
+	}
+	if !gotEdit.HasDescription || gotEdit.Description != "Labels: role=gpu" {
+		t.Fatalf("gotEdit = %+v", gotEdit)
+	}
+	if _, code, msg := c.call(procDomainSetMetadata, func(e *encoder) {
+		domainArg(dom.UUID)(e)
+		e.i32(1)
+		e.optStr(dom.Title)
+		e.optStr("")
+		e.optStr("")
+		e.u32(0)
+	}); code != 0 {
+		t.Fatalf("unchanged title: %d %q", code, msg)
+	}
+	if _, code, _ := c.call(procDomainSetMetadata, func(e *encoder) {
+		domainArg(dom.UUID)(e)
+		e.i32(1)
+		e.optStr("other")
+		e.optStr("")
+		e.optStr("")
+		e.u32(0)
+	}); code != errUnsupported {
+		t.Fatalf("changed title: code=%d, want errUnsupported", code)
+	}
+
+	// DefineXML: unknown UUID refused; hardware change refused; name+description change accepted.
+	if _, code, _ := c.call(procDomainDefineXML, func(e *encoder) {
+		e.str("<domain><uuid>99999999-9999-9999-9999-999999999999</uuid><name>new</name></domain>")
+	}); code != errUnsupported {
+		t.Fatalf("define unknown uuid: code=%d, want errUnsupported", code)
+	}
+	badVCPU := fmt.Sprintf("<domain><uuid>%s</uuid><name>worker</name><vcpu>16</vcpu></domain>", dom.UUID)
+	if _, code, _ := c.call(procDomainDefineXMLFlags, func(e *encoder) { e.str(badVCPU); e.u32(0) }); code != errUnsupported {
+		t.Fatalf("define changed vcpu: code=%d, want errUnsupported", code)
+	}
+	goodXML := fmt.Sprintf("<domain><uuid>%s</uuid><name>renamed</name><description>Labels: env=prod</description><vcpu>4</vcpu><memory unit=\"KiB\">4096</memory></domain>", dom.UUID)
+	r, code, msg := c.call(procDomainDefineXMLFlags, func(e *encoder) { e.str(goodXML); e.u32(0) })
+	if code != 0 || r.str() != "renamed" || r.uuid() != dom.UUID {
+		t.Fatalf("defineXMLFlags edit: code=%d msg=%q", code, msg)
+	}
+	if gotEdit.Name != "renamed" || gotEdit.Description != "Labels: env=prod" {
+		t.Fatalf("gotEdit after defineXMLFlags = %+v", gotEdit)
+	}
 }

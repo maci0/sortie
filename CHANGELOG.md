@@ -6,6 +6,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ### Added
 
+- `sortie libvirt` supports inspection, lifecycle, and metadata actions from `virt-manager`, `virsh`, and `virt-xml`: monitoring/guest reads (`dommemstat`, `domblkstat`, `domblkinfo`, `domifstat`, `vcpucount`, `domhostname`, `domfsinfo`, `guestinfo`, `domcontrol`, `domjobinfo`, `domtime`, `desc`, `net-dhcp-leases`, `domcapabilities`), start/run (`create`, `createWithFlags`), shut down (`shutdown`, `shutdownFlags`), force off (`destroy`, `destroyFlags`), reboot/reset (`reboot`, `reset`), pause/resume (`suspend`, `dompmsuspend`, `resume`), zero-token wake (`dompmwakeup`), delete (`undefine`, `undefineFlags`, and inactive virtual storage volume delete), rename & label edits (`domrename`, `desc`, `edit` / `defineXML`, `virt-xml`), and VNC PNG capture (`screenshot`).
 - `sortie pause [ID...]` ends a Grok agent's active turn (`PauseBackgroundComposer`) without stopping the VM and marks the session `no_hold` so future commands keep it awake with zero-token `/proc/uptime` reads instead of reopening LLM turns.
 - `sortie keepalive --no-turn --pause ID...` pauses active Grok agent turns and marks sessions `no_hold` before starting the 5-minute zero-token wake loop.
 - `SORTIE_NO_HOLD`, `config.yaml` `no_hold`, and Compose `no_hold` default Grok launches to `--no-hold`; `sortie run --hold` overrides them per launch.

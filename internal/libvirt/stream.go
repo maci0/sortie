@@ -6,7 +6,8 @@ import (
 )
 
 const (
-	maxStreams = 16 // consoles and displays of one client
+	maxStreams = 16 // consoles, screenshots and displays of one client
+	maxActions = 16 // concurrent async domain actions per client
 	// maxInput bounds the console packets a machine has not taken yet.
 	maxInput = 64
 	// maxOutput bounds the console chunks in a client's queue, which slows the machine down instead of
@@ -116,6 +117,63 @@ func (c *client) openConsole(h header, d *domain) error {
 		out.send(item{msg: h.message(nil)}) // an empty packet is the end of the output
 	})
 	return nil
+}
+
+// openScreenshot captures a domain screenshot asynchronously, replies with its MIME type, and streams
+// the image bytes on h.serial. The caller holds s.mu.
+func (c *client) openScreenshot(h header, d *domain) error {
+	if c.s.Screenshot == nil {
+		return &rpcError{errNoSupport, "no screenshot"}
+	}
+	if !d.State.active() || d.VNC == 0 {
+		return &rpcError{errInvalid, "the machine has no VNC server"}
+	}
+	if len(c.streams) >= maxStreams {
+		return &rpcError{errInvalid, "too many open streams"}
+	}
+	if c.actions >= maxActions {
+		return &rpcError{errInvalid, "too many concurrent actions"}
+	}
+	if c.streams[h.serial] != nil {
+		return &rpcError{errRPC, "stream already open"}
+	}
+	ctx, cancel := context.WithCancel(c.ctx)
+	st := &stream{cancel: cancel, in: make(chan []byte, maxInput)}
+	c.streams[h.serial] = st
+	c.actions++
+	id := d.UUID
+	c.jobs.Go(func() {
+		defer cancel()
+		data, mime, err := c.s.Screenshot(ctx, id)
+		c.s.mu.Lock()
+		c.actions--
+		if c.streams[h.serial] != st {
+			c.s.mu.Unlock()
+			return
+		}
+		replyH := h
+		replyH.kind = kindReply
+		var e encoder
+		if err != nil {
+			delete(c.streams, h.serial)
+			close(st.in)
+			replyH.status = statusError
+			e.fail(err)
+			c.send(item{msg: replyH.message(e.b)})
+			c.s.mu.Unlock()
+			return
+		}
+		e.optStr(mime)
+		c.send(item{msg: replyH.message(e.b)})
+		c.s.mu.Unlock()
+
+		streamH := h
+		streamH.kind, streamH.status = kindStream, statusContinue
+		out := streamWriter{c, ctx, st, streamH}
+		_, _ = out.Write(data)
+		out.send(item{msg: streamH.message(nil)}) // an empty packet is the end of the output
+	})
+	return errLater
 }
 
 // streamPacket handles input for a console, or its end. The caller holds s.mu.

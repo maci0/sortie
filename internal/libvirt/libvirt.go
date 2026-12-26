@@ -1,8 +1,8 @@
 // Package libvirt serves saved sessions as QEMU domains over libvirt's RPC
 // protocol (virnetprotocol.x / remote_protocol.x) for virt-manager and virsh
-// (list, describe, stats, console, VNC; other calls error). Domains pose as
-// QEMU so virt-manager passes display FDs over the Unix socket instead of
-// opening a local TCP port.
+// (list, describe, stats, console, VNC, screenshot, and lifecycle actions; other
+// calls error). Domains pose as QEMU so virt-manager passes display FDs over the
+// Unix socket instead of opening a local TCP port.
 package libvirt
 
 import (
@@ -35,14 +35,24 @@ func (s State) active() bool { return s == Running || s == Paused }
 
 // Domain is one machine as clients see it.
 type Domain struct {
-	Name        string
-	UUID        UUID
-	Title       string
-	Description string
-	State       State
+	Name          string
+	UUID          UUID
+	Title         string
+	Description   string
+	GuestHostname string // guest hostname for domhostname/guestinfo; empty falls back to Name
+	OSName        string // human-readable OS name for guestinfo
+	KernelRelease string // kernel release for guestinfo
+	State         State
 	Hardware
 	DiskUsedKiB uint64 // used space on the root filesystem
 	Sample      Sample
+}
+
+// DomainEdit carries mutable fields parsed from a client's domain XML or metadata update.
+type DomainEdit struct {
+	Name           string // empty if unchanged
+	Description    string
+	HasDescription bool
 }
 
 // Hardware is what a domain's XML says about the machine. A zero field is unknown.
@@ -118,6 +128,18 @@ type Server struct {
 	// Graphics connects a viewer to a machine's VNC server until one of them or ctx ends. The viewer is
 	// already waiting, so a failure reaches it as the end of the connection only.
 	Graphics func(ctx context.Context, id UUID, viewer net.Conn)
+	// Screenshot captures the machine's current display and returns image bytes and MIME type.
+	Screenshot func(ctx context.Context, id UUID) (data []byte, mime string, err error)
+	// Domain lifecycle and metadata actions. A nil callback refuses the corresponding RPCs.
+	Start   func(ctx context.Context, id UUID) error
+	Stop    func(ctx context.Context, id UUID, force bool) error
+	Reboot  func(ctx context.Context, id UUID, force bool) error
+	Suspend func(ctx context.Context, id UUID) error
+	Resume  func(ctx context.Context, id UUID) error
+	Wake    func(ctx context.Context, id UUID) error
+	Delete  func(ctx context.Context, id UUID) error
+	Rename  func(ctx context.Context, id UUID, name string) error
+	Edit    func(ctx context.Context, id UUID, edit DomainEdit) error
 	// Now reads the clock for counters; nil uses time.Now.
 	Now func() time.Time
 
@@ -595,6 +617,7 @@ type client struct {
 	jobs      sync.WaitGroup       // consoles and displays
 	streams   map[uint32]*stream   // by serial, guarded by s.mu
 	displays  int                  // guarded by s.mu
+	actions   int                  // in-flight async actions, guarded by s.mu
 	nextCB    int32                // guarded by s.mu
 	callbacks map[int32][]int32    // IDs by the procedure of their event, guarded by s.mu
 	knows     map[object]bool      // whose description it has read, guarded by s.mu

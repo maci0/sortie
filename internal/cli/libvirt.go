@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"net"
 	"net/netip"
@@ -36,7 +38,7 @@ import (
 )
 
 func init() {
-	addCommand((*App).libvirt, "libvirt", "Show the saved sessions in virt-manager and virsh as virtual machines, with a shell as text console and the VNC server of a machine as display. Prints the connection URI and serves it on a private Unix socket in $XDG_RUNTIME_DIR, or in the session store without one, until interrupted. Requires Linux or macOS.", "libvirt", "non_idempotent", nil)
+	addCommand((*App).libvirt, "libvirt", "Show and control saved sessions in virt-manager and virsh as virtual machines, with a shell as text console, VNC display, screenshots, and lifecycle actions (start, stop, restart, pause, resume, rename, delete). Prints the connection URI and serves it on a private Unix socket in $XDG_RUNTIME_DIR, or in the session store without one, until interrupted. Requires Linux or macOS.", "libvirt", "non_idempotent", nil)
 }
 
 const (
@@ -140,6 +142,7 @@ type machine struct {
 	diskUsed uint64 // KiB
 	system   string // name of the operating system
 	kernel   string
+	hostname string // guest hostname from uname -n
 	xvnc     uint16 // port of a VNC server that outlives its viewers
 	sample   libvirt.Sample
 	raw      string // what parseMachine read, to be saved
@@ -147,7 +150,7 @@ type machine struct {
 
 // facts leaves out what changes with each reading.
 func (m machine) facts() machine {
-	return machine{hardware: m.hardware, system: m.system, kernel: m.kernel}
+	return machine{hardware: m.hardware, system: m.system, kernel: m.kernel, hostname: m.hostname}
 }
 
 // libvirtWatch reads machines while a client is connected.
@@ -157,15 +160,21 @@ type libvirtWatch struct {
 	slots    chan struct{} // limits connection attempts
 	loading  chan struct{} // limits the pictures fetched at once
 	changed  chan struct{}
+	syncMu   sync.Mutex         // serializes sessions + srv.Update so actions and run never reorder updates
+	sessions []*session.Session // guarded by syncMu
 	mu       sync.Mutex
 	hosts    map[string]chan struct{} // limits the attempts at each address
 	hostRefs map[string]int           // active or waiting slot callers per address
 	uuids    map[string]libvirt.UUID  // cached derived UUID per session ID
 	byUUID   map[libvirt.UUID]string  // reverse lookup for targeted Store.Load
 	seen     map[string]machine
-	unsaved  bool                     // seen has other facts than the file
-	links    map[string]*link         // open connections of the readers
-	opening  map[string]chan struct{} // closed when a reader's attempt to connect ends
+	unsaved  bool                          // seen has other facts than the file
+	links    map[string]*link              // open connections of the readers
+	opening  map[string]chan struct{}      // closed when a reader's attempt to connect ends
+	readers  map[string]context.CancelFunc // cancels an active reader on pause, stop, delete, or redial
+	paused   map[string]bool               // sessions paused via libvirt Suspend
+	stopped  map[string]bool               // sessions stopped via libvirt Shutdown/Destroy
+	deleting map[string]bool               // sessions currently being removed via libvirt Delete
 
 	agentsMu sync.Mutex // also held while reading them
 	agents   map[string]backend.Status
@@ -175,8 +184,23 @@ type libvirtWatch struct {
 func newLibvirtWatch(a *App) *libvirtWatch {
 	w := &libvirtWatch{a: a, slots: make(chan struct{}, libvirtDials), loading: make(chan struct{}, libvirtPictures), changed: make(chan struct{}, 1),
 		hosts: map[string]chan struct{}{}, hostRefs: map[string]int{}, uuids: map[string]libvirt.UUID{}, byUUID: map[libvirt.UUID]string{},
-		seen: map[string]machine{}, links: map[string]*link{}, opening: map[string]chan struct{}{}}
-	w.srv = &libvirt.Server{Connected: w.wake, Console: w.console, Graphics: w.graphics}
+		seen: map[string]machine{}, links: map[string]*link{}, opening: map[string]chan struct{}{},
+		readers: map[string]context.CancelFunc{}, paused: map[string]bool{}, stopped: map[string]bool{}, deleting: map[string]bool{}}
+	w.srv = &libvirt.Server{
+		Connected:  w.wake,
+		Console:    w.console,
+		Graphics:   w.graphics,
+		Screenshot: w.screenshot,
+		Start:      w.start,
+		Stop:       w.stop,
+		Reboot:     w.reboot,
+		Suspend:    w.suspend,
+		Resume:     w.resume,
+		Wake:       w.wakeDomain,
+		Delete:     w.delete,
+		Rename:     w.rename,
+		Edit:       w.edit,
+	}
 	return w
 }
 
@@ -331,7 +355,10 @@ func (a *App) serveLibvirt(ctx context.Context, l net.Listener) error {
 		l.Close()
 		return err
 	}
+	w.syncMu.Lock()
+	w.sessions = sessions
 	w.srv.Update(w.domains(sessions))
+	w.syncMu.Unlock()
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer cancel()
@@ -346,9 +373,49 @@ func (w *libvirtWatch) wake() {
 	}
 }
 
+func (w *libvirtWatch) currentSessions() []*session.Session {
+	w.syncMu.Lock()
+	defer w.syncMu.Unlock()
+	return w.sessions
+}
+
+func (w *libvirtWatch) updateDomains() {
+	w.syncMu.Lock()
+	defer w.syncMu.Unlock()
+	w.srv.Update(w.domains(w.sessions))
+}
+
+func (w *libvirtWatch) syncSessions() ([]*session.Session, error) {
+	w.syncMu.Lock()
+	defer w.syncMu.Unlock()
+	all, err := w.a.Store.List()
+	if err == nil || len(all) > 0 { // a failed listing removes no domain
+		w.sessions = all
+		w.srv.Update(w.domains(all))
+	}
+	return w.sessions, err
+}
+
+func (w *libvirtWatch) isHeld(id string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.paused[id] || w.stopped[id] || w.deleting[id]
+}
+
+// stopReaderLocked cancels an active reader for id. The caller holds w.mu.
+func (w *libvirtWatch) stopReaderLocked(id string) {
+	if stop := w.readers[id]; stop != nil {
+		stop()
+		delete(w.readers, id)
+	}
+}
+
 // run keeps the domains current. It has one reader per session, shortly before the first client comes, while
 // clients are connected and shortly after.
 func (w *libvirtWatch) run(ctx context.Context, sessions []*session.Session) {
+	w.syncMu.Lock()
+	w.sessions = sessions
+	w.syncMu.Unlock()
 	var warned string
 	warn := func(err error) {
 		text := ""
@@ -364,6 +431,7 @@ func (w *libvirtWatch) run(ctx context.Context, sessions []*session.Session) {
 	defer wg.Wait()
 	ask := func(sessions []*session.Session) { wg.Go(func() { w.ask(ctx, sessions) }) }
 	type reader struct {
+		ctx     context.Context
 		stop    context.CancelFunc
 		address string
 	}
@@ -379,6 +447,7 @@ func (w *libvirtWatch) run(ctx context.Context, sessions []*session.Session) {
 	var listed, stored time.Time // when the sessions were read, and the time of their directory then
 	used := w.a.now()            // the start, then when a client was last connected
 	for {
+		sessions = w.currentSessions()
 		active := w.srv.Clients() > 0
 		if active {
 			used = w.a.now()
@@ -389,26 +458,33 @@ func (w *libvirtWatch) run(ctx context.Context, sessions []*session.Session) {
 		}
 		live := make(map[string]bool, len(sessions))
 		for _, s := range sessions {
-			live[s.ID] = connected
+			held := w.isHeld(s.ID)
+			live[s.ID] = connected && !held
 			address := s.Transport + " " + s.User + " " + s.Addr
 			r, ok := readers[s.ID]
-			if ok && r.address != address { // which arrives later than the session
+			if ok && (r.address != address || r.ctx.Err() != nil) { // address arrived or action requested a redial
 				r.stop()
 				ok = false
 			}
-			if connected && !ok {
+			if connected && !held && !ok {
 				rctx, stop := context.WithCancel(ctx)
-				readers[s.ID] = reader{stop, address}
+				readers[s.ID] = reader{rctx, stop, address}
+				w.mu.Lock()
+				w.readers[s.ID] = stop
+				w.mu.Unlock()
 				wg.Go(func() { w.read(rctx, s.ID) })
 			}
 		}
 		for id, r := range readers {
 			if !live[id] {
 				r.stop()
+				w.mu.Lock()
+				delete(w.readers, id)
+				w.mu.Unlock()
 				delete(readers, id)
 			}
 		}
-		w.srv.Update(w.domains(sessions))
+		w.updateDomains()
 		want := libvirtRefresh
 		if active {
 			want = libvirtLook
@@ -433,11 +509,8 @@ func (w *libvirtWatch) run(ctx context.Context, sessions []*session.Session) {
 				continue
 			}
 			listed, stored, woken = now, changed, true
-			all, err := w.a.Store.List()
+			_, err := w.syncSessions()
 			warn(errors.Join(err, w.save()))
-			if err == nil || len(all) > 0 { // a failed listing removes no domain
-				sessions = all
-			}
 		}
 	}
 }
@@ -465,14 +538,16 @@ func (w *libvirtWatch) uuidLocked(id string) libvirt.UUID {
 func (w *libvirtWatch) set(ctx context.Context, id string, m machine) {
 	var wakePicture *spare[vnc.Server]
 	w.mu.Lock()
+	if ctx.Err() != nil || w.paused[id] || w.stopped[id] || w.deleting[id] {
+		w.mu.Unlock()
+		return
+	}
 	old := w.seen[id]
-	if ctx.Err() == nil {
-		w.unsaved = w.unsaved || m.facts() != old.facts()
-		w.seen[id] = m
-		if m.xvnc != 0 && old.xvnc == 0 {
-			if l := w.links[id]; l != nil {
-				wakePicture = l.ready.picture
-			}
+	w.unsaved = w.unsaved || m.facts() != old.facts()
+	w.seen[id] = m
+	if m.xvnc != 0 && old.xvnc == 0 {
+		if l := w.links[id]; l != nil {
+			wakePicture = l.ready.picture
 		}
 	}
 	u := w.uuidLocked(id)
@@ -523,7 +598,7 @@ func (w *libvirtWatch) ask(ctx context.Context, sessions []*session.Session) {
 	states := w.agentStates(ctx)
 	w.mu.Lock()
 	for _, s := range sessions {
-		if st, ok := states[s.Agent]; ok && s.Backend == "grok" && w.links[s.ID] == nil {
+		if st, ok := states[s.Agent]; ok && s.Backend == "grok" && w.links[s.ID] == nil && !w.paused[s.ID] && !w.stopped[s.ID] && !w.deleting[s.ID] {
 			m := w.seen[s.ID]
 			m.state, m.sample = domainState(st), libvirt.Sample{}
 			w.seen[s.ID] = m
@@ -888,6 +963,369 @@ func (w *libvirtWatch) openDisplay(ctx context.Context, v *vm.VM, port uint16) (
 	}, nil
 }
 
+func (w *libvirtWatch) screenshot(ctx context.Context, id libvirt.UUID) ([]byte, string, error) {
+	s, err := w.session(id)
+	if err != nil {
+		return nil, "", shown(err)
+	}
+	img, err := w.capture(ctx, s)
+	if err != nil {
+		return nil, "", shown(err)
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, "", shown(err)
+	}
+	return buf.Bytes(), "image/png", nil
+}
+
+func (w *libvirtWatch) capture(ctx context.Context, s *session.Session) (*image.RGBA, error) {
+	w.mu.Lock()
+	port := w.seen[s.ID].hardware.VNC
+	w.mu.Unlock()
+	if port != 0 {
+		if l := w.borrow(s.ID); l != nil {
+			defer w.giveBack(l)
+			if w.alive(l) {
+				if img, err := captureVNC(ctx, l.v, port); err == nil {
+					return img, nil
+				}
+			}
+		}
+	}
+	return captureSession(ctx, s)
+}
+
+func (w *libvirtWatch) start(ctx context.Context, id libvirt.UUID) error {
+	s, err := w.session(id)
+	if err != nil {
+		return shown(err)
+	}
+	w.mu.Lock()
+	wasStopped := w.stopped[s.ID]
+	connected := w.links[s.ID] != nil
+	w.mu.Unlock()
+
+	switch {
+	case !connected && canWake(s):
+		if s.NoHold {
+			err = w.a.control(ctx, s, "wake")
+		} else {
+			err = w.a.control(ctx, s, "resume")
+			if err == nil {
+				_ = w.a.control(ctx, s, "wake")
+			}
+		}
+		if err != nil {
+			return shown(err)
+		}
+		if wasStopped && s.Runs() && !s.Gauntlet() {
+			if err := w.a.control(ctx, s, "start"); err != nil {
+				return shown(err)
+			}
+		}
+	case s.Runs():
+		if err := w.a.control(ctx, s, "start"); err != nil {
+			return shown(err)
+		}
+	case !wasStopped:
+		if err := w.a.control(ctx, s, "start"); err != nil {
+			return shown(err)
+		}
+	}
+
+	w.mu.Lock()
+	delete(w.paused, s.ID)
+	delete(w.stopped, s.ID)
+	m := w.seen[s.ID]
+	m.state = libvirt.Running
+	w.seen[s.ID] = m
+	w.stopReaderLocked(s.ID)
+	w.mu.Unlock()
+	w.updateDomains()
+	w.wake()
+	return nil
+}
+
+func (w *libvirtWatch) stop(ctx context.Context, id libvirt.UUID, force bool) error {
+	s, err := w.session(id)
+	if err != nil {
+		return shown(err)
+	}
+	w.mu.Lock()
+	connected := w.links[s.ID] != nil
+	w.mu.Unlock()
+
+	switch {
+	case s.Runs():
+		if !force || connected {
+			if err := w.a.control(ctx, s, "stop"); err != nil && !force {
+				return shown(err)
+			}
+		}
+	case s.Backend == "grok" && s.Agent != "":
+		if !s.NoHold {
+			if err := w.a.control(ctx, s, "pause"); err != nil && !force {
+				return shown(err)
+			}
+		}
+	case !force:
+		return shown(w.a.control(ctx, s, "stop"))
+	}
+
+	w.mu.Lock()
+	delete(w.paused, s.ID)
+	w.stopped[s.ID] = true
+	m := w.seen[s.ID]
+	m.state, m.sample, m.hardware.VNC = libvirt.Shutoff, libvirt.Sample{}, 0
+	w.seen[s.ID] = m
+	w.stopReaderLocked(s.ID)
+	w.mu.Unlock()
+	w.updateDomains()
+	w.wake()
+	return nil
+}
+
+func (w *libvirtWatch) reboot(ctx context.Context, id libvirt.UUID, _ bool) error {
+	s, err := w.session(id)
+	if err != nil {
+		return shown(err)
+	}
+	if err := w.a.control(ctx, s, "restart"); err != nil {
+		return shown(err)
+	}
+	w.mu.Lock()
+	delete(w.paused, s.ID)
+	delete(w.stopped, s.ID)
+	w.mu.Unlock()
+	w.updateDomains()
+	w.wake()
+	return nil
+}
+
+func (w *libvirtWatch) suspend(ctx context.Context, id libvirt.UUID) error {
+	s, err := w.session(id)
+	if err != nil {
+		return shown(err)
+	}
+	if err := w.a.control(ctx, s, "pause"); err != nil {
+		return shown(err)
+	}
+	w.mu.Lock()
+	delete(w.stopped, s.ID)
+	w.paused[s.ID] = true
+	m := w.seen[s.ID]
+	m.state, m.sample, m.hardware.VNC = libvirt.Paused, libvirt.Sample{}, 0
+	w.seen[s.ID] = m
+	w.stopReaderLocked(s.ID)
+	w.mu.Unlock()
+	w.updateDomains()
+	w.wake()
+	return nil
+}
+
+func (w *libvirtWatch) resume(ctx context.Context, id libvirt.UUID) error {
+	s, err := w.session(id)
+	if err != nil {
+		return shown(err)
+	}
+	if err := w.a.control(ctx, s, "resume"); err != nil {
+		return shown(err)
+	}
+	if canWake(s) {
+		_ = w.a.control(ctx, s, "wake")
+	}
+	w.mu.Lock()
+	delete(w.paused, s.ID)
+	delete(w.stopped, s.ID)
+	m := w.seen[s.ID]
+	m.state = libvirt.Running
+	w.seen[s.ID] = m
+	w.stopReaderLocked(s.ID)
+	w.mu.Unlock()
+	w.updateDomains()
+	w.wake()
+	return nil
+}
+
+func (w *libvirtWatch) wakeDomain(ctx context.Context, id libvirt.UUID) error {
+	s, err := w.session(id)
+	if err != nil {
+		return shown(err)
+	}
+	if err := w.a.control(ctx, s, "wake"); err != nil {
+		return shown(err)
+	}
+	w.mu.Lock()
+	delete(w.paused, s.ID)
+	delete(w.stopped, s.ID)
+	m := w.seen[s.ID]
+	m.state = libvirt.Running
+	w.seen[s.ID] = m
+	w.stopReaderLocked(s.ID)
+	w.mu.Unlock()
+	w.updateDomains()
+	w.wake()
+	return nil
+}
+
+func (w *libvirtWatch) delete(ctx context.Context, id libvirt.UUID) error {
+	s, err := w.session(id)
+	if err != nil {
+		return shown(err)
+	}
+	w.mu.Lock()
+	if w.deleting[s.ID] {
+		w.mu.Unlock()
+		return errors.New("session is already being removed")
+	}
+	w.deleting[s.ID] = true
+	w.stopReaderLocked(s.ID)
+	w.mu.Unlock()
+	removed := false
+	defer func() {
+		w.mu.Lock()
+		delete(w.deleting, s.ID)
+		if removed {
+			delete(w.paused, s.ID)
+			delete(w.stopped, s.ID)
+		}
+		w.mu.Unlock()
+		if !removed {
+			w.wake()
+		}
+	}()
+	gh := ghLazy{app: w.a}
+	client := gh.forSession(ctx, s)
+	if s.DeployKeyID != 0 && client == nil {
+		return shown(fmt.Errorf("deploy key %d cannot be deleted without a GitHub token: %w (it was not removed)", s.DeployKeyID, gh.cause))
+	}
+	if err := w.a.removeOne(ctx, s, client, !s.Gauntlet(), &keySweep{}); err != nil {
+		return shown(err)
+	}
+	removed = true
+	_, _ = w.syncSessions()
+	w.wake()
+	return nil
+}
+
+func (w *libvirtWatch) rename(_ context.Context, id libvirt.UUID, name string) error {
+	if !session.ValidName(name) {
+		return shown(usageErrf("invalid NAME (%s)", nameRules))
+	}
+	s, err := w.session(id)
+	if err != nil {
+		return shown(err)
+	}
+	if err := w.a.Store.Rename(s.ID, name); err != nil {
+		return shown(err)
+	}
+	_, _ = w.syncSessions()
+	w.wake()
+	return nil
+}
+
+func (w *libvirtWatch) edit(_ context.Context, id libvirt.UUID, edit libvirt.DomainEdit) error {
+	if edit.Name != "" && !session.ValidName(edit.Name) {
+		return shown(usageErrf("invalid NAME (%s)", nameRules))
+	}
+	s, err := w.session(id)
+	if err != nil {
+		return shown(err)
+	}
+	var labels []string
+	var labelsChanged bool
+	if edit.HasDescription {
+		w.mu.Lock()
+		m := w.seen[s.ID]
+		w.mu.Unlock()
+		labels, labelsChanged, err = parseLabelsEdit(describe(s, m), edit.Description)
+		if err != nil {
+			return shown(err)
+		}
+	}
+	if edit.Name != "" && edit.Name != cmp.Or(s.Name, s.ID) {
+		if err := w.a.Store.Rename(s.ID, edit.Name); err != nil {
+			return shown(err)
+		}
+	}
+	if labelsChanged {
+		cur, err := w.a.Store.Load(s.ID)
+		if err != nil {
+			return shown(err)
+		}
+		cur.Labels = labels
+		if err := w.a.Store.Save(cur); err != nil {
+			return shown(err)
+		}
+	}
+	_, _ = w.syncSessions()
+	w.wake()
+	return nil
+}
+
+// parseLabelsEdit extracts updated session labels from an edited domain description. It accepts
+// editing the "Labels:" line inside the generated description, a standalone "Labels: k=v, ..."
+// line, a bare list of valid KEY=VALUE labels, or an empty string to clear all labels.
+func parseLabelsEdit(currentDesc, submitted string) ([]string, bool, error) {
+	norm := func(s string) string { return strings.TrimRight(strings.ReplaceAll(s, "\r\n", "\n"), "\n") }
+	cur, sub := norm(currentDesc), norm(submitted)
+	if sub == cur {
+		return nil, false, nil
+	}
+	if strings.TrimSpace(sub) == "" {
+		return nil, true, nil
+	}
+	parseList := func(text string) ([]string, error) {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return nil, nil
+		}
+		var out []string
+		for line := range strings.SplitSeq(text, "\n") {
+			for item := range strings.SplitSeq(line, ",") {
+				item = strings.TrimSpace(item)
+				if item == "" {
+					continue
+				}
+				if !session.ValidLabel(item) {
+					return nil, fmt.Errorf("invalid label %q (expected KEY=VALUE)", item)
+				}
+				out = append(out, item)
+			}
+		}
+		return out, nil
+	}
+	splitDesc := func(s string) (base []string, labelLines []string) {
+		for line := range strings.SplitSeq(s, "\n") {
+			if rest, ok := strings.CutPrefix(line, "Labels:"); ok {
+				labelLines = append(labelLines, rest)
+			} else if rest, ok := strings.CutPrefix(line, "labels:"); ok {
+				labelLines = append(labelLines, rest)
+			} else if line != "" {
+				base = append(base, line)
+			}
+		}
+		return base, labelLines
+	}
+	subBase, subLabels := splitDesc(sub)
+	if len(subBase) == 0 && len(subLabels) > 0 {
+		labels, err := parseList(strings.Join(subLabels, "\n"))
+		return labels, err == nil, err
+	}
+	curBase, _ := splitDesc(cur)
+	if slices.Equal(curBase, subBase) {
+		labels, err := parseList(strings.Join(subLabels, "\n"))
+		return labels, err == nil, err
+	}
+	if len(subLabels) == 0 {
+		if labels, err := parseList(sub); err == nil && len(labels) > 0 {
+			return labels, true, nil
+		}
+	}
+	return nil, false, errors.New("only the 'Labels: key=value, ...' line can be edited in description")
+}
+
 func (w *libvirtWatch) domains(sessions []*session.Session) []libvirt.Domain {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -904,18 +1342,35 @@ func (w *libvirtWatch) domains(sessions []*session.Session) []libvirt.Domain {
 		if !ok {
 			m.state = libvirt.Paused
 		}
+		switch {
+		case w.stopped[s.ID]:
+			m.state, m.sample, m.hardware.VNC = libvirt.Shutoff, libvirt.Sample{}, 0
+		case w.paused[s.ID]:
+			m.state, m.sample, m.hardware.VNC = libvirt.Paused, libvirt.Sample{}, 0
+		}
 		name := cmp.Or(s.Name, s.ID)
 		if names[name] { // imported records can repeat a name
 			name = s.ID
 		}
 		names[name] = true
 		domains = append(domains, libvirt.Domain{Name: name, UUID: w.uuidLocked(s.ID), Title: name + " (" + s.ProfileName() + ")",
-			Description: describe(s, m), State: m.state, Hardware: m.hardware, DiskUsedKiB: m.diskUsed, Sample: m.sample})
+			Description: describe(s, m), GuestHostname: m.hostname, OSName: m.system, KernelRelease: m.kernel,
+			State: m.state, Hardware: m.hardware, DiskUsedKiB: m.diskUsed, Sample: m.sample})
 	}
 	for id := range w.seen {
 		if !live[id] {
 			delete(w.seen, id)
 			w.unsaved = true
+		}
+	}
+	for id := range w.paused {
+		if !live[id] {
+			delete(w.paused, id)
+		}
+	}
+	for id := range w.stopped {
+		if !live[id] {
+			delete(w.stopped, id)
 		}
 	}
 	for id, u := range w.uuids {
@@ -979,6 +1434,7 @@ static=$(
 awk '$2=="/"{d=$1;f=$3} END{print "root",d,f}' /proc/mounts
 (. /etc/os-release; echo "os ${ID:-linux} ${VERSION_ID:--} $ID_LIKE"; echo "system $PRETTY_NAME")
 echo "kernel $(uname -r)"
+echo "host $(uname -n)"
 awk -F': *' '/^model name/{print "cpu",$2;exit}' /proc/cpuinfo
 )
 set -- /proc/stat /proc/meminfo /proc/net/dev
@@ -1122,6 +1578,8 @@ func (m *machine) fact(name, value string) {
 		m.system = value
 	case "kernel":
 		m.kernel = value
+	case "host":
+		m.hostname = value
 	case "cpu":
 		h.CPUModel = value
 	}

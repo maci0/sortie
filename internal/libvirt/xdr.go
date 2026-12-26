@@ -13,6 +13,7 @@ type encoder struct{ b []byte }
 func (e *encoder) u32(v uint32) { e.b = binary.BigEndian.AppendUint32(e.b, v) }
 func (e *encoder) i32(v int32)  { e.u32(uint32(v)) }
 func (e *encoder) u64(v uint64) { e.b = binary.BigEndian.AppendUint64(e.b, v) }
+func (e *encoder) i64(v int64)  { e.u64(uint64(v)) }
 func (e *encoder) count(n int)  { e.u32(uint32(n)) }
 
 func (e *encoder) flag(v bool) {
@@ -82,6 +83,14 @@ func (d *decoder) str() string {
 	s := string(d.take(int(n)))
 	d.take(-int(n) & 3)
 	return s
+}
+
+// optStr reads a remote_string; NULL returns "".
+func (d *decoder) optStr() string {
+	if d.u32() == 0 {
+		return ""
+	}
+	return d.str()
 }
 
 func (d *decoder) uuid() (u UUID) {

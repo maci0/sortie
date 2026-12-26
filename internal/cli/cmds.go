@@ -1934,7 +1934,7 @@ func (a *App) recordUnverifiedDrop(s *session.Session, reason, notice string) er
 	if err := addDroppedWork(logDir, s.ID, reason, a.now()); err != nil {
 		return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, err)
 	}
-	fmt.Fprintf(a.Err, "==> %s: %s (--force); recorded in %s\n", s.ID, notice, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
+	a.writeErrLocked(fmt.Sprintf("==> %s: %s (--force); recorded in %s\n", s.ID, notice, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped"))))
 	return nil
 }
 
@@ -2021,16 +2021,16 @@ func (a *App) forgetSession(ctx context.Context, s *session.Session, gh *github.
 	} else if s.Gauntlet() {
 		// Callers refuse a recorded DeployKeyID without a client, so only an unrecorded key can remain.
 		// Its private half lived in the session dir on the machine.
-		fmt.Fprintf(a.Err, "==> %s: no GitHub token, so a deploy key \"sortie %s\" left by an interrupted launch was not looked for; check %s under Settings > Deploy keys\n", s.ID, s.ID, s.Repo)
+		a.writeErrLocked(fmt.Sprintf("==> %s: no GitHub token, so a deploy key \"sortie %s\" left by an interrupted launch was not looked for; check %s under Settings > Deploy keys\n", s.ID, s.ID, s.Repo))
 	}
 	if err := a.Store.Remove(s.ID); err != nil {
 		return err
 	}
 	a.record(s, "removed", nil)
 	if err := a.invalidateCollection(s); err != nil {
-		fmt.Fprintln(a.Err, "warning: unable to clear local collection record")
+		a.writeErrLocked("warning: unable to clear local collection record\n")
 	}
-	fmt.Fprintf(a.Err, "==> removed %s\n", s.ID)
+	a.writeErrLocked(fmt.Sprintf("==> removed %s\n", s.ID))
 	return nil
 }
 
@@ -2081,7 +2081,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		if !force {
 			return fmt.Errorf("stop the remote run before saving its files: %w (nothing was removed; --force removes it anyway)", err)
 		}
-		fmt.Fprintf(a.Err, "==> %s: cannot stop the remote run (%s); removing anyway (--force)\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))
+		a.writeErrLocked(fmt.Sprintf("==> %s: cannot stop the remote run (%s); removing anyway (--force)\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error()))))
 	}
 	logPath := filepath.Join(logDir, s.ID+".log")
 	if err := a.saveRunLog(ctx, v, logDir, logPath, s); err != nil {
@@ -2097,9 +2097,9 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 			return fmt.Errorf("save run log to %s: %w (sortie rm --force forgets the log too)", textbound.DisplayPath(logPath), err)
 		}
 		if errors.Is(err, errLogUnchanged) {
-			fmt.Fprintf(a.Err, "==> %s: %s (--force)\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))
+			a.writeErrLocked(fmt.Sprintf("==> %s: %s (--force)\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error()))))
 		} else {
-			fmt.Fprintf(a.Err, "==> %s: cannot save run log (%s); removing anyway (--force)\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))
+			a.writeErrLocked(fmt.Sprintf("==> %s: cannot save run log (%s); removing anyway (--force)\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error()))))
 		}
 	}
 	if !s.Gauntlet() { // a script profile has no checkout to check
@@ -2136,7 +2136,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		if err := addDroppedWork(logDir, s.ID, "unchecked: "+checkErr.Error(), a.now()); err != nil {
 			return fmt.Errorf("record unchecked dropped work for session %s: %w (nothing was removed)", s.ID, err)
 		}
-		fmt.Fprintf(a.Err, "==> %s: cannot check for unsaved work (%s); removing anyway (--force); recorded in %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(checkErr.Error())), textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
+		a.writeErrLocked(fmt.Sprintf("==> %s: cannot check for unsaved work (%s); removing anyway (--force); recorded in %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(checkErr.Error())), textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped"))))
 	} else if unsaved != "" {
 		if !force {
 			// Count only: subjects are free-form personal text, kept out
@@ -2158,7 +2158,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		if err := addDroppedWork(logDir, s.ID, unsaved, a.now()); err != nil {
 			return fmt.Errorf("record dropped work for session %s: %w (nothing was removed)", s.ID, err)
 		}
-		fmt.Fprintf(a.Err, "==> %s: dropping work that is neither on GitHub nor pulled (--force); SHAs recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
+		a.writeErrLocked(fmt.Sprintf("==> %s: dropping work that is neither on GitHub nor pulled (--force); SHAs recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped"))))
 	}
 	return wipeSessionDir(ctx, v, s, cloud)
 }
@@ -2252,7 +2252,7 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 	if st.Size() == int64(maxLogBytes) {
 		cut = fmt.Sprintf(" (only its last %d MiB)", maxLogBytes>>20)
 	}
-	fmt.Fprintf(a.Err, "==> log saved to %s%s\n", textbound.DisplayPath(logPath), cut)
+	a.writeErrLocked(fmt.Sprintf("==> log saved to %s%s\n", textbound.DisplayPath(logPath), cut))
 	return nil
 }
 

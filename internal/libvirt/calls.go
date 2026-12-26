@@ -1,10 +1,13 @@
 package libvirt
 
 import (
+	"cmp"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 const (
@@ -24,14 +27,15 @@ const (
 	statusContinue = 2
 
 	// virErrorNumber
-	errNoSupport     = 3
-	errRPC           = 39
-	errNoDomain      = 42
-	errNoNetwork     = 43
-	errInvalid       = 55 // the domain is in the wrong state for the call
-	errUnsupported   = 84
-	errNoStoragePool = 49
-	errNoStorageVol  = 50
+	errNoSupport        = 3
+	errRPC              = 39
+	errNoDomain         = 42
+	errNoNetwork        = 43
+	errInvalid          = 55 // the domain is in the wrong state for the call
+	errNoDomainMetadata = 80 // VIR_ERR_NO_DOMAIN_METADATA
+	errUnsupported      = 84
+	errNoStoragePool    = 49
+	errNoStorageVol     = 50
 
 	fromRemote = 13 // VIR_FROM_REMOTE
 	levelError = 2  // VIR_ERR_ERROR
@@ -46,94 +50,126 @@ const (
 
 // remote_procedure values.
 const (
-	procOpen                      = 1
-	procClose                     = 2
-	procGetType                   = 3
-	procGetVersion                = 4
-	procGetMaxVcpus               = 5
-	procNodeGetInfo               = 6
-	procGetCapabilities           = 7
-	procDomainCreate              = 9
-	procDomainDestroy             = 12
-	procDomainGetXMLDesc          = 14
-	procDomainGetAutostart        = 15
-	procDomainGetInfo             = 16
-	procDomainGetMaxMemory        = 17
-	procDomainGetMaxVcpus         = 18
-	procDomainGetOSType           = 19
-	procListDefinedDomains        = 21
-	procLookupByID                = 22
-	procLookupByName              = 23
-	procLookupByUUID              = 24
-	procNumOfDefinedDomains       = 25
-	procDomainShutdown            = 33
-	procListDomains               = 37
-	procNumOfDomains              = 51
-	procGetHostname               = 59
-	procSupportsFeature           = 60
-	procAuthList                  = 66
-	procGetURI                    = 110
-	procIsSecure                  = 149
-	procDomainIsActive            = 150
-	procDomainIsPersistent        = 151
-	procGetLibVersion             = 157
-	procHasManagedSave            = 183
-	procSnapshotNum               = 187
-	procDomainIsUpdated           = 202
-	procDomainOpenConsole         = 201
-	procDomainGetState            = 212
-	procDomainUndefineFlags       = 231
-	procDomainDestroyFlags        = 234
-	procListAllDomains            = 273
-	procListAllSnapshots          = 274
-	procStoragePoolRefresh        = 83
-	procStoragePoolLookupByName   = 84
-	procStoragePoolLookupByUUID   = 85
-	procStoragePoolLookupByVolume = 86
-	procStoragePoolGetInfo        = 87
-	procStoragePoolGetXMLDesc     = 88
-	procStoragePoolGetAutostart   = 89
-	procStoragePoolNumOfVolumes   = 91
-	procStoragePoolListVolumes    = 92
-	procStorageVolLookupByName    = 95
-	procStorageVolLookupByKey     = 96
-	procStorageVolLookupByPath    = 97
-	procStorageVolGetInfo         = 98
-	procStorageVolGetXMLDesc      = 99
-	procStorageVolGetPath         = 100
-	procStoragePoolIsActive       = 154
-	procStoragePoolIsPersistent   = 155
-	procListAllPools              = 281
-	procStoragePoolListAllVolumes = 282
-	procListAllNetworks           = 283
-	procListAllInterfaces         = 284
-	procListAllNodeDevices        = 285
-	procListAllNWFilters          = 286
-	procListAllSecrets            = 287
-	procListNetworks              = 38
-	procNumOfNetworks             = 52
-	procNetworkGetXMLDesc         = 43
-	procNetworkGetAutostart       = 44
-	procNetworkGetBridgeName      = 45
-	procNetworkLookupByName       = 46
-	procNetworkLookupByUUID       = 47
-	procNetworkIsActive           = 152
-	procNetworkIsPersistent       = 153
-	procNetworkEventRegister      = 313
-	procNetworkEventDeregister    = 314
-	procEventNetworkLifecycle     = 315
-	procDomainEventRegister       = 316
-	procDomainEventDeregister     = 317
-	procEventLifecycle            = 318
-	procDomainOpenGraphicsFD      = 343
-	procGetAllDomainStats         = 344
-	procDomainInterfaceAddresses  = 353
-	procPoolEventRegister         = 368
-	procPoolEventDeregister       = 369
-	procEventPoolLifecycle        = 370
-	procEventPoolRefresh          = 373
-	procNodeDevEventRegister      = 374
-	procNodeDevEventDeregister    = 375
+	procOpen                         = 1
+	procClose                        = 2
+	procGetType                      = 3
+	procGetVersion                   = 4
+	procGetMaxVcpus                  = 5
+	procNodeGetInfo                  = 6
+	procGetCapabilities              = 7
+	procDomainCreate                 = 9
+	procDomainDefineXML              = 11
+	procDomainDestroy                = 12
+	procDomainGetXMLDesc             = 14
+	procDomainGetAutostart           = 15
+	procDomainGetInfo                = 16
+	procDomainGetMaxMemory           = 17
+	procDomainGetMaxVcpus            = 18
+	procDomainGetOSType              = 19
+	procListDefinedDomains           = 21
+	procLookupByID                   = 22
+	procLookupByName                 = 23
+	procLookupByUUID                 = 24
+	procNumOfDefinedDomains          = 25
+	procDomainReboot                 = 27
+	procDomainResume                 = 28
+	procDomainShutdown               = 33
+	procDomainSuspend                = 34
+	procDomainUndefine               = 35
+	procListDomains                  = 37
+	procNumOfDomains                 = 51
+	procGetHostname                  = 59
+	procSupportsFeature              = 60
+	procDomainBlockStats             = 64
+	procDomainInterfaceStats         = 65
+	procAuthList                     = 66
+	procGetURI                       = 110
+	procIsSecure                     = 149
+	procDomainIsActive               = 150
+	procDomainIsPersistent           = 151
+	procGetLibVersion                = 157
+	procDomainMemoryStats            = 159
+	procDomainGetJobInfo             = 163
+	procHasManagedSave               = 183
+	procSnapshotNum                  = 187
+	procDomainGetBlockInfo           = 194
+	procDomainCreateWithFlags        = 196
+	procDomainGetVcpusFlags          = 200
+	procDomainIsUpdated              = 202
+	procDomainOpenConsole            = 201
+	procDomainScreenshot             = 211
+	procDomainGetState               = 212
+	procDomainGetControlInfo         = 229
+	procDomainUndefineFlags          = 231
+	procDomainDestroyFlags           = 234
+	procDomainBlockStatsFlags        = 243
+	procDomainReset                  = 245
+	procDomainShutdownFlags          = 258
+	procDomainPMSuspendForDuration   = 261
+	procDomainSetMetadata            = 264
+	procDomainGetMetadata            = 265
+	procDomainPMWakeup               = 267
+	procListAllDomains               = 273
+	procListAllSnapshots             = 274
+	procDomainGetHostname            = 277
+	procDomainGetJobStats            = 298
+	procDomainSetMemoryStatsPeriod   = 308
+	procDomainGetTime                = 337
+	procNetworkGetDHCPLeases         = 341
+	procConnectGetDomainCapabilities = 342
+	procStoragePoolRefresh           = 83
+	procStoragePoolLookupByName      = 84
+	procStoragePoolLookupByUUID      = 85
+	procStoragePoolLookupByVolume    = 86
+	procStoragePoolGetInfo           = 87
+	procStoragePoolGetXMLDesc        = 88
+	procStoragePoolGetAutostart      = 89
+	procStoragePoolNumOfVolumes      = 91
+	procStoragePoolListVolumes       = 92
+	procStorageVolDelete             = 94
+	procStorageVolLookupByName       = 95
+	procStorageVolLookupByKey        = 96
+	procStorageVolLookupByPath       = 97
+	procStorageVolGetInfo            = 98
+	procStorageVolGetXMLDesc         = 99
+	procStorageVolGetPath            = 100
+	procStoragePoolIsActive          = 154
+	procStoragePoolIsPersistent      = 155
+	procListAllPools                 = 281
+	procStoragePoolListAllVolumes    = 282
+	procListAllNetworks              = 283
+	procListAllInterfaces            = 284
+	procListAllNodeDevices           = 285
+	procListAllNWFilters             = 286
+	procListAllSecrets               = 287
+	procListNetworks                 = 38
+	procNumOfNetworks                = 52
+	procNetworkGetXMLDesc            = 43
+	procNetworkGetAutostart          = 44
+	procNetworkGetBridgeName         = 45
+	procNetworkLookupByName          = 46
+	procNetworkLookupByUUID          = 47
+	procNetworkIsActive              = 152
+	procNetworkIsPersistent          = 153
+	procNetworkEventRegister         = 313
+	procNetworkEventDeregister       = 314
+	procEventNetworkLifecycle        = 315
+	procDomainEventRegister          = 316
+	procDomainEventDeregister        = 317
+	procEventLifecycle               = 318
+	procDomainOpenGraphicsFD         = 343
+	procGetAllDomainStats            = 344
+	procDomainGetFSInfo              = 349
+	procDomainDefineXMLFlags         = 350
+	procDomainInterfaceAddresses     = 353
+	procDomainRename                 = 358
+	procPoolEventRegister            = 368
+	procPoolEventDeregister          = 369
+	procEventPoolLifecycle           = 370
+	procEventPoolRefresh             = 373
+	procNodeDevEventRegister         = 374
+	procNodeDevEventDeregister       = 375
+	procDomainGetGuestInfo           = 418
 )
 
 type header struct {
@@ -299,6 +335,25 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 		e.str("qemu:///system")
 	case procGetCapabilities:
 		e.str(capabilities())
+	case procConnectGetDomainCapabilities:
+		d.optStr() // emulatorbin
+		arch := d.optStr()
+		d.optStr() // machine
+		d.optStr() // virttype
+		d.u32()    // flags
+		if d.err != nil {
+			return d.err
+		}
+		e.str(domainCapabilities(arch))
+	case procDomainDefineXML, procDomainDefineXMLFlags:
+		xmlStr := d.str()
+		if proc == procDomainDefineXMLFlags {
+			d.u32() // flags
+		}
+		if d.err != nil {
+			return d.err
+		}
+		return c.defineXML(h, xmlStr, e)
 	case procIsSecure:
 		e.i32(1)
 	case procSupportsFeature:
@@ -390,6 +445,48 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 		default:
 			e.flag(proc == procNetworkIsPersistent)
 		}
+	case procNetworkGetDHCPLeases:
+		n, err := s.objectArg(errNoNetwork, d)
+		if err != nil {
+			return err
+		}
+		macFilter := d.optStr()
+		d.u32() // flags
+		if d.err != nil {
+			return d.err
+		}
+		if !n.networkActive() || (macFilter != "" && macFilter != n.MAC) {
+			e.count(0)
+			e.count(0)
+			break
+		}
+		leases := 0
+		if n.IPv4.IsValid() {
+			leases++
+		}
+		if n.IPv6.IsValid() {
+			leases++
+		}
+		e.count(leases)
+		host := cmp.Or(n.GuestHostname, n.Name)
+		encodeLease := func(addr string, is6 bool, bits int) {
+			e.str(n.NIC)
+			e.i64(0) // expirytime
+			e.flag(is6)
+			e.optStr(n.MAC)
+			e.optStr("") // iaid
+			e.str(addr)
+			e.count(bits)
+			e.optStr(host)
+			e.optStr("") // clientid
+		}
+		if n.IPv4.IsValid() {
+			encodeLease(n.IPv4.Addr().String(), false, n.IPv4.Bits())
+		}
+		if n.IPv6.IsValid() {
+			encodeLease(n.IPv6.Addr().String(), true, n.IPv6.Bits())
+		}
+		e.count(leases)
 	case procStoragePoolLookupByName:
 		name := d.str()
 		return e.foundObject(s.object(errNoStoragePool, func(x *domain) bool { return x.Name == name }))
@@ -503,6 +600,21 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 			return err
 		}
 		e.str(p.volumePath())
+	case procStorageVolDelete:
+		p, err := s.volArg(d)
+		if err != nil {
+			return err
+		}
+		d.u32() // flags
+		if d.err != nil {
+			return d.err
+		}
+		if s.Delete == nil {
+			return &rpcError{errUnsupported, "this connection cannot change sessions"}
+		}
+		if p.State.active() {
+			return &rpcError{errInvalid, "storage volume is in use by a running session"}
+		}
 	case procLookupByName:
 		name := d.str()
 		return e.found(s.find(func(x *domain) bool { return x.Name == name }))
@@ -633,28 +745,91 @@ func (s *Server) arg(d *decoder) (*domain, error) {
 	return s.find(func(x *domain) bool { return x.UUID == id })
 }
 
+// runAction executes fn without holding s.mu and sends the reply for h when done.
+// encode, when non-nil, writes the reply payload on success with s.mu held. The caller holds s.mu.
+func (c *client) runAction(h header, fn func(context.Context) error, encode func(*encoder) error) error {
+	if c.actions >= maxActions {
+		return &rpcError{errInvalid, "too many concurrent actions"}
+	}
+	c.actions++
+	c.jobs.Go(func() {
+		err := fn(c.ctx)
+		c.s.mu.Lock()
+		c.actions--
+		h.kind = kindReply
+		var e encoder
+		if err == nil && encode != nil {
+			err = encode(&e)
+		}
+		if err != nil {
+			h.status = statusError
+			e = encoder{}
+			e.fail(err)
+		}
+		c.send(item{msg: h.message(e.b)})
+		c.s.mu.Unlock()
+	})
+	return errLater
+}
+
+func (c *client) defineXML(h header, raw string, e *encoder) error {
+	p, ok := parseDomainXML(raw)
+	if !ok || !p.hasUUID {
+		return &rpcError{errUnsupported, "creating new sessions via libvirt is not supported, run: sortie run PROFILE"}
+	}
+	dom, err := c.s.find(func(x *domain) bool { return x.UUID == p.uuid })
+	if err != nil {
+		return &rpcError{errUnsupported, "creating new sessions via libvirt is not supported, run: sortie run PROFILE"}
+	}
+	if c.s.Edit == nil {
+		return &rpcError{errUnsupported, fmt.Sprintf("this connection cannot change sessions, run: sortie rename %s NAME", dom.Name)}
+	}
+	if p.hasVCPU && p.vcpu != max(dom.CPUs, 1) {
+		return &rpcError{errUnsupported, "vCPU count is managed by the provider"}
+	}
+	if p.hasMemory && p.memoryKiB != dom.MemoryKiB || p.hasCurrentMem && p.currentMemKiB != dom.MemoryKiB {
+		return &rpcError{errUnsupported, "memory is managed by the provider"}
+	}
+	if p.hasTitle && p.title != dom.Title {
+		return &rpcError{errUnsupported, "title is derived from session name and profile; rename the session to change it"}
+	}
+	edit := DomainEdit{Description: p.description, HasDescription: p.hasDescription}
+	if p.hasName && p.name != dom.Name {
+		if p.name == "" {
+			return &rpcError{errInvalid, "new name is empty"}
+		}
+		edit.Name = p.name
+	}
+	if edit.Name == "" && (!edit.HasDescription || edit.Description == dom.Description) {
+		e.domain(dom)
+		return nil
+	}
+	id := dom.UUID
+	return c.runAction(h, func(ctx context.Context) error { return c.s.Edit(ctx, id, edit) }, func(out *encoder) error {
+		return out.found(c.s.find(func(x *domain) bool { return x.UUID == id }))
+	})
+}
+
 func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 	proc := h.proc
 	switch proc {
-	case procDomainCreate, procDomainShutdown, procDomainDestroy, procDomainDestroyFlags, procDomainUndefineFlags:
-		dom, err := c.s.arg(d)
-		if err != nil {
-			return err
-		}
-		var command string
-		switch proc {
-		case procDomainCreate:
-			command = "start"
-		case procDomainUndefineFlags:
-			command = "rm"
-		default:
-			command = "stop"
-		}
-		return &rpcError{errUnsupported, fmt.Sprintf("this connection cannot change sessions, run: sortie %s %s", command, dom.Name)}
-	case procDomainGetXMLDesc, procDomainGetAutostart, procDomainGetInfo, procDomainGetMaxMemory,
+	case procDomainCreate, procDomainCreateWithFlags,
+		procDomainShutdown, procDomainShutdownFlags,
+		procDomainDestroy, procDomainDestroyFlags,
+		procDomainReboot, procDomainReset,
+		procDomainSuspend, procDomainResume,
+		procDomainPMSuspendForDuration, procDomainPMWakeup,
+		procDomainUndefine, procDomainUndefineFlags,
+		procDomainRename, procDomainSetMetadata, procDomainScreenshot,
+		procDomainGetXMLDesc, procDomainGetAutostart, procDomainGetInfo, procDomainGetMaxMemory,
 		procDomainGetMaxVcpus, procDomainGetOSType, procDomainIsActive, procDomainIsPersistent,
 		procHasManagedSave, procSnapshotNum, procDomainIsUpdated, procDomainGetState, procListAllSnapshots,
-		procDomainOpenConsole, procDomainOpenGraphicsFD, procDomainInterfaceAddresses:
+		procDomainOpenConsole, procDomainOpenGraphicsFD, procDomainInterfaceAddresses,
+		procDomainMemoryStats, procDomainSetMemoryStatsPeriod,
+		procDomainBlockStats, procDomainBlockStatsFlags, procDomainGetBlockInfo,
+		procDomainInterfaceStats, procDomainGetVcpusFlags, procDomainGetHostname,
+		procDomainGetFSInfo, procDomainGetGuestInfo, procDomainGetControlInfo,
+		procDomainGetJobInfo, procDomainGetJobStats, procDomainGetTime, procDomainGetMetadata:
 	default:
 		return &rpcError{errNoSupport, fmt.Sprintf("sortie does not support this function (procedure %d)", proc)}
 	}
@@ -662,7 +837,337 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 	if err != nil {
 		return err
 	}
+	id := dom.UUID
 	switch proc {
+	case procDomainCreate, procDomainCreateWithFlags:
+		if proc == procDomainCreateWithFlags {
+			d.u32() // flags
+			if d.err != nil {
+				return d.err
+			}
+		}
+		if c.s.Start == nil {
+			return &rpcError{errUnsupported, fmt.Sprintf("this connection cannot change sessions, run: sortie start %s", dom.Name)}
+		}
+		if dom.State.active() {
+			return &rpcError{errInvalid, "domain is already running"}
+		}
+		var encode func(*encoder) error
+		if proc == procDomainCreateWithFlags {
+			encode = func(out *encoder) error {
+				return out.found(c.s.find(func(x *domain) bool { return x.UUID == id }))
+			}
+		}
+		return c.runAction(h, func(ctx context.Context) error { return c.s.Start(ctx, id) }, encode)
+	case procDomainShutdown, procDomainShutdownFlags, procDomainDestroy, procDomainDestroyFlags:
+		if proc == procDomainShutdownFlags || proc == procDomainDestroyFlags {
+			d.u32() // flags
+			if d.err != nil {
+				return d.err
+			}
+		}
+		if c.s.Stop == nil {
+			return &rpcError{errUnsupported, fmt.Sprintf("this connection cannot change sessions, run: sortie stop %s", dom.Name)}
+		}
+		if !dom.State.active() {
+			return &rpcError{errInvalid, "domain is not running"}
+		}
+		force := proc == procDomainDestroy || proc == procDomainDestroyFlags
+		return c.runAction(h, func(ctx context.Context) error { return c.s.Stop(ctx, id, force) }, nil)
+	case procDomainReboot, procDomainReset:
+		d.u32() // flags
+		if d.err != nil {
+			return d.err
+		}
+		if c.s.Reboot == nil {
+			return &rpcError{errUnsupported, fmt.Sprintf("this connection cannot change sessions, run: sortie restart %s", dom.Name)}
+		}
+		if !dom.State.active() {
+			return &rpcError{errInvalid, "domain is not running"}
+		}
+		force := proc == procDomainReset
+		return c.runAction(h, func(ctx context.Context) error { return c.s.Reboot(ctx, id, force) }, nil)
+	case procDomainSuspend, procDomainPMSuspendForDuration:
+		if proc == procDomainPMSuspendForDuration {
+			d.u32() // target
+			d.u64() // duration
+			d.u32() // flags
+			if d.err != nil {
+				return d.err
+			}
+		}
+		if c.s.Suspend == nil {
+			return &rpcError{errUnsupported, fmt.Sprintf("this connection cannot change sessions, run: sortie pause %s", dom.Name)}
+		}
+		if dom.State != Running {
+			return &rpcError{errInvalid, "domain is not running"}
+		}
+		return c.runAction(h, func(ctx context.Context) error { return c.s.Suspend(ctx, id) }, nil)
+	case procDomainResume:
+		if c.s.Resume == nil {
+			return &rpcError{errUnsupported, fmt.Sprintf("this connection cannot change sessions, run: sortie resume %s", dom.Name)}
+		}
+		if dom.State != Paused {
+			return &rpcError{errInvalid, "domain is not paused"}
+		}
+		return c.runAction(h, func(ctx context.Context) error { return c.s.Resume(ctx, id) }, nil)
+	case procDomainPMWakeup:
+		d.u32() // flags
+		if d.err != nil {
+			return d.err
+		}
+		if c.s.Wake == nil {
+			return &rpcError{errUnsupported, fmt.Sprintf("this connection cannot change sessions, run: sortie resume %s", dom.Name)}
+		}
+		return c.runAction(h, func(ctx context.Context) error { return c.s.Wake(ctx, id) }, nil)
+	case procDomainUndefine, procDomainUndefineFlags:
+		if proc == procDomainUndefineFlags {
+			d.u32() // flags
+			if d.err != nil {
+				return d.err
+			}
+		}
+		if c.s.Delete == nil {
+			return &rpcError{errUnsupported, fmt.Sprintf("this connection cannot change sessions, run: sortie rm %s", dom.Name)}
+		}
+		return c.runAction(h, func(ctx context.Context) error { return c.s.Delete(ctx, id) }, nil)
+	case procDomainRename:
+		newName := d.optStr()
+		d.u32() // flags
+		if d.err != nil {
+			return d.err
+		}
+		if c.s.Rename == nil {
+			return &rpcError{errUnsupported, fmt.Sprintf("this connection cannot change sessions, run: sortie rename %s %s", dom.Name, cmp.Or(newName, "NAME"))}
+		}
+		if newName == "" {
+			return &rpcError{errInvalid, "new name is empty"}
+		}
+		return c.runAction(h, func(ctx context.Context) error { return c.s.Rename(ctx, id, newName) }, func(out *encoder) error {
+			out.i32(0)
+			return nil
+		})
+	case procDomainSetMetadata:
+		kind := d.i32()
+		metadata := d.optStr()
+		d.optStr() // key
+		d.optStr() // uri
+		d.u32()    // flags
+		if d.err != nil {
+			return d.err
+		}
+		if c.s.Edit == nil {
+			return &rpcError{errUnsupported, "this connection cannot change sessions"}
+		}
+		switch kind {
+		case 0: // VIR_DOMAIN_METADATA_DESCRIPTION
+			return c.runAction(h, func(ctx context.Context) error {
+				return c.s.Edit(ctx, id, DomainEdit{Description: metadata, HasDescription: true})
+			}, nil)
+		case 1: // VIR_DOMAIN_METADATA_TITLE
+			if metadata == dom.Title {
+				return nil
+			}
+			return &rpcError{errUnsupported, "title is derived from session name and profile; rename the session to change it"}
+		default:
+			return &rpcError{errUnsupported, "custom XML metadata is not supported"}
+		}
+	case procDomainGetMetadata:
+		kind := d.i32()
+		uri := d.optStr()
+		d.u32() // flags
+		if d.err != nil {
+			return d.err
+		}
+		switch kind {
+		case 0: // VIR_DOMAIN_METADATA_DESCRIPTION
+			if dom.Description == "" {
+				return &rpcError{errNoDomainMetadata, "metadata not found"}
+			}
+			e.str(dom.Description)
+		case 1: // VIR_DOMAIN_METADATA_TITLE
+			if dom.Title == "" {
+				return &rpcError{errNoDomainMetadata, "metadata not found"}
+			}
+			e.str(dom.Title)
+		case 2: // VIR_DOMAIN_METADATA_ELEMENT
+			if uri == "http://libosinfo.org/xmlns/libvirt/domain/1.0" && dom.OS != "" {
+				var b strings.Builder
+				b.WriteString(`<libosinfo:libosinfo xmlns:libosinfo="http://libosinfo.org/xmlns/libvirt/domain/1.0"><libosinfo:os id="`)
+				writeXMLText(&b, dom.OS)
+				b.WriteString(`"/></libosinfo:libosinfo>`)
+				e.str(b.String())
+				break
+			}
+			return &rpcError{errNoDomainMetadata, "metadata not found"}
+		default:
+			return &rpcError{errInvalid, "unknown metadata type"}
+		}
+	case procDomainMemoryStats:
+		maxStats := d.u32()
+		d.u32() // flags
+		if d.err != nil {
+			return d.err
+		}
+		type stat struct {
+			tag int32
+			val uint64
+		}
+		stats := []stat{{6, dom.MemoryKiB}} // VIR_DOMAIN_MEMORY_STAT_ACTUAL_BALLOON
+		if sample := dom.at(c.s.now()); dom.State.active() && !sample.At.IsZero() {
+			unused := dom.MemoryKiB - min(sample.UsedKiB, dom.MemoryKiB)
+			stats = append(stats,
+				stat{4, unused},        // VIR_DOMAIN_MEMORY_STAT_UNUSED
+				stat{5, dom.MemoryKiB}, // VIR_DOMAIN_MEMORY_STAT_AVAILABLE
+				stat{7, sample.UsedKiB},
+				stat{8, unused}, // VIR_DOMAIN_MEMORY_STAT_USABLE
+			)
+		}
+		if uint32(len(stats)) > maxStats {
+			stats = stats[:maxStats]
+		}
+		e.count(len(stats))
+		for _, st := range stats {
+			e.i32(st.tag)
+			e.u64(st.val)
+		}
+	case procDomainSetMemoryStatsPeriod:
+		d.i32() // period
+		d.u32() // flags
+	case procDomainBlockStats, procDomainBlockStatsFlags:
+		path := d.str()
+		nparams := int32(0)
+		if proc == procDomainBlockStatsFlags {
+			nparams = d.i32()
+			d.u32() // flags
+		}
+		if d.err != nil {
+			return d.err
+		}
+		if path != "" && (!dom.poolActive() || path != dom.volume() && path != dom.volumePath()) {
+			return &rpcError{errInvalid, "unknown block device"}
+		}
+		sample := dom.at(c.s.now())
+		if proc == procDomainBlockStats {
+			e.i64(-1)
+			e.i64(int64(sample.ReadBytes))
+			e.i64(-1)
+			e.i64(int64(sample.WriteBytes))
+			e.i64(-1)
+			break
+		}
+		if nparams <= 0 {
+			e.count(0)
+			e.i32(2)
+			break
+		}
+		type kv struct {
+			name string
+			val  int64
+		}
+		items := []kv{{"rd_bytes", int64(sample.ReadBytes)}, {"wr_bytes", int64(sample.WriteBytes)}}
+		if int(nparams) < len(items) {
+			items = items[:nparams]
+		}
+		e.count(len(items))
+		for _, it := range items {
+			e.str(it.name)
+			e.i32(paramLlong)
+			e.i64(it.val)
+		}
+		e.i32(int32(len(items)))
+	case procDomainGetBlockInfo:
+		path := d.str()
+		d.u32() // flags
+		if d.err != nil {
+			return d.err
+		}
+		if !dom.poolActive() || path != dom.volume() && path != dom.volumePath() {
+			return &rpcError{errInvalid, "unknown block device"}
+		}
+		alloc := dom.DiskUsedKiB * 1024
+		e.u64(alloc)
+		e.u64(dom.DiskKiB * 1024)
+		e.u64(alloc)
+	case procDomainInterfaceStats:
+		path := d.str()
+		if d.err != nil {
+			return d.err
+		}
+		if !dom.networkActive() || path != dom.NIC {
+			return &rpcError{errInvalid, "unknown network interface"}
+		}
+		sample := dom.at(c.s.now())
+		e.i64(int64(sample.RxBytes))
+		e.i64(-1)
+		e.i64(-1)
+		e.i64(-1)
+		e.i64(int64(sample.TxBytes))
+		e.i64(-1)
+		e.i64(-1)
+		e.i64(-1)
+	case procDomainGetVcpusFlags:
+		d.u32() // flags
+		e.i32(int32(max(dom.CPUs, 1)))
+	case procDomainGetHostname:
+		d.u32() // flags
+		e.str(cmp.Or(dom.GuestHostname, dom.Name))
+	case procDomainGetFSInfo:
+		d.u32() // flags
+		if !dom.poolActive() {
+			e.count(0)
+			e.count(0)
+			break
+		}
+		e.count(1)
+		e.str("/")
+		e.str(cmp.Or(dom.DiskDevice, "root"))
+		e.str(cmp.Or(dom.DiskFormat, "unknown"))
+		e.count(1)
+		e.str(dom.volume())
+		e.count(1)
+	case procDomainGetGuestInfo:
+		types := d.u32()
+		d.u32() // flags
+		if d.err != nil {
+			return d.err
+		}
+		if !dom.State.active() {
+			return &rpcError{errInvalid, "domain is not running"}
+		}
+		c.encodeGuestInfo(dom, types, e)
+	case procDomainGetControlInfo:
+		d.u32() // flags
+		e.u32(0)
+		e.u32(0)
+		e.u64(0)
+	case procDomainGetJobInfo:
+		e.u32(0) // VIR_DOMAIN_JOB_NONE
+		for range 11 {
+			e.u64(0)
+		}
+	case procDomainGetJobStats:
+		d.u32()  // flags
+		e.i32(0) // VIR_DOMAIN_JOB_NONE
+		e.count(0)
+	case procDomainGetTime:
+		d.u32() // flags
+		if !dom.State.active() {
+			return &rpcError{errInvalid, "domain is not running"}
+		}
+		now := c.s.now()
+		e.i64(now.Unix())
+		e.u32(uint32(now.Nanosecond()))
+	case procDomainScreenshot:
+		screen := d.u32()
+		d.u32() // flags
+		if d.err != nil {
+			return d.err
+		}
+		if screen != 0 {
+			return &rpcError{errInvalid, "no such display"}
+		}
+		return c.openScreenshot(h, dom)
 	case procDomainOpenConsole:
 		return c.openConsole(h, dom) // each domain has one console, whatever name the client gives
 	case procDomainOpenGraphicsFD:
@@ -765,9 +1270,100 @@ func (s *Server) nodeInfo(e *encoder) {
 const (
 	paramInt    = 1
 	paramUint   = 2
+	paramLlong  = 3
 	paramUllong = 4
 	paramString = 7
 )
+
+// virDomainGuestInfoTypes bits.
+const (
+	guestInfoOS         = 1 << 1
+	guestInfoHostname   = 1 << 3
+	guestInfoFilesystem = 1 << 4
+	guestInfoDisks      = 1 << 5
+	guestInfoInterfaces = 1 << 6
+)
+
+func (c *client) encodeGuestInfo(dom *domain, types uint32, e *encoder) {
+	want := func(bit uint32) bool { return types == 0 || types&bit != 0 }
+	countPos := len(e.b)
+	e.count(0)
+	params := 0
+	addStr := func(name, val string) {
+		params++
+		e.str(name)
+		e.i32(paramString)
+		e.str(val)
+	}
+	addUint := func(name string, val uint32) {
+		params++
+		e.str(name)
+		e.i32(paramUint)
+		e.u32(val)
+	}
+	addUllong := func(name string, val uint64) {
+		params++
+		e.str(name)
+		e.i32(paramUllong)
+		e.u64(val)
+	}
+	if want(guestInfoOS) {
+		if dom.OSName != "" {
+			addStr("os.pretty-name", dom.OSName)
+		}
+		if dom.KernelRelease != "" {
+			addStr("os.kernel-release", dom.KernelRelease)
+		}
+		addStr("os.machine", cmp.Or(dom.Arch, hostArch()))
+	}
+	if want(guestInfoHostname) {
+		addStr("hostname", cmp.Or(dom.GuestHostname, dom.Name))
+	}
+	if want(guestInfoFilesystem) && dom.poolActive() {
+		addUint("fs.count", 1)
+		addStr("fs.0.name", cmp.Or(dom.DiskDevice, "root"))
+		addStr("fs.0.mountpoint", "/")
+		addStr("fs.0.fstype", cmp.Or(dom.DiskFormat, "unknown"))
+		addUllong("fs.0.total-bytes", dom.DiskKiB*1024)
+		addUllong("fs.0.used-bytes", dom.DiskUsedKiB*1024)
+		addUint("fs.0.disk.count", 1)
+		addStr("fs.0.disk.0.alias", dom.volume())
+		addStr("fs.0.disk.0.device", cmp.Or(dom.DiskDevice, "root"))
+	}
+	if want(guestInfoDisks) && dom.poolActive() {
+		addUint("disk.count", 1)
+		addStr("disk.0.name", cmp.Or(dom.DiskDevice, "root"))
+		addStr("disk.0.alias", dom.volume())
+	}
+	if want(guestInfoInterfaces) && dom.networkActive() {
+		addUint("if.count", 1)
+		addStr("if.0.name", dom.NIC)
+		addStr("if.0.hwaddr", dom.MAC)
+		addrIdx := 0
+		if dom.IPv4.IsValid() {
+			addrIdx++
+		}
+		if dom.IPv6.IsValid() {
+			addrIdx++
+		}
+		addUint("if.0.addr.count", uint32(addrIdx))
+		idx := 0
+		addAddr := func(kind, addr string, prefix int) {
+			pfx := fmt.Sprintf("if.0.addr.%d.", idx)
+			addStr(pfx+"type", kind)
+			addStr(pfx+"addr", addr)
+			addUint(pfx+"prefix", uint32(prefix))
+			idx++
+		}
+		if dom.IPv4.IsValid() {
+			addAddr("ipv4", dom.IPv4.Addr().String(), dom.IPv4.Bits())
+		}
+		if dom.IPv6.IsValid() {
+			addAddr("ipv6", dom.IPv6.Addr().String(), dom.IPv6.Bits())
+		}
+	}
+	binary.BigEndian.PutUint32(e.b[countPos:], uint32(params))
+}
 
 func (s *Server) allStats(d *decoder, e *encoder) error {
 	n := d.u32()

@@ -138,7 +138,7 @@ sortie diff [ID]                     show tracked changes since Gauntlet launche
 MACHINES
 sortie port [ID] LOCAL:REMOTE        forward a loopback port through SSH
 sortie mux start|status|stop         run or inspect the local SSH connection multiplexer
-sortie libvirt                       show sessions in virt-manager, with console and VNC
+sortie libvirt                       show and control sessions in virt-manager and virsh
 sortie screenshot [ID] FILE          save the current VNC frame as a PNG file
 sortie rename ID NAME                change a local session name
 sortie resume [ID...]                ask cloud agents to resume their turns

@@ -309,3 +309,363 @@ var capabilitiesXML = func() string {
 }()
 
 func capabilities() string { return capabilitiesXML }
+
+func domainCapabilities(arch string) string {
+	if arch == "" {
+		arch = hostArch()
+	}
+	var b strings.Builder
+	b.Grow(192)
+	b.WriteString("<domainCapabilities><domain>kvm</domain><arch>")
+	writeXMLText(&b, arch)
+	b.WriteString("</arch><vcpu max='65536'/><os supported='yes'/><devices><disk supported='yes'/><graphics supported='yes'/></devices></domainCapabilities>")
+	return b.String()
+}
+
+// parsedDomain holds the fields extracted from a client-supplied <domain> XML.
+type parsedDomain struct {
+	uuid           UUID
+	hasUUID        bool
+	name           string
+	hasName        bool
+	title          string
+	hasTitle       bool
+	description    string
+	hasDescription bool
+	vcpu           uint32
+	hasVCPU        bool
+	memoryKiB      uint64
+	hasMemory      bool
+	currentMemKiB  uint64
+	hasCurrentMem  bool
+}
+
+func parseUUID(s string) (u UUID, ok bool) {
+	s = strings.TrimSpace(s)
+	var hexStr [32]byte
+	n := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '-' {
+			if len(s) != 36 || (i != 8 && i != 13 && i != 18 && i != 23) {
+				return u, false
+			}
+			continue
+		}
+		if n >= 32 {
+			return u, false
+		}
+		hexStr[n] = c
+		n++
+	}
+	if n != 32 {
+		return u, false
+	}
+	fromHex := func(c byte) (byte, bool) {
+		switch {
+		case c >= '0' && c <= '9':
+			return c - '0', true
+		case c >= 'a' && c <= 'f':
+			return c - 'a' + 10, true
+		case c >= 'A' && c <= 'F':
+			return c - 'A' + 10, true
+		default:
+			return 0, false
+		}
+	}
+	for i := range 16 {
+		hi, ok1 := fromHex(hexStr[2*i])
+		lo, ok2 := fromHex(hexStr[2*i+1])
+		if !ok1 || !ok2 {
+			return u, false
+		}
+		u[i] = hi<<4 | lo
+	}
+	return u, true
+}
+
+func unescapeXMLText(s string) (string, bool) {
+	if !strings.ContainsRune(s, '&') {
+		return s, true
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		if s[i] != '&' {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		semi := strings.IndexByte(s[i:], ';')
+		if semi < 0 {
+			return "", false
+		}
+		ent := s[i+1 : i+semi]
+		switch ent {
+		case "amp":
+			b.WriteByte('&')
+		case "lt":
+			b.WriteByte('<')
+		case "gt":
+			b.WriteByte('>')
+		case "quot":
+			b.WriteByte('"')
+		case "apos":
+			b.WriteByte('\'')
+		default:
+			if !strings.HasPrefix(ent, "#") {
+				return "", false
+			}
+			var r uint64
+			var err error
+			if strings.HasPrefix(ent, "#x") || strings.HasPrefix(ent, "#X") {
+				r, err = strconv.ParseUint(ent[2:], 16, 32)
+			} else {
+				r, err = strconv.ParseUint(ent[1:], 10, 32)
+			}
+			if err != nil || !utf8.ValidRune(rune(r)) {
+				return "", false
+			}
+			b.WriteRune(rune(r))
+		}
+		i += semi + 1
+	}
+	return b.String(), true
+}
+
+func parseXMLAttr(attrs, name string) string {
+	for i := 0; i < len(attrs); {
+		for i < len(attrs) && (attrs[i] == ' ' || attrs[i] == '\t' || attrs[i] == '\n' || attrs[i] == '\r') {
+			i++
+		}
+		start := i
+		for i < len(attrs) && attrs[i] != '=' && attrs[i] != ' ' && attrs[i] != '\t' && attrs[i] != '\n' && attrs[i] != '\r' {
+			i++
+		}
+		key := attrs[start:i]
+		for i < len(attrs) && (attrs[i] == ' ' || attrs[i] == '\t' || attrs[i] == '\n' || attrs[i] == '\r') {
+			i++
+		}
+		if i >= len(attrs) || attrs[i] != '=' {
+			continue
+		}
+		i++
+		for i < len(attrs) && (attrs[i] == ' ' || attrs[i] == '\t' || attrs[i] == '\n' || attrs[i] == '\r') {
+			i++
+		}
+		if i >= len(attrs) || (attrs[i] != '"' && attrs[i] != '\'') {
+			break
+		}
+		q := attrs[i]
+		i++
+		vstart := i
+		for i < len(attrs) && attrs[i] != q {
+			i++
+		}
+		val := attrs[vstart:i]
+		if i < len(attrs) {
+			i++
+		}
+		if key == name {
+			if u, ok := unescapeXMLText(val); ok {
+				return u
+			}
+			return val
+		}
+	}
+	return ""
+}
+
+func scaleMemoryKiB(val uint64, unit string) (uint64, bool) {
+	switch unit {
+	case "", "KiB", "k", "K", "KB":
+		if unit == "KB" {
+			return (val * 1000) / 1024, true
+		}
+		return val, true
+	case "b", "bytes":
+		return val / 1024, true
+	case "MiB", "M":
+		if val > (^uint64(0))>>10 {
+			return 0, false
+		}
+		return val << 10, true
+	case "MB":
+		return (val * 1000 * 1000) / 1024, true
+	case "GiB", "G":
+		if val > (^uint64(0))>>20 {
+			return 0, false
+		}
+		return val << 20, true
+	case "GB":
+		return (val * 1000 * 1000 * 1000) / 1024, true
+	default:
+		return 0, false
+	}
+}
+
+// parseDomainXML extracts top-level domain fields from a libvirt <domain> XML document without
+// importing encoding/xml.
+func parseDomainXML(raw string) (parsedDomain, bool) {
+	var p parsedDomain
+	depth := 0
+	inDomain := false
+	captureTag := ""
+	captureUnit := ""
+	var captureBuf strings.Builder
+	apply := func(tag, unit, text string) bool {
+		switch tag {
+		case "uuid":
+			u, ok := parseUUID(text)
+			if !ok {
+				return false
+			}
+			p.uuid, p.hasUUID = u, true
+		case "name":
+			p.name, p.hasName = text, true
+		case "title":
+			p.title, p.hasTitle = text, true
+		case "description":
+			p.description, p.hasDescription = text, true
+		case "vcpu":
+			v, err := strconv.ParseUint(strings.TrimSpace(text), 10, 32)
+			if err != nil {
+				return false
+			}
+			p.vcpu, p.hasVCPU = uint32(v), true
+		case "memory", "currentMemory":
+			v, err := strconv.ParseUint(strings.TrimSpace(text), 10, 64)
+			if err != nil {
+				return false
+			}
+			kib, ok := scaleMemoryKiB(v, unit)
+			if !ok {
+				return false
+			}
+			if tag == "memory" {
+				p.memoryKiB, p.hasMemory = kib, true
+			} else {
+				p.currentMemKiB, p.hasCurrentMem = kib, true
+			}
+		}
+		return true
+	}
+	for i := 0; i < len(raw); {
+		lt := strings.IndexByte(raw[i:], '<')
+		if lt < 0 {
+			break
+		}
+		if captureTag != "" && depth == 2 && lt > 0 {
+			text, ok := unescapeXMLText(raw[i : i+lt])
+			if !ok {
+				return p, false
+			}
+			captureBuf.WriteString(text)
+		}
+		i += lt
+		switch {
+		case strings.HasPrefix(raw[i:], "<!--"):
+			end := strings.Index(raw[i+4:], "-->")
+			if end < 0 {
+				return p, false
+			}
+			i += 4 + end + 3
+			continue
+		case strings.HasPrefix(raw[i:], "<![CDATA["):
+			end := strings.Index(raw[i+9:], "]]>")
+			if end < 0 {
+				return p, false
+			}
+			if captureTag != "" && depth == 2 {
+				captureBuf.WriteString(raw[i+9 : i+9+end])
+			}
+			i += 9 + end + 3
+			continue
+		case strings.HasPrefix(raw[i:], "<?"):
+			end := strings.Index(raw[i+2:], "?>")
+			if end < 0 {
+				return p, false
+			}
+			i += 2 + end + 2
+			continue
+		case strings.HasPrefix(raw[i:], "<!"):
+			gt := strings.IndexByte(raw[i:], '>')
+			if gt < 0 {
+				return p, false
+			}
+			i += gt + 1
+			continue
+		}
+		// Find closing '>' outside quoted attributes.
+		j := i + 1
+		var quote byte
+		for j < len(raw) {
+			c := raw[j]
+			if quote != 0 {
+				if c == quote {
+					quote = 0
+				}
+			} else if c == '"' || c == '\'' {
+				quote = c
+			} else if c == '>' {
+				break
+			}
+			j++
+		}
+		if j >= len(raw) {
+			return p, false
+		}
+		tagBody := strings.TrimSpace(raw[i+1 : j])
+		i = j + 1
+		if tagBody == "" {
+			return p, false
+		}
+		if strings.HasPrefix(tagBody, "/") {
+			name := strings.TrimSpace(tagBody[1:])
+			if captureTag != "" && depth == 2 && name == captureTag {
+				if !apply(captureTag, captureUnit, captureBuf.String()) {
+					return p, false
+				}
+				captureTag, captureUnit = "", ""
+				captureBuf.Reset()
+			}
+			depth--
+			if depth < 0 {
+				return p, false
+			}
+			continue
+		}
+		selfClose := strings.HasSuffix(tagBody, "/")
+		if selfClose {
+			tagBody = strings.TrimSpace(tagBody[:len(tagBody)-1])
+		}
+		nameEnd := strings.IndexAny(tagBody, " \t\n\r")
+		name, attrs := tagBody, ""
+		if nameEnd >= 0 {
+			name, attrs = tagBody[:nameEnd], tagBody[nameEnd+1:]
+		}
+		if depth == 0 {
+			if name != "domain" {
+				return p, false
+			}
+			inDomain = true
+		} else if inDomain && depth == 1 {
+			switch name {
+			case "uuid", "name", "title", "description", "vcpu", "memory", "currentMemory":
+				unit := parseXMLAttr(attrs, "unit")
+				if selfClose {
+					if !apply(name, unit, "") {
+						return p, false
+					}
+				} else {
+					captureTag, captureUnit = name, unit
+					captureBuf.Reset()
+				}
+			}
+		}
+		if !selfClose {
+			depth++
+		}
+	}
+	return p, inDomain && depth == 0
+}

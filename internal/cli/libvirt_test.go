@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"image/png"
 	"io"
 	"net"
 	"net/netip"
@@ -43,6 +44,7 @@ inet6 2001:db8::5/64
 os ubuntu 24.04 debian
 system Ubuntu 24.04.1 LTS
 kernel 6.8.0-45-generic
+host worker-host
 cpu AMD EPYC 7763 64-Core Processor`
 	hw := libvirt.Hardware{Arch: "x86_64", CPUs: 4, MemoryKiB: 8000}
 	m, err := parseMachine(machine{}, counters, time.Unix(1, 0))
@@ -54,7 +56,7 @@ cpu AMD EPYC 7763 64-Core Processor`
 	hw.IPv4, hw.IPv6 = netip.MustParsePrefix("10.0.0.5/24"), netip.MustParsePrefix("2001:db8::5/64")
 	hw.OS, hw.CPUModel, hw.VNC = "http://ubuntu.com/ubuntu/24.04", "AMD EPYC 7763 64-Core Processor", 5901
 	m, err = parseMachine(machine{}, good, time.Unix(1, 0))
-	if err != nil || m.hardware != hw || m.diskUsed != 5000 || m.system != "Ubuntu 24.04.1 LTS" || m.kernel != "6.8.0-45-generic" || m.xvnc != 5901 ||
+	if err != nil || m.hardware != hw || m.diskUsed != 5000 || m.system != "Ubuntu 24.04.1 LTS" || m.kernel != "6.8.0-45-generic" || m.hostname != "worker-host" || m.xvnc != 5901 ||
 		m.sample.ReadBytes != 4096 || m.sample.WriteBytes != 8192 {
 		t.Fatalf("%+v, %v", m, err)
 	}
@@ -680,5 +682,265 @@ func TestLibvirtUUIDCacheAndHostPruning(t *testing.T) {
 	w.domains(nil)
 	if _, ok := w.hosts[s2.Addr]; ok {
 		t.Errorf("host entry %q was not pruned after release", s2.Addr)
+	}
+}
+
+type fakeGrokActionBackend struct {
+	backend.Backend
+	paused  int
+	resumed int
+	woken   int
+}
+
+func (f *fakeGrokActionBackend) Cloud() bool { return true }
+func (f *fakeGrokActionBackend) Pause(_ context.Context, _ *session.Session) error {
+	f.paused++
+	return nil
+}
+func (f *fakeGrokActionBackend) Resume(_ context.Context, _ *session.Session) (bool, error) {
+	f.resumed++
+	return true, nil
+}
+func (f *fakeGrokActionBackend) Wake(_ context.Context, _ *session.Session) error {
+	f.woken++
+	return nil
+}
+
+func TestLibvirtWatchGrokActions(t *testing.T) {
+	a := &App{Store: session.Store{Dir: t.TempDir()}}
+	s := &session.Session{ID: "20261226-120001", Name: "desk", Backend: "grok", Agent: "bc-1", Transport: session.TransportTailcat, Addr: "tcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", Profile: "shell", Created: time.Unix(0, 0)}
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	fb := &fakeGrokActionBackend{}
+	oldWake := wakeBackendFor
+	wakeBackendFor = func(*session.Session) (backend.Backend, error) { return fb, nil }
+	t.Cleanup(func() { wakeBackendFor = oldWake })
+	var deletedAgent string
+	oldDelete := deleteGrokAgent
+	deleteGrokAgent = func(_ context.Context, id string) error { deletedAgent = id; return nil }
+	t.Cleanup(func() { deleteGrokAgent = oldDelete })
+
+	w := newLibvirtWatch(a)
+	w.sessions = []*session.Session{s}
+	w.seen[s.ID] = machine{state: libvirt.Running, hardware: libvirt.Hardware{CPUs: 4, MemoryKiB: 4096}}
+	cancelled := false
+	w.readers[s.ID] = func() { cancelled = true }
+	id := sessionUUID(s.ID)
+	w.updateDomains()
+
+	// Pause (Suspend): calls Grok Pause, sets NoHold, cancels reader, marks Paused, ignores stale readings.
+	if err := w.suspend(t.Context(), id); err != nil {
+		t.Fatalf("suspend: %v", err)
+	}
+	if fb.paused != 1 || !cancelled || !w.paused[s.ID] || w.seen[s.ID].state != libvirt.Paused {
+		t.Fatalf("after suspend: paused=%d cancelled=%t map=%t state=%v", fb.paused, cancelled, w.paused[s.ID], w.seen[s.ID].state)
+	}
+	saved, err := a.Store.Load(s.ID)
+	if err != nil || !saved.NoHold {
+		t.Fatalf("saved session after suspend: %+v, %v", saved, err)
+	}
+	w.set(t.Context(), s.ID, machine{state: libvirt.Running})
+	if w.seen[s.ID].state != libvirt.Paused {
+		t.Fatalf("stale reading overwrote paused state: %v", w.seen[s.ID].state)
+	}
+
+	// Resume: calls Grok Resume + Wake, clears paused, clears NoHold, marks Running.
+	if err := w.resume(t.Context(), id); err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	if fb.resumed != 1 || fb.woken != 1 || w.paused[s.ID] || w.seen[s.ID].state != libvirt.Running {
+		t.Fatalf("after resume: resumed=%d woken=%d map=%t state=%v", fb.resumed, fb.woken, w.paused[s.ID], w.seen[s.ID].state)
+	}
+
+	// Graceful stop on Grok shell: pauses turn and marks Shutoff.
+	if err := w.stop(t.Context(), id, false); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	if fb.paused != 2 || !w.stopped[s.ID] || w.seen[s.ID].state != libvirt.Shutoff {
+		t.Fatalf("after stop: paused=%d stopped=%t state=%v", fb.paused, w.stopped[s.ID], w.seen[s.ID].state)
+	}
+
+	// Start on stopped Grok shell (now NoHold): wakes VM and marks Running.
+	if err := w.start(t.Context(), id); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if fb.woken != 2 || w.stopped[s.ID] || w.seen[s.ID].state != libvirt.Running {
+		t.Fatalf("after start: woken=%d stopped=%t state=%v", fb.woken, w.stopped[s.ID], w.seen[s.ID].state)
+	}
+
+	// Rename validates and updates store + server domains.
+	if err := w.rename(t.Context(), id, "bad name"); err == nil {
+		t.Fatal("accepted invalid name")
+	}
+	if err := w.rename(t.Context(), id, "workstation"); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	if saved, err := a.Store.Load(s.ID); err != nil || saved.Name != "workstation" {
+		t.Fatalf("renamed session = %+v, %v", saved, err)
+	}
+
+	// Delete removes the cloud shell session and deletes its Grok agent.
+	if err := w.delete(t.Context(), id); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if deletedAgent != "bc-1" {
+		t.Fatalf("deletedAgent = %q, want bc-1", deletedAgent)
+	}
+	if _, err := a.Store.Load(s.ID); err == nil {
+		t.Fatal("session still exists in store after delete")
+	}
+}
+
+func TestLibvirtWatchActionGuards(t *testing.T) {
+	t.Setenv("GH_TOKEN", "")
+	t.Setenv("GITHUB_TOKEN", "")
+	t.Setenv("PATH", t.TempDir()) // no gh CLI
+	a := &App{Store: session.Store{Dir: t.TempDir()}}
+	sh := &session.Session{ID: "20261226-120002", Name: "box", Backend: "ssh", Transport: session.TransportSSH, User: "u", Addr: "127.0.0.1:1", Profile: "shell", Created: time.Unix(0, 0)}
+	g := &session.Session{ID: "20261226-120003", Name: "rev", Backend: "ssh", Transport: session.TransportSSH, User: "u", Addr: "127.0.0.1:1", Repo: "o/r", Branch: "b", Workdir: "~/.sortie/20261226-120003/r", DeployKeyID: 42, Created: time.Unix(0, 0)}
+	for _, s := range []*session.Session{sh, g} {
+		if err := a.Store.SaveNew(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := newLibvirtWatch(a)
+	w.sessions = []*session.Session{sh, g}
+	w.seen[sh.ID] = machine{state: libvirt.Running}
+	w.seen[g.ID] = machine{state: libvirt.Running}
+	shID, gID := sessionUUID(sh.ID), sessionUUID(g.ID)
+
+	if err := w.suspend(t.Context(), shID); err == nil || !strings.Contains(err.Error(), "cannot pause") {
+		t.Errorf("suspend on ssh: %v", err)
+	}
+	if err := w.resume(t.Context(), shID); err == nil || !strings.Contains(err.Error(), "cannot resume") {
+		t.Errorf("resume on ssh: %v", err)
+	}
+	if err := w.reboot(t.Context(), shID, false); err == nil || !strings.Contains(err.Error(), "no workload") {
+		t.Errorf("reboot on shell: %v", err)
+	}
+	if err := w.stop(t.Context(), shID, false); err == nil || !strings.Contains(err.Error(), "no workload") {
+		t.Errorf("graceful stop on ssh shell: %v", err)
+	}
+	// Force stop (Destroy) on ssh shell disconnects reader and marks Shutoff so virt-manager Delete can proceed.
+	if err := w.stop(t.Context(), shID, true); err != nil || !w.stopped[sh.ID] {
+		t.Fatalf("force stop on ssh shell: %v, stopped=%t", err, w.stopped[sh.ID])
+	}
+	if err := w.start(t.Context(), shID); err != nil || w.stopped[sh.ID] {
+		t.Fatalf("start after force stop on ssh shell: %v, stopped=%t", err, w.stopped[sh.ID])
+	}
+	// Delete refuses missing GitHub token for a session with a deploy key.
+	if err := w.delete(t.Context(), gID); err == nil || !strings.Contains(err.Error(), "deploy key 42") {
+		t.Fatalf("delete without GitHub token: %v", err)
+	}
+	if _, err := a.Store.Load(g.ID); err != nil {
+		t.Fatalf("gauntlet session was removed despite missing token: %v", err)
+	}
+}
+
+func TestLibvirtWatchScreenshot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sortie libvirt requires Linux or macOS")
+	}
+	a, s, _ := streamCmdFixture(t)
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	w := newLibvirtWatch(a)
+	v, err := vm.Dial(t.Context(), connOf(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	// Serve a complete 2x2 raw frame so readFrame finishes immediately.
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		frame := "\x00\x00\x00\x01" + "\x00\x00\x00\x00\x00\x02\x00\x02\x00\x00\x00\x00" + strings.Repeat("blue", 4)
+		_, _ = io.WriteString(c, "RFB 003.008\n\x01\x01")
+		_, _ = c.Write(be(uint32(0), uint16(2), uint16(2), [16]byte{32, 24}, uint32(4), "desk", frame))
+		_, _ = io.Copy(io.Discard, c)
+	}()
+	w.links[s.ID] = newLink(v)
+	w.seen[s.ID] = machine{state: libvirt.Running, hardware: libvirt.Hardware{VNC: uint16(l.Addr().(*net.TCPAddr).Port)}}
+
+	data, mime, err := w.screenshot(t.Context(), sessionUUID(s.ID))
+	if err != nil || mime != "image/png" {
+		t.Fatalf("screenshot: mime=%q err=%v", mime, err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil || img.Bounds().Dx() != 2 || img.Bounds().Dy() != 2 {
+		t.Fatalf("decoded png: %v %v", img, err)
+	}
+}
+
+func TestLibvirtWatchWakeAndEdit(t *testing.T) {
+	a := &App{Store: session.Store{Dir: t.TempDir()}}
+	s := &session.Session{ID: "20261226-140001", Name: "desk", Backend: "grok", Agent: "bc-1", Transport: session.TransportTailcat, Addr: "tcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", Profile: "shell", Labels: []string{"role=old"}, Created: time.Unix(0, 0)}
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	fb := &fakeGrokActionBackend{}
+	oldWake := wakeBackendFor
+	wakeBackendFor = func(*session.Session) (backend.Backend, error) { return fb, nil }
+	t.Cleanup(func() { wakeBackendFor = oldWake })
+
+	w := newLibvirtWatch(a)
+	w.sessions = []*session.Session{s}
+	w.paused[s.ID] = true
+	w.seen[s.ID] = machine{state: libvirt.Paused}
+	id := sessionUUID(s.ID)
+
+	// Zero-token wake clears paused and marks Running without calling Resume.
+	if err := w.wakeDomain(t.Context(), id); err != nil {
+		t.Fatalf("wakeDomain: %v", err)
+	}
+	if fb.woken != 1 || fb.resumed != 0 || w.paused[s.ID] || w.seen[s.ID].state != libvirt.Running {
+		t.Fatalf("after wakeDomain: woken=%d resumed=%d paused=%t state=%v", fb.woken, fb.resumed, w.paused[s.ID], w.seen[s.ID].state)
+	}
+
+	// Edit via full description (updating Labels: line) + rename together.
+	desc := strings.Replace(describe(s, w.seen[s.ID]), "Labels: role=old", "Labels: role=gpu, env=prod", 1)
+	if err := w.edit(t.Context(), id, libvirt.DomainEdit{Name: "gpu1", Description: desc, HasDescription: true}); err != nil {
+		t.Fatalf("edit name+desc: %v", err)
+	}
+	saved, err := a.Store.Load(s.ID)
+	if err != nil || saved.Name != "gpu1" || strings.Join(saved.Labels, ",") != "role=gpu,env=prod" {
+		t.Fatalf("after edit: %+v, %v", saved, err)
+	}
+
+	// Edit via bare label list (e.g. virsh desc gpu1 "tier=1").
+	if err := w.edit(t.Context(), id, libvirt.DomainEdit{Description: "tier=1", HasDescription: true}); err != nil {
+		t.Fatalf("edit bare labels: %v", err)
+	}
+	if saved, err := a.Store.Load(s.ID); err != nil || strings.Join(saved.Labels, ",") != "tier=1" {
+		t.Fatalf("after bare label edit: %+v, %v", saved, err)
+	}
+
+	// Clearing description clears labels.
+	if err := w.edit(t.Context(), id, libvirt.DomainEdit{Description: "", HasDescription: true}); err != nil {
+		t.Fatalf("clear labels: %v", err)
+	}
+	if saved, err := a.Store.Load(s.ID); err != nil || len(saved.Labels) != 0 {
+		t.Fatalf("after clear labels: %+v, %v", saved, err)
+	}
+
+	// Refuses editing read-only lines or invalid labels without mutating the name.
+	if err := w.edit(t.Context(), id, libvirt.DomainEdit{Name: "other", Description: "Backend: tampered", HasDescription: true}); err == nil {
+		t.Fatal("accepted read-only description edit")
+	}
+	if err := w.edit(t.Context(), id, libvirt.DomainEdit{Description: "Labels: not-a-label", HasDescription: true}); err == nil {
+		t.Fatal("accepted invalid label")
+	}
+	if saved, err := a.Store.Load(s.ID); err != nil || saved.Name != "gpu1" {
+		t.Fatalf("failed edit mutated session: %+v, %v", saved, err)
 	}
 }

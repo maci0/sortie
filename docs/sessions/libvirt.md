@@ -11,8 +11,8 @@ Each saved session appears as a QEMU/KVM domain named by session name (or ID).
 | virt-manager | Meaning |
 |---|---|
 | Running | The machine answers over SSH, or its provider reports it running |
-| Paused | Unknown: not checked yet, or an SSH machine does not answer |
-| Shut off | The provider reports it stopped, or its agent finished |
+| Paused | Paused via libvirt (`sortie pause`), not checked yet, or an SSH machine does not answer |
+| Shut off | Stopped via libvirt, the provider reports it stopped, or its agent finished |
 | Crashed | The provider reports a failure or refusal |
 
 Every machine shows its name and description at once. The other values below need Linux on the machine. Sortie reads the graphs' values every second and the rest every 5 seconds. It [saves](../recovery.md#state-and-durability) the last ones, so the next start shows them at once. A machine that stops answering keeps them, except its display and graphs.
@@ -72,11 +72,31 @@ Sortie speeds up the display of a server without a password. It decodes the pict
 
 A server with a password, or one older than protocol 3.8, is passed through unchanged.
 
-`sortie screenshot worker desktop.png` captures a lossless PNG frame directly (no virt-manager, works on Windows too; requires a passwordless server and a new file; ~4.7 MB for Grok's 1920×1200 wallpaper desktop).
+`sortie screenshot worker desktop.png` captures a lossless PNG frame directly (no virt-manager, works on Windows too; requires a passwordless server and a new file; ~4.7 MB for Grok's 1920×1200 wallpaper desktop). `virsh -c 'URI' screenshot worker desktop.png` captures the same PNG over the libvirt socket.
+
+## Actions
+
+`virt-manager`, `virsh`, and `virt-xml` can inspect and control sessions directly:
+
+| Action | virt-manager / virsh / virt-xml | Behavior |
+|---|---|---|
+| Read & monitor | `virsh dominfo`, `domstats`, `dommemstat`, `domblkstat`, `domblkinfo`, `domifstat`, `domifaddr`, `vcpucount`, `domhostname`, `domfsinfo`, `guestinfo`, `domcontrol`, `domjobinfo`, `domtime`, `desc`, `net-dhcp-leases`, `domcapabilities` | Reports live hardware, counters, guest OS/kernel/hostname, root filesystem, and network leases from Sortie's readings |
+| Start | Run / `virsh start` | Wakes or resumes a stopped cloud VM, reruns a stopped script workload (`sortie start`), and reconnects monitoring |
+| Pause | Pause / `virsh suspend`, `virsh dompmsuspend` | Ends a Grok agent's active turn and marks it `no_hold` (`sortie pause`), disconnecting monitoring until resumed; refused on non-Grok backends |
+| Resume | Resume / `virsh resume` | Resumes/wakes a paused cloud agent (`sortie resume`) and reconnects monitoring |
+| Wake | `virsh dompmwakeup` | Zero-token Grok `/proc/uptime` wake without starting an agent turn and reconnects monitoring |
+| Shut Down | Shut Down / `virsh shutdown` | Stops a script/gauntlet workload (`sortie stop`) or pauses a Grok shell's agent turn, disconnecting monitoring; refused on non-Grok shells |
+| Force Off | Force Off / `virsh destroy` | Best-effort workload stop or Grok pause, disconnects monitoring and marks the domain shut off |
+| Reboot / Reset | Reboot, Force Reset / `virsh reboot`, `reset` | Restarts a script workload (`sortie restart`); refused on shells and Gauntlet |
+| Delete | Delete / `virsh undefine` | Removes the session and releases its VM (`sortie rm`, deleting cloud shells and unreachable script sessions; still refuses Gauntlet sessions with unpushed work or missing GitHub tokens for deploy keys) |
+| Rename | `virsh domrename`, `virsh edit`, `virt-xml`, virt-manager XML tab | Renames the local session (`sortie rename`) |
+| Edit labels | `virsh desc`, `virsh edit`, `virt-xml --edit --metadata description=...`, virt-manager Overview → Description | Updates session labels (`KEY=VALUE`) via the `Labels:` line, a bare `KEY=VALUE` list, or empty text to clear them; read-only lines and hardware changes are refused |
+| Screenshot | `virsh screenshot` | Streams a PNG frame from the machine's passwordless VNC server |
 
 ## Limits
 
-- Starting, stopping, deleting, editing and creating machines is refused. The error names the command to run, such as `sortie rm worker`.
+- Creating new domains (`virsh define` / `virt-install`), cloning, migrating, snapshots, and changing hardware (`vcpu`, `memory`, devices) are refused.
+- To rename a shut-off session, use `virsh domrename`, `virsh edit`, or virt-manager's XML tab rather than Overview → Name (virt-manager's Overview rename calls `undefine` before `defineXML`).
 - Sortie connects to the machines when it starts, and stays connected while a client is and for 5 minutes after the last one left, so that a reopened virt-manager is ready at once. An open connection keeps a cloud agent from ending its unused machine. Press Ctrl-C when you are done.
 - Each machine has one SSH connection with the readings and a waiting shell, and with TigerVNC a waiting picture. That takes 9 MB of memory for 1920x1200 pixels. Sortie fetches pictures for up to 1/64 of the computer's memory, but at least 384 MiB, which is 43 of them, and at most 2 GiB. A display beyond that is fetched when its window opens, and kept afterwards within another third of that memory. On a Grok VM, the readings take 0.7% of a CPU core and send 130 bytes a second.
 - On Linux, each connection through a tailcat tunnel takes about 12 MB of memory, so 122 take 1.4 GB. These are fixed receive buffers of the WireGuard library.

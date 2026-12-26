@@ -81,7 +81,13 @@ func captureSession(ctx context.Context, s *session.Session) (*image.RGBA, error
 	if port == 0 {
 		return nil, errors.New("the machine has no VNC server")
 	}
+	return captureVNC(ctx, v, port)
+}
+
+func captureVNC(ctx context.Context, v *vm.VM, port uint16) (*image.RGBA, error) {
+	dial, stop := context.WithTimeout(ctx, versionProbeTimeout)
 	c, err := v.DialLoopback(dial, net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))))
+	stop()
 	if err != nil {
 		return nil, fmt.Errorf("connect to the VNC server: %w", err)
 	}
