@@ -18,12 +18,12 @@ import (
 )
 
 // update replaces the running binary with the latest release, verified against its checksums.txt.
-func (a *App) update(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("update", flag.ContinueOnError)
-	a.setUsage(fs, "sortie update [--check]", "Install the latest checksum-verified release. With --check, exit 3 if an update is available.\n\nExample: sortie update --check")
+func (a *App) update(ctx context.Context, name string, args []string) error {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	a.setUsage(fs, "sortie "+name+" [--check]", "Install the latest checksum-verified release. With --check, exit 3 if an update is available.\n\nExample: sortie "+name+" --check")
 	checkOnly := fs.Bool("check", false, "only report whether a newer release exists")
 	fs.BoolVar(checkOnly, "c", false, "short for --check")
-	help, err := a.parseNoArgs(fs, args, "update takes no arguments")
+	help, err := a.parseNoArgs(fs, args, name+" takes no arguments")
 	if help || err != nil {
 		return err
 	}

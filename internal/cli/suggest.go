@@ -8,7 +8,7 @@ import (
 // unknown-command suggestion searches it.
 var commandNames = []string{
 	"attach", "logs", "ssh", "exec", "status", "wait", "pull", "ls", "list", "ps", "inspect", "rm", "prune", "run",
-	"profiles", "doctor", "update", "version", "schema", "help",
+	"profiles", "doctor", "update", "upgrade", "version", "schema", "help",
 }
 
 // unknownCommandErr reports an unknown command token as a usage error.

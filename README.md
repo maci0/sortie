@@ -174,7 +174,7 @@ sortie system df|orphans|prune|prune-boot
 sortie info                          show local capabilities and session count
 sortie agent status|events|metrics|stop [ID]
                                      inspect or control the opt-in resident sortie-agent daemon
-sortie update [--check]              replace this binary with the latest checksum-verified release
+sortie update|upgrade [--check]      replace this binary with the latest checksum-verified release
 sortie skill install [DIRECTORY]     install the bundled agent guide
 sortie completion SHELL              print a shell completion script
 sortie manager                       run the latest Sortie Manager and open the browser

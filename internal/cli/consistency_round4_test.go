@@ -269,3 +269,29 @@ func TestRound4HelpLayoutAndWidth(t *testing.T) {
 		checkHelp("compose", sub)
 	}
 }
+
+func TestUpgradeAlias(t *testing.T) {
+	a, out, errb := emptyApp(t)
+	for _, args := range [][]string{{"upgrade", "--help"}, {"upgrade", "-h"}, {"help", "upgrade"}} {
+		out.Reset()
+		errb.Reset()
+		if err := a.dispatch(t.Context(), args); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if !strings.Contains(out.String(), "Usage: sortie upgrade [--check]") || errb.Len() != 0 {
+			t.Errorf("%v: stdout=%q stderr=%q", args, out, errb)
+		}
+	}
+	wantUsage(t, a, "upgrade extra", "upgrade takes no arguments (see sortie upgrade --help)")
+	wantUsage(t, a, "upgrade --bogus", "unknown flag --bogus (see sortie upgrade --help)")
+	out.Reset()
+	if err := a.dispatch(t.Context(), []string{"schema", "upgrade"}); err != nil || !strings.Contains(out.String(), `"name":"update"`) {
+		t.Errorf("schema upgrade: %q, %v", out, err)
+	}
+	if got, err := a.completionCandidates("-", []string{"upgrade"}); err != nil || !slices.Equal(got, []string{"--check", "-c"}) {
+		t.Errorf("upgrade completion = %q, %v", got, err)
+	}
+	if got, err := a.completionCandidates("upgr", nil); err != nil || !slices.Equal(got, []string{"upgrade"}) {
+		t.Errorf("top-level upgrade completion = %q, %v", got, err)
+	}
+}

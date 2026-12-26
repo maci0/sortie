@@ -126,7 +126,7 @@ SETUP AND LOCAL STATE
   sortie info                          show local capabilities and session count
   sortie agent status|events|metrics|stop [ID]
                                        inspect or control the opt-in resident sortie-agent daemon
-  sortie update [--check]              replace this binary with the latest checksum-verified release
+  sortie update|upgrade [--check]      replace this binary with the latest checksum-verified release
   sortie skill install [DIRECTORY]     install the bundled agent guide
   sortie completion SHELL              print a shell completion script
   sortie manager                       run the latest Sortie Manager and open the browser
@@ -738,8 +738,8 @@ func (a *App) dispatch(ctx context.Context, args []string) (err error) {
 		return a.remove(ctx, rest)
 	case "doctor":
 		return a.doctor(ctx, rest)
-	case "update":
-		return a.update(ctx, rest)
+	case "update", "upgrade":
+		return a.update(ctx, cmd, rest)
 	case "version":
 		if len(rest) > 0 {
 			return usageErrf("version takes no arguments")
@@ -784,7 +784,7 @@ func (a *App) dispatch(ctx context.Context, args []string) (err error) {
 				return nil
 			}
 			switch rest[0] {
-			case "logs", "wait", "rm", "update":
+			case "logs", "wait", "rm", "update", "upgrade":
 				// FlagSet owners: `help CMD` is exactly `CMD --help`.
 				return a.dispatch(ctx, []string{rest[0], "--help"})
 			default:

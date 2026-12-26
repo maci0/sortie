@@ -254,8 +254,9 @@ var schemaCommands = []schemaCommand{
 		Args: []schemaArg{{Name: "--check", Short: "-c", Type: "boolean", Description: "only report whether a newer release exists"}},
 		OutputFields: []schemaField{str("current"), str("latest"), boolean("update_available"), boolean("changed"),
 			optStr("previous")},
-		Errors:   errorsOf(),
-		Outcomes: []string{"update_available"},
+		Errors:     errorsOf(),
+		Outcomes:   []string{"update_available"},
+		Extensions: map[string]any{"x-aliases": []string{"upgrade"}},
 	},
 	{
 		Name: "profiles", Description: "List built-in profiles and required or paired environment keys.",

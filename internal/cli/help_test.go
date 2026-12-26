@@ -253,7 +253,7 @@ func TestHelpColumnsAlign(t *testing.T) {
 // Nothing launches without run, and run forwards only what follows PROFILE: a mistyped command, flag
 // or profile fails before a machine starts instead of reaching the profile.
 func TestLaunchNeedsRun(t *testing.T) {
-	for _, args := range [][]string{{"--rm", "20261207-132529"}, {"-r", "doc"}, {"review"}, {"upgrade"}} {
+	for _, args := range [][]string{{"--rm", "20261207-132529"}, {"-r", "doc"}, {"review"}, {"deploy"}} {
 		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 		var ue usageError
 		if err := app.dispatch(context.Background(), args); !errors.As(err, &ue) {

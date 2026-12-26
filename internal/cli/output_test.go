@@ -118,7 +118,7 @@ func TestErrorEnvelope(t *testing.T) {
 
 // Every command dispatch knows has a schema entry, and the entries follow clispec's rules.
 func TestSchemaEntries(t *testing.T) {
-	want := []string{"help", "logs", "rm", "update", "wait"} // FlagSet commands and help have no cmdUsage entry
+	want := []string{"help", "logs", "rm", "update", "upgrade", "wait"} // FlagSet commands and help have no cmdUsage entry
 	for name := range cmdUsage {
 		want = append(want, name)
 	}
