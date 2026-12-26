@@ -77,20 +77,35 @@ func openNomadJobLog(ctx context.Context, client *http.Client, address string, o
 			streamTransport.ResponseHeaderTimeout = 10 * time.Second
 			logClient.Transport = streamTransport
 		}
-		defer logClient.CloseIdleConnections()
 	}
 	resp, err := logClient.Do(req)
 	if err != nil {
+		logClient.CloseIdleConnections()
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
+		logClient.CloseIdleConnections()
 		if resp.StatusCode == http.StatusNotFound {
 			return nil, errors.New("Nomad allocation logs are unavailable on the client")
 		}
 		return nil, fmt.Errorf("Nomad allocation logs: HTTP %d", resp.StatusCode)
 	}
-	return resp.Body, nil
+	return &nomadLogBody{ReadCloser: resp.Body, cleanup: logClient.CloseIdleConnections}, nil
+}
+
+type nomadLogBody struct {
+	io.ReadCloser
+	cleanup func()
+}
+
+func (b *nomadLogBody) Close() error {
+	err := b.ReadCloser.Close()
+	if b.cleanup != nil {
+		b.cleanup()
+		b.cleanup = nil
+	}
+	return err
 }
 
 func selectNomadLog(job nomadJob, allocs []nomadJobAlloc, opts nomadLogOptions) (string, string, error) {

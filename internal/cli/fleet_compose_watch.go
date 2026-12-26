@@ -68,14 +68,8 @@ func (a *App) composeWatch(ctx context.Context, args []string) error {
 		}
 	}()
 	const composeWatchDriftEvery = 30 * time.Second
-	type syncedState struct {
-		conn  vm.Conn
-		at    time.Time
-		dirs  []string
-		files []syncLocalFile
-	}
-	synced := make(map[string]syncedState)
-	sameTree := func(prev syncedState, dirs []string, files []syncLocalFile) bool {
+	synced := make(map[string]watchSyncedState)
+	sameTree := func(prev watchSyncedState, dirs []string, files []syncLocalFile) bool {
 		if len(prev.dirs) != len(dirs) || len(prev.files) != len(files) {
 			return false
 		}
@@ -101,6 +95,7 @@ func (a *App) composeWatch(ctx context.Context, args []string) error {
 			return fmt.Errorf("no active sessions for Compose service %s", name)
 		}
 		pruneWatchConns(conns, targets)
+		pruneSyncedState(synced, targets)
 		dirs, files, err := collectSyncLocal(ctx, local, dstClean)
 		if err != nil {
 			return err
@@ -121,7 +116,7 @@ func (a *App) composeWatch(ctx context.Context, args []string) error {
 				r.Code = 1
 				r.Output = textbound.SingleLine(textbound.RedactHome(err.Error()))
 			} else {
-				synced[s.ID] = syncedState{conn: conn, at: now, dirs: dirs, files: files}
+				synced[s.ID] = watchSyncedState{conn: conn, at: now, dirs: dirs, files: files}
 				if *once || n > 0 {
 					r.Output = fmt.Sprintf("uploaded %d files", n)
 				}
@@ -177,6 +172,25 @@ func (a *App) composeWatchTargets(cfg composeSpec, name string) ([]*session.Sess
 type watchConn struct {
 	conn vm.Conn
 	v    *vm.VM
+}
+
+type watchSyncedState struct {
+	conn  vm.Conn
+	at    time.Time
+	dirs  []string
+	files []syncLocalFile
+}
+
+func pruneSyncedState(synced map[string]watchSyncedState, targets []*session.Session) {
+	keep := make(map[string]vm.Conn, len(targets))
+	for _, s := range targets {
+		keep[s.ID] = connOf(s)
+	}
+	for id, st := range synced {
+		if conn, ok := keep[id]; !ok || conn != st.conn {
+			delete(synced, id)
+		}
+	}
 }
 
 func pruneWatchConns(conns map[string]*watchConn, targets []*session.Session) {

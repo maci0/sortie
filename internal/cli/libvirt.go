@@ -119,6 +119,8 @@ func listenPrivate(ctx context.Context, path string) (net.Listener, error) {
 		if c, err := d.DialContext(ctx, "unix", path); err == nil {
 			c.Close()
 			return nil, errors.New("sortie libvirt is already running")
+		} else if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
 		if err := os.Remove(path); err != nil {
 			return nil, err
@@ -396,9 +398,7 @@ func (w *libvirtWatch) syncSessions() ([]*session.Session, error) {
 	return w.sessions, err
 }
 
-func (w *libvirtWatch) isHeld(id string) bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
+func (w *libvirtWatch) isHeldLocked(id string) bool {
 	return w.paused[id] || w.stopped[id] || w.deleting[id]
 }
 
@@ -446,6 +446,7 @@ func (w *libvirtWatch) run(ctx context.Context, sessions []*session.Session) {
 	defer tick.Stop()
 	var listed, stored time.Time // when the sessions were read, and the time of their directory then
 	used := w.a.now()            // the start, then when a client was last connected
+	asked := false
 	for {
 		sessions = w.currentSessions()
 		active := w.srv.Clients() > 0
@@ -453,26 +454,33 @@ func (w *libvirtWatch) run(ctx context.Context, sessions []*session.Session) {
 			used = w.a.now()
 		}
 		connected := w.a.now().Sub(used) < libvirtLinger
-		if connected && len(readers) == 0 {
+		if !connected {
+			asked = false
+		} else if !asked {
+			asked = true
 			ask(sessions)
 		}
 		live := make(map[string]bool, len(sessions))
 		for _, s := range sessions {
-			held := w.isHeld(s.ID)
-			live[s.ID] = connected && !held
 			address := s.Transport + " " + s.User + " " + s.Addr
 			r, ok := readers[s.ID]
 			if ok && (r.address != address || r.ctx.Err() != nil) { // address arrived or action requested a redial
 				r.stop()
 				ok = false
 			}
+			w.mu.Lock()
+			held := w.isHeldLocked(s.ID)
+			live[s.ID] = connected && !held
+			var startCtx context.Context
 			if connected && !held && !ok {
 				rctx, stop := context.WithCancel(ctx)
 				readers[s.ID] = reader{rctx, stop, address}
-				w.mu.Lock()
 				w.readers[s.ID] = stop
-				w.mu.Unlock()
-				wg.Go(func() { w.read(rctx, s.ID) })
+				startCtx = rctx
+			}
+			w.mu.Unlock()
+			if startCtx != nil {
+				wg.Go(func() { w.read(startCtx, s.ID) })
 			}
 		}
 		for id, r := range readers {
@@ -538,7 +546,7 @@ func (w *libvirtWatch) uuidLocked(id string) libvirt.UUID {
 func (w *libvirtWatch) set(ctx context.Context, id string, m machine) {
 	var wakePicture *spare[vnc.Server]
 	w.mu.Lock()
-	if ctx.Err() != nil || w.paused[id] || w.stopped[id] || w.deleting[id] {
+	if ctx.Err() != nil || w.isHeldLocked(id) {
 		w.mu.Unlock()
 		return
 	}
@@ -596,16 +604,23 @@ func (w *libvirtWatch) ask(ctx context.Context, sessions []*session.Session) {
 		return
 	}
 	states := w.agentStates(ctx)
+	changed := false
 	w.mu.Lock()
 	for _, s := range sessions {
-		if st, ok := states[s.Agent]; ok && s.Backend == "grok" && w.links[s.ID] == nil && !w.paused[s.ID] && !w.stopped[s.ID] && !w.deleting[s.ID] {
-			m := w.seen[s.ID]
+		if st, ok := states[s.Agent]; ok && s.Backend == "grok" && w.links[s.ID] == nil && !w.isHeldLocked(s.ID) {
+			old := w.seen[s.ID]
+			m := old
 			m.state, m.sample = domainState(st), libvirt.Sample{}
-			w.seen[s.ID] = m
+			if m != old {
+				w.seen[s.ID] = m
+				changed = true
+			}
 		}
 	}
 	w.mu.Unlock()
-	w.wake()
+	if changed {
+		w.wake()
+	}
 }
 
 // read keeps one SSH connection to a machine and samples it until ctx ends.
@@ -904,15 +919,16 @@ func (w *libvirtWatch) display(ctx context.Context, s *session.Session, viewer n
 	}
 	w.opened(ctx, s.ID)
 	if l := w.borrow(s.ID); l != nil {
-		defer w.giveBack(l)
 		if w.alive(l) {
 			l.ready.picture.wait(ctx) // a second connection would slow both down
 			if p, free := l.ready.picture.take(); p != nil {
+				defer w.giveBack(l)
 				next, _ := p.Serve(viewer)
 				free(next)
 				return nil
 			}
 			if serve, err := w.openDisplay(ctx, l.v, port); err == nil {
+				defer w.giveBack(l)
 				if next := serve(viewer); next != nil && w.xvnc(s.ID) == port {
 					l.ready.picture.offer(next)
 				} else if next != nil {
@@ -922,6 +938,7 @@ func (w *libvirtWatch) display(ctx context.Context, s *session.Session, viewer n
 			}
 			// The connection may be lost without either side knowing yet.
 		}
+		w.giveBack(l)
 	}
 	dial, stop := context.WithTimeout(ctx, versionProbeTimeout)
 	defer stop()
@@ -985,11 +1002,14 @@ func (w *libvirtWatch) capture(ctx context.Context, s *session.Session) (*image.
 	w.mu.Unlock()
 	if port != 0 {
 		if l := w.borrow(s.ID); l != nil {
-			defer w.giveBack(l)
+			var img *image.RGBA
+			var err error
 			if w.alive(l) {
-				if img, err := captureVNC(ctx, l.v, port); err == nil {
-					return img, nil
-				}
+				img, err = captureVNC(ctx, l.v, port)
+			}
+			w.giveBack(l)
+			if img != nil && err == nil {
+				return img, nil
 			}
 		}
 	}

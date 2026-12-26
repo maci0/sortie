@@ -92,12 +92,13 @@ func (a *App) managerDir(ctx context.Context, root, tag, bun string) (string, er
 		return "", err
 	}
 	defer os.RemoveAll(tmp)
-	fmt.Fprintf(a.Err, "Installing Sortie Manager %s\n", textbound.SingleLine(tag))
+	errOut := a.errWriter()
+	fmt.Fprintf(errOut, "Installing Sortie Manager %s\n", textbound.SingleLine(tag))
 	args := append(gitrepo.SafeConfigArgs(), "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth=1", "--branch", tag, "https://github.com/"+managerRepo+".git", tmp)
 	clone := execctx.Command(ctx, "git", args...)
 	clone.Dir = root
 	clone.Env = append(clone.Environ(), "GIT_TERMINAL_PROMPT=0")
-	clone.Stderr = a.Err
+	clone.Stderr = errOut
 	if err := clone.Run(); err != nil {
 		return "", fmt.Errorf("download Sortie Manager %s: %w", tag, err)
 	}
@@ -106,7 +107,7 @@ func (a *App) managerDir(ctx context.Context, root, tag, bun string) (string, er
 	}
 	install := execctx.Command(ctx, bun, "install", "--frozen-lockfile", "--ignore-scripts", "--silent")
 	install.Dir = tmp
-	install.Stdout, install.Stderr = a.Err, a.Err
+	install.Stdout, install.Stderr = errOut, errOut
 	if err := install.Run(); err != nil {
 		return "", fmt.Errorf("install Sortie Manager dependencies: %w", err)
 	}

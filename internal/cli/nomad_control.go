@@ -105,7 +105,7 @@ func (a *App) nomadControl(ctx context.Context, stop bool) (nomadResult, error) 
 		}
 		// Without ps, the supervisor may still answer.
 		if processes, err := exec.CommandContext(ctx, "ps", "-xww", "-o", "pid=", "-o", "ppid=", "-o", "args=").Output(); err == nil {
-			if pid := orphanedNomad(string(processes), string(name)); pid != 0 {
+			if pid := orphanedNomad(string(processes), string(name)); pid > 0 {
 				return a.endOrphanedNomad(ctx, dir, pid)
 			}
 		}
@@ -164,8 +164,10 @@ func orphanedNomad(processes, name string) int {
 		case f[2] == supervisor:
 			supervisors[f[0]] = true
 		case slices.Contains(f, "-config=server.hcl") && f[len(f)-2] == "-node="+name:
-			pid, _ = strconv.Atoi(f[0])
-			parent = f[1]
+			if p, err := strconv.Atoi(f[0]); err == nil && p > 0 {
+				pid = p
+				parent = f[1]
+			}
 		}
 	}
 	if supervisors[parent] {

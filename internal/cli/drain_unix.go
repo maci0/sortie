@@ -32,22 +32,24 @@ func (a *App) drainNomad(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	defer unlock()
-	server, err := inspectManagedNomad(dir)
-	if err != nil {
-		return err
-	}
-	if server.RPC != s.NomadIP+":4647" {
-		return errors.New("the session's managed Nomad server is unavailable")
-	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	client, _, err := openNomadClient(dir)
-	if err != nil {
-		return err
-	}
-	defer client.CloseIdleConnections()
-	nodeID, err := requestNomadDrain(ctx, client, s.ID)
+	nodeID, err := func() (string, error) {
+		defer unlock()
+		server, err := inspectManagedNomad(dir)
+		if err != nil {
+			return "", err
+		}
+		if server.RPC != s.NomadIP+":4647" {
+			return "", errors.New("the session's managed Nomad server is unavailable")
+		}
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		client, _, err := openNomadClient(dir)
+		if err != nil {
+			return "", err
+		}
+		defer client.CloseIdleConnections()
+		return requestNomadDrain(ctx, client, s.ID)
+	}()
 	if err != nil {
 		return err
 	}

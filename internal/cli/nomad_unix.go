@@ -227,15 +227,26 @@ server {
 	poll := time.NewTicker(200 * time.Millisecond)
 	defer poll.Stop()
 	bootstrap := security.TokenFile != ""
+	stopChild := func() {
+		_ = child.Process.Signal(syscall.SIGTERM)
+		t := time.NewTimer(16 * time.Second)
+		defer t.Stop()
+		select {
+		case <-done:
+		case <-t.C:
+			_ = child.Process.Kill()
+			<-done
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
-			_ = child.Process.Signal(syscall.SIGTERM)
+			stopChild()
 			return ctx.Err()
 		case <-done:
 			return fmt.Errorf("Nomad failed to start; check %s/server.log", dir)
 		case <-deadline.C:
-			_ = child.Process.Signal(syscall.SIGTERM)
+			stopChild()
 			return fmt.Errorf("Nomad leader timeout; check %s/server.log", dir)
 		case <-poll.C:
 			if nomadLeader(name, read) == ip+":4647" {
@@ -247,7 +258,7 @@ server {
 				token := client.Transport.(*secureNomadTransport).token
 				body, _ := json.Marshal(map[string]string{"BootstrapSecret": token})
 				if err := nomadAPI(ctx, client, http.MethodPut, "acl/bootstrap", bytes.NewReader(body), nil); err != nil && nomadLeader(name, read) != ip+":4647" {
-					_ = child.Process.Signal(syscall.SIGTERM)
+					stopChild()
 					return fmt.Errorf("managed Nomad ACL bootstrap failed; check the configured token file: %w", err)
 				}
 			}
@@ -369,6 +380,7 @@ func superviseNomad(ctx context.Context, args []string) int {
 				continue
 			}
 			defer unlock()
+			defer lease.Close()
 		}
 		_ = cmd.Process.Signal(syscall.SIGTERM)
 		select {

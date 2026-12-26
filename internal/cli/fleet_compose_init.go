@@ -30,6 +30,9 @@ func (a *App) composeInit(ctx context.Context, args []string) error {
 	if help || err != nil {
 		return err
 	}
+	if *file == "" {
+		return usageErrf("--file needs a value")
+	}
 	*name = strings.TrimSpace(*name)
 	*profile = strings.TrimSpace(*profile)
 	*backend = foldBackendName(strings.TrimSpace(*backend))
@@ -56,7 +59,7 @@ func (a *App) composeInit(ctx context.Context, args []string) error {
 	}
 	if !*noninteractive && !a.json && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd())) {
 		answered := make(chan error, 1)
-		go func() { answered <- promptComposeInit(os.Stdin, a.Err, name, profile, backend, host) }()
+		go func() { answered <- promptComposeInit(os.Stdin, a.errWriter(), name, profile, backend, host) }()
 		select {
 		case err := <-answered:
 			if err != nil {
