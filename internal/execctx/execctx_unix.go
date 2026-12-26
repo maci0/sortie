@@ -17,7 +17,7 @@ func Command(ctx context.Context, name string, arg ...string) *exec.Cmd {
 	c.WaitDelay = waitBound
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error {
-		if c.Process == nil {
+		if c.Process == nil || c.Process.Pid <= 0 {
 			return nil
 		}
 		// Negative pid: the child's whole group. Already-gone group is fine.

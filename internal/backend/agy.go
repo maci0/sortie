@@ -81,7 +81,9 @@ func tmuxName(s *session.Session) string { return "sortie-" + s.ID }
 // HomeDir-based defaults (~/Library/Caches on darwin, absolute
 // $LocalAppData on windows, else ~/.cache).
 func userCacheDir() (string, error) {
-	if v, err := os.UserCacheDir(); err == nil && v != "" {
+	// Require an absolute path: on Linux os.UserCacheDir returns a blank
+	// $XDG_CACHE_HOME (e.g. "   ") verbatim without checking IsAbs.
+	if v, err := os.UserCacheDir(); err == nil && v != "" && filepath.IsAbs(v) {
 		return v, nil
 	}
 	home, err := textbound.HomeDir()
@@ -138,7 +140,7 @@ func prepareAgy(ctx context.Context, s *session.Session) (string, error) {
 		return "", err
 	}
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
-		return "", err
+		return "", textbound.RedactFSErr(err)
 	}
 	return logPath, nil
 }
@@ -222,12 +224,24 @@ func trustAgyWorkspace(ctx context.Context, dir string) error {
 		return fmt.Errorf("agy settings %s: %w", disp, textbound.RedactFSErr(lerr))
 	}
 	defer lock.release()
-	b, err := textbound.ReadCappedFile(path, maxAgySettingsBytes)
-	if errors.Is(err, textbound.ErrFileTooLarge) {
-		return fmt.Errorf("agy settings %s exceeds %d bytes; trim settings.json", disp, maxAgySettingsBytes)
-	}
+	// Resolve symlinks once under the lock (settings kept in a dotfiles
+	// directory) so the read and atomic write target the same regular file
+	// and never hang on a FIFO.
+	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return fmt.Errorf("agy settings %s: %w", disp, textbound.RedactFSErr(err))
+	}
+	f, err := textbound.OpenNoFollowRegular(resolved)
+	if err != nil {
+		return fmt.Errorf("agy settings %s: %w", disp, textbound.RedactFSErr(err))
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxAgySettingsBytes+1))
+	_ = f.Close()
+	if err != nil {
+		return fmt.Errorf("agy settings %s: %w", disp, textbound.RedactFSErr(err))
+	}
+	if len(b) > maxAgySettingsBytes {
+		return fmt.Errorf("agy settings %s exceeds %d bytes; trim settings.json", disp, maxAgySettingsBytes)
 	}
 	// Preserve foreign keys/numbers via json.RawMessage; reject non-UTF-8 files.
 	if !utf8.Valid(b) {
@@ -283,15 +297,10 @@ func trustAgyWorkspace(ctx context.Context, dir string) error {
 	if err != nil {
 		return fmt.Errorf("agy settings %s: marshal: %w", disp, textbound.RedactFSErr(err))
 	}
-	// Write through a symlink (settings kept in a dotfiles directory): the rename below would
-	// replace the link.
-	if path, err = filepath.EvalSymlinks(path); err != nil {
-		return fmt.Errorf("agy settings %s: %w", disp, textbound.RedactFSErr(err))
-	}
 	// Unique temp: a fixed suffix collides on double-launch. Under the trust
 	// lock no live peer owns a temp, so sweep ones a killed launch stranded.
-	textbound.PruneStaleTemps(filepath.Dir(path), ".settings-*.tmp", textbound.StaleTempMaxAge)
-	if err := textbound.WriteFileAtomic(path, out, textbound.AtomicWriteOptions{
+	textbound.PruneStaleTemps(filepath.Dir(resolved), ".settings-*.tmp", textbound.StaleTempMaxAge)
+	if err := textbound.WriteFileAtomic(resolved, out, textbound.AtomicWriteOptions{
 		Pattern: ".settings-*.tmp",
 		Perm:    0o600,
 		SyncDir: true,
@@ -305,8 +314,8 @@ func trustAgyWorkspace(ctx context.Context, dir string) error {
 // is unset or missing.
 func tmuxDir() string {
 	dir := os.Getenv("TMUX_TMPDIR")
-	if _, err := os.Stat(dir); err == nil {
-		if dir, err = filepath.Abs(dir); err == nil {
+	if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+		if dir, err = filepath.Abs(dir); err == nil && !textbound.HasControl(dir) {
 			return dir
 		}
 	}
@@ -350,6 +359,9 @@ func tmux(ctx context.Context, s *session.Session, args ...string) error {
 // (tmux missing, timeout) is not absence: treating it as Stopped (Status)
 // or released (Release) would claim a live cloud agent is gone and leak it.
 func tmuxAbsent(err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, textbound.ErrOverflow) {
+		return false
+	}
 	var ee *exec.ExitError
 	if !errors.As(err, &ee) {
 		return false
@@ -374,7 +386,7 @@ func (agy) StatusErr(ctx context.Context, s *session.Session) (Status, error) {
 	log, err := agyLogTail(s)
 	switch {
 	case err != nil:
-		return Unknown, fmt.Errorf("read agy log for %s: %w", tmuxName(s), err)
+		return Unknown, fmt.Errorf("read agy log for %s: %w", tmuxName(s), textbound.RedactFSErr(err))
 	case bytes.Contains(log, []byte("RESOURCE_EXHAUSTED")):
 		return Refused, nil // "Reached the limit of 15 running environments"
 	case bytes.Contains(log, []byte("Failed to send message")):
@@ -390,7 +402,7 @@ func agyLogTail(s *session.Session) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.Open(logPath)
+	f, err := textbound.OpenNoFollowRegular(logPath)
 	if err != nil {
 		return nil, err
 	}
@@ -400,9 +412,6 @@ func agyLogTail(s *session.Session) ([]byte, error) {
 		return nil, err
 	}
 	if fi.Size() > maxAgyLogBytes {
-		if !fi.Mode().IsRegular() {
-			return nil, fmt.Errorf("agy log is not a regular file")
-		}
 		if _, err := f.Seek(fi.Size()-maxAgyLogBytes, io.SeekStart); err != nil {
 			return nil, err
 		}

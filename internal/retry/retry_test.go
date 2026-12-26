@@ -94,4 +94,12 @@ func TestDoVirtualSleep(t *testing.T) {
 	if err := Do(context.Background(), Policy{Attempts: 3, Base: time.Hour, Max: time.Hour, Sleep: sleepErr}, func() error { calls++; return boom }); !errors.Is(err, boom) || !errors.Is(err, context.Canceled) || calls != 1 {
 		t.Errorf("cancelled sleep: err %v after %d calls, want joined boom+canceled after 1", err, calls)
 	}
+	// Negative Base clamps to zero and never overflows positive after repeated doublings.
+	waits = nil
+	_ = Do(context.Background(), Policy{Attempts: 70, Base: -3 * time.Nanosecond, Sleep: record(&waits)}, func() error { return boom })
+	for i, w := range waits {
+		if w != 0 {
+			t.Fatalf("negative-base wait[%d] = %v, want 0", i, w)
+		}
+	}
 }

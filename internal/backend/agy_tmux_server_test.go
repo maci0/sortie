@@ -156,7 +156,11 @@ func TestTmuxDir(t *testing.T) {
 	if err := os.Mkdir(sockets, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for env, want := range map[string]string{"": "/tmp", filepath.Join(dir, "missing"): "/tmp", "sockets": sockets, sockets: sockets} {
+	notDir := filepath.Join(dir, "regular-file")
+	if err := os.WriteFile(notDir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for env, want := range map[string]string{"": "/tmp", filepath.Join(dir, "missing"): "/tmp", notDir: "/tmp", "sockets": sockets, sockets: sockets} {
 		t.Setenv("TMUX_TMPDIR", env)
 		if got := tmuxDir(); got != want {
 			t.Errorf("TMUX_TMPDIR=%q: %q, want %q", env, got, want)

@@ -3,6 +3,7 @@ package backend
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -13,7 +14,8 @@ import (
 // treats a blank one as unset (home cache); os.UserCacheDir errors on both,
 // and a TempDir fallback would split the agy log from the cache.
 func TestAgyLogCacheDirRules(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	s := &session.Session{ID: "1207-150000"}
 
 	abs := filepath.Join(t.TempDir(), "cache")
@@ -31,9 +33,17 @@ func TestAgyLogCacheDirRules(t *testing.T) {
 	if err != nil {
 		t.Fatalf("blank XDG: agyLog err = %v", err)
 	}
+	if !filepath.IsAbs(got) {
+		t.Fatalf("blank XDG: agyLog = %q, want absolute path", got)
+	}
 	// Blank is unset: platform cache dir (cli.cacheDir rule), never a
-	// hardcoded ~/.cache split from the other cache files.
-	if want, err := userCacheDir(); err != nil {
+	// relative "   " path or a hardcoded ~/.cache split from other cache files.
+	if runtime.GOOS == "linux" {
+		want := filepath.Join(home, ".cache", "sortie", "agy", s.ID+".log")
+		if got != want {
+			t.Errorf("blank XDG: agyLog = %q, want %q", got, want)
+		}
+	} else if want, err := userCacheDir(); err != nil {
 		t.Fatalf("userCacheDir() = %v", err)
 	} else if want2 := filepath.Join(want, "sortie", "agy", s.ID+".log"); got != want2 {
 		t.Errorf("blank XDG: agyLog = %q, want %q (platform cache dir)", got, want2)

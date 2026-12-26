@@ -24,7 +24,7 @@ func TestTrustLockBreakClaimSerializesWaiters(t *testing.T) {
 		t.Fatal(err)
 	} // a crashed holder: never released
 	lockPath := target + ".lock"
-	before, err := os.Stat(lockPath)
+	before, err := statFileKey(lockPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,8 +62,8 @@ func TestTrustLockBreakClaimSerializesWaiters(t *testing.T) {
 		t.Fatalf("waiter returned error while another holds the break claim: %v", res.err)
 	default:
 	}
-	after, err := os.Stat(lockPath)
-	if err != nil || lockFileKey(after) != lockFileKey(before) {
+	after, err := statFileKey(lockPath)
+	if err != nil || after != before {
 		t.Fatalf("waiter replaced the stale lock another waiter is breaking (%v)", err)
 	}
 

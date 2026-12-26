@@ -2,6 +2,7 @@ package backend
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"strings"
 	"testing"
@@ -40,8 +41,15 @@ func TestAgyLogTailBoundsRead(t *testing.T) {
 	if !strings.Contains(string(got), "Failed to send message") {
 		t.Fatalf("short tail = %q", got)
 	}
-	// Missing log errors (Status maps it to Unknown).
+	// Missing log errors (Status maps it to Unknown) and redacts $HOME.
 	if _, err := agyLogTail(&session.Session{ID: "missing1"}); err == nil {
 		t.Fatal("missing log: want error")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", "")
+	stubTmux(t, 0)
+	if st, err := (agy{}).StatusErr(context.Background(), &session.Session{ID: "missing1"}); st != Unknown || err == nil || strings.Contains(err.Error(), home) {
+		t.Errorf("StatusErr(missing log) = %q, %v; want Unknown without raw HOME %q", st, err, home)
 	}
 }

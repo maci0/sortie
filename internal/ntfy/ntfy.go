@@ -13,6 +13,7 @@ import (
 	neturl "net/url"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/maci0/sortie/internal/httpguard"
@@ -327,11 +328,19 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 	// never NewTopicFrom) must stay one path segment.
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Base+neturl.PathEscape(topic)+"/json?poll=1", nil)
 	if err != nil {
-		return "", err
+		return "", retry.Permanent(errors.New("ntfy: invalid server URL"))
 	}
-	hc := pollClient(c.HTTP)
+	var blocked atomic.Bool
+	hc := pollClientWith(c.HTTP, &blocked)
 	resp, err := hc.Do(req)
 	if err != nil {
+		if uerr, ok := errors.AsType[*neturl.Error](err); ok {
+			err = uerr.Err
+		}
+		err = fmt.Errorf("ntfy: %w", err)
+		if blocked.Load() {
+			return "", retry.Permanent(err)
+		}
 		return "", err
 	}
 	defer resp.Body.Close()
@@ -388,10 +397,14 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 
 // pollClient copies base holding redirects to initial host and scheme.
 func pollClient(base *http.Client) *http.Client {
+	return pollClientWith(base, nil)
+}
+
+func pollClientWith(base *http.Client, blocked *atomic.Bool) *http.Client {
 	if base == nil {
 		base = defaultHTTPClient
 	}
 	hc := *base
-	hc.CheckRedirect = httpguard.SameHost("poll", nil)
+	hc.CheckRedirect = httpguard.SameHost("poll", blocked)
 	return &hc
 }

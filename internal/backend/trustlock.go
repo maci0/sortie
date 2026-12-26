@@ -89,11 +89,6 @@ type fileKey struct {
 
 func (k fileKey) hasIdentity() bool { return k.dev != 0 || k.ino != 0 }
 
-func lockFileKey(st os.FileInfo) fileKey {
-	dev, ino := fileIdentity(st)
-	return fileKey{dev: dev, ino: ino, mtime: st.ModTime(), size: st.Size()}
-}
-
 func acquireTrustLock(ctx context.Context, target string) (*trustLock, error) {
 	lockPath := target + ".lock"
 	disp := textbound.DisplayPath(lockPath)
@@ -107,8 +102,8 @@ func acquireTrustLock(ctx context.Context, target string) (*trustLock, error) {
 		f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err == nil {
 			l := &trustLock{path: lockPath, f: f}
-			if st, serr := f.Stat(); serr == nil {
-				l.key = lockFileKey(st)
+			if key, serr := openFileKey(f); serr == nil {
+				l.key = key
 			}
 			return l, nil
 		}
@@ -119,8 +114,7 @@ func acquireTrustLock(ctx context.Context, target string) (*trustLock, error) {
 		// token, never an age, to stay immune to wall-clock steps) persists
 		// for staleAfter of monotonic time. Live holders finish inside bound.
 		broken := false
-		if fi, serr := os.Stat(lockPath); serr == nil {
-			key := lockFileKey(fi)
+		if key, serr := statFileKey(lockPath); serr == nil {
 			if firstSeen.IsZero() || firstSeenKey != key {
 				firstSeen = lockNowTime()
 				firstSeenKey = key
@@ -129,7 +123,7 @@ func acquireTrustLock(ctx context.Context, target string) (*trustLock, error) {
 				// Re-stat and unlink under the break claim so two waiters
 				// cannot race and delete a successor's fresh lock.
 				if release, ok := claimBreak(lockPath); ok {
-					if st, serr := os.Stat(lockPath); serr == nil && lockFileKey(st) == key {
+					if cur, serr := statFileKey(lockPath); serr == nil && cur == key {
 						_ = os.Remove(lockPath) // crashed holder; retry the create
 						broken = true
 					}
@@ -183,11 +177,11 @@ func (l *trustLock) release() {
 		// inode): removing a successor's after a stale-break would let a
 		// third racer in alongside it.
 		if l.key.hasIdentity() {
-			st, err := os.Stat(l.path)
+			key, err := statFileKey(l.path)
 			if err != nil {
 				return
 			}
-			if lockFileKey(st) != l.key {
+			if key != l.key {
 				return
 			}
 		}

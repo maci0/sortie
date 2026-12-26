@@ -196,17 +196,25 @@ func (b providerBackend) Provision(ctx context.Context, s *session.Session, env 
 		if jsonErr != nil {
 			return fmt.Errorf("invalid JSON response: %w", jsonErr)
 		}
+		if msg.HostKey != "" {
+			if !session.ValidHostKey(msg.HostKey) {
+				return errors.New("invalid host_key")
+			}
+			if gotHostKey != "" && gotHostKey != msg.HostKey {
+				return errors.New("conflicting host_key reported")
+			}
+			gotHostKey = msg.HostKey
+		}
 		if msg.Addr != "" {
 			user, addr, herr := parseProviderAddr(msg.User, msg.Addr)
 			if herr != nil {
 				return herr
 			}
-			if msg.HostKey != "" && !session.ValidHostKey(msg.HostKey) {
-				return errors.New("invalid host_key")
+			if gotAddr != "" && (gotAddr != addr || gotUser != user) {
+				return errors.New("conflicting addr reported")
 			}
 			gotAddr = addr
 			gotUser = user
-			gotHostKey = msg.HostKey
 		}
 		return nil
 	}
@@ -414,8 +422,11 @@ func (e *providerStderr) add(line string) error {
 		return nil
 	}
 	e.last = textbound.TruncateBytes([]byte(clean), 240)
-	if e.logged += len(line); e.log != nil && e.logged <= maxProviderStderrBytes {
-		fmt.Fprintf(e.log, "==> %s: %s\n", e.name, clean)
+	if e.log != nil && e.logged < maxProviderStderrBytes {
+		e.logged += len(line)
+		if e.logged <= maxProviderStderrBytes {
+			fmt.Fprintf(e.log, "==> %s: %s\n", e.name, clean)
+		}
 	}
 	return nil
 }

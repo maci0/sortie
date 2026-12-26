@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync/atomic"
 )
 
@@ -21,14 +22,22 @@ func SameHost(label string, blocked *atomic.Bool) func(*http.Request, []*http.Re
 		if len(via) >= MaxRedirects {
 			return errors.New("too many redirects")
 		}
+		if len(via) == 0 {
+			return nil
+		}
 		first := via[0].URL
+		prev := via[len(via)-1].URL
 		if req.URL.Host != first.Host {
 			setBlocked(blocked)
 			return fmt.Errorf("refusing %s redirect to different host %q", label, req.URL.Host)
 		}
-		if first.Scheme == "https" && req.URL.Scheme != "https" {
+		if (strings.EqualFold(first.Scheme, "https") || strings.EqualFold(prev.Scheme, "https")) && !strings.EqualFold(req.URL.Scheme, "https") {
 			setBlocked(blocked)
 			return fmt.Errorf("refusing %s redirect downgrade to %q", label, req.URL.Scheme)
+		}
+		if !strings.EqualFold(req.URL.Scheme, "http") && !strings.EqualFold(req.URL.Scheme, "https") {
+			setBlocked(blocked)
+			return fmt.Errorf("refusing %s redirect to unsupported scheme %q", label, req.URL.Scheme)
 		}
 		return nil
 	}

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 // stubTmux writes an executable `tmux` stub honouring exit codes: an existing session exits 0, an
@@ -83,6 +84,15 @@ func TestTmuxAbsentIsNotOtherErrors(t *testing.T) {
 	}
 	if tmuxAbsent(errors.New("exit status 1")) {
 		t.Error("tmuxAbsent(string error) = true; want typed ExitError only")
+	}
+	if tmuxAbsent(errors.Join(runStub(t, "1"), textbound.ErrOverflow)) {
+		t.Error("tmuxAbsent(exit 1 + ErrOverflow) = true; want false")
+	}
+	if tmuxAbsent(errors.Join(runStub(t, "1"), context.Canceled)) {
+		t.Error("tmuxAbsent(exit 1 + Canceled) = true; want false")
+	}
+	if tmuxAbsent(errors.Join(runStub(t, "1"), context.DeadlineExceeded)) {
+		t.Error("tmuxAbsent(exit 1 + DeadlineExceeded) = true; want false")
 	}
 }
 

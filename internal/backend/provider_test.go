@@ -189,6 +189,8 @@ exit 1
 }
 
 func TestProviderRejectsBadResponses(t *testing.T) {
+	hk1 := genTestPubKey(t)
+	hk2 := genTestPubKey(t)
 	cases := []struct {
 		name   string
 		stdout string
@@ -197,9 +199,12 @@ func TestProviderRejectsBadResponses(t *testing.T) {
 		{"bad handle", `{"handle":"-evil","addr":"10.0.0.1:22"}`, "invalid machine handle"},
 		{"bad addr", `{"handle":"vm-1","addr":"user@10.0.0.1:22"}`, "must not include user@"},
 		{"bad host_key", `{"handle":"vm-1","addr":"10.0.0.1:22","host_key":"bogus"}`, "invalid host_key"},
+		{"bad host_key without addr", "{\"handle\":\"vm-1\",\"host_key\":\"bogus\"}\n{\"handle\":\"vm-1\",\"addr\":\"10.0.0.1:22\"}", "invalid host_key"},
 		{"missing addr", `{"handle":"vm-1"}`, "omitted addr"},
 		{"missing handle", `{"addr":"10.0.0.1:22"}`, "omitted handle"},
 		{"conflicting handle", "{\"handle\":\"vm-1\"}\n{\"handle\":\"vm-2\",\"addr\":\"10.0.0.1:22\"}", "conflicting handles"},
+		{"conflicting addr", "{\"handle\":\"vm-1\",\"addr\":\"10.0.0.1:22\"}\n{\"handle\":\"vm-1\",\"addr\":\"10.0.0.2:22\"}", "conflicting addr"},
+		{"conflicting host_key", "{\"handle\":\"vm-1\",\"addr\":\"10.0.0.1:22\",\"host_key\":\"" + hk1 + "\"}\n{\"handle\":\"vm-1\",\"addr\":\"10.0.0.1:22\",\"host_key\":\"" + hk2 + "\"}", "conflicting host_key"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -213,6 +218,20 @@ func TestProviderRejectsBadResponses(t *testing.T) {
 				t.Errorf("Provision err = %v, want %q", err, tc.want)
 			}
 		})
+	}
+
+	// A follow-up line omitting host_key must not wipe an earlier host_key pin.
+	writeStubProvider(t, "keeppin", "printf '%s\\n' '{\"handle\":\"vm-1\",\"addr\":\"10.0.0.1:22\",\"host_key\":\""+hk1+"\"}' '{\"handle\":\"vm-1\",\"addr\":\"10.0.0.1:22\"}'\n")
+	b, err := New("provider", map[string]string{"provider": "keeppin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &session.Session{ID: "20261210-130002", Backend: "provider", Provider: "keeppin"}
+	if err := b.Provision(context.Background(), s, Env{}); err != nil {
+		t.Fatalf("Provision keeppin: %v", err)
+	}
+	if s.HostKey != hk1 {
+		t.Errorf("HostKey = %q, want preserved %q", s.HostKey, hk1)
 	}
 }
 
