@@ -62,8 +62,8 @@ func launchError(err error, s *session.Session, l *launch) error {
 			replacements = append(replacements, secret, "[redacted]")
 		}
 	}
-	msg := launchCredentials.ReplaceAllString(err.Error(), "[redacted]")
-	msg = strings.NewReplacer(replacements...).Replace(msg)
+	msg := strings.NewReplacer(replacements...).Replace(err.Error())
+	msg = launchCredentials.ReplaceAllString(msg, "[redacted]")
 	msg = textbound.SingleLine(textbound.RedactHome(msg))
 	return launchDiagnostic{textbound.TruncateBytes([]byte(msg), launchDiagnosticBytes), err}
 }

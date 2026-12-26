@@ -23,51 +23,87 @@ import (
 
 const monitorSupported = true
 
-// monitorPause is a test seam: the wait of a start that met a probe.
-var monitorPause = func() { time.Sleep(5 * time.Millisecond) }
-
 // The child inherits the locked plan to prevent duplicate cleanup on concurrent starts.
 func startMonitor(path string, start bool) (bool, error) {
-	f, err := textbound.OpenNoFollowRegular(path)
-	if err != nil {
-		return false, err
-	}
-	defer f.Close()
-	// Only a monitor holds an exclusive lock for longer than its start. A probe shares its lock, so
-	// neither another probe nor a start takes it for a monitor.
-	fd, how := int(f.Fd()), syscall.LOCK_SH
-	if start {
-		how = syscall.LOCK_EX
-	}
-	for {
-		if err = syscall.Flock(fd, how|syscall.LOCK_NB); !errors.Is(err, syscall.EWOULDBLOCK) {
-			break
-		}
-		if !start || errors.Is(syscall.Flock(fd, syscall.LOCK_SH|syscall.LOCK_NB), syscall.EWOULDBLOCK) {
-			return true, nil
-		}
-		// Held through the pause, the shared lock would keep out another start in this loop.
-		if err = syscall.Flock(fd, syscall.LOCK_UN); err != nil {
+	const maxPlanRetries = 8
+	for range maxPlanRetries {
+		f, err := textbound.OpenNoFollowRegular(path)
+		if err != nil {
 			return false, err
 		}
-		monitorPause()
+		info, err := f.Stat()
+		if err != nil {
+			_ = f.Close()
+			return false, err
+		}
+		// Only a monitor holds an exclusive lock for longer than its start. A probe shares its lock, so
+		// neither another probe nor a start takes it for a monitor.
+		fd, how := int(f.Fd()), syscall.LOCK_SH
+		if start {
+			how = syscall.LOCK_EX
+		}
+		locked := false
+		for {
+			if err = syscall.Flock(fd, how|syscall.LOCK_NB); !errors.Is(err, syscall.EWOULDBLOCK) {
+				break
+			}
+			if !start || errors.Is(syscall.Flock(fd, syscall.LOCK_SH|syscall.LOCK_NB), syscall.EWOULDBLOCK) {
+				locked = true
+				break
+			}
+			// Held through the pause, the shared lock would keep out another start in this loop.
+			if err = syscall.Flock(fd, syscall.LOCK_UN); err != nil {
+				_ = f.Close()
+				return false, err
+			}
+			monitorPause()
+		}
+		if locked {
+			fi, lerr := os.Lstat(path)
+			_ = f.Close()
+			if lerr != nil {
+				return false, lerr
+			}
+			if !os.SameFile(info, fi) {
+				continue
+			}
+			return true, nil
+		}
+		if err != nil {
+			_ = f.Close()
+			return false, err
+		}
+		fi, lerr := os.Lstat(path)
+		if lerr != nil {
+			_ = f.Close()
+			return false, lerr
+		}
+		if !os.SameFile(info, fi) {
+			_ = f.Close()
+			continue
+		}
+		if !start {
+			_ = f.Close()
+			return false, nil
+		}
+		exe, err := monitorExe()
+		if err != nil {
+			_ = f.Close()
+			return false, err
+		}
+		cmd := exec.Command(exe, filepath.Base(path))
+		cmd.Args[0] = monitorName
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		cmd.ExtraFiles = []*os.File{f}
+		if err = cmd.Start(); err != nil {
+			_ = f.Close()
+			return false, err
+		}
+		_ = f.Close()
+		go cmd.Wait()
+		return true, nil
 	}
-	if err != nil || !start {
-		return false, err
-	}
-	exe, err := monitorExe()
-	if err != nil {
-		return false, err
-	}
-	cmd := exec.Command(exe, filepath.Base(path))
-	cmd.Args[0] = monitorName
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.ExtraFiles = []*os.File{f}
-	if err = cmd.Start(); err != nil {
-		return false, err
-	}
-	go cmd.Wait()
-	return true, nil
+	return false, errors.New("monitor plan kept changing during start")
 }
 
 func monitorMain(ctx context.Context, args []string) int {

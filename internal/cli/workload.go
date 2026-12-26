@@ -220,7 +220,7 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 		cmd += "test -x ./launch.sh && rm -f running exit-code profile.pid .stopped && bash ./launch.sh 9>&-" // or the tmux server would keep the lock
 	} else {
 		// A workload that already failed keeps its exit code, so the marker tells a waiting monitor of the stop.
-		cmd += ": >| .stopped && if [ ! -f exit-code ]; then echo 143 > .exit-code.stop && mv .exit-code.stop exit-code; fi"
+		cmd += ": >| .stopped && if [ ! -f exit-code ]; then echo 143 >| .exit-code.stop && mv -f .exit-code.stop exit-code; fi"
 	}
 	cmd += ")"
 	if _, err = v.LongOutputCtx(ctx, cmd); err != nil {
@@ -640,7 +640,7 @@ func fileSums(ctx context.Context, root string, all []transfer) (map[string]stri
 			return err
 		}
 		if e.Type().IsRegular() { // the machine sends no other type, so one never matches
-			f, err := os.Open(p)
+			f, err := textbound.OpenNoFollowRegular(p)
 			if err != nil {
 				return err
 			}

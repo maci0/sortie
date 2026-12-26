@@ -231,6 +231,9 @@ func (h *serviceCheck) wait(ctx context.Context, v *vm.VM, conn vm.Conn, workdir
 			}
 			owned = v
 		}
+		if ctx.Err() != nil {
+			return errors.Join(errors.New("service healthcheck failed"), unanswered, ctx.Err())
+		}
 		if timer == nil {
 			timer = time.NewTimer(interval)
 		} else {

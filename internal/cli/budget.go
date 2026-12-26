@@ -186,6 +186,9 @@ func lockBudget(ctx context.Context, dir string) (func(), error) {
 		if !errors.Is(err, errOperationBusy) {
 			return unlock, err
 		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if timer == nil {
 			timer = time.NewTimer(delay)
 		} else {

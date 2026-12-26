@@ -27,6 +27,7 @@ type inventory struct {
 }
 
 const inventoryCommand = `LC_ALL=C; export LC_ALL
+memory=
 os=$(uname -s 2>/dev/null)
 case "$os" in
     Linux) memory=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null) ;;

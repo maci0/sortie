@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -52,7 +54,7 @@ func (a *App) update(ctx context.Context, name string, args []string) error {
 	// anonymous fallback is rate-limited, so warn with the cause.
 	token, terr := github.TokenCtx(ctx)
 	if terr != nil && ctx.Err() == nil && !a.json {
-		fmt.Fprintf(a.Err, "warning: GitHub token unavailable (%s); checking for a release anonymously\n", textbound.SingleLine(textbound.RedactHome(terr.Error())))
+		fmt.Fprintf(a.errWriter(), "warning: GitHub token unavailable (%s); checking for a release anonymously\n", textbound.SingleLine(textbound.RedactHome(terr.Error())))
 	}
 	gh := github.New(token).WithNow(a.Now).WithSleep(a.Sleep)
 	rel, err := gh.LatestRelease(ctx, github.Self.Repo)
@@ -80,11 +82,11 @@ func (a *App) update(ctx context.Context, name string, args []string) error {
 		}
 		return exitCode(exitUpdateAvailable)
 	}
-	path, tag, _, err := gh.FetchRelease(ctx, github.Self, cache, rel)
+	path, tag, sum, err := gh.FetchRelease(ctx, github.Self, cache, rel)
 	if err != nil {
 		return err
 	}
-	keptPrev, err := replaceFileAt(ctx, path, self, a.now())
+	keptPrev, err := replaceFileVerifiedAt(ctx, path, self, sum, a.now())
 	if err != nil {
 		return fmt.Errorf("replace %s: %w", textbound.DisplayPath(self), err)
 	}
@@ -132,6 +134,10 @@ func refuseSymlinkDst(dst string) error {
 // replaceFileAt atomically replaces dst with src, keeping one prior binary at
 // dst+".prev" (bool reports whether .prev exists; refused on Windows; zero now = wall clock).
 func replaceFileAt(ctx context.Context, src, dst string, now time.Time) (bool, error) {
+	return replaceFileVerifiedAt(ctx, src, dst, "", now)
+}
+
+func replaceFileVerifiedAt(ctx context.Context, src, dst, wantSum string, now time.Time) (bool, error) {
 	if runtime.GOOS == "windows" {
 		return false, errors.New("self-update is not supported on Windows; build sortie from source")
 	}
@@ -145,7 +151,7 @@ func replaceFileAt(ctx context.Context, src, dst string, now time.Time) (bool, e
 	if err := refuseSymlinkDst(dst); err != nil {
 		return false, err
 	}
-	in, err := os.Open(src)
+	in, err := textbound.OpenNoFollowRegular(src)
 	if err != nil {
 		return false, err
 	}
@@ -157,9 +163,16 @@ func replaceFileAt(ctx context.Context, src, dst string, now time.Time) (bool, e
 		return false, err
 	}
 	defer os.Remove(tmp.Name()) // no-op after the rename
-	if _, err := io.Copy(tmp, in); err != nil {
+	h := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(tmp, h), in); err != nil {
 		cerr := tmp.Close()
 		return false, errors.Join(err, cerr)
+	}
+	if wantSum != "" {
+		if got := hex.EncodeToString(h.Sum(nil)); got != wantSum {
+			cerr := tmp.Close()
+			return false, errors.Join(fmt.Errorf("cached binary checksum mismatch: got %s, want %s", got, wantSum), cerr)
+		}
 	}
 	if err := tmp.Chmod(0o755); err != nil {
 		cerr := tmp.Close()
@@ -177,7 +190,7 @@ func replaceFileAt(ctx context.Context, src, dst string, now time.Time) (bool, e
 	// Keep one rollback copy at dst+".prev" (link + dir fsync before rename, fail
 	// closed on link error). If dst already equals src, leave both untouched.
 	if sameFileBytes(dst, tmp.Name()) {
-		if _, err := os.Stat(dst + ".prev"); err == nil {
+		if _, err := os.Lstat(dst + ".prev"); err == nil {
 			return true, nil
 		}
 		return false, nil

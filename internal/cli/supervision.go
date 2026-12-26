@@ -23,6 +23,9 @@ const monitorName = "sortie-session-monitor"
 // monitorExe is a test seam: a test binary started as a monitor would run every test.
 var monitorExe = os.Executable
 
+// monitorPause is a test seam: the wait of a start that met a probe.
+var monitorPause = func() { time.Sleep(5 * time.Millisecond) }
+
 type monitorPlan struct {
 	Created time.Time
 	// Deadline stops the workload. Remove then removes the session, as does the workload's end.
@@ -55,7 +58,10 @@ func (a *App) schedule(ctx context.Context, s *session.Session, f runFlags) erro
 		}
 	}
 	if f.ttl > 0 {
-		deadline, _ := ctx.Deadline()
+		deadline, ok := ctx.Deadline()
+		if !ok {
+			deadline = a.now().Add(f.ttl)
+		}
 		p.Deadline = deadline.Round(0) // compared by the wall clock: timers can stand still during a launch
 		p.Remove = true
 	}

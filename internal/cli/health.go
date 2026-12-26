@@ -75,7 +75,7 @@ func probeHealthWith(ctx context.Context, s *session.Session, openAgent func(con
 			Container: "sortie-" + s.ID,
 		}, &hr)
 		if err == nil {
-			result.Status, result.Check, result.ExitCode = hr.Status, hr.Check, hr.ExitCode
+			result.setAgentState(hr)
 			return result, ctx.Err()
 		}
 		if re, ok := errors.AsType[*agent.RPCError](err); !ok || re.Code != "unsupported" {
@@ -93,26 +93,47 @@ func probeHealthWith(ctx context.Context, s *session.Session, openAgent func(con
 	return result, ctx.Err()
 }
 
-func (r *healthResult) setState(raw string) {
-	state, detail, _ := strings.Cut(strings.TrimSpace(raw), " ")
-	switch state + " " + detail {
+func validHealthPair(status, check string) bool {
+	switch status + " " + check {
 	case "ready process", "ready container", "ready loopback",
 		"starting process", "starting container", "starting loopback", "stopped tmux",
 		"unknown process", "unknown tmux", "unknown container", "unknown loopback":
+		return true
+	}
+	return false
+}
+
+func (r *healthResult) setAgentState(hr agent.HealthResult) {
+	if validHealthPair(hr.Status, hr.Check) && hr.ExitCode == nil {
+		r.Status, r.Check, r.ExitCode = hr.Status, hr.Check, nil
+		return
+	}
+	if hr.Check != "exit-code" || hr.ExitCode == nil || *hr.ExitCode < 0 || *hr.ExitCode > 255 {
+		return
+	}
+	code := *hr.ExitCode
+	if code == 0 && hr.Status == "succeeded" || code != 0 && hr.Status == "failed" {
+		r.Status, r.Check, r.ExitCode = hr.Status, hr.Check, &code
+	}
+}
+
+func (r *healthResult) setState(raw string) {
+	state, detail, _ := strings.Cut(strings.TrimSpace(raw), " ")
+	if validHealthPair(state, detail) {
 		r.Status, r.Check = state, detail
-	default:
-		if state != "exited" {
-			return
-		}
-		n, err := strconv.ParseUint(detail, 10, 8)
-		if err != nil {
-			return
-		}
-		code := int(n)
-		r.Status, r.Check, r.ExitCode = "failed", "exit-code", &code
-		if code == 0 {
-			r.Status = "succeeded"
-		}
+		return
+	}
+	if state != "exited" {
+		return
+	}
+	n, err := strconv.ParseUint(detail, 10, 8)
+	if err != nil {
+		return
+	}
+	code := int(n)
+	r.Status, r.Check, r.ExitCode = "failed", "exit-code", &code
+	if code == 0 {
+		r.Status = "succeeded"
 	}
 }
 
@@ -145,7 +166,7 @@ case "$profile" in
     gauntlet) want='^gauntlet$' ;;
     bench|geekbench) want='^(profile|python[0-9.]*)$' ;;
     blender) want='^blender$' ;;
-    ghrunner) want='^Runner.Listener$' ;;
+    ghrunner) want='^Runner[.]Listener$' ;;
     k0s) want='^kubelet$' ;;
     nomad) want='^nomad$' ;;
     paseo) want='^paseo-bun$' ;;
