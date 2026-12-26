@@ -27,6 +27,17 @@ Extracted 2026-12-25 from grok CLI 2.0.25 and 2.0.15. This page records which se
 
 The files are in [`grok-protobuf/`](grok-protobuf/README.md). The extraction scripts are not in this repository. They are in `~/.cache/grok-re/protos` on the extraction host, with a README for a rerun.
 
+## Checking for changes
+
+Check after a `grok` CLI update (new directory under `~/.grok/runtime/HASH`) or periodically when working on the Grok backend. Extraction scripts live in `~/.cache/grok-re/protos` and need `bun`, `node`, `bwrap`, `protoc`, and `uv` (`bun install` once).
+
+1. **JavaScript bundles:** run `./run.sh ~/.grok/runtime/HASH out-VERSION` (slices and runs offline via `bwrap` without `HOME` or network), then `python3 merge.py out-VERSION ~/.grok/runtime/HASH`. The last line must report `0` missing names.
+2. **Union and generate:** add `out-VERSION` as the first source in `union.py`, run `python3 union.py && python3 gen.py`, and compile `proto/` with `protoc`.
+3. **Rust binary:** `push.pkl` holds `DecodeError::push`'s address for 2.0.25, and `rustonly.py` hardcodes helper addresses for 2.0.25. Re-find `DecodeError::push` by disassembling a function that uses a message name (e.g. `ForgetRequest`) with `xref.py`, then run `all.py`, `cmp.py`, `rustonly.py`, and `genrust.py` with `uv run --no-project --with numpy,capstone`.
+4. **Diff and update:** compare the regenerated `proto/` and `proto-rust/` against [`grok-protobuf/`](grok-protobuf/README.md) (especially `BackgroundComposerService`, `StartBackgroundComposerFromSnapshot*`, `GetBackgroundComposerInfo*`, and `AttachBackgroundComposerLogs*`). Copy updated files into `docs/labs/grok-protobuf/{javascript,rust}/`, recompile with the commands in `grok-protobuf/README.md`, record changes in this page, and append a `docs/provenance.md` row if Sortie changes.
+
+Tree-shaken absences do not imply server removal (for example, `WakeBackgroundComposer` still works).
+
 ## Services
 
 | Service | Methods | Subject |

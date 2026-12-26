@@ -43,6 +43,10 @@ Update help, README usage, and schema in the same change as each new command or 
 - Secrets (microagent config, deploy key, `--env-file`): SSH upload only (`install`, `internal/cli/run.go`; `launchProfile`, `internal/cli/profile.go`); never in cloud prompts, sortie argv, or logs. GitHub token (`internal/github/github.go` `TokenCtx`: `GH_TOKEN`/`GITHUB_TOKEN`, else `gh`) only for `api.github.com` API calls; never sent to a machine or on release downloads (no `Authorization` header, blocking off-host redirect leaks). SSH private keys never leave the host: cloud backends authorize the public half derived via `vm.FileKeyPubAndErr` (never sibling `.pub`); external providers receive `vm.UsablePubKey` (that half, else first non-certificate ssh-agent key).
 - Remote commands run in the user's login shell (bash/zsh): quote expanded values (e.g. leading `=`) with `remote.Quote`/`remote.Path` (`internal/remote/remote.go`), e.g. `tmuxTarget` (`internal/cli/cli.go`).
 
+### Grok protobuf checks
+
+Regularly check for Grok CLI protobuf changes (and after any `grok` CLI update or before changing undocumented Grok RPCs) by following [Checking for changes](docs/labs/grok-protobuf-api.md#checking-for-changes).
+
 ## Releases
 
 Land changes under `## Unreleased`; the release commit renames it to `## X.Y.Z` on main first, then tags `vX.Y.Z` (exact semver, no suffix; workflow strips `v` for `make release VERSION` and `## X.Y.Z` lookup; non-empty, unique per version). `.github/workflows/release.yml` fails without it, runs `make release`, and publishes `sortie_X.Y.Z_<os>_<arch>`, `checksums.txt` (first two expected by `update`, `internal/github/github.go` `Self`), `LICENSE`, `THIRD-PARTY-LICENSES.txt`, `sortie_X.Y.Z.cdx.json` (last two from `scripts/make-sbom.py`: union of `go list -deps` across release targets + `go.sum` hashes), and SLSA provenance per asset (`slsa-framework` generator; `update` checks checksums, not provenance).

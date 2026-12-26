@@ -22,7 +22,8 @@ func TestAgentsFileReferences(t *testing.T) {
 	// Every relative markdown link and backticked path in AGENTS.md must exist.
 	linkRe := regexp.MustCompile(`\]\(([^)]+)\)`)
 	for _, m := range linkRe.FindAllStringSubmatch(text, -1) {
-		if _, err := os.Stat(filepath.Join(root, m[1])); err != nil {
+		p, _, _ := strings.Cut(m[1], "#")
+		if _, err := os.Stat(filepath.Join(root, p)); err != nil {
 			t.Errorf("AGENTS.md link %q: %v", m[1], err)
 		}
 	}

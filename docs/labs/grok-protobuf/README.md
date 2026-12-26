@@ -16,4 +16,4 @@ Compile from this folder:
 protoc -Irust -Ijavascript --descriptor_set_out=/tmp/rust.pb $(cd rust && find . -name '*.proto' | sed 's|^\./||')
 ```
 
-[Protobuf lab](../grok-protobuf-api.md) · [Documentation](../../README.md)
+[Protobuf lab](../grok-protobuf-api.md) · [Checking for changes](../grok-protobuf-api.md#checking-for-changes) · [Documentation](../../README.md)
