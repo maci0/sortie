@@ -153,19 +153,22 @@ func (a *App) completionCandidates(prefix string, words []string) ([]string, err
 			parseOptions = false
 			continue
 		}
-		if parseOptions && strings.HasPrefix(word, "-") {
+		if parseOptions && isFlagArg(word) {
 			name, value, inline := strings.Cut(word, "=")
 			if _, ok := flags["-"+name]; ok && len(name) > 2 {
 				name = "-" + name // -label
 			}
 			for !strings.HasPrefix(name, "--") && len(name) > 2 && flags[name[:2]].Type == "boolean" {
+				used[flags[name[:2]].Name] = true
 				name = "-" + name[2:] // -dp: the last letter may take a value
 			}
 			arg, ok := flags[name]
-			if ok && arg.Type != "boolean" && !inline {
-				flag = arg.Name
+			if ok {
+				if arg.Type != "boolean" && !inline {
+					flag = arg.Name
+				}
+				used[arg.Name] = value != "false"
 			}
-			used[arg.Name] = value != "false"
 			continue
 		}
 		positional = append(positional, word)
@@ -200,9 +203,19 @@ func (a *App) completionCandidates(prefix string, words []string) ([]string, err
 	case "--profile":
 		source = "profiles"
 	case "--template":
+		if a.storeFromEnv {
+			if err := session.StateDirErr(); err != nil {
+				return nil, err
+			}
+		}
 		choices = a.savedTemplates()
 	case "--label":
 		if command == "batch" {
+			if a.storeFromEnv {
+				if err := session.StateDirErr(); err != nil {
+					return nil, err
+				}
+			}
 			if all, err := a.readableSessions(); err == nil {
 				for _, s := range all {
 					choices = append(choices, s.Labels...)
@@ -220,6 +233,11 @@ func (a *App) completionCandidates(prefix string, words []string) ([]string, err
 			case "status":
 				choices = backend.StatusNames()
 			case "name", "label":
+				if a.storeFromEnv {
+					if err := session.StateDirErr(); err != nil {
+						return nil, err
+					}
+				}
 				if all, err := a.readableSessions(); err == nil {
 					for _, s := range all {
 						if key == "name" && s.Name != "" {

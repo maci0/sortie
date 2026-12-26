@@ -529,6 +529,9 @@ func Main(version string, args []string) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), ends...)
 	defer stop()
+	if dir, err := cacheDir(); err == nil { // a command that needs the directory reports the error
+		vm.CacheRelays(filepath.Join(dir, "relays.json"))
+	}
 	if os.Args[0] == monitorName {
 		return monitorMain(ctx, args)
 	}
@@ -538,14 +541,8 @@ func Main(version string, args []string) int {
 	if os.Args[0] == muxProcessName {
 		return muxMain(ctx, args)
 	}
-	if dir, err := cacheDir(); err == nil { // a command that needs the directory reports the error
-		vm.CacheRelays(filepath.Join(dir, "relays.json"))
-	}
 	outW := textbound.NewOnceWriter(os.Stdout)
 	a := &App{Version: version, Out: outW, Err: os.Stderr, Store: session.DefaultStore(), storeFromEnv: true, realOut: true}
-	if err := configureMuxFromEnv(); err != nil {
-		return a.exit(ctx, err, outW.Err())
-	}
 	return a.exit(ctx, a.dispatch(ctx, args), outW.Err())
 }
 
@@ -567,7 +564,10 @@ func (a *App) exit(ctx context.Context, err, werr error) int {
 		}
 		return 0
 	case errors.As(err, &code):
-		// A remote exit status (wait, ssh) or an outcome: no error to report.
+		// A remote exit status (wait, ssh) or an outcome: no error to report unless stdout failed.
+		if werr != nil {
+			return a.report(kindIO, 1, "write stdout: "+textbound.RedactFSErr(werr).Error())
+		}
 		return int(code)
 	}
 	kind, exit := errorKindOf(err)
@@ -647,22 +647,32 @@ func (a *App) dispatch(ctx context.Context, args []string) (err error) {
 		cmd = "version"
 	}
 	defer func() { err = withHelpHint(cmd, err) }()
-	// -o/--output is documented before the command (schema global_args): after it,
-	// name the global flag instead of calling it unknown. A command token that is
-	// no command at all (a leading "--") stays an unknown command.
-	if cmd != "" && !isFlagArg(cmd) {
+	// -o/--output is documented before the command (schema global_args): after a known
+	// command, name the global flag instead of calling it unknown. An unknown command
+	// token is never echoed and falls through to unknownCommandErr.
+	if slices.Contains(commandNames, cmd) {
 		if tok, ok := misplacedGlobalOutput(cmd, rest); ok {
 			return usageErrf("%s is a global flag; put it before the command (sortie -o json %s)", tok, cmd)
 		}
 	}
-	// Reject relative XDG_STATE_HOME for store-backed commands (help/version/
-	// update/doctor exempt; `run` checks after parseRunFlags so usage/--help wins).
+	// Reject relative XDG_STATE_HOME for store-backed commands and configure SORTIE_MUX
+	// after global flags are parsed (help/version/update/doctor exempt; `run` checks
+	// XDG_STATE_HOME after parseRunFlags so usage/--help wins).
 	localConfig := cmd == "config" && (len(rest) == 1 && (rest[0] == "validate" || rest[0] == "view") || len(rest) == 2 && rest[0] == "--" && (rest[1] == "validate" || rest[1] == "view"))
 	localSystem := cmd == "system" && len(rest) > 0 && (rest[0] == "prune" || rest[0] == "prune-boot")
 	// Only cmd's own help token skips the check: one that is data, as in exec ID df -h, does not.
-	if a.storeFromEnv && !localConfig && !localSystem && storeBackedCmd(cmd) && !slices.ContainsFunc(optionsOf(cmd, rest), isHelpToken) {
-		if err := session.StateDirErr(); err != nil {
-			return err
+	cmdHelp := slices.ContainsFunc(optionsOf(cmd, rest), isHelpToken) ||
+		cmd == "batch" && len(rest) >= 2 && rest[0] == "exec" && isHelpToken(rest[1])
+	if a.storeFromEnv && !localConfig && !localSystem && !cmdHelp {
+		if storeBackedCmd(cmd) {
+			if err := session.StateDirErr(); err != nil {
+				return err
+			}
+		}
+		if storeBackedCmd(cmd) || cmd == "run" {
+			if err := configureMuxFromEnv(); err != nil {
+				return err
+			}
 		}
 	}
 	if cmd == "help" && anyHelpArg(rest) { // help CMD --help is help CMD
@@ -952,14 +962,19 @@ var inspectFlags = func(*flag.FlagSet) {}
 // parseFlagsErr parses fs with output captured so help prints once to stdout (help=true, exit 0). A
 // parse error is a usage error (exit 2) naming the flag and the command's help.
 func (a *App) parseFlagsErr(fs *flag.FlagSet, args []string) (bool, error) {
+	help, _, err := a.parseFlagsErrStop(fs, args)
+	return help, err
+}
+
+func (a *App) parseFlagsErrStop(fs *flag.FlagSet, args []string) (help, stoppedAtDoubleDash bool, err error) {
 	var buf bytes.Buffer
 	fs.SetOutput(&buf)
 	inspectFlags(fs)
 	if text, ok := cmdUsage[fs.Name()]; ok {
 		fs.Usage = func() { fmt.Fprint(fs.Output(), text) }
 	}
-	args = splitShortFlags(fs, args)
-	err := fs.Parse(args)
+	args, stoppedAtDoubleDash = splitShortFlagsStop(fs, args)
+	err = fs.Parse(args)
 	if err == nil {
 		err = emptyValueFlag(fs)
 	}
@@ -967,15 +982,15 @@ func (a *App) parseFlagsErr(fs *flag.FlagSet, args []string) (bool, error) {
 		if errors.Is(err, flag.ErrHelp) {
 			if _, ok := cmdUsage[fs.Name()]; ok {
 				a.cmdHelp(fs.Name())
-				return true, nil
+				return true, false, nil
 			}
 			fmt.Fprint(a.Out, usageHeader)
 			fmt.Fprint(a.Out, buf.String())
-			return true, nil
+			return true, false, nil
 		}
-		return false, usageErrf("%s (see sortie %s --help)", flagErrorText(fs, args, err), fs.Name())
+		return false, false, usageErrf("%s (see sortie %s --help)", flagErrorText(fs, args, err), fs.Name())
 	}
-	return false, nil
+	return false, stoppedAtDoubleDash, nil
 }
 
 // emptyValueFlag refuses an explicit empty --file, --template or --format, such as a script's unset
@@ -1037,6 +1052,11 @@ func flagErrorText(fs *flag.FlagSet, args []string, err error) string {
 // splitShortFlags splits combined one-letter flags (-aq into -a -q) and attached values (-n3 into
 // -n 3), which the flag package does not accept. It stops where flag parsing stops.
 func splitShortFlags(fs *flag.FlagSet, args []string) []string {
+	out, _ := splitShortFlagsStop(fs, args)
+	return out
+}
+
+func splitShortFlagsStop(fs *flag.FlagSet, args []string) ([]string, bool) {
 	isBool := func(f *flag.Flag) bool {
 		b, ok := f.Value.(interface{ IsBoolFlag() bool })
 		return ok && b.IsBoolFlag()
@@ -1045,7 +1065,7 @@ func splitShortFlags(fs *flag.FlagSet, args []string) []string {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" || !isFlagArg(arg) {
-			return append(out, args[i:]...)
+			return append(out, args[i:]...), arg == "--"
 		}
 		name, _, inline := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
 		last := fs.Lookup(name)
@@ -1072,21 +1092,22 @@ func splitShortFlags(fs *flag.FlagSet, args []string) []string {
 			out = append(out, args[i])
 		}
 	}
-	return out
+	return out, false
 }
 
 // parseMixed is parseFlagsErr for commands whose options may also follow their operands, which it
 // returns. "--" ends the options.
 func (a *App) parseMixed(fs *flag.FlagSet, args []string) (operands []string, help bool, err error) {
 	for {
-		if help, err = a.parseFlagsErr(fs, args); help || err != nil {
+		var stoppedAtDoubleDash bool
+		if help, stoppedAtDoubleDash, err = a.parseFlagsErrStop(fs, args); help || err != nil {
 			return nil, help, err
 		}
 		rest := fs.Args()
 		if len(rest) == 0 {
 			return operands, false, nil
 		}
-		if n := len(args) - len(rest); n > 0 && args[n-1] == "--" {
+		if stoppedAtDoubleDash {
 			return append(operands, rest...), false, nil
 		}
 		operands, args = append(operands, rest[0]), rest[1:]
@@ -1677,7 +1698,7 @@ func parseRunOptions(args []string) (runFlags, error) {
 	if f.host != "" && f.backend != "ssh" {
 		return f, usageErrf("--host is for the ssh backend only")
 	}
-	if (f.noHold || sawHold) && f.backend != "grok" {
+	if (sawNoHold || sawHold) && f.backend != "grok" {
 		if sawHold {
 			return f, usageErrf("--hold is for the grok backend only")
 		}
@@ -1818,6 +1839,18 @@ func cacheDir() (string, error) {
 	d, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
+	}
+	if !filepath.IsAbs(d) {
+		if runtime.GOOS == "windows" {
+			home, herr := textbound.HomeDir()
+			if herr != nil {
+				return "", herr
+			}
+			if filepath.IsAbs(home) {
+				return filepath.Join(home, ".cache", "sortie"), nil
+			}
+		}
+		return "", fmt.Errorf("cache directory is relative")
 	}
 	return filepath.Join(d, "sortie"), nil
 }

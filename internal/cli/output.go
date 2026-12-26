@@ -166,11 +166,12 @@ func optionsOf(cmd string, args []string) []string {
 	return options
 }
 
-// misplacedGlobalOutput reports an -o/--output token cmd would reject as an unknown flag.
+// misplacedGlobalOutput reports an -o/--output token cmd would reject as an unknown flag,
+// returning only the option name (never a value after "=").
 func misplacedGlobalOutput(cmd string, args []string) (string, bool) {
 	for _, arg := range optionsOf(cmd, args) {
 		if name, _, _ := strings.Cut(arg, "="); name == "-o" || name == "--output" || attachedOutput(name) {
-			return arg, true
+			return name, true
 		}
 	}
 	return "", false

@@ -290,8 +290,11 @@ func (a *App) sshShell(ctx context.Context, s *session.Session, cd string) error
 
 // exitCodeForRemote maps a remote command's *ssh.ExitError to this process's exit
 // status (silent: output already shown), or returns err unchanged when it carries
-// no in-range status.
+// no in-range status or is joined with another error (such as a local write failure).
 func exitCodeForRemote(err error) error {
+	if _, joined := err.(interface{ Unwrap() []error }); joined {
+		return err
+	}
 	if exitErr, ok := errors.AsType[*ssh.ExitError](err); ok {
 		if code := exitErr.ExitStatus(); code >= 0 && code <= 255 {
 			return exitCode(code)
@@ -812,17 +815,15 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 		err = cerr
 	}
 	// Confirm empty bundle by size (header-only), not stderr alone (truncated packs can match).
-	if err != nil && strings.Contains(errb.String(), "empty bundle") {
-		if head, herr := textbound.ReadCappedFile(path, len("# v2 git bundle\n\n")); herr == nil && len(head) <= len("# v2 git bundle\n\n") && strings.HasPrefix(string(head), "# v2 git bundle\n") {
-			if err := dropPulledRefs(ctx, s); err != nil {
-				return err
-			}
-			fmt.Fprintln(a.Err, "==> no new commits on the machine")
-			if a.json {
-				return a.emit(pullResult{s.ID, []pullRef{}})
-			}
-			return nil
+	if err != nil && strings.Contains(errb.String(), "empty bundle") && isEmptyBundleFile(path) {
+		if err := dropPulledRefs(ctx, s); err != nil {
+			return err
 		}
+		fmt.Fprintln(a.Err, "==> no new commits on the machine")
+		if a.json {
+			return a.emit(pullResult{s.ID, []pullRef{}})
+		}
+		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("git bundle on the machine: %w: %s", err, textbound.RedactHome(textbound.SingleLine(errb.String())))
@@ -865,6 +866,34 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	// Commit subjects are remote-controlled: strip controls/bidi.
 	fmt.Fprintln(a.Out, textbound.Snippet(refs))
 	return nil
+}
+
+// isEmptyBundleFile reports whether path holds only a v2 or v3 git bundle header
+// (no prerequisite/ref lines and no pack data).
+func isEmptyBundleFile(path string) bool {
+	head, err := textbound.ReadCappedFile(path, 256)
+	if err != nil {
+		return false
+	}
+	s := string(head)
+	if rest, ok := strings.CutPrefix(s, "# v2 git bundle\n"); ok {
+		return rest == "" || rest == "\n"
+	}
+	rest, ok := strings.CutPrefix(s, "# v3 git bundle\n")
+	if !ok {
+		return false
+	}
+	for rest != "" {
+		if rest == "\n" {
+			return true
+		}
+		line, after, hasNL := strings.Cut(rest, "\n")
+		if !hasNL || !strings.HasPrefix(line, "@") {
+			return false
+		}
+		rest = after
+	}
+	return true
 }
 
 // lockPull waits for other pulls of session id. Each pull replaces the snapshot refs, on the machine and here,
@@ -1456,11 +1485,16 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 				Dir: s.Dir, Host: sshHost(s)}
 		}
 		if tmpl != nil {
+			var rendered bytes.Buffer
 			for _, item := range items {
-				if err := tmpl.Execute(a.Out, templateData(reflect.ValueOf(item))); err != nil {
+				rendered.Reset()
+				if err := tmpl.Execute(&rendered, templateData(reflect.ValueOf(item))); err != nil {
 					return usageErrf("%s --format: %v", tmpl.Name(), err)
 				}
-				fmt.Fprintln(a.Out)
+				rendered.WriteByte('\n')
+				if _, err := rendered.WriteTo(a.Out); err != nil {
+					return err
+				}
 			}
 			return nil
 		}
