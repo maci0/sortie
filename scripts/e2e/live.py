@@ -141,7 +141,10 @@ def command(
                     os.killpg(child.pid, signal.SIGINT)
                     child.wait(timeout=max(0, min(KILL_GRACE, deadline - time.monotonic())))
                 except subprocess.TimeoutExpired:
-                    os.killpg(child.pid, signal.SIGKILL)
+                    try:
+                        os.killpg(child.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
                     child.wait()
                 except ProcessLookupError:
                     child.wait()

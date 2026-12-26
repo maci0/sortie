@@ -8,8 +8,17 @@ fi
 command -v redis-server >/dev/null || { echo "redis profile: missing on this machine: redis-server" >&2; exit 1; }
 umask 077
 mkdir -p redis-data
+# Preserve the profile PID for graceful Redis shutdown via Sortie.
+stopped='' signalled='' pid=''
+trap 'stopped=1; signalled=1; [[ -z $pid ]] || kill -TERM "$pid" 2>/dev/null || :' HUP INT TERM
 redis-server --bind 127.0.0.1 --port "$port" --protected-mode yes --daemonize no --dir "$PWD/redis-data" &
 pid=$!
-# Preserve the profile PID for graceful Redis shutdown via Sortie.
-trap 'kill -TERM "$pid" 2>/dev/null || :; wait "$pid"; exit $?' HUP INT TERM
-wait "$pid"
+[[ -z $stopped ]] || kill -TERM "$pid" 2>/dev/null || :
+while :; do
+  signalled=''
+  rc=0
+  wait "$pid" || rc=$?
+  [[ -n $signalled ]] || break
+  kill -0 "$pid" 2>/dev/null || break
+done
+exit "$rc"

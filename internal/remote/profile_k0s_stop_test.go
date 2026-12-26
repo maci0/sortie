@@ -169,6 +169,91 @@ fi`,
 	}
 }
 
+// TestProfileK0sStopUsesSudoForKill checks that non-root runs signal and probe the worker
+// through sudo -n so setuid-root sudo does not reject unprivileged kill with EPERM.
+func TestProfileK0sStopUsesSudoForKill(t *testing.T) {
+	machineOnly(t)
+	home := t.TempDir()
+	d := filepath.Join(home, ".sortie", "sess1")
+	if err := os.MkdirAll(d, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	script, err := filepath.Abs("profile_k0s.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k0sDir := filepath.Join(home, ".sortie", "k0s", pinnedVersion(t, "profile_k0s.sh", "K0S_VERSION"))
+	if err := os.MkdirAll(k0sDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(k0sDir, "k0s"), []byte(`#!/bin/bash
+if [ "$1" = worker ]; then
+  trap 'sleep 0.1; echo worker-stopped >>"$HOME/calls"; exit 0' TERM
+  echo worker-started >"$HOME/started"
+  while :; do sleep 0.05; done
+fi
+echo "k0s $*" >>"$HOME/calls"
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stub := bashStubDir(t, map[string]string{
+		"id":        "echo 1000\n",
+		"uname":     "echo 'Linux x86_64'\n",
+		"flock":     "exit 0\n",
+		"curl":      "exit 1\n",
+		"sha256sum": "exit 1\n",
+		"sudo": `[ "$1" = -n ] || exit 99
+shift
+if [ "$1" = true ] || [ "$1" = touch ]; then exit 0; fi
+if [ "$1" = kill ]; then
+  echo "sudo $*" >>"$HOME/sudo-kills"
+  kill "${@:2}"
+  exit $?
+fi
+exec "$@"
+`,
+	})
+	unshare, err := exec.LookPath("unshare")
+	if err != nil {
+		t.Skip("unshare not on PATH")
+	}
+	if err := exec.Command(unshare, "-rm", "true").Run(); err != nil {
+		t.Skipf("no unprivileged user and mount namespaces: %v", err)
+	}
+	cmd := exec.Command(unshare, "-rm", "bash", "-c", `mount -t tmpfs tmpfs /run/lock && : > /run/lock/sortie-k0s-worker.lock && exec bash "$0"`, script)
+	cmd.Dir = d
+	cmd.Env = []string{"HOME=" + home, "PATH=" + stub + ":/usr/bin:/bin", "K0S_TOKEN=t"}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+	waitForFile(t, filepath.Join(home, "started"))
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err = <-done:
+		if err != nil {
+			t.Fatalf("profile_k0s.sh failed: %v; stderr: %s", err, stderr.String())
+		}
+	case <-time.After(waitLimit):
+		t.Fatalf("profile_k0s.sh did not exit; stderr: %s", stderr.String())
+	}
+	kills, err := os.ReadFile(filepath.Join(home, "sudo-kills"))
+	if err != nil || !strings.Contains(string(kills), "sudo kill -TERM ") {
+		t.Errorf("sudo-kills = %q (%v), want sudo kill -TERM", kills, err)
+	}
+	calls, err := os.ReadFile(filepath.Join(home, "calls"))
+	if err != nil || !strings.Contains(string(calls), "worker-stopped\nk0s reset ") {
+		t.Errorf("calls = %q (%v), want worker-stopped before k0s reset", calls, err)
+	}
+}
+
 // waitFor polls path until it contains want, failing the test after waitLimit.
 func waitFor(t *testing.T, path, want string) {
 	t.Helper()

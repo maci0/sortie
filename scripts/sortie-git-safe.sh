@@ -29,6 +29,7 @@ env_list=$(env)
 while IFS= read -r line; do
   v=${line%%=*}
   case $v in
+    *[!A-Za-z0-9_]*) ;;
     GIT_CONFIG|GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS|GIT_CONFIG_KEY_*|GIT_CONFIG_VALUE_*) unset "$v" ;;
     *) ;;
   esac

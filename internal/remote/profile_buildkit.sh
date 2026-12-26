@@ -10,9 +10,11 @@ if [[ "$PWD" == *:* ]]; then
   exit 2
 fi
 
+root=()
 docker_local=(env -u DOCKER_CONTEXT docker --host unix:///var/run/docker.sock)
 if ! "${docker_local[@]}" info >/dev/null 2>&1; then
-  docker_local=(sudo -n "${docker_local[@]}")
+  root=(sudo -n)
+  docker_local=("${root[@]}" "${docker_local[@]}")
   if ! "${docker_local[@]}" info >/dev/null 2>&1; then
     echo "buildkit profile: start Docker on the worker and grant access to its local socket" >&2
     exit 1
@@ -24,16 +26,19 @@ fi
 session=${0%/*}
 name=sortie-buildkit-${session##*/}-$$
 stop() {
-  [[ -z $pid ]] || kill "$pid" 2>/dev/null || :
+  stopped=$1
+  [[ -z $pid ]] && return 0
+  "${root[@]}" kill "$pid" 2>/dev/null || :
   "${docker_local[@]}" kill "$name" >/dev/null 2>&1 || :
   wait || : # a second signal makes it fail, which would end the script here with that status
   exit "$1"
 }
-pid=''
+stopped='' pid=''
 trap 'stop 130' INT
 trap 'stop 143' HUP TERM
 "${docker_local[@]}" run --rm --name "$name" --privileged \
   --volume "$PWD:/workspace" --workdir /workspace \
   --entrypoint buildctl-daemonless.sh moby/buildkit:buildx-stable-1 build "$@" &
 pid=$!
+[[ -z $stopped ]] || stop "$stopped"
 wait "$pid"

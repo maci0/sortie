@@ -75,6 +75,16 @@ func TestSetupZigTarGate(t *testing.T) {
 		{top + "/zig", tar.TypeReg, "", "x\n"},
 		{top + "/abs", tar.TypeSymlink, "/etc", ""},
 	}
+	evilHardlink := []member{
+		{top + "/", tar.TypeDir, "", ""},
+		{top + "/zig", tar.TypeReg, "", "x\n"},
+		{top + "/hard", tar.TypeLink, "../../outside/victim.txt", ""},
+	}
+	evilDotLink := []member{
+		{top + "/", tar.TypeDir, "", ""},
+		{top + "/zig", tar.TypeReg, "", "x\n"},
+		{top + "/./././evil", tar.TypeSymlink, "../../../outside", ""},
+	}
 	// setup.sh un-xz's the tarball once with `xz -dc`, so it must be xz.
 	// github.com/klauspost/compress is not a dependency and python3 xz would
 	// couple CI to it, so use the system xz binary (skipped above if absent).
@@ -267,6 +277,8 @@ exit 0
 	runCase(t, "evil-link", evilLink, false, false, false)
 	runCase(t, "evil-path", evilPath, false, false, false)
 	runCase(t, "evil-abslink", evilAbs, false, false, false)
+	runCase(t, "evil-hardlink", evilHardlink, false, false, false)
+	runCase(t, "evil-dot-link", evilDotLink, false, false, false)
 }
 
 // callLines is what a counting stub logged, one entry per invocation. A missing

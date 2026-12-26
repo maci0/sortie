@@ -29,6 +29,16 @@ for got, want in [
 sys.exit(bad)
 `
 	probePython(t, "redact_home", []string{"HOME=/home/janeq"}, probe)
+	const rootProbe = `import sys
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+for text in ("/", "/var/tmp/x", "//a"):
+    got = profile_bench.redact_home(text)
+    if got != text:
+        print(repr(got), "want", repr(text))
+        sys.exit(1)
+`
+	probePython(t, "redact_home root", []string{"HOME=/"}, rootProbe)
 }
 
 // A mount point is filesystem bytes, so a

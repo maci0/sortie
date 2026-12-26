@@ -90,12 +90,14 @@ jobs:
             *) echo "unknown macos arch: $arch" >&2; exit 1 ;;
           esac
           tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
           curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 120 \
             -o "$tmp/$asset" "https://github.com/koalaman/shellcheck/releases/download/v0.10.0/$asset"
           printf '%s  %s\n' "$sha" "$tmp/$asset" | shasum -a 256 -c -
           tar -xJf "$tmp/$asset" -C "$tmp"
           mkdir -p "$HOME/.local/bin"
           install -m 755 "$tmp/shellcheck-v0.10.0/shellcheck" "$HOME/.local/bin/shellcheck"
+          printf '%s\n' "$HOME/.local/bin" >> "$GITHUB_PATH"
       # ubuntu-24.04 ships shellcheck; the guarded install covers a future image
       # without it. Pinned to the noble candidate so the gate's version only
       # changes deliberately.

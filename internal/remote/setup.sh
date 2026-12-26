@@ -37,7 +37,7 @@ esac
 # reach the rm; a ".." component would climb out of the session dir.
 workdir_safe=""
 case "$WORKDIR" in
-  */.. | */../*) ;;
+  */.. | */../* | */. | */./* | */) ;;
   /workspace | "$HOME"/.sortie/"$ID"/*) workdir_safe=1 ;;
   *) ;;
 esac
@@ -56,7 +56,9 @@ esac
 
 # The deploy key is used through core.sshCommand under host alias sortie-github: a cloud VM's gitconfig
 # rewrites github.com URLs to a short-lived token, and the alias matches none of those rewrites.
-GIT_SSH="ssh -i $D/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$D/known_hosts -o HostKeyAlias=github.com -o HostName=github.com -o User=git"
+sq="'"
+qd="'${D//"$sq"/"$sq\\$sq$sq"}'"
+GIT_SSH="ssh -i $qd/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$qd/known_hosts -o HostKeyAlias=github.com -o HostName=github.com -o User=git"
 if [ ! -d "$WORKDIR/.git" ]; then
   # Clone to a per-process temp in $D (same FS), then publish atomically (trap cleans up).
   clone_tmp=$(mktemp -d "$D/clone-XXXXXX")
@@ -221,7 +223,7 @@ if [ -n "$zig_v" ]; then
     zig_listing=$(tar -t"$zig_j"f "$zig_src")
     while IFS= read -r entry; do
       case $entry in
-        /*|../*|*/../*|*/..) bad_entry=$entry; break ;;
+        /*|..|../*|*/../*|*/..) bad_entry=$entry; break ;;
         *) ;;
       esac
     done <<EOF
@@ -231,24 +233,33 @@ EOF
       echo "ziglang.org tarball for $zig_v lists unsafe entry: $bad_entry" >&2
       exit 1
     fi
+    zig_vlisting=$(tar -tvP"$zig_j"f "$zig_src")
     while IFS= read -r ventry; do
       case $ventry in
-        l*|h*) ;;
+        h*)
+          link_target=$(printf '%s' "$ventry" | sed -n 's/.* link to //p')
+          case $link_target in
+            ""|/*|..|../*|*/../*|*/..) bad_entry=$ventry; break ;;
+            *) ;;
+          esac
+          ;;
+        l*)
+          link_target=$(printf '%s' "$ventry" | sed -n 's/.* -> //p')
+          case $link_target in
+            ""|/*) bad_entry=$ventry; break ;;
+            *) ;;
+          esac
+          # Strip " -> target" first: it is the last field of a verbose line.
+          link_name=$(printf '%s' "$ventry" | sed 's/ -> .*//' | awk '{print $NF}')
+          # Real path depth below pkg/ (ignoring empty and "." components); more ".." escapes $zig_tmpdir.
+          depth=$(printf '%s' "$link_name" | awk -F/ '{c=0; for(i=1;i<=NF;i++) if($i!="" && $i!=".") c++; print c-2}')
+          ups=$(printf '%s' "$link_target" | tr '/' '\n' | grep -c '^\.\.$' || true)
+          if [ "$ups" -gt "$depth" ]; then bad_entry=$ventry; break; fi
+          ;;
         *) continue ;;
       esac
-      link_target=$(printf '%s' "$ventry" | sed -n 's/.* -> //p')
-      case $link_target in
-        /*) bad_entry=$ventry; break ;;
-        *) ;;
-      esac
-      # Strip " -> target" first: it is the last field of a verbose line.
-      link_name=$(printf '%s' "$ventry" | sed 's/ -> .*//' | awk '{print $NF}')
-      # More ".." than the member's depth below pkg/ escapes $zig_tmpdir.
-      depth=$(printf '%s' "$link_name" | awk -F/ '{print NF-2}')
-      ups=$(printf '%s' "$link_target" | tr '/' '\n' | grep -c '^\.\.$' || true)
-      if [ "$ups" -gt "$depth" ]; then bad_entry=$ventry; break; fi
     done <<EOF
-$(tar -tv"$zig_j"f "$zig_src" || true)
+$zig_vlisting
 EOF
     if [ -n "$bad_entry" ]; then
       echo "ziglang.org tarball for $zig_v lists escaping link: $bad_entry" >&2

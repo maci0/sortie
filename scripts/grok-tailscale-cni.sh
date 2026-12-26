@@ -52,8 +52,9 @@ if ((${#tailnet_interfaces[@]} != 1)); then
   exit 1
 fi
 tailnet=${tailnet_interfaces[0]}
-wan=$(ip -4 route show default | awk 'NR == 1 {print $5}')
+wan=$(ip -4 route show default | awk 'NR == 1 {for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}')
 test -n "$wan"
+ip link show "$wan" >/dev/null
 ip link show "$tailnet" >/dev/null
 sysctl -qw net.ipv4.ip_forward=1
 

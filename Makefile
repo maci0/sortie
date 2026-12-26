@@ -195,7 +195,7 @@ race:
 # Reachable-CVE scan over the shipped build-tagged set using go.sum-pinned govulncheck (internal/tools).
 # Needs network (vuln DB): nightly CI + manual, not in hermetic `check`.
 vuln:
-	GOFLAGS="-mod=readonly -tags=$(TAILCAT_TAGS)" go run golang.org/x/vuln/cmd/govulncheck ./...
+	GOFLAGS="-mod=readonly -tags=$(TAILCAT_TAGS),$(EXTRA_OMIT_TAGS)" go run golang.org/x/vuln/cmd/govulncheck ./...
 
 # Full host gate: fast lint first (gofmt on cmd/internal only, plain `go vet` to keep all default
 # analyzers, `go fix -diff`, `go mod tidy -diff`, shellcheck --norc -S style + optional checks,

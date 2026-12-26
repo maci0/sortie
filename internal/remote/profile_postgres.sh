@@ -36,8 +36,17 @@ if [[ -e $marker || ! -s $data/PG_VERSION ]]; then
   sync "$PWD" 2>/dev/null || sync
 fi
 unset POSTGRES_PASSWORD
+# PostgreSQL reloads on SIGHUP. Request fast shutdown when Sortie stops the profile.
+stopped='' signalled='' pid=''
+trap 'stopped=1; signalled=1; [[ -z $pid ]] || kill -INT "$pid" 2>/dev/null || :' HUP INT TERM
 postgres -D "$data" -h 127.0.0.1 -p "$port" -k '' &
 pid=$!
-# PostgreSQL reloads on SIGHUP. Request fast shutdown when Sortie stops the profile.
-trap 'kill -INT "$pid" 2>/dev/null || :; wait "$pid"; exit $?' HUP INT TERM
-wait "$pid"
+[[ -z $stopped ]] || kill -INT "$pid" 2>/dev/null || :
+while :; do
+  signalled=''
+  rc=0
+  wait "$pid" || rc=$?
+  [[ -n $signalled ]] || break
+  kill -0 "$pid" 2>/dev/null || break
+done
+exit "$rc"

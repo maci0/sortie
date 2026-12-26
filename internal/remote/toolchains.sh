@@ -193,7 +193,7 @@ install_node() {
   fetch -o "$tmp/$f" "https://nodejs.org/dist/v$v/$f" &&
     sha=$(fetch "https://nodejs.org/dist/v$v/SHASUMS256.txt" | awk -v f="$f" '$2 == f {print $1}') && verify "$tmp/$f" "$sha" &&
     rm -rf "$tools/node" && mkdir -p "$tools/node" && tar -C "$tools/node" --strip-components=1 -xJf "$tmp/$f" &&
-    for x in node npm npx; do ln -sfn "$tools/node/bin/$x" "$bin/$x" || return 1; done
+    (for x in node npm npx; do ln -sfn "$tools/node/bin/$x" "$bin/$x" || exit 1; done)
   local rc=$?
   rm -rf "$tmp"
   return "$rc"
@@ -242,7 +242,8 @@ if [ -f Cargo.toml ] || [ -f rust-toolchain ] || [ -f rust-toolchain.toml ]; the
 fi
 shfiles=$(git ls-files "*.sh" 2>/dev/null) || shfiles=""
 if [ -n "$shfiles" ] && ! command -v shellcheck >/dev/null; then
-  root=(sudo -n)
+  root=()
+  if ((EUID != 0)); then root=(sudo -n); fi
   # apt waits only for dpkg's lock, and only if told to. A machine that is updating itself holds the others too.
   apt_get() {
     local end=$((SECONDS + 300)) log rc

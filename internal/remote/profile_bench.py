@@ -141,6 +141,8 @@ def redact_home(text: str) -> str:
     """$HOME collapsed to ~ in report paths and errors, which are saved and shared:
     the expanded session dir names the login user. A $HOME2 sibling keeps its name."""
     home = os.path.expanduser("~").rstrip(os.sep) or os.sep
+    if home == os.sep:
+        return text
     out: list[str] = []
     i = 0
     while True:
@@ -393,7 +395,8 @@ def bench_cpu(metrics: list[dict[str, Any]], scale: Scale, cpus: int) -> None:
         go.set()
         spans = [f.result() for f in futures]
     finally:
-        # Releases a worker still waiting to start, so shutdown cannot hang on it.
+        # Releases any worker still waiting on the barrier or start event, so shutdown cannot hang.
+        running.abort()
         go.set()
         pool.shutdown(wait=True)
     elapsed = max(end for _, end in spans) - min(start for start, _ in spans)

@@ -140,9 +140,9 @@ unset t; ls -A ~ >~/.sortie-keep; exec ./run.sh'
 echo "ghrunner profile: starting runner $name"
 # A child, not exec: rm closes the log pipe, so output goes to run.log directly and a stop runs
 # `podman stop`, which sends the runner SIGINT for a graceful exit.
-stopped='' pid=''
+stopped='' signalled='' pid=''
 stop() { "${as_runner[@]}" podman stop -t "$STOP_TIMEOUT" "$name" >>"$D/run.log" 2>&1 || true; }
-trap 'stopped=1; [ -z "$pid" ] || stop' TERM HUP INT
+trap 'stopped=1; signalled=1; [ -z "$pid" ] || stop' TERM HUP INT
 printf '%s\n' "$GH_RUNNER_TOKEN" | "${as_runner[@]}" podman run --rm -i --replace --init --name "$name" \
   --runtime crun --stop-signal SIGINT -v "$rhome/job-started.sh:/opt/sortie/job-started.sh:ro" \
   -e ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/sortie/job-started.sh \
@@ -152,12 +152,13 @@ pid=$!
 unset GH_RUNNER_TOKEN
 # A stop between the fork and the line above found no pid to act on.
 [ -z "$stopped" ] || stop
-rc=0
-wait "$pid" || rc=$?
-# A trapped signal returns wait early; wait again for podman itself.
-while kill -0 "$pid" 2>/dev/null; do
+while :; do
+  signalled=''
   rc=0
   wait "$pid" || rc=$?
+  # A trapped signal returns wait early; wait again for podman itself.
+  [ -n "$signalled" ] || break
+  "${root[@]}" kill -0 "$pid" 2>/dev/null || break
 done
 if [ -n "$stopped" ]; then exit 0; fi
 exit "$rc"

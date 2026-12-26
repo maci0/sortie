@@ -97,18 +97,19 @@ flock -n 9 || { echo "k0s profile: another k0s worker holds $lock" >&2; exit 1; 
 # Run as child (not exec, not function so $! is sudo/k0s) to run `k0s reset` on
 # TERM/HUP; write directly to run.log fd 8 (avoids SIGPIPE when rm closes pipe/deletes dir).
 exec 8>>"$D/run.log"
-stopped='' pid=''
-trap 'stopped=1; [ -z "$pid" ] || kill -TERM "$pid" 2>/dev/null || true' TERM HUP INT
+stopped='' signalled='' pid=''
+trap 'stopped=1; signalled=1; [ -z "$pid" ] || "${root[@]}" kill -TERM "$pid" 2>/dev/null || true' TERM HUP INT
 "${root[@]}" "${args[@]}" "$@" 9<&- </dev/null >&8 2>&1 8>&- &
 pid=$!
 # A stop between the fork and the line above found no pid to signal.
-[ -z "$stopped" ] || kill -TERM "$pid" 2>/dev/null || true
-rc=0
-wait "$pid" || rc=$?
-# A trapped signal returns wait early; wait again for k0s itself.
-while kill -0 "$pid" 2>/dev/null; do
+[ -z "$stopped" ] || "${root[@]}" kill -TERM "$pid" 2>/dev/null || true
+while :; do
+  signalled=''
   rc=0
   wait "$pid" || rc=$?
+  # A trapped signal returns wait early; wait again for k0s itself.
+  [ -n "$signalled" ] || break
+  "${root[@]}" kill -0 "$pid" 2>/dev/null || break
 done
 if [ -n "$stopped" ]; then
   "${root[@]}" "$k0s_dir/k0s" reset "${dirs[@]}" 9<&- </dev/null >&8 2>&1 8>&- || true
