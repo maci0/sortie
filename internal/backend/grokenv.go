@@ -446,7 +446,7 @@ func jsonValuesEqual(a, b any) bool {
 // downloadCache is where the Build keeps the tailcat and Tailscale tarballs. The bootstrap copies them
 // from there and checks their SHA-256 again. A bad copy fails it without a new download, so prefetchCmd
 // caches only a file that matches.
-const downloadCache = `"$HOME/.cache/sortie"`
+const downloadCache = `"$HOME/.cache/tc"`
 
 func tailcatURL() string {
 	return "https://github.com/tailscale/tailcat/releases/download/v" + tailcatVersion + "/tailcat_" + tailcatVersion + "_linux_amd64.tar.gz"

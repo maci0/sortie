@@ -73,10 +73,10 @@ const (
 var bootLogAddr = regexp.MustCompile(`tc[A-Za-z0-9_-]{40,}`)
 
 // bootLogPath is tailcat's log in the bootstrap directory for topic.
-func bootLogPath(topic string) string { return "/tmp/sortie-tailcat-" + topic + ".current/tc.log" }
+func bootLogPath(topic string) string { return "/tmp/tc-" + bootTopicTag(topic) + ".current/tc.log" }
 
 // bootLockPath is the file the bootstrap for topic opens first. It stays when the bootstrap fails.
-func bootLockPath(topic string) string { return "/tmp/sortie-tailcat-" + topic + ".lock" }
+func bootLockPath(topic string) string { return "/tmp/tc-" + bootTopicTag(topic) + ".lock" }
 
 // setupNeverRan reports that the agent's VM runs and the bootstrap for topic never did. It is false if
 // the API does not tell.

@@ -80,7 +80,7 @@ func TestTailcatRendezvousLive(t *testing.T) {
 			run.Stdin = strings.NewReader(strings.NewReplacer("/tmp/", dir+"/", "/run/agent-store-fuse/self-store-id", dir+"/id").Replace(script))
 			run.Env = append(os.Environ(), "HOME="+dir, "TMPDIR="+dir)
 			t.Cleanup(func() { // the server outlives its script, as on a VM
-				pids, _ := filepath.Glob(filepath.Join(dir, "sortie-tailcat-*.current", "tc.pid"))
+				pids, _ := filepath.Glob(filepath.Join(dir, "tc-*.current", "tc.pid"))
 				for _, f := range pids {
 					b, _ := os.ReadFile(f)
 					_ = exec.Command("kill", "-TERM", "-"+strings.TrimSpace(string(b))).Run()

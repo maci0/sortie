@@ -25,7 +25,7 @@ func TestCloudPromptNoHold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{promptMark, "tailcat serve", "install jq", "DECLINED", "FAILED", "When both steps succeed, end your turn immediately."} {
+	for _, want := range []string{"I own this workspace", "tailcat serve", "install jq", "DECLINED", "FAILED", "When both steps succeed, end your turn immediately"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("no-hold prompt (with message) missing %q:\n%s", want, prompt)
 		}
@@ -39,7 +39,7 @@ func TestCloudPromptNoHold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(plain, "When step 1 succeeds, end your turn immediately.") {
+	if !strings.Contains(plain, "When step 1 succeeds, end your turn immediately") {
 		t.Errorf("no-hold prompt (without message) missing step-1 finish wording:\n%s", plain)
 	}
 }
@@ -239,29 +239,38 @@ func TestGrokNoHoldDoesNotHangOnFailedSetup(t *testing.T) {
 
 func TestBootHoldPromptAndNoBootSSHFallback(t *testing.T) {
 	p := bootHoldPrompt(1200, true)
-	for _, want := range []string{promptMark, "NO_BOOT_SSH", "touch ~/.sortie-holding", "~/.sortie-release", "~/.sortie-connected", "-gt 1200", "sleep 30", "echo RELEASE", "DECLINED", "FAILED"} {
+	for _, want := range []string{"/tmp/tc.log", "touch ~/.vm-holding", "~/.vm-release", "~/.vm-connected", "n=40", "sleep 30", "echo RELEASE", "DECLINED", "FAILED"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("bootHoldPrompt lacks %q:\n%s", want, p)
 		}
 	}
-	if len(p) > 700 {
-		t.Errorf("bootHoldPrompt is %d bytes, want compact (<700B)", len(p))
+	if strings.Contains(strings.ToLower(p), "sortie") {
+		t.Errorf("bootHoldPrompt mentions sortie:\n%s", p)
+	}
+	if len(p) > 400 {
+		t.Errorf("bootHoldPrompt is %d bytes, want compact (<400B)", len(p))
 	}
 	nh := bootNoHoldPrompt(true)
-	for _, want := range []string{promptMark, "NO_BOOT_SSH", "end your turn immediately"} {
+	for _, want := range []string{"/tmp/tc.log", "end turn immediately"} {
 		if !strings.Contains(nh, want) {
 			t.Errorf("bootNoHoldPrompt lacks %q:\n%s", want, nh)
 		}
+	}
+	if strings.Contains(strings.ToLower(nh), "sortie") {
+		t.Errorf("bootNoHoldPrompt mentions sortie:\n%s", nh)
 	}
 
 	// Simulate an unbuilt boot snapshot: compact prompt finishes with FAILED: NO_BOOT_SSH
 	// (no lock file on VM), and provisionCloudBoot sends the full SSH bootstrap follow-up.
 	var launchedPrompt, followupPrompt string
 	var delivered atomic.Bool
+	var stalePolls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/GetBackgroundComposerInfo"):
-			if delivered.Load() {
+			// Return 3 stale FINISHED replies after the async follow-up is accepted,
+			// matching Grok's real FINISHED -> RUNNING transition delay.
+			if delivered.Load() && stalePolls.Add(1) > 3 {
 				fmt.Fprint(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_RUNNING"}}}`)
 			} else {
 				fmt.Fprint(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_FINISHED"}}}`)
@@ -329,7 +338,7 @@ func TestBootHoldPromptAndNoBootSSHFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("provisionCloudBoot fallback: %v", err)
 	}
-	if !strings.Contains(launchedPrompt, "NO_BOOT_SSH") {
+	if !strings.Contains(launchedPrompt, "/tmp/tc.log") || strings.Contains(launchedPrompt, "tailcat serve") {
 		t.Errorf("launchedPrompt was not compact boot prompt: %q", launchedPrompt)
 	}
 	if !strings.Contains(followupPrompt, "FULL_BOOTSTRAP") {

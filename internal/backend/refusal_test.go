@@ -134,7 +134,7 @@ func TestGrokLaunchWithoutSetupIsDeclined(t *testing.T) {
 				stubGrok(t, func(method string, body map[string]any, _ *http.Request) *http.Response {
 					switch method {
 					case "ReadMachineTextFile":
-						if body["path"] == "/tmp/sortie-tailcat-"+launchedTopic+".lock" {
+						if body["path"] == bootLockPath(launchedTopic) {
 							return jsonReply(tc.code, tc.lock)
 						}
 						return jsonReply(http.StatusNotFound, noFileReply)

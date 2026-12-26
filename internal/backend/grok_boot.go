@@ -152,11 +152,12 @@ func (b *BootRendezvous) bootCommand(seed string, date time.Time, pubkey string)
 while [ $i -lt 240 ] && [ ! -s $f ]; do sleep 0.25; i=$((i + 1)); done
 id=$(cat $f) || exit 0
 case $id in bc-*) ;; *) exit 1;; esac
-t=` + ntfy.TopicPrefix + `$(printf %s "$SORTIE_BOOT_SEED$id" | sha256sum | cut -c1-32)
+h=$(printf %s "$SORTIE_BOOT_SEED$id" | sha256sum | cut -c1-32)
+t=` + ntfy.TopicPrefix + `$h
 unset SORTIE_BOOT_SEED SORTIE_BOOT_DATE
 i=0; until read -r a 2>/dev/null <` + bootNotePath("$t") + `; do i=$((i + 1)); [ $i -lt 480 ] || exit 0; sleep 0.25; done
 printf '%s\n' "$a" | grep -qxE 'tc[A-Za-z0-9_-]{40,}' || exit 1
-for i in 1 2 3 4 5; do sed "s/` + bootTopic + `/$t/g; s/` + bootListener + `/$a/g" <<'SORTIE' | bash && break; sleep 2; done
+for i in 1 2 3 4 5; do sed "s/` + bootTopicTag(bootTopic) + `/$h/g; s/` + bootListener + `/$a/g" <<'SORTIE' | bash && break; sleep 2; done
 ` + block + `
 SORTIE
 `

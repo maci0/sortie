@@ -685,7 +685,7 @@ func (a *App) awaitHold(ctx context.Context, v *vm.VM, s *session.Session, l *la
 	}
 	deadline := a.now().Add(holdWait)
 	for first := true; ; first = false {
-		out, err := v.OutputCtx(ctx, "if [ -e "+remote.Path(backend.HoldingFile)+" ]; then echo holding; fi")
+		out, err := v.OutputCtx(ctx, "if [ -e "+remote.Path(backend.HoldingFile)+" ] || [ -e "+remote.Path(backend.LegacyHoldingFile)+" ]; then echo holding; fi")
 		if err != nil {
 			return err
 		}

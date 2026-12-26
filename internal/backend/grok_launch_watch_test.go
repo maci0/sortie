@@ -83,7 +83,7 @@ func TestGrokLaunchReadsAddressFromVM(t *testing.T) {
 				if d := time.Since(start); d > 35*time.Second {
 					t.Errorf("found after %s", d)
 				}
-				if paths[0] != "/tmp/sortie-tailcat-"+launchedTopic+".current/tc.log" {
+				if paths[0] != bootLogPath(launchedTopic) {
 					t.Errorf("read %v", paths[0])
 				}
 				if n := strings.Count(log.String(), "the VM has started (6s)"); n != 1 {

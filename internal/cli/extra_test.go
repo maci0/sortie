@@ -192,11 +192,11 @@ func TestWipeCmdCloudVsLocal(t *testing.T) {
 	local := wipeCmd(s, false)
 	// qSessionDir renders the session dir as remote.Path does ("$HOME"/'.sortie/1207-150000'),
 	// never a bare ~/.sortie/... (some shells do not expand ~ mid-word).
-	if strings.Contains(local, ".sortie-release") || !strings.Contains(local, `"$HOME"/'.sortie/1207-150000'`) {
+	if strings.Contains(local, ".vm-release") || !strings.Contains(local, `"$HOME"/'.sortie/1207-150000'`) {
 		t.Errorf("local wipe = %q", local)
 	}
 	cloud := wipeCmd(s, true)
-	if !strings.Contains(cloud, `touch "$HOME"/'.sortie-release' && { sync "$HOME"/'.sortie-release' "$HOME" 2>/dev/null || sync; }`) {
+	if !strings.Contains(cloud, `touch "$HOME"/'.vm-release' && { sync "$HOME"/'.vm-release' "$HOME" 2>/dev/null || sync; }`) {
 		t.Errorf("cloud wipe = %q", cloud)
 	}
 }

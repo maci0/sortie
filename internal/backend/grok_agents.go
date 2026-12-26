@@ -133,7 +133,7 @@ func GrokSortieAgents(ctx context.Context) ([]GrokAgent, error) {
 				errs[i] = err
 				return
 			}
-			ours[i] = len(conv) > 0 && conv[0].Type == "MESSAGE_TYPE_HUMAN" && strings.Contains(conv[0].Text, promptMark)
+			ours[i] = len(conv) > 0 && conv[0].Type == "MESSAGE_TYPE_HUMAN" && isSortiePrompt(conv[0].Text)
 		})
 	}
 	wg.Wait()
@@ -147,6 +147,13 @@ func GrokSortieAgents(ctx context.Context) ([]GrokAgent, error) {
 		}
 	}
 	return agents, nil
+}
+
+// isSortiePrompt matches both current prompts (which never mention sortie) and pre-0.39 prompts.
+func isSortiePrompt(text string) bool {
+	return strings.Contains(text, legacyPromptMark) ||
+		strings.Contains(text, "/tmp/tc.log") ||
+		strings.Contains(text, "tailcat serve")
 }
 
 func ambiguousGrokMutation(ctx context.Context, err error) bool {

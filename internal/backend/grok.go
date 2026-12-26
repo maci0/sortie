@@ -636,8 +636,8 @@ func (grok) Prunable(ctx context.Context, s *session.Session) (bool, error) {
 // exact single-command hold loop avoids history searches after compaction and
 // upgrades older repeated-sleep sessions onto the low-token loop.
 func grokHoldFollowup() string {
-	return fmt.Sprintf("My run on this VM is still going. Run only this wait command in the foreground with the longest timeout your tool allows: '%s'. It prints RELEASE when my run is finished; then end your turn. If your tool moves the command to the background, wait for it to finish instead of starting it again. Do not rerun setup. If waiting is disallowed or you will not hold the VM, reply DECLINED and stop.",
-		holdCommand(grokWaitS, int(orphanAfter/time.Second)))
+	return "Run still active. Run only this wait command in foreground (max timeout, wait if backgrounded, never restart), end on RELEASE, or reply DECLINED:\n" +
+		grokHoldLoop(int(orphanAfter/time.Second))
 }
 
 // ErrDeclined marks a Resume of an agent that declined to hold its VM.

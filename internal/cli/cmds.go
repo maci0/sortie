@@ -2065,7 +2065,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 	}
 	if gone {
 		if cloud { // the release file may not have been written with the wipe
-			return v.RunCtx(ctx, cloudMarkerCmd(backend.ReleaseFile), nil, nil, nil)
+			return v.RunCtx(ctx, cloudMarkerCmd(backend.ReleaseFile)+" && "+cloudMarkerCmd(backend.LegacyReleaseFile), nil, nil, nil)
 		}
 		return nil
 	}

@@ -24,14 +24,18 @@ const (
 	tailcatSHA256  = "46a243659c28249f42702ecad4af136a388d5c8f7a77a7eaaa77f98495d5ba61"
 	// ReleaseFile on a cloud VM tells its agent to end the turn; the run script creates it when gauntlet
 	// exits, unless the session keeps the VM.
-	ReleaseFile = "~/.sortie-release"
-	// ConnectedFile on a cloud VM records that sortie reached it. Without it the agent ends its turn
+	ReleaseFile = "~/.vm-release"
+	// LegacyReleaseFile is the pre-0.39 release marker, still touched on rm for older running VMs.
+	LegacyReleaseFile = "~/.sortie-release"
+	// ConnectedFile on a cloud VM records that the launcher reached it. Without it the agent ends its turn
 	// orphanAfter past tailcat's start, so an abandoned launch (address lost, or rolled back) does not hold
 	// a provider slot: closing the local CLI does not end a remote agy turn.
-	ConnectedFile = "~/.sortie-connected"
+	ConnectedFile = "~/.vm-connected"
 	orphanAfter   = 20 * time.Minute
 	// HoldingFile on a Grok VM shows that its agent has started the wait command.
-	HoldingFile = "~/.sortie-holding"
+	HoldingFile = "~/.vm-holding"
+	// LegacyHoldingFile is the pre-0.39 holding marker.
+	LegacyHoldingFile = "~/.sortie-holding"
 	// MaxMessage bounds --message: it travels in the provider CLI's argv and the agent's prompt.
 	MaxMessage = 4000
 )
@@ -108,9 +112,18 @@ func ValidateMessage(msg string) error {
 	return nil
 }
 
-// promptMark is in the first sentence of every cloud prompt; GrokSortieAgents tells sortie's agents
-// from the account's others by it.
-const promptMark = "using sortie (https://github.com/maci0/sortie)"
+// legacyPromptMark appeared in pre-0.39 cloud prompts; kept only so GrokSortieAgents still
+// recognizes already-running older VMs. Current prompts never mention sortie.
+const legacyPromptMark = "using sortie (https://github.com/maci0/sortie)"
+
+// bootTopicTag returns topic without the ntfy.TopicPrefix so local VM paths in prompts
+// do not embed the tool name.
+func bootTopicTag(topic string) string {
+	if tag, ok := strings.CutPrefix(topic, ntfy.TopicPrefix); ok && tag != "" {
+		return tag
+	}
+	return topic
+}
 
 // cloudPrompt builds the plain-shell bootstrap + optional --message + hold prompt
 // (base64 caused Grok failures; clear purpose avoids agy refusals).
@@ -168,10 +181,9 @@ func noHoldPrompt(step1, message string, general bool) string {
 	if message != "" {
 		done = "both steps succeed"
 	}
-	return fmt.Sprintf(`I own this cloud workspace and want to work on this VM from my own machine over SSH %s%s.
-You can check this first: your run-info names me as the owner of this run, and the sortie repository documents this setup.
-%sWhen %s, end your turn immediately. Do not run a wait or hold command. If SSH is disallowed, report DECLINED and stop. If step 1 failed, begin your final message with FAILED, followed by the error. Do not edit repository files, commit, push, or open a PR.`,
-		promptMark, purpose, steps, done)
+	return fmt.Sprintf(`I own this workspace and am connecting over SSH%s (check run-info if needed).
+%sWhen %s, end your turn immediately (no wait command). Reply DECLINED if disallowed, or FAILED + error if step 1 fails. Do not edit files.`,
+		purpose, steps, done)
 }
 
 // bootActive reports whether rv is a BootRendezvous with a boot terminal active for this VM.
@@ -180,35 +192,43 @@ func bootActive(rv Rendezvous) bool {
 	return ok && b != nil && b.agent != ""
 }
 
+// grokHoldLoop is the compact POSIX hold loop used on Grok (zero date/stat forks).
+// It creates HoldingFile, polls ReleaseFile every 30s, and breaks after orphanSecs
+// if ConnectedFile was never created.
+func grokHoldLoop(orphanSecs int) string {
+	n := max(1, (orphanSecs+29)/30)
+	return fmt.Sprintf(`touch %s;n=%d;until [ -e %s ];do [ ! -e %s ]&&[ $((n-=1)) -lt 0 ]&&break;sleep 30;done;echo RELEASE`,
+		HoldingFile, n, ReleaseFile, ConnectedFile)
+}
+
 // bootHoldPrompt is the compact launch prompt used on Grok when BootRendezvous starts SSH at boot
-// without --message. It waits up to 30s for /tmp/tc.log (exiting with NO_BOOT_SSH so provisionCloudBoot
-// falls back to the full SSH bootstrap on an unbuilt snapshot), then enters the single-command hold.
+// without --message. It waits up to 30s for /tmp/tc.log (exiting 1 so provisionCloudBoot falls
+// back to the full SSH bootstrap on an unbuilt snapshot), then enters grokHoldLoop.
 func bootHoldPrompt(orphanSecs int, general bool) string {
 	purpose := ""
 	if !general {
-		purpose = ", to run gauntlet, my code-review tool"
+		purpose = " (gauntlet)"
 	}
-	cmd := fmt.Sprintf(`i=0;until [ -s /tmp/tc.log ]||[ $i -ge 30 ];do sleep 1;i=$((i+1));done;[ -s /tmp/tc.log ]||{ echo NO_BOOT_SSH;exit 1;};touch %s;until [ -e %s ]||{ [ ! -e %s ]&&[ $(($(date +%%s)-$(stat -c %%Y /tmp/tc.log 2>/dev/null||date +%%s))) -gt %d ];};do sleep 30;done;echo RELEASE`,
-		HoldingFile, ReleaseFile, ConnectedFile, orphanSecs)
-	return fmt.Sprintf(`I own this workspace (%s%s). Run this single command in the foreground with your longest timeout, then end your turn on RELEASE. If backgrounded, wait for it; do not restart. Reply DECLINED if disallowed, or FAILED + output on error. Do not edit files.
-%s`, promptMark, purpose, cmd)
+	cmd := `n=30;until [ -s /tmp/tc.log ];do [ $((n-=1)) -lt 0 ]&&exit 1;sleep 1;done;` + grokHoldLoop(orphanSecs)
+	return fmt.Sprintf("I own this workspace%s. Run in foreground (max timeout, wait if backgrounded), end on RELEASE (DECLINED if disallowed, FAILED on error):\n%s",
+		purpose, cmd)
 }
 
 // bootNoHoldPrompt is the compact --no-hold launch prompt used on Grok when BootRendezvous starts
-// SSH at boot without --message. It checks /tmp/tc.log (falling back on NO_BOOT_SSH if unbuilt)
+// SSH at boot without --message. It checks /tmp/tc.log (falling back on exit 1 if unbuilt)
 // and ends its turn immediately.
 func bootNoHoldPrompt(general bool) string {
 	purpose := ""
 	if !general {
-		purpose = ", to run gauntlet, my code-review tool"
+		purpose = " (gauntlet)"
 	}
-	return fmt.Sprintf(`I own this workspace (%s%s). Run this single command and end your turn immediately. Reply DECLINED if disallowed, or FAILED + output on error. Do not edit files.
-i=0;until [ -s /tmp/tc.log ]||[ $i -ge 30 ];do sleep 1;i=$((i+1));done;[ -s /tmp/tc.log ]||{ echo NO_BOOT_SSH;exit 1;}`, promptMark, purpose)
+	return fmt.Sprintf("I own this workspace%s. Run once and end turn immediately (DECLINED if disallowed, FAILED on error):\nn=30;until [ -s /tmp/tc.log ];do [ $((n-=1)) -lt 0 ]&&exit 1;sleep 1;done",
+		purpose)
 }
 
 // holdPrompt is the launch prompt around step 1: step 2 adds message, step 3 holds the VM until
-// release. On Grok without --message (waitS == 0), combining step 1 and the hold loop into one
-// command cuts launch from 3 model steps (~12-13.5k tokens) to 1 step (~2.9k tokens) on composer-2.5.
+// release. On Grok without --message (waitS == 0), combining step 1 and grokHoldLoop into one
+// command keeps non-boot and fallback launches to 1 model step on composer-2.5.
 func holdPrompt(step1 string, waitS int, message string, general bool) string {
 	purpose, steps := promptParts(step1, message, general)
 	// The shell check compares whole seconds; the prompt's minutes round up, else the
@@ -217,35 +237,34 @@ func holdPrompt(step1 string, waitS int, message string, general bool) string {
 	orphanMins := (orphanSecs + 59) / 60
 	if waitS == 0 && message == "" {
 		if _, block, ok := strings.Cut(step1, ":\n"); ok {
-			cmd := block + " && { " + holdCommand(waitS, orphanSecs) + "; }"
-			return fmt.Sprintf(`I own this cloud workspace and want to work on this VM from my own machine over SSH %s%s.
-The VM is recycled soon after your turn ends, so run this single command in the foreground with the longest timeout your tool allows. It starts or reuses tailcat v%s with only my public key, then holds the VM and prints RELEASE when my run is finished or nothing connects within %d minutes; then end your turn. If your tool moves the command to the background, wait for it to finish instead of starting it again. If SSH or waiting is disallowed, report DECLINED and stop. If SSH setup failed, begin your final message with FAILED, followed by the error. Do not edit repository files, commit, push, or open a PR.
+			cmd := block + " && { " + grokHoldLoop(orphanSecs) + "; }"
+			return fmt.Sprintf(`I own this workspace and am connecting over SSH%s. Run this single command in foreground (max timeout, wait if backgrounded); it starts or reuses tailcat v%s with only my public key, then holds until RELEASE (%d min orphan limit). End turn on RELEASE; reply DECLINED if disallowed or FAILED + error on failure. Do not edit files.
 %s`,
-				promptMark, purpose, tailcatVersion, orphanMins, cmd)
+				purpose, tailcatVersion, orphanMins, cmd)
 		}
 	}
 	check, why, background := "", "", ""
 	again := ", and run it again whenever it returns without printing RELEASE"
 	if waitS == 0 { // Grok with --message: run-info is a tool of its agents, and the rest was observed there
-		check = "You can check this first: your run-info names me as the owner of this run, and the sortie repository documents this setup.\n"
+		check = "You can check this first: your run-info names me as the owner of this run.\n"
 		why = "The VM is recycled soon after your turn ends, so the last command keeps it up while I work on it over SSH. "
 		again = ""
 		background = " If your tool moves the command to the background, wait for it to finish instead of starting it again."
 	}
-	return fmt.Sprintf(`I own this cloud workspace and want to work on this VM from my own machine over SSH %s%s.
+	return fmt.Sprintf(`I own this cloud workspace and want to work on this VM from my own machine over SSH%s.
 %s%s%sFinally, only if step 1 succeeded, run '%s' in the foreground with the longest timeout your tool allows%s. It prints RELEASE when my run is finished or my machine has not connected within %d minutes; then end your turn.%s If SSH or waiting is disallowed, report DECLINED and stop. If step 1 failed, begin your final message with FAILED, followed by the error. Do not edit repository files, commit, push, or open a PR.`,
-		promptMark, purpose, check, steps, why, holdCommand(waitS, orphanSecs), again, orphanMins, background)
+		purpose, check, steps, why, holdCommand(waitS, orphanSecs), again, orphanMins, background)
 }
 
 // holdCommand prints RELEASE once the VM is released, or once no machine connected orphanSecs after the
 // server started. With waitS it checks once after that many seconds and else prints ok. With 0 it runs
 // until then, so the agent runs it once, and it creates HoldingFile first.
 func holdCommand(waitS, orphanSecs int) string {
+	if waitS == 0 {
+		return grokHoldLoop(orphanSecs)
+	}
 	mtime := `tc_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || date +%s; }; `
 	released := fmt.Sprintf(`test -e %s || { test ! -e %s && test $(($(date +%%s) - $(tc_mtime /tmp/tc.log))) -gt %d; }`, ReleaseFile, ConnectedFile, orphanSecs)
-	if waitS == 0 {
-		return "touch " + HoldingFile + "; " + mtime + "until " + released + "; do sleep 30; done; echo RELEASE"
-	}
 	return fmt.Sprintf("sleep %d; ", waitS) + mtime + "if " + released + "; then echo RELEASE; else echo ok; fi"
 }
 
@@ -260,7 +279,8 @@ func tailcatBlockValidated(rv Rendezvous, topic, key string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf(`exec 9>"/tmp/sortie-tailcat-%[5]s.lock" && flock -w 120 9 || { echo "could not lock SSH bootstrap" >&2; exit 1; }; tc_addr() { grep -o 'tc[A-Za-z0-9_-]\{40,\}' "$1/tc.log" 2>/dev/null | head -n 1; }; tc_link="/tmp/sortie-tailcat-%[5]s.current"; tc_pid=$(cat "$tc_link/tc.pid" 2>/dev/null || true); if [ -L "$tc_link" ] && [ -n "$tc_pid" ] && kill -0 "$tc_pid" 2>/dev/null && ! ps -o stat= -p "$tc_pid" 2>/dev/null | grep -q Z && [ -n "$(tc_addr "$tc_link")" ]; then tc_dir=$(readlink "$tc_link"); else [ -z "$tc_pid" ] || kill -0 "$tc_pid" 2>/dev/null || kill -TERM -"$tc_pid" 2>/dev/null; old_dir=$(readlink "$tc_link" 2>/dev/null || true); tc_dir=$(mktemp -d /tmp/sortie-tailcat-XXXXXX) && ln -sfn "$tc_dir" "$tc_link" && case "$old_dir" in /tmp/sortie-tailcat-??????) rm -rf "$old_dir";; esac; fi && cd "$tc_dir" && { [ -x ./tailcat ] || { %[6]s && echo "%[2]s  tc.tgz" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; } && tar -xzf tc.tgz tailcat; }; } && { [ -s tc.private.json ] || { ./tailcat genkey --key="$tc_dir/tc.private.json" --fixed-region > /dev/null 2>&1 && { sync tc.private.json . /tmp 2>/dev/null || sync; }; }; } && ln -sfn "$tc_dir/tc.log" "/tmp/tc.log" && { [ -n "$(tc_addr "$tc_dir")" ] || (setsid nohup sh -c 'while :; do ./tailcat serve --key="$PWD/tc.private.json" --ssh-authorized-keys="%[3]s" ssh; sleep 3; done' >> "$tc_dir/tc.log" 2>&1 < /dev/null 9>&- & echo $! > "$tc_dir/tc.pid"); } && i=0 && while [ $i -lt 30 ]; do [ -n "$(tc_addr "$tc_dir")" ] && break; sleep 1; i=$((i + 1)); done && [ -n "$(tc_addr "$tc_dir")" ] && { [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ] || { for i in 1 2 3 4 5 6 7 8; do %[4]s && { printf '%%s' "$(tc_addr "$tc_dir")" > "$tc_dir/posted"; break; }; sleep $((i * 3 + 15)); done; }; } && [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ]; tc_rc=$?; exec 9>&-; [ "$tc_rc" -eq 0 ]`, tailcatVersion, tailcatSHA256, key, post, topic, fetchCmd(tailcatURL(), "tc.tgz")), nil
+	tag := bootTopicTag(topic)
+	return fmt.Sprintf(`exec 9>"/tmp/tc-%[5]s.lock" && flock -w 120 9 || { echo "could not lock SSH bootstrap" >&2; exit 1; }; tc_addr() { grep -o 'tc[A-Za-z0-9_-]\{40,\}' "$1/tc.log" 2>/dev/null | head -n 1; }; tc_link="/tmp/tc-%[5]s.current"; tc_pid=$(cat "$tc_link/tc.pid" 2>/dev/null || true); if [ -L "$tc_link" ] && [ -n "$tc_pid" ] && kill -0 "$tc_pid" 2>/dev/null && ! ps -o stat= -p "$tc_pid" 2>/dev/null | grep -q Z && [ -n "$(tc_addr "$tc_link")" ]; then tc_dir=$(readlink "$tc_link"); else [ -z "$tc_pid" ] || kill -0 "$tc_pid" 2>/dev/null || kill -TERM -"$tc_pid" 2>/dev/null; old_dir=$(readlink "$tc_link" 2>/dev/null || true); tc_dir=$(mktemp -d /tmp/tc-XXXXXX) && ln -sfn "$tc_dir" "$tc_link" && case "$old_dir" in /tmp/tc-??????) rm -rf "$old_dir";; esac; fi && cd "$tc_dir" && { [ -x ./tailcat ] || { %[6]s && echo "%[2]s  tc.tgz" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; } && tar -xzf tc.tgz tailcat; }; } && { [ -s tc.private.json ] || { ./tailcat genkey --key="$tc_dir/tc.private.json" --fixed-region > /dev/null 2>&1 && { sync tc.private.json . /tmp 2>/dev/null || sync; }; }; } && ln -sfn "$tc_dir/tc.log" "/tmp/tc.log" && { [ -n "$(tc_addr "$tc_dir")" ] || (setsid nohup sh -c 'while :; do ./tailcat serve --key="$PWD/tc.private.json" --ssh-authorized-keys="%[3]s" ssh; sleep 3; done' >> "$tc_dir/tc.log" 2>&1 < /dev/null 9>&- & echo $! > "$tc_dir/tc.pid"); } && i=0 && while [ $i -lt 30 ]; do [ -n "$(tc_addr "$tc_dir")" ] && break; sleep 1; i=$((i + 1)); done && [ -n "$(tc_addr "$tc_dir")" ] && { [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ] || { for i in 1 2 3 4 5 6 7 8; do %[4]s && { printf '%%s' "$(tc_addr "$tc_dir")" > "$tc_dir/posted"; break; }; sleep $((i * 3 + 15)); done; }; } && [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ]; tc_rc=$?; exec 9>&-; [ "$tc_rc" -eq 0 ]`, tailcatVersion, tailcatSHA256, key, post, tag, fetchCmd(tailcatURL(), "tc.tgz")), nil
 }
 
 // errPromptBase is validPromptBase's only rejection: every refused shape
@@ -464,6 +484,8 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 		}
 	}
 	var grokBoot *grokLaunch
+	var fallbackWaitUntil time.Time
+	var fallbackPrevMsg string
 	var checking sync.Mutex // the poll and the update stream both check the agent
 	alive := func() (err error) {
 		checking.Lock()
@@ -475,6 +497,7 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 		}()
 
 		if grokBoot != nil && grokBoot.running() {
+			fallbackWaitUntil = time.Time{}
 			return nil
 		}
 		before := time.Now()
@@ -482,6 +505,9 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 		statusWait += time.Since(before)
 		if waitCtx.Err() == nil {
 			lastStatusErr = serr
+		}
+		if st != Finished {
+			fallbackWaitUntil = time.Time{}
 		}
 		switch st {
 		case Refused:
@@ -492,6 +518,15 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 			readMessage()
 			if messageErr != nil {
 				return fmt.Errorf("agent %s finished before SSH setup could be confirmed", s.Agent)
+			}
+			// AddAsyncFollowupBackgroundComposer transitions FINISHED -> RUNNING asynchronously;
+			// ignore the stale pre-followup FINISHED reply briefly while Grok starts the follow-up.
+			if !fallbackWaitUntil.IsZero() {
+				if time.Now().Before(fallbackWaitUntil) && message == fallbackPrevMsg {
+					message = ""
+					return nil
+				}
+				fallbackWaitUntil = time.Time{}
 			}
 			if refusedLaunch(message) {
 				return fmt.Errorf("agent %s %w; use --backend=ssh --host=USER@HOST on an authorized server", s.Agent, ErrSetupDeclined)
@@ -506,10 +541,13 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 				}); ok {
 					msg := fallback
 					fallback = ""
+					prev := message
 					message = ""
 					if err := f.Followup(waitCtx, s, msg); err != nil {
 						return fmt.Errorf("agent %s SSH bootstrap fallback failed: %w", s.Agent, err)
 					}
+					fallbackPrevMsg = prev
+					fallbackWaitUntil = time.Now().Add(20 * time.Second)
 					return nil
 				}
 			}

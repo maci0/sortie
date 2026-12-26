@@ -78,7 +78,7 @@ func (g GitRefRendezvous) postCmd(topic, addr string) (string, error) {
 	// The push's stderr is dropped: a failure message can echo the credential URL the provider's
 	// git config rewrites github.com to, and the agent's tool output reaches the conversation. The
 	// leading + lets a retry replace this session's own ref with a fresh commit.
-	return `{ tc_g=$(mktemp -d) && git -C "$tc_g" init -q && tc_c=$(printf 'tailcat=%s\n' "` + addr + `" | git -C "$tc_g" -c user.name=sortie -c user.email=sortie@localhost commit-tree "$(git -C "$tc_g" hash-object -w -t tree --stdin </dev/null)") && GIT_TERMINAL_PROMPT=0 git -C "$tc_g" push -q https://github.com/` + g.Repo + ` "+$tc_c:refs/sortie/` + topic + `" 2>/dev/null; tc_grc=$?; rm -rf "$tc_g"; [ "$tc_grc" -eq 0 ]; }`, nil
+	return `{ tc_g=$(mktemp -d) && git -C "$tc_g" init -q && tc_c=$(printf 'tailcat=%s\n' "` + addr + `" | git -C "$tc_g" -c user.name=vm -c user.email=vm@localhost commit-tree "$(git -C "$tc_g" hash-object -w -t tree --stdin </dev/null)") && GIT_TERMINAL_PROMPT=0 git -C "$tc_g" push -q https://github.com/` + g.Repo + ` "+$tc_c:refs/sortie/` + topic + `" 2>/dev/null; tc_grc=$?; rm -rf "$tc_g"; [ "$tc_grc" -eq 0 ]; }`, nil
 }
 
 var errRefCleanup = errors.New("could not delete rendezvous ref")

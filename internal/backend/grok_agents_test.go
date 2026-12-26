@@ -54,11 +54,14 @@ func TestGrokSortieAgentsKeepsOnlySortieLaunches(t *testing.T) {
 				{"bcId":"bc-new","name":"bench VM o/r@main (20261209-120000)","status":"BACKGROUND_COMPOSER_STATUS_EXPIRED"}],
 				"didLoadStatus":true}`
 		case "GetBackgroundComposerConversation":
-			prompt := "I own this cloud workspace and want a VM " + promptMark + ". Keep your turn open."
+			prompt := "I own this cloud workspace and want a VM " + legacyPromptMark + ". Keep your turn open."
+			if strings.Contains(b, "bc-new") {
+				prompt = bootHoldPrompt(1200, true)
+			}
 			if strings.Contains(b, "bc-old") {
 				prompt = "I own this cloud workspace and want a VM using rvm-gauntlet (https://github.com/maci0/rvm-gauntlet)."
 			}
-			return `{"conversation":[{"type":"MESSAGE_TYPE_HUMAN","text":"` + prompt + `"},{"type":"MESSAGE_TYPE_AI","text":"SSH is up."}]}`
+			return fmt.Sprintf(`{"conversation":[{"type":"MESSAGE_TYPE_HUMAN","text":%q},{"type":"MESSAGE_TYPE_AI","text":"SSH is up."}]}`, prompt)
 		}
 		return `{}`
 	})
@@ -110,7 +113,7 @@ func TestGrokSortieAgentsSkipsDeletedAgent(t *testing.T) {
 			case strings.Contains(string(b), "bc-gone"):
 				http.Error(w, tc.reply, http.StatusNotFound)
 			default:
-				fmt.Fprint(w, `{"conversation":[{"type":"MESSAGE_TYPE_HUMAN","text":"`+promptMark+`"}]}`)
+				fmt.Fprint(w, `{"conversation":[{"type":"MESSAGE_TYPE_HUMAN","text":"`+legacyPromptMark+`"}]}`)
 			}
 		}))
 		t.Cleanup(srv.Close)

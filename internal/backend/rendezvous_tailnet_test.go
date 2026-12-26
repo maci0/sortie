@@ -94,7 +94,7 @@ func TestTailnetWaitAddress(t *testing.T) {
 // TestFetchCmdUsesCache: a tarball the Build cached is copied, with no download.
 func TestFetchCmdUsesCache(t *testing.T) {
 	home := t.TempDir()
-	cache := filepath.Join(home, ".cache", "sortie")
+	cache := filepath.Join(home, ".cache", "tc")
 	if err := os.MkdirAll(cache, 0o700); err != nil {
 		t.Fatal(err)
 	}

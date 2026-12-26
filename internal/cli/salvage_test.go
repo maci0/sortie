@@ -198,7 +198,7 @@ func TestRemoveSessionCmdRootOwnedFiles(t *testing.T) {
 	if err := run(true); err != nil {
 		t.Errorf("a failed wipe kept the cloud machine: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(home, ".sortie-release")); err != nil {
+	if _, err := os.Stat(filepath.Join(home, ".vm-release")); err != nil {
 		t.Error("no release marker")
 	}
 	write("sudo", "[ \"$1 $2\" = '-n rm' ] && shift 2 && exec /bin/rm \"$@\"\n")
@@ -447,7 +447,7 @@ func (*cloudReleaseSpy) Cloud() bool { return true }
 // must leave the release file its agent waits for.
 func TestAgyMachineIsToldToRelease(t *testing.T) {
 	f := newFixture(t)
-	marker := filepath.Join(filepath.Dir(filepath.Dir(f.remoteD)), ".sortie-release")
+	marker := filepath.Join(filepath.Dir(filepath.Dir(f.remoteD)), ".vm-release")
 	f.s.Backend, f.s.Agent, f.s.Profile = "agy", "sortie-"+f.s.ID, "bench"
 	released := func(step string) {
 		t.Helper()

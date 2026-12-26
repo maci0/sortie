@@ -101,8 +101,9 @@ exit 0
 	if err := os.WriteFile(blockPath, []byte(prompt[start+len("ntfy.sh topic:\n"):end]+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	link := "/tmp/sortie-tailcat-" + topic + ".current"
-	t.Cleanup(func() { _ = os.Remove("/tmp/sortie-tailcat-" + topic + ".lock") })
+	tag := bootTopicTag(topic)
+	link := "/tmp/tc-" + tag + ".current"
+	t.Cleanup(func() { _ = os.Remove("/tmp/tc-" + tag + ".lock") })
 	lockStub := filepath.Join(bin, "flock")
 	if err := os.WriteFile(lockStub, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)

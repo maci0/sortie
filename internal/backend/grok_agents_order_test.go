@@ -38,7 +38,7 @@ func TestGrokSortieAgentsKeepsListOrderWhenPromptReadsFinishOutOfOrder(t *testin
 				close(released)
 			}
 		}
-		return `{"conversation":[{"type":"MESSAGE_TYPE_HUMAN","text":"I own this cloud workspace and want a VM ` + promptMark + `. Keep your turn open."}]}`
+		return `{"conversation":[{"type":"MESSAGE_TYPE_HUMAN","text":"I own this cloud workspace and want a VM ` + legacyPromptMark + `. Keep your turn open."}]}`
 	})
 	got, err := GrokSortieAgents(context.Background())
 	if err != nil {

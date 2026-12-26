@@ -320,7 +320,7 @@ func TestPrefetchCachesOnlyWholeTarballs(t *testing.T) {
 				t.Fatalf("a failed download fails the install command: %v %s", err, out)
 			}
 			for _, url := range []string{tailcatURL(), tailscaleURL()} {
-				_, err := os.Stat(filepath.Join(home, ".cache", "sortie", filepath.Base(url)))
+				_, err := os.Stat(filepath.Join(home, ".cache", "tc", filepath.Base(url)))
 				if cached := err == nil; cached != tc.cached {
 					t.Errorf("%s cached = %v, want %v", filepath.Base(url), cached, tc.cached)
 				}

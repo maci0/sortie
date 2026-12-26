@@ -105,7 +105,7 @@ func TestCloudPrompt(t *testing.T) {
 	for _, want := range []string{
 		"I own this cloud workspace", "accepts only my public key", "within 20 minutes",
 		"https://ntfy.sh/sortie-abc", `--ssh-authorized-keys="` + strings.Join(strings.Fields(key)[:2], " ") + `"`,
-		"sleep 540; tc_mtime()", "if test -e ~/.sortie-release", "test ! -e ~/.sortie-connected", "-gt 1200", "date +%s",
+		"sleep 540; tc_mtime()", "if test -e ~/.vm-release", "test ! -e ~/.vm-connected", "-gt 1200", "date +%s",
 		// mtime probe is capability-split: `stat -c %Y` fails on BSD/macOS/BusyBox,
 		// breaking the orphan-release check (empty substitution -> arithmetic
 		// syntax error, never RELEASE).
@@ -152,17 +152,36 @@ func TestCloudPromptGrokHold(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		promptMark, "recycled soon after your turn ends", "run this single command in the foreground",
-		// step 1 bootstrap chained directly to the single-command hold loop
-		`[ "$tc_rc" -eq 0 ] && { touch ~/.sortie-holding; tc_mtime()`, "until test -e ~/.sortie-release", "; do sleep 30; done; echo RELEASE; }",
-		// same orphan-release check as the timed hold, evaluated each pass
-		"test ! -e ~/.sortie-connected", "-gt 1200", "tc_mtime /tmp/tc.log", "stat -c %Y", "stat -f %m",
+		"I own this workspace", "Run this single command in foreground",
+		// step 1 bootstrap chained directly to the compact POSIX hold loop
+		`[ "$tc_rc" -eq 0 ] && { touch ~/.vm-holding;n=40;until [ -e ~/.vm-release ];do [ ! -e ~/.vm-connected ]&&[ $((n-=1)) -lt 0 ]&&break;sleep 30;done;echo RELEASE; }`,
 		// a backgrounded command must hold the turn open, not be re-run or abandoned
-		"wait for it to finish instead of starting it again",
-		"Do not edit repository files, commit, push, or open a PR.",
+		"wait if backgrounded",
+		"Do not edit files.",
 	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("hold prompt lacks %q:\n%s", want, p)
+		}
+	}
+	// Prompts on tailcat/boot rendezvous must never mention sortie.
+	tcRV := &TailcatRendezvous{ln: localListener{}}
+	tcHold, err := cloudPrompt(tcRV, "sortie-abc", key, grokWaitS, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tcNoHold, err := cloudPromptNoHold(tcRV, "sortie-abc", key, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, pr := range map[string]string{
+		"bootHold":   bootHoldPrompt(1200, true),
+		"bootNoHold": bootNoHoldPrompt(true),
+		"tcHold":     tcHold,
+		"tcNoHold":   tcNoHold,
+		"followup":   grokHoldFollowup(),
+	} {
+		if strings.Contains(strings.ToLower(pr), "sortie") {
+			t.Errorf("%s prompt mentions sortie:\n%s", name, pr)
 		}
 	}
 	// With --message, step 1, message, and hold stay separate so the message runs before holding.
@@ -170,7 +189,7 @@ func TestCloudPromptGrokHold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"2. Then do this", "install jq", "'touch ~/.sortie-holding; tc_mtime()", "your run-info names me as the owner"} {
+	for _, want := range []string{"2. Then do this", "install jq", "'touch ~/.vm-holding;n=40;", "your run-info names me as the owner"} {
 		if !strings.Contains(withMsg, want) {
 			t.Errorf("hold prompt with --message lacks %q:\n%s", want, withMsg)
 		}
