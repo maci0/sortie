@@ -5,7 +5,7 @@ The backend determines who supplies the machine, how Sortie connects and what `s
 | Backend | Before launch | Endpoint | After removal |
 | --- | --- | --- | --- |
 | [Grok](grok.md) | Grok login, clean pushed GitHub branch, unencrypted SSH file key | [Cloud rendezvous](../rendezvous/README.md), then tailcat | VM released and conversation permanently deleted |
-| [Antigravity](agy.md) | Signed-in `agy`, local tmux, unencrypted SSH file key | Agent must accept SSH setup. It declined in the recorded trial | Local CLI closes. Check for a held remote conversation |
+| [Antigravity](agy.md) *(experimental)* | `SORTIE_EXPERIMENTAL_AGY=1`, signed-in `agy`, local tmux, unencrypted SSH file key | Strict agent-environment quotas (e.g. 15 environments) and the agent declined SSH setup in trials | Local CLI closes. Check for a held remote conversation |
 | [SSH](ssh.md) | `--host`, verified host key, SSH file key or agent | Direct TCP SSH | Host stays up. Session directory is removed |
 | [Provider](provider.md) | Trusted `sortie-provider-NAME` on PATH, `--provider=NAME`, SSH file key or agent | Provider returns a TCP SSH endpoint and optional host key | Provider receives `release HANDLE` |
 

@@ -113,6 +113,7 @@ func TestDoctorAllReportsOptionalPrerequisitesWithoutCloud(t *testing.T) {
 	t.Setenv("K0S_TOKEN", "")
 	t.Setenv("SORTIE_NOMAD_MODE", "external")
 	t.Setenv("NOMAD_SERVERS", "")
+	t.Setenv("SORTIE_EXPERIMENTAL_AGY", "1")
 	var out bytes.Buffer
 	app := &App{Out: &out, Store: session.Store{Dir: dir}}
 	_ = app.dispatch(context.Background(), []string{"doctor", "--all", "--backend=agy", "--provider=demo", "--profile=shell"})

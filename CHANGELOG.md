@@ -2,6 +2,12 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Changed
+
+- Marked the `agy` (Antigravity) backend experimental and gated new launches (`run`, `doctor`, Compose `up`/`scale`/`reconcile`/`rolling-update`) behind `SORTIE_EXPERIMENTAL_AGY=1` due to strict Antigravity agent-environment quotas and SSH setup refusals; existing saved `agy` sessions remain inspectable and removable without the flag, and `doctor --all` skips Antigravity checks unless opted in.
+
 ## 0.39.0
 
 ### Added

@@ -206,6 +206,7 @@ func TestWipeCmdCloudVsLocal(t *testing.T) {
 // outside a clean repo as run does.
 func TestDoctorFollowsProfile(t *testing.T) {
 	noGhStub(t)
+	t.Setenv("SORTIE_EXPERIMENTAL_AGY", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Chdir(t.TempDir())
 	doctor := func(args ...string) string {

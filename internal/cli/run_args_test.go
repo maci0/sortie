@@ -163,6 +163,7 @@ func TestRecordedRendezvous(t *testing.T) {
 
 func TestRunRendezvousFlag(t *testing.T) {
 	t.Setenv("SORTIE_BACKEND", "")
+	t.Setenv("SORTIE_EXPERIMENTAL_AGY", "1")
 	for _, tc := range []struct {
 		args    []string
 		want    string

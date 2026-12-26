@@ -129,7 +129,7 @@ var schemaCommands = []schemaCommand{
 			{Name: "--dry-run", Type: "boolean", Description: "preview the launch without contacting a provider"},
 			{Name: "--name", Type: "string", Description: "unique session name (letter first, then letters, digits, ., _ or -)"},
 			{Name: "--label", Short: "-l", Type: "string[]", Description: "searchable KEY=VALUE metadata (repeatable, no secrets)"},
-			{Name: "--backend", Type: "string", Enum: []string{"agy", "grok", "provider", "ssh"}, Description: "machine backend (default: $SORTIE_BACKEND, else the config.yaml context, else grok)"},
+			{Name: "--backend", Type: "string", Enum: []string{"agy", "grok", "provider", "ssh"}, Description: "machine backend; agy is experimental and requires SORTIE_EXPERIMENTAL_AGY=1 (default: $SORTIE_BACKEND, else the config.yaml context, else grok)"},
 			{Name: "--host", Type: "string", Description: "[USER@]HOST[:PORT] for the ssh backend (default: $SORTIE_HOST, else the config.yaml context); its host key must be in ~/.ssh/known_hosts"},
 			{Name: "--provider", Type: "string", Description: "external provider name for the provider backend (default: $SORTIE_PROVIDER, else the config.yaml context); runs sortie-provider-<NAME> on PATH"},
 			{Name: "--provider-opt", Type: "string[]", Description: "KEY=VALUE option passed to the external provider (repeatable, provider backend only)"},
@@ -239,7 +239,7 @@ var schemaCommands = []schemaCommand{
 		Name: "doctor", Description: "Check local prerequisites for a backend and profile without starting anything.",
 		Effects: "read_only", OutputKind: "data", Cardinality: "single",
 		Args: []schemaArg{
-			{Name: "--backend", Type: "string", Enum: []string{"agy", "grok", "provider", "ssh"}, Description: "backend to check (default: $SORTIE_BACKEND, else the config.yaml context, else grok)"},
+			{Name: "--backend", Type: "string", Enum: []string{"agy", "grok", "provider", "ssh"}, Description: "backend to check; agy is experimental and requires SORTIE_EXPERIMENTAL_AGY=1 (default: $SORTIE_BACKEND, else the config.yaml context, else grok)"},
 			{Name: "--host", Type: "string", Description: "[USER@]HOST[:PORT] for the ssh backend (default: $SORTIE_HOST, else the config.yaml context)"},
 			{Name: "--provider", Type: "string", Description: "external provider name for the provider backend (default: $SORTIE_PROVIDER, else the config.yaml context)"},
 			{Name: "--profile", Type: "string", Default: "gauntlet", Enum: launchProfiles(), Description: "launch profile to check for"},

@@ -32,6 +32,7 @@ func doctorRepo(t *testing.T) (dir string, doctor func(args ...string) string) {
 
 // doctor refuses the repository names a launch refuses, on the same backends.
 func TestDoctorRepositoryNamedLikeSessionFile(t *testing.T) {
+	t.Setenv("SORTIE_EXPERIMENTAL_AGY", "1")
 	dir, doctor := doctorRepo(t)
 	for _, tt := range []struct {
 		name string
@@ -58,6 +59,7 @@ func TestDoctorRepositoryNamedLikeSessionFile(t *testing.T) {
 
 // doctor names an unset identity, also when git finds neither key and exits 1.
 func TestDoctorNamesUnsetIdentity(t *testing.T) {
+	t.Setenv("SORTIE_EXPERIMENTAL_AGY", "1")
 	dir, doctor := doctorRepo(t)
 	const (
 		noName  = "FAIL  git user.name: git user.name is not set\n"

@@ -157,7 +157,7 @@ Show tracked changes in the Gauntlet checkout since launch.
 
 Check local prerequisites for a backend and profile without starting anything.
 
-- `--backend` (string) backend to check (default: $SORTIE_BACKEND, else the config.yaml context, else grok) · `agy`, `grok`, `provider`, `ssh`
+- `--backend` (string) backend to check; agy is experimental and requires SORTIE_EXPERIMENTAL_AGY=1 (default: $SORTIE_BACKEND, else the config.yaml context, else grok) · `agy`, `grok`, `provider`, `ssh`
 - `--host` (string) [USER@]HOST[:PORT] for the ssh backend (default: $SORTIE_HOST, else the config.yaml context)
 - `--provider` (string) external provider name for the provider backend (default: $SORTIE_PROVIDER, else the config.yaml context)
 - `--profile` (string) launch profile to check for · default `gauntlet` · `bench`, `blender`, `buildkit`, `code-server`, `devcontainer`, `docker`, `gauntlet`, `geekbench`, `ghrunner`, `jupyter`, `k0s`, `nomad`, `ollama`, `paseo`, `playwright`, `postgres`, `ray`, `redis`, `shell`, `vllm`
@@ -455,7 +455,7 @@ Start a machine, run a launch profile on it, and attach; with --detach, print th
 - `--dry-run` (boolean) preview the launch without contacting a provider
 - `--name` (string) unique session name (letter first, then letters, digits, ., _ or -)
 - `-l, --label` (string[]) searchable KEY=VALUE metadata (repeatable, no secrets)
-- `--backend` (string) machine backend (default: $SORTIE_BACKEND, else the config.yaml context, else grok) · `agy`, `grok`, `provider`, `ssh`
+- `--backend` (string) machine backend; agy is experimental and requires SORTIE_EXPERIMENTAL_AGY=1 (default: $SORTIE_BACKEND, else the config.yaml context, else grok) · `agy`, `grok`, `provider`, `ssh`
 - `--host` (string) [USER@]HOST[:PORT] for the ssh backend (default: $SORTIE_HOST, else the config.yaml context); its host key must be in ~/.ssh/known_hosts
 - `--provider` (string) external provider name for the provider backend (default: $SORTIE_PROVIDER, else the config.yaml context); runs sortie-provider-<NAME> on PATH
 - `--provider-opt` (string[]) KEY=VALUE option passed to the external provider (repeatable, provider backend only)

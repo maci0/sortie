@@ -143,8 +143,11 @@ GLOBAL FLAGS (before the command)
                        command output stay raw.
 
 ENVIRONMENT
-  SORTIE_BACKEND       default backend (grok, agy, provider or ssh, case-insensitive); when unset,
-                       the config.yaml context, else grok
+  SORTIE_BACKEND       default backend (grok, provider, ssh, or experimental agy; case-insensitive);
+                       when unset, the config.yaml context, else grok
+  SORTIE_EXPERIMENTAL_AGY
+                       set 1/true to opt in to the experimental agy backend (Antigravity enforces
+                       agent-environment quotas and its remote agent declines SSH setup)
   SORTIE_HOST          default server for the ssh backend, [USER@]HOST[:PORT]; when unset, the
                        config.yaml context
   SORTIE_RESTART_RETRIES
@@ -231,7 +234,7 @@ These limits end at readiness and do not limit the workload or attached session.
   --name=NAME          unique session name (letter first, then letters, digits, ., _ or -)
   -l, --label=KEY=VALUE
                        searchable metadata, repeatable (no secrets)
-  --backend=NAME       %[1]s
+  --backend=NAME       %[1]s (agy is experimental: set SORTIE_EXPERIMENTAL_AGY=1)
                        (default: $SORTIE_BACKEND, else the config.yaml context, else %[2]s)
   --host=[USER@]HOST[:PORT]
                        server for the ssh backend; its host key must be in ~/.ssh/known_hosts
@@ -330,7 +333,7 @@ var cmdUsage = map[string]string{
 	"exec":     "Usage: sortie exec [-it] ID|-- COMMAND...\n\nRun one command on the machine (in the checkout for the gauntlet profile) and exit with its status, like docker exec. Same as sortie ssh with a COMMAND; a missing COMMAND is a usage error, never a shell.\n\n" + firstWordHelp + "\n\n  -i, --interactive    accepted for docker exec compatibility; stdin is always forwarded\n  -t, --tty            fail without a terminal (a terminal gets a TTY by default)\n  -h, --help           show this help\n\nExamples: sortie exec 1207-150000 uname -a\n          sortie exec -- uname -a\n",
 	"list":     "Usage: sortie list" + listUsageBody,
 	"prune":    "Usage: sortie prune [--dry-run | --yes]\n\nPreview or forget archived or cancelled Grok sessions and delete their deploy keys. Saved logs are\npreserved. Previews unless --yes is given.\n\n  --dry-run            " + previewArg.Description + "\n  -y, --yes            " + applyArg.Description + "\n  -h, --help           show this help\n\nExample: sortie prune --yes\n",
-	"doctor":   "Usage: sortie doctor [OPTIONS]\n\nCheck local prerequisites for a backend and profile without starting anything.\n\n  --backend=NAME       %s\n                       (default: $SORTIE_BACKEND, else the config.yaml context, else %s)\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n                       (default: $SORTIE_HOST, else the config.yaml context)\n  --provider=NAME      external provider for the provider backend\n                       (default: $SORTIE_PROVIDER, else the config.yaml context)\n  --profile=NAME       profile to check for: %s (default gauntlet)\n  -a, --all            also check other backends, rendezvous, workers and local services\n  -h, --help           show this help\n\nExample: sortie doctor --profile=bench\n",
+	"doctor":   "Usage: sortie doctor [OPTIONS]\n\nCheck local prerequisites for a backend and profile without starting anything.\n\n  --backend=NAME       %s (agy is experimental: set SORTIE_EXPERIMENTAL_AGY=1)\n                       (default: $SORTIE_BACKEND, else the config.yaml context, else %s)\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n                       (default: $SORTIE_HOST, else the config.yaml context)\n  --provider=NAME      external provider for the provider backend\n                       (default: $SORTIE_PROVIDER, else the config.yaml context)\n  --profile=NAME       profile to check for: %s (default gauntlet)\n  -a, --all            also check other backends, rendezvous, workers and local services\n  -h, --help           show this help\n\nExample: sortie doctor --profile=bench\n",
 	"version":  "Usage: sortie version|--version|-v\n\nPrint the version.\n\n  -h, --help           show this help\n\nExample: sortie -o json version\n",
 	"schema":   "Usage: sortie schema [COMMAND]\n\nPrint the capability document (https://clispec.dev, version " + clispecVersion + ") as JSON: commands, arguments, output fields, error kinds and exit codes. With COMMAND, only that command's entry. Needs no network, credentials, or session store.\n\n  -h, --help           show this help\n\nExample: sortie schema logs\n",
 }
@@ -1277,9 +1280,41 @@ func longRunOption(arg string) (string, bool) {
 	return "-" + arg, slices.Contains(runFlagNames(), name)
 }
 
-// parseRunFlags is parseRunOptions plus the check of the arguments after PROFILE.
+// experimentalAgyEnabled reports whether the opt-in SORTIE_EXPERIMENTAL_AGY feature flag is set.
+func experimentalAgyEnabled() (bool, error) {
+	raw := strings.Trim(os.Getenv("SORTIE_EXPERIMENTAL_AGY"), " \t\r\n")
+	switch strings.ToLower(raw) {
+	case "", "0", "false", "off":
+		return false, nil
+	case "1", "true":
+		return true, nil
+	default:
+		return false, usageErrf("SORTIE_EXPERIMENTAL_AGY expects true or false (or 1/0)")
+	}
+}
+
+// checkExperimentalBackend refuses new launches or doctor checks on experimental backends unless
+// their feature flag is enabled. Existing saved sessions stay readable and removable without it.
+func checkExperimentalBackend(name string) error {
+	if name != "agy" {
+		return nil
+	}
+	ok, err := experimentalAgyEnabled()
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return usageErrf("the agy backend is experimental (Antigravity enforces strict agent-environment quotas and declines SSH setup); set SORTIE_EXPERIMENTAL_AGY=1 to opt in")
+	}
+	return nil
+}
+
+// parseRunFlags is parseRunOptions plus experimental-backend and profile-arg checks.
 func parseRunFlags(args []string) (runFlags, error) {
 	f, err := parseRunOptions(args)
+	if err == nil && !f.help {
+		err = checkExperimentalBackend(f.backend)
+	}
 	if err == nil && !f.help {
 		err = checkProfileArgs(f.profile, f.gauntlet, true)
 	}

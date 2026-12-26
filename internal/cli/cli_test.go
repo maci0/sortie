@@ -26,6 +26,7 @@ func TestParseRunFlags(t *testing.T) {
 	if f, _ := parseRunFlags([]string{"gauntlet"}); f.backend != defaultBackend {
 		t.Errorf("default backend %q", f.backend)
 	}
+	t.Setenv("SORTIE_EXPERIMENTAL_AGY", "1")
 	t.Setenv("SORTIE_BACKEND", "agy")
 	if f, _ := parseRunFlags([]string{"gauntlet"}); f.backend != "agy" {
 		t.Errorf("SORTIE_BACKEND ignored: %q", f.backend)

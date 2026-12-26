@@ -49,6 +49,9 @@ func (a *App) preflightFleet(ctx context.Context, jobs []job, dry bool) error {
 			return usageErrf("%sduplicate or occupied session name", target)
 		}
 		names[f.name] = true
+		if err := checkExperimentalBackend(f.backend); err != nil {
+			return usageErrf("%s%s", target, err)
+		}
 		b, err := backend.New(f.backend, f.options())
 		if err != nil {
 			return usageErrf("%s%s", target, err)

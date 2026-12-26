@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-Sortie runs workloads on remote machines over SSH. Choose a [backend](docs/backend/README.md) to launch a machine on Grok, Antigravity, your SSH server or an external provider. Select a [rendezvous](docs/rendezvous/README.md) for cloud address discovery and a [profile](docs/profiles/README.md) for [Gauntlet](https://github.com/maci0/gauntlet), Paseo Bun, cluster workers, GitHub Actions, Blender, benchmarks, shells or custom scripts.
+Sortie runs workloads on remote machines over SSH. Choose a [backend](docs/backend/README.md) to launch a machine on Grok, your SSH server, an external provider, or experimental Antigravity (`SORTIE_EXPERIMENTAL_AGY=1`). Select a [rendezvous](docs/rendezvous/README.md) for cloud address discovery and a [profile](docs/profiles/README.md) for [Gauntlet](https://github.com/maci0/gauntlet), Paseo Bun, cluster workers, GitHub Actions, Blender, benchmarks, shells or custom scripts.
 
 ![Sortie selects a backend, launches a profile on a machine and inspects the session over SSH.](docs/assets/diagrams/overview.svg)
 
@@ -215,7 +215,7 @@ PROFILE              see sortie profiles for built-ins and required environment 
 --dry-run            preview the launch without contacting a provider
 --replicas=N         launch 1-256 sessions; more than one needs --detach
 --parallel=N         concurrent replica launches (1-32, default 4), needs --replicas
---backend=NAME       agy, grok, provider, ssh
+--backend=NAME       agy, grok, provider, ssh (agy is experimental: set SORTIE_EXPERIMENTAL_AGY=1)
                      (default: $SORTIE_BACKEND, else the config.yaml context, else grok)
 --host=[USER@]HOST[:PORT]
                      server for the ssh backend; its host key must be in ~/.ssh/known_hosts
@@ -313,7 +313,7 @@ The [backend guide](docs/backend/README.md) compares prerequisites and removal b
 | Backend | Needs | Observed capacity |
 | --- | --- | --- |
 | [`grok`](docs/backend/grok.md) | `grok login` | At least **905 concurrent VMs** on Ultra, cap unknown. Earlier tests reached 31 VMs on SuperGrok and 10 on Premium. [Measurements](docs/labs/vm-benchmarks.md#grok-ultra-concurrency) |
-| [`agy`](docs/backend/agy.md) | Antigravity login and local tmux | 15 environments; the agent refuses the tailcat SSH setup |
+| [`agy`](docs/backend/agy.md) *(experimental)* | `SORTIE_EXPERIMENTAL_AGY=1`, Antigravity login, and local tmux | Strict agent-environment quotas (15 environments, `RESOURCE_EXHAUSTED`); agent refuses tailcat SSH setup |
 | [`ssh`](docs/backend/ssh.md) | your server, its host key in `~/.ssh/known_hosts`; bash, git, tmux, curl, sha256sum or shasum | host-dependent |
 | [`provider`](docs/backend/provider.md) | `sortie-provider-<NAME>` on `PATH` returning a direct TCP SSH endpoint (`provision`/`status`/`release`) | provider-dependent |
 
@@ -325,7 +325,7 @@ Grok and Antigravity need a channel to return the VM’s tailcat address. Defaul
 
 ## Status
 
-Verified: Gauntlet on Grok and your own SSH server, plus attach, logs, pull, rm and self-update. Antigravity provisions VMs, but its agent refuses SSH setup, leaving them unreachable by Sortie.
+Verified: Gauntlet on Grok and your own SSH server, plus attach, logs, pull, rm and self-update. Antigravity is gated behind `SORTIE_EXPERIMENTAL_AGY=1` because Antigravity enforces strict agent-environment quotas and its agent refuses SSH setup, leaving VMs unreachable by Sortie.
 
 Local tests covered Paseo Bun startup and cache reuse, a managed Nomad server with a separate client, manager submission, allocation statistics and idle shutdown. The Docker profile installed Docker Engine on Grok and ran `hello-world`. [Grok VM capabilities](docs/labs/vm-benchmarks.md#grok-linux-vm-capabilities)
 

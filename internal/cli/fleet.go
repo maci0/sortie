@@ -295,6 +295,11 @@ func (cfg composeSpec) plan(state fleetState, launch bool) ([]job, error) {
 		if err = s.prepareEnvironment(&f, launch); err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
+		if launch {
+			if err := checkExperimentalBackend(f.backend); err != nil {
+				return nil, fmt.Errorf("%s: %w", name, err)
+			}
+		}
 		if _, err = backend.New(f.backend, f.options()); err != nil {
 			return nil, usageErrf("%s: %s", name, err)
 		}

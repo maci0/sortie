@@ -252,6 +252,9 @@ var sessionFiles = []string{
 // applies them too.
 func (l *launch) checkLocal(ctx context.Context) (err error) {
 	f := l.flags
+	if err := checkExperimentalBackend(f.backend); err != nil {
+		return err
+	}
 	if l.backend, err = backend.New(f.backend, f.options()); err != nil {
 		return err
 	}

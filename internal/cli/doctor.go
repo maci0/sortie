@@ -127,6 +127,9 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := checkExperimentalBackend(f.backend); err != nil {
+		return err
+	}
 	if *all {
 		if h := textbound.TrimEnvToken(*host); h != "" {
 			f.host = h
@@ -426,7 +429,7 @@ func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(s
 	if f.backend != "grok" {
 		warning("Grok login file", homeFile(".grok/auth.json"))
 	}
-	if f.backend != "agy" {
+	if agyOn, _ := experimentalAgyEnabled(); agyOn && f.backend != "agy" {
 		warning("Antigravity CLI (agy)", onPath("agy"))
 		warning("Antigravity local tmux", onPath("tmux"))
 		warning("Antigravity settings", homeFile(".gemini/antigravity-cli/settings.json"))

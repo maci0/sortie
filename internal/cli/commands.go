@@ -382,6 +382,13 @@ func (a *App) topicHelp(kind, name string) error {
 		if !slices.Contains(backend.Names(), name) {
 			return usageErrf("unknown backend (see sortie run --help)")
 		}
+		if name == "agy" {
+			fmt.Fprintln(a.Out, "Experimental backend (Antigravity enforces strict agent-environment quotas and declines SSH setup; opt in with SORTIE_EXPERIMENTAL_AGY=1).")
+			fmt.Fprintln(a.Out, "Usage: SORTIE_EXPERIMENTAL_AGY=1 sortie run --backend=agy PROFILE [ARGS...]")
+			fmt.Fprintln(a.Out, "Check with SORTIE_EXPERIMENTAL_AGY=1 sortie doctor --backend=agy")
+			fmt.Fprintln(a.Out, "See docs/backend/agy.md")
+			return nil
+		}
 		opts := map[string]string{"ssh": " --host=user@server", "provider": " --provider=NAME"}[name]
 		fmt.Fprintf(a.Out, "Usage: sortie run --backend=%s%s PROFILE [ARGS...]\nCheck with sortie doctor --backend=%s%s\nSee docs/backend/%s.md\n", name, opts, name, opts, name)
 	case "rendezvous":

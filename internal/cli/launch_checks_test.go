@@ -21,6 +21,7 @@ import (
 )
 
 func TestPrepareAgyGitRefRejectsNonGitHubOrigin(t *testing.T) {
+	t.Setenv("SORTIE_EXPERIMENTAL_AGY", "1")
 	work := t.TempDir()
 	t.Chdir(work)
 	git(t, work, "init", "-q")
@@ -313,6 +314,7 @@ func TestLaunchDeadlineRollsBackStalledAddress(t *testing.T) {
 // A checkout named like a file sortie uploads beside it is refused before a machine is provisioned.
 func TestRepositoryNamedLikeSessionFile(t *testing.T) {
 	noGhStub(t)
+	t.Setenv("SORTIE_EXPERIMENTAL_AGY", "1")
 	work := t.TempDir()
 	t.Chdir(work)
 	git(t, work, "init", "-q", "-b", "main")
