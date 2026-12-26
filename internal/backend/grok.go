@@ -636,7 +636,7 @@ func (grok) Prunable(ctx context.Context, s *session.Session) (bool, error) {
 // exact single-command hold loop avoids history searches after compaction and
 // upgrades older repeated-sleep sessions onto the low-token loop.
 func grokHoldFollowup() string {
-	return "Run still active. Run only this wait command in foreground (max timeout, wait if backgrounded, never restart), end on RELEASE, or reply DECLINED:\n" +
+	return "Run only this wait command (foreground, max timeout, wait if backgrounded):\n" +
 		grokHoldLoop(int(orphanAfter/time.Second))
 }
 

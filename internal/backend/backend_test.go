@@ -152,12 +152,10 @@ func TestCloudPromptGrokHold(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"I own this workspace", "Run this single command in foreground",
-		// step 1 bootstrap chained directly to the compact POSIX hold loop
-		`[ "$tc_rc" -eq 0 ] && { touch ~/.vm-holding;n=40;until [ -e ~/.vm-release ];do [ ! -e ~/.vm-connected ]&&[ $((n-=1)) -lt 0 ]&&break;sleep 30;done;echo RELEASE; }`,
-		// a backgrounded command must hold the turn open, not be re-run or abandoned
-		"wait if backgrounded",
-		"Do not edit files.",
+		"Run foreground, max timeout, wait if backgrounded",
+		// step 1 bootstrap chained directly to the compact bash hold loop
+		`[ "$tc_rc" -eq 0 ] && { touch ~/.vm-holding;n=40;until [ -e ~/.vm-release ];do [ -e ~/.vm-connected ]||((n--))||break;sleep 30;done; }`,
+		"no file edits",
 	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("hold prompt lacks %q:\n%s", want, p)

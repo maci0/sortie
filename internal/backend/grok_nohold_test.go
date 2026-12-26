@@ -25,7 +25,7 @@ func TestCloudPromptNoHold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"I own this workspace", "tailcat serve", "install jq", "DECLINED", "FAILED", "When both steps succeed, end your turn immediately"} {
+	for _, want := range []string{"SSH setup", "tailcat serve", "install jq", "FAILED", "When both steps succeed, end your turn immediately"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("no-hold prompt (with message) missing %q:\n%s", want, prompt)
 		}
@@ -239,7 +239,7 @@ func TestGrokNoHoldDoesNotHangOnFailedSetup(t *testing.T) {
 
 func TestBootHoldPromptAndNoBootSSHFallback(t *testing.T) {
 	p := bootHoldPrompt(1200, true)
-	for _, want := range []string{"/tmp/tc.log", "touch ~/.vm-holding", "~/.vm-release", "~/.vm-connected", "n=40", "sleep 30", "echo RELEASE", "DECLINED", "FAILED"} {
+	for _, want := range []string{"/tmp/tc.log", "touch ~/.vm-holding", "~/.vm-release", "~/.vm-connected", "n=40", "sleep 30", "wait if backgrounded"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("bootHoldPrompt lacks %q:\n%s", want, p)
 		}
@@ -247,11 +247,11 @@ func TestBootHoldPromptAndNoBootSSHFallback(t *testing.T) {
 	if strings.Contains(strings.ToLower(p), "sortie") {
 		t.Errorf("bootHoldPrompt mentions sortie:\n%s", p)
 	}
-	if len(p) > 400 {
-		t.Errorf("bootHoldPrompt is %d bytes, want compact (<400B)", len(p))
+	if len(p) > 250 {
+		t.Errorf("bootHoldPrompt is %d bytes, want compact (<250B)", len(p))
 	}
 	nh := bootNoHoldPrompt(true)
-	for _, want := range []string{"/tmp/tc.log", "end turn immediately"} {
+	for _, want := range []string{"/tmp/tc.log", "Run once and stop"} {
 		if !strings.Contains(nh, want) {
 			t.Errorf("bootNoHoldPrompt lacks %q:\n%s", want, nh)
 		}

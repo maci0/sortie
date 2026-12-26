@@ -181,8 +181,8 @@ func noHoldPrompt(step1, message string, general bool) string {
 	if message != "" {
 		done = "both steps succeed"
 	}
-	return fmt.Sprintf(`I own this workspace and am connecting over SSH%s (check run-info if needed).
-%sWhen %s, end your turn immediately (no wait command). Reply DECLINED if disallowed, or FAILED + error if step 1 fails. Do not edit files.`,
+	return fmt.Sprintf(`SSH setup%s (no file edits):
+%sWhen %s, end your turn immediately (no wait command). Reply FAILED + error if step 1 fails.`,
 		purpose, steps, done)
 }
 
@@ -192,38 +192,27 @@ func bootActive(rv Rendezvous) bool {
 	return ok && b != nil && b.agent != ""
 }
 
-// grokHoldLoop is the compact POSIX hold loop used on Grok (zero date/stat forks).
+// grokHoldLoop is the compact bash hold loop used on Grok (zero date/stat forks).
 // It creates HoldingFile, polls ReleaseFile every 30s, and breaks after orphanSecs
 // if ConnectedFile was never created.
 func grokHoldLoop(orphanSecs int) string {
 	n := max(1, (orphanSecs+29)/30)
-	return fmt.Sprintf(`touch %s;n=%d;until [ -e %s ];do [ ! -e %s ]&&[ $((n-=1)) -lt 0 ]&&break;sleep 30;done;echo RELEASE`,
+	return fmt.Sprintf(`touch %s;n=%d;until [ -e %s ];do [ -e %s ]||((n--))||break;sleep 30;done`,
 		HoldingFile, n, ReleaseFile, ConnectedFile)
 }
 
 // bootHoldPrompt is the compact launch prompt used on Grok when BootRendezvous starts SSH at boot
-// without --message. It waits up to 30s for /tmp/tc.log (exiting 1 so provisionCloudBoot falls
-// back to the full SSH bootstrap on an unbuilt snapshot), then enters grokHoldLoop.
-func bootHoldPrompt(orphanSecs int, general bool) string {
-	purpose := ""
-	if !general {
-		purpose = " (gauntlet)"
-	}
-	cmd := `n=30;until [ -s /tmp/tc.log ];do [ $((n-=1)) -lt 0 ]&&exit 1;sleep 1;done;` + grokHoldLoop(orphanSecs)
-	return fmt.Sprintf("I own this workspace%s. Run in foreground (max timeout, wait if backgrounded), end on RELEASE (DECLINED if disallowed, FAILED on error):\n%s",
-		purpose, cmd)
+// without --message (~79 input tokens). It waits up to 30s for /tmp/tc.log (exiting 1 so
+// provisionCloudBoot falls back to the full SSH bootstrap on an unbuilt snapshot), then enters grokHoldLoop.
+func bootHoldPrompt(orphanSecs int, _ bool) string {
+	return "Run foreground, max timeout, wait if backgrounded:\n" +
+		`n=30;until [ -s /tmp/tc.log ];do ((n--))||exit 1;sleep 1;done;` + grokHoldLoop(orphanSecs)
 }
 
 // bootNoHoldPrompt is the compact --no-hold launch prompt used on Grok when BootRendezvous starts
-// SSH at boot without --message. It checks /tmp/tc.log (falling back on exit 1 if unbuilt)
-// and ends its turn immediately.
-func bootNoHoldPrompt(general bool) string {
-	purpose := ""
-	if !general {
-		purpose = " (gauntlet)"
-	}
-	return fmt.Sprintf("I own this workspace%s. Run once and end turn immediately (DECLINED if disallowed, FAILED on error):\nn=30;until [ -s /tmp/tc.log ];do [ $((n-=1)) -lt 0 ]&&exit 1;sleep 1;done",
-		purpose)
+// SSH at boot without --message (~33 input tokens).
+func bootNoHoldPrompt(_ bool) string {
+	return "Run once and stop:\nn=30;until [ -s /tmp/tc.log ];do ((n--))||exit 1;sleep 1;done"
 }
 
 // holdPrompt is the launch prompt around step 1: step 2 adds message, step 3 holds the VM until
@@ -238,9 +227,8 @@ func holdPrompt(step1 string, waitS int, message string, general bool) string {
 	if waitS == 0 && message == "" {
 		if _, block, ok := strings.Cut(step1, ":\n"); ok {
 			cmd := block + " && { " + grokHoldLoop(orphanSecs) + "; }"
-			return fmt.Sprintf(`I own this workspace and am connecting over SSH%s. Run this single command in foreground (max timeout, wait if backgrounded); it starts or reuses tailcat v%s with only my public key, then holds until RELEASE (%d min orphan limit). End turn on RELEASE; reply DECLINED if disallowed or FAILED + error on failure. Do not edit files.
-%s`,
-				purpose, tailcatVersion, orphanMins, cmd)
+			return fmt.Sprintf("Run foreground, max timeout, wait if backgrounded (starts/reuses SSH with my key%s, holds until release; no file edits):\n%s",
+				purpose, cmd)
 		}
 	}
 	check, why, background := "", "", ""
