@@ -38,6 +38,14 @@ func init() {
 		usageFields := []schemaField{
 			integer("cache_read_tokens"), integer("cache_write_tokens"), integer("input_tokens"), integer("output_tokens"), integer("total_tokens"),
 			optStr("source"), integer("model_steps"), integer("followups"), integer("launch_tokens"), integer("followup_tokens"),
+			{Name: "cost_usd", Type: "number"},
+			{Name: "cost_per_hour", Type: "number"},
+			integer("billed_seconds"),
+			{Name: "gpu_cost_usd", Type: "number"},
+			{Name: "disk_cost_usd", Type: "number"},
+			optStr("gpu"),
+			integer("gpu_count"),
+			{Name: "account_balance_usd", Type: "number", Nullable: true},
 		}
 		fields := []schemaField{str("time"), str("id"), str("action"), str("backend"), str("profile"), f,
 			{Name: "usage", Type: "object", Nullable: true, Fields: usageFields}}
@@ -250,7 +258,7 @@ func (a *App) history(ctx context.Context, args []string, follow bool) error {
 			err = json.NewDecoder(io.LimitReader(f, 4096)).Decode(&e)
 			f.Close()
 			t, parseErr := time.Parse(time.RFC3339Nano, e.Time)
-			if err != nil || parseErr != nil || !session.ValidID(e.ID) || textbound.HasControl(e.Action+e.Backend+e.Profile) || (e.Usage != nil && textbound.HasControl(e.Usage.Source)) {
+			if err != nil || parseErr != nil || !session.ValidID(e.ID) || textbound.HasControl(e.Action+e.Backend+e.Profile) || (e.Usage != nil && (textbound.HasControl(e.Usage.Source) || textbound.HasControl(e.Usage.GPU))) {
 				a.writeErrLocked(fmt.Sprintf("warning: skipped invalid event record %s\n", textbound.SingleLine(entry.Name())))
 				continue
 			}
