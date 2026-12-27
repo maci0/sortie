@@ -64,6 +64,7 @@ const TIERS = [
   { pixels: 1.4e6, cloud: 0.42, steps: 68 },
   { pixels: 0.9e6, cloud: 0.4, steps: 54 },
   { pixels: 0.55e6, cloud: 0.4, steps: 44 },
+  { pixels: 0.5e6, cloud: 0.32, steps: 34 },
 ];
 const SLOW = 26;
 const UNUSABLE = 60;

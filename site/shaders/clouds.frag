@@ -107,9 +107,11 @@ void main() {
     vec3 toward = textureLod(uSky, skyUv(normalize(vec3(uSun.x, 0.10, uSun.z)), uSun, camera), 0.0).rgb;
     vec3 ambient = (zenith * 0.72 + around * 0.26 + toward * 0.02) * 6.0;
 
+    // Fewer steps have to be longer, or the march ends before it reaches the cloud.
+    float stride = max(96.0 / float(uSteps), 1.0);
     float cap = max((leave - enter) / 36.0, 0.02);
     float t = enter;
-    float dt = min(max(0.03, enter * 0.009), cap);
+    float dt = min(max(0.03, enter * 0.009), cap) * stride;
     t += dt * jitter;
     for (int i = 0; i < uSteps; i++) {
       if (t > leave || through < 0.012) break;
@@ -138,9 +140,9 @@ void main() {
         weighted += t * through * (1.0 - stepThrough);
         weight += through * (1.0 - stepThrough);
         through *= stepThrough;
-        dt = min(max(0.03, t * 0.009), cap);
+        dt = min(max(0.03, t * 0.009), cap) * stride;
       } else {
-        dt = min(max(0.05, t * 0.02), cap * 1.6);
+        dt = min(max(0.05, t * 0.02), cap * 1.6) * stride;
       }
       t += dt;
     }
