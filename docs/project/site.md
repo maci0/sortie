@@ -27,4 +27,5 @@ Modules and shaders do not load from `file://`.
 - The 905 flights stand for the [measured concurrency record](../labs/vm-benchmarks.md#grok-ultra-concurrency). Change the page and that record together.
 - At start-up a timed frame picks one of six quality tiers. A page that then runs slowly steps down a tier. The page shows the stills instead when WebGL2 is missing or its context is lost, when the GPU is too slow, or when the visitor prefers reduced motion.
 - After changing a view in `js/poses.js`, or its shaders, replace its stills: render it with `Sky.render` at 1920×1080 and 900×1600, 160 cloud steps, 48 accumulated frames, then encode with `avifenc -q 58`.
+- Give each view about one screen, and link to detail instead of adding a view.
 - Lint with `biome lint --error-on-warnings site`.

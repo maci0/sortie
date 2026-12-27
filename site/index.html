@@ -54,45 +54,31 @@
       </div>
     </section>
 
-    <section class="flight" id="flight" aria-labelledby="flight-title">
-      <article class="scene leg" data-pose="launch">
-        <h2 id="flight-title">One command out</h2>
-        <p>Sortie finds a machine, connects over SSH, uploads your script and starts it. You get your prompt back.</p>
-        <div class="command"><code>sortie run <span>-d</span> <span>--keep</span> <span>--name</span> train ./train.sh</code><button type="button" data-copy>Copy</button></div>
-      </article>
-      <article class="scene leg" data-pose="follow">
-        <h2>Watch it work</h2>
-        <p>The job runs in tmux on the machine, so a dropped connection does not end it. Follow its log, or open a shell beside it for a closer look.</p>
-        <div class="command"><code>sortie logs train</code><button type="button" data-copy>Copy</button></div>
-        <div class="command"><code>sortie ssh train</code><button type="button" data-copy>Copy</button></div>
-      </article>
-      <article class="scene leg" data-pose="collect">
-        <h2>Bring it home</h2>
-        <p>Whatever the script wrote to its artifacts directory lands in a new local folder.</p>
-        <div class="command"><code>sortie export train ./results</code><button type="button" data-copy>Copy</button></div>
-      </article>
-      <article class="scene leg" data-pose="release">
-        <h2>Let the machine go</h2>
-        <p>Sortie stops the run, saves its log, deletes the session's files and gives the VM back. Your own server keeps running.</p>
-        <div class="command"><code>sortie rm train</code><button type="button" data-copy>Copy</button></div>
-      </article>
+    <section class="scene flight" id="flight" data-pose="flight" aria-labelledby="flight-title">
+      <h2 id="flight-title">Out and back in four commands</h2>
+      <p>Sortie finds a machine, uploads your script and runs it in tmux, so a dropped connection does not end the job.</p>
+      <ol class="steps">
+        <li><span>Launch</span><div class="command"><code>sortie run <span>-d</span> <span>--keep</span> <span>--name</span> train ./train.sh</code><button type="button" data-copy>Copy</button></div></li>
+        <li><span>Watch</span><div class="command"><code>sortie logs train</code><button type="button" data-copy>Copy</button></div></li>
+        <li><span>Bring it home</span><div class="command"><code>sortie export train ./results</code><button type="button" data-copy>Copy</button></div></li>
+        <li><span>Let it go</span><div class="command"><code>sortie rm train</code><button type="button" data-copy>Copy</button></div></li>
+      </ol>
     </section>
 
-    <section class="scene fleet" id="fleet" data-pose="fleet" aria-labelledby="fleet-title">
-      <h2 id="fleet-title">Send more than one</h2>
-      <p>One command launches up to 256 sessions.<span class="live-only"> Drag the slider and count them in the sky.</span></p>
-      <div class="replicas">
-        <label for="replicas">Machines</label>
-        <input id="replicas" type="range" min="1" max="256" value="24">
-        <output id="replicas-value" for="replicas">24</output>
-      </div>
-      <div class="command"><code>sortie run <span>-d</span> <span id="replicas-flag">--replicas=24</span> shell</code><button type="button" data-copy>Copy</button></div>
-    </section>
-
-    <section class="scene record" id="record" data-pose="record" data-early="0.05" aria-labelledby="record-title">
+    <section class="scene fleet" id="fleet" data-pose="fleet" data-early="0.05" aria-labelledby="fleet-title">
       <div>
-        <h2 id="record-title">905 at the same time</h2>
-        <p>On 12 December 2026, a single Grok Ultra account ran at least 905 VMs at once. Each one was <a href="https://github.com/maci0/sortie/blob/main/docs/labs/vm-benchmarks.md#grok-ultra-concurrency">confirmed over SSH</a>. There are 905 flights in this sky.</p>
+        <div class="claim">
+          <h2 id="fleet-title">905 at the same time</h2>
+          <p>On 12 December 2026, a single Grok Ultra account ran at least 905 VMs at once, each <a href="https://github.com/maci0/sortie/blob/main/docs/labs/vm-benchmarks.md#grok-ultra-concurrency">confirmed over SSH</a>. One command launches up to 256 sessions.<span class="live-only"> All 905 fly here until you drag the slider to a fleet of your own.</span></p>
+        </div>
+        <div class="own">
+          <div class="replicas">
+            <label for="replicas">Machines</label>
+            <input id="replicas" type="range" min="1" max="256" value="24">
+            <output id="replicas-value" for="replicas">24</output>
+          </div>
+          <div class="command"><code>sortie run <span>-d</span> <span id="replicas-flag">--replicas=24</span> shell</code><button type="button" data-copy>Copy</button></div>
+        </div>
       </div>
     </section>
 
@@ -255,91 +241,52 @@
       </div>
     </section>
 
-    <section class="scene backends" id="backends" data-pose="high" aria-labelledby="backends-title">
+    <section class="scene backends" id="backends" data-pose="evening" aria-labelledby="backends-title">
       <h2 id="backends-title">Choose where it flies</h2>
-      <dl class="terms">
+      <dl class="places">
         <div>
           <dt>Grok cloud VMs</dt>
           <dd>
-            <p>The default. Sign in with <code>grok login</code> and launch from a clean, pushed GitHub branch. In a trial of 40 launches, every VM was ready <a href="https://github.com/maci0/sortie/blob/main/docs/labs/grok-sidebar-api.md#trials">14 to 21 seconds</a> after the command.</p>
+            <p>The default. In a trial of 40 launches, every VM was ready <a href="https://github.com/maci0/sortie/blob/main/docs/labs/grok-sidebar-api.md#trials">14 to 21 seconds</a> after the command.</p>
             <div class="command"><code>sortie run <span>--backend=grok</span> shell</code><button type="button" data-copy>Copy</button></div>
           </dd>
         </div>
         <div>
           <dt>Your own server</dt>
           <dd>
-            <p>Any Linux x86_64 machine with bash, git, tmux and curl. Sortie checks its host key against your <code>known_hosts</code> before it connects.</p>
+            <p>Any <a href="https://github.com/maci0/sortie/blob/main/docs/backend/ssh.md">Linux x86_64 machine</a> you reach over SSH.</p>
             <div class="command"><code>sortie run <span>--backend=ssh</span> <span>--host=user@worker</span> shell</code><button type="button" data-copy>Copy</button></div>
+          </dd>
+        </div>
+        <div>
+          <dt>RunPod GPUs</dt>
+          <dd>
+            <p>Starts a pod on the best-value GPU available. RunPod <a href="https://github.com/maci0/sortie/blob/main/docs/backend/runpod.md">bills your account</a>.</p>
+            <div class="command"><code>sortie run <span>--backend=runpod</span> shell</code><button type="button" data-copy>Copy</button></div>
           </dd>
         </div>
         <div>
           <dt>Any other provider</dt>
           <dd>
-            <p>Put an executable named <code>sortie-provider-NAME</code> on your PATH. It returns an SSH address, and takes the machine back when you are done. <a href="https://github.com/maci0/sortie/blob/main/docs/backend/provider.md">Write a provider</a></p>
+            <p>Put a <a href="https://github.com/maci0/sortie/blob/main/docs/backend/provider.md">sortie-provider-NAME</a> executable on your PATH.</p>
             <div class="command"><code>sortie run <span>--backend=provider</span> <span>--provider=name</span> shell</code><button type="button" data-copy>Copy</button></div>
           </dd>
         </div>
       </dl>
-      <p class="aside">Antigravity is experimental. Its agent refuses the SSH setup today, so it stays <a href="https://github.com/maci0/sortie/blob/main/docs/backend/agy.md">behind a flag</a>.</p>
-    </section>
-
-    <section class="scene trust" id="trust" data-pose="evening" aria-labelledby="trust-title">
-      <h2 id="trust-title">What stays on the ground</h2>
-      <dl class="terms">
-        <div>
-          <dt>Your private key</dt>
-          <dd><p>Machines get the public half. The private half never leaves your computer.</p></dd>
-        </div>
-        <div>
-          <dt>Your secrets</dt>
-          <dd><p>Env files and deploy keys travel over SSH only. They stay out of prompts, command lines and logs.</p></dd>
-        </div>
-        <div>
-          <dt>Your GitHub token</dt>
-          <dd><p>Sortie sends it to api.github.com only. The machine never sees it.</p></dd>
-        </div>
-      </dl>
-      <p>Your job runs as the SSH user, and Sortie adds no sandbox around it. The <a href="https://github.com/maci0/sortie/blob/main/docs/project/THREAT_MODEL.md">threat model</a> lists what that means and what else can go wrong.</p>
-    </section>
-
-    <section class="scene repeat" id="repeat" data-pose="dusk" aria-labelledby="repeat-title">
-      <h2 id="repeat-title">File a flight plan</h2>
-      <div class="pair">
-        <div>
-          <p>Write the launch down once in <code>sortie.yaml</code>, then bring the whole fleet up and down by name.</p>
-          <pre><code>services:
-  renderer:
-    profile: bench
-    backend: grok
-    replicas: 2
-    labels:
-      project: film</code></pre>
-          <div class="command"><code>sortie compose up <span>-d</span></code><button type="button" data-copy>Copy</button></div>
-          <div class="command"><code>sortie compose wait</code><button type="button" data-copy>Copy</button></div>
-          <div class="command"><code>sortie compose <span>--yes</span> down</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/fleet/README.md#compose">Compose guide</a></p>
-        </div>
-        <div>
-          <p>Or let a coding agent fly. Sortie ships its own guide for agents, answers in JSON and describes every command, field and error in one document.</p>
-          <div class="command"><code>sortie skill install</code><button type="button" data-copy>Copy</button></div>
-          <div class="command"><code>sortie <span>-o</span> json ls</code><button type="button" data-copy>Copy</button></div>
-          <div class="command"><code>sortie schema</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/skills/sortie/SKILL.md">Read the agent guide</a></p>
-        </div>
-      </div>
+      <p>Your private SSH key never leaves your computer, and env files travel over SSH only. Jobs run as the SSH user without a sandbox: read the <a href="https://github.com/maci0/sortie/blob/main/docs/project/THREAT_MODEL.md">threat model</a>.</p>
     </section>
 
     <section class="scene land" id="land" data-pose="runway" aria-labelledby="land-title">
       <h2 id="land-title">Start with a server you have</h2>
       <p>Replace <code>user@worker</code> with a machine you already reach over SSH.</p>
-      <ol>
+      <ol class="steps">
         <li><span>Install</span><div class="command"><code>go install github.com/maci0/sortie/cmd/sortie@main</code><button type="button" data-copy>Copy</button></div></li>
         <li><span>Check the server</span><div class="command"><code>sortie doctor <span>--backend=ssh</span> <span>--host=user@worker</span> <span>--profile=shell</span></code><button type="button" data-copy>Copy</button></div></li>
         <li><span>Launch</span><div class="command"><code>sortie run <span>--backend=ssh</span> <span>--host=user@worker</span> <span>-d</span> <span>--name</span> first shell</code><button type="button" data-copy>Copy</button></div></li>
         <li><span>Say hello</span><div class="command"><code>sortie ssh first -- hostname</code><button type="button" data-copy>Copy</button></div></li>
         <li><span>Clean up</span><div class="command"><code>sortie rm first</code><button type="button" data-copy>Copy</button></div></li>
       </ol>
-      <p class="links"><a href="https://github.com/maci0/sortie#getting-started">Full quickstart</a> <a href="https://github.com/maci0/sortie">Source on GitHub</a></p>
+      <p class="links"><a href="https://github.com/maci0/sortie#getting-started">Full quickstart</a> <a href="https://github.com/maci0/sortie/blob/main/docs/fleet/README.md#compose">Save it in sortie.yaml</a> <a href="https://github.com/maci0/sortie/blob/main/skills/sortie/SKILL.md">Let an agent fly</a></p>
     </section>
   </main>
 

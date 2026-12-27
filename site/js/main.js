@@ -1,5 +1,5 @@
 // @ts-check
-import { blend, frame, poses, standoff } from "./poses.js";
+import { blend, frame, poses, RECORD, standoff } from "./poses.js";
 import { Sky } from "./sky.js";
 
 const root = document.documentElement;
@@ -46,17 +46,20 @@ show();
 // Replicas
 
 const slider = /** @type {HTMLInputElement} */ (find("#replicas"));
+let dragged = false;
 const recount = () => {
   const n = slider.valueAsNumber;
   find("#replicas-value").textContent = String(n);
   find("#replicas-flag").textContent = `--replicas=${n}`;
 };
-slider.addEventListener("input", recount);
+slider.addEventListener("input", () => {
+  dragged = true;
+  recount();
+});
 recount();
 
 // Sky
 
-const FLEET = 905;
 /** Pixel budget, cloud resolution and march steps, best first. */
 const TIERS = [
   { pixels: 3.2e6, cloud: 0.5, steps: 96 },
@@ -216,7 +219,9 @@ async function fly() {
 
     const { pose: target, near } = poseAt(y);
     const pose = { ...target, camera: [...target.camera] };
-    const wanted = near === "record" || near === "cruise" ? FLEET : slider.valueAsNumber;
+    // The record fills the sky until the visitor picks a fleet.
+    const alone = near === "hero" || near === "flight";
+    const wanted = alone ? 1 : dragged ? slider.valueAsNumber : RECORD;
     count = Math.abs(wanted - count) < 0.02 ? wanted : count + (wanted - count) * (1 - Math.exp(-dt * 3.2));
 
     // The first craft climbs out of the cloud as the page opens, then creeps on.
