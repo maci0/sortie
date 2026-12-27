@@ -104,10 +104,30 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 			return errors.New("this backend cannot resume an agent")
 		}
 		resumed, err := r.Resume(ctx, s)
-		if err == nil && resumed && s.NoHold {
-			if cur, lerr := a.Store.Load(s.ID); lerr == nil && cur.NoHold {
-				cur.NoHold = false
-				_ = a.Store.Save(cur)
+		if err == nil && resumed {
+			if s.Backend == "runpod" {
+				if cur, lerr := a.Store.Load(s.ID); lerr == nil {
+					cur.Transport = s.Transport
+					cur.Addr = s.Addr
+					cur.User = s.User
+					cur.HostKey = s.HostKey
+					if s.CostPerHour > 0 {
+						cur.CostPerHour = s.CostPerHour
+					}
+					if serr := a.Store.Save(cur); serr != nil {
+						return serr
+					}
+				} else if a.Store.Dir != "" {
+					if serr := a.Store.Save(s); serr != nil {
+						return serr
+					}
+				}
+				a.record(s, "resume", nil)
+			} else if s.NoHold {
+				if cur, lerr := a.Store.Load(s.ID); lerr == nil && cur.NoHold {
+					cur.NoHold = false
+					_ = a.Store.Save(cur)
+				}
 			}
 		}
 		return err
@@ -124,7 +144,11 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 		if err := p.Pause(ctx, s); err != nil {
 			return err
 		}
-		if cur, lerr := a.Store.Load(s.ID); lerr == nil && !cur.NoHold && cur.Backend == "grok" {
+		if s.Backend == "runpod" {
+			if cerr := a.closeBudget(ctx, s); cerr != nil {
+				a.writeErrLocked(fmt.Sprintf("warning: could not close budget for session %s: %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(cerr.Error()))))
+			}
+		} else if cur, lerr := a.Store.Load(s.ID); lerr == nil && !cur.NoHold && cur.Backend == "grok" {
 			cur.NoHold = true
 			if serr := a.Store.Save(cur); serr != nil {
 				return serr

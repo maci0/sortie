@@ -435,7 +435,8 @@ func (a *App) readStatus(ctx context.Context, s *session.Session, allowResume bo
 		Name: optional(s.Name), Labels: append([]string{}, s.Labels...), ID: s.ID,
 		Backend: s.Backend, Repo: optional(s.Repo), Branch: optional(s.Branch), Profile: s.ProfileName(),
 		Machine: string(displayMachineState(s, machine)), MachineError: optional(cause), Run: textbound.SingleLine(textbound.RedactHome(run)),
-		Resumed: resumed, Inventory: resources,
+		Resumed: resumed, GPU: optional(s.GPU), GPUCount: optionalInt(s.GPUCount), CostPerHour: optionalFloat(s.CostPerHour),
+		Inventory: resources,
 	}, nil
 }
 
@@ -520,6 +521,20 @@ func (a *App) printStatus(s *session.Session, result statusOutput) error {
 	}
 	fmt.Fprintf(a.Out, "session  %s\nbackend  %s\nrepo     %s\nmachine  %s\nrun      %s\n",
 		s.ID, s.Backend, repo, shown, result.Run)
+	if s.GPU != "" || s.CostPerHour > 0 {
+		var meta []string
+		if s.GPUCount > 0 {
+			meta = append(meta, fmt.Sprintf("x%d", s.GPUCount))
+		}
+		if s.CostPerHour > 0 {
+			meta = append(meta, fmt.Sprintf("$%.2f/hr", s.CostPerHour))
+		}
+		gpuLine := cmp.Or(s.GPU, "unknown")
+		if len(meta) > 0 {
+			gpuLine += " (" + strings.Join(meta, ", ") + ")"
+		}
+		fmt.Fprintf(a.Out, "GPU:      %s\n", textbound.SingleLine(gpuLine))
+	}
 	if result.Inventory != nil {
 		result.Inventory.print(a.Out)
 	}
@@ -1493,7 +1508,8 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 				Branch: optional(s.Branch), Profile: s.ProfileName(), Created: s.Created.UTC().Format(time.RFC3339),
 				DeployKey: s.DeployKeyID != 0, SortieVersion: optional(s.SortieVersion),
 				GauntletVersion: optional(s.GauntletVersion), MicroagentVersion: optional(s.MicroagentVersion),
-				Dir: s.Dir, Host: sshHost(s)}
+				Dir: s.Dir, Host: sshHost(s),
+				GPU: optional(s.GPU), GPUCount: optionalInt(s.GPUCount), CostPerHour: optionalFloat(s.CostPerHour)}
 		}
 		if tmpl != nil {
 			var rendered bytes.Buffer
@@ -1849,14 +1865,18 @@ func (a *App) removeGrokAgent(ctx context.Context, id string, force bool) error 
 // deleteGrokAgent is a var so tests can replace the provider call.
 var deleteGrokAgent = backend.DeleteGrokAgent
 
-// saveLastUsage records one last reading before rm deletes the Grok conversation.
+// saveLastUsage records one last reading before rm deletes the Grok conversation or RunPod pod.
 // A failed reading warns and does not stop the removal.
 func (a *App) saveLastUsage(ctx context.Context, b backend.Backend, s *session.Session) {
 	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	u, err := usageOf(pctx, b, s)
 	if err != nil {
-		a.writeErrLocked(fmt.Sprintf("warning: could not read token usage for session %s: %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error()))))
+		kind := "token usage"
+		if s.Backend == "runpod" {
+			kind = "cost usage"
+		}
+		a.writeErrLocked(fmt.Sprintf("warning: could not read %s for session %s: %s\n", kind, s.ID, textbound.SingleLine(textbound.RedactHome(err.Error()))))
 		return
 	}
 	a.recordUsage(s, u)
@@ -1955,6 +1975,9 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 		a.saveLastUsage(ctx, b, s)
 		err = deleteGrokAgent(ctx, s.Agent)
 	} else {
+		if s.Backend == "runpod" && s.Agent != "" {
+			a.saveLastUsage(ctx, b, s)
+		}
 		err = b.Release(ctx, s)
 	}
 	if err != nil {

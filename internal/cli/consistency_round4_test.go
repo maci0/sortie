@@ -147,9 +147,9 @@ func TestRound4Completions(t *testing.T) {
 		want          []string
 	}{
 		{"", "-", []string{"--help", "--output", "--version", "-h", "-o", "-v"}},
-		{"run --backend", "", []string{"grok", "provider", "ssh"}},
-		{"doctor --backend", "", []string{"grok", "provider", "ssh"}},
-		{"help backend", "", []string{"agy", "grok", "provider", "ssh"}},
+		{"run --backend", "", []string{"grok", "provider", "runpod", "ssh"}},
+		{"doctor --backend", "", []string{"grok", "provider", "runpod", "ssh"}},
+		{"help backend", "", []string{"agy", "grok", "provider", "runpod", "ssh"}},
 		{"help compose", "in", []string{"init"}},
 		{"agent status", "-", nil},
 		{"agent events", "-", []string{"--limit"}},
@@ -177,7 +177,7 @@ func TestRound4Completions(t *testing.T) {
 	// With SORTIE_EXPERIMENTAL_AGY=1, agy appears in --backend completion.
 	t.Setenv("SORTIE_EXPERIMENTAL_AGY", "1")
 	got, err := a.completionCandidates("", []string{"run", "--backend"})
-	if err != nil || !slices.Equal(got, []string{"agy", "grok", "provider", "ssh"}) {
+	if err != nil || !slices.Equal(got, []string{"agy", "grok", "provider", "runpod", "ssh"}) {
 		t.Errorf("run --backend with agy enabled = %q, %v", got, err)
 	}
 }

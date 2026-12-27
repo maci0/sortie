@@ -17,7 +17,8 @@ func init() {
 			{Name: "ACTION", Type: "string", Required: true, Enum: []string{"ls", "show", "use"}, Description: "list, show or select a backend context"},
 			{Name: "NAME", Type: "string", Description: "required for use, optional for show"},
 		}, str("current_context"), stringsField("contexts"), str("name"), str("backend"), str("host"), str("provider"),
-		schemaField{Name: "no_hold", Type: "boolean", Nullable: true})
+		schemaField{Name: "no_hold", Type: "boolean", Nullable: true},
+		str("gpu"), integer("gpu_count"), str("runpod_cloud"), str("runpod_image"))
 }
 
 type contextOutput struct {
@@ -28,6 +29,10 @@ type contextOutput struct {
 	Host           string   `json:"host"`
 	Provider       string   `json:"provider"`
 	NoHold         *bool    `json:"no_hold"`
+	GPU            string   `json:"gpu"`
+	GPUCount       int      `json:"gpu_count"`
+	RunPodCloud    string   `json:"runpod_cloud"`
+	RunPodImage    string   `json:"runpod_image"`
 }
 
 func (a *App) contextCommand(_ context.Context, args []string) error {
@@ -91,6 +96,10 @@ func (a *App) contextCommand(_ context.Context, args []string) error {
 		Host:           defs.Host,
 		Provider:       defs.Provider,
 		NoHold:         defs.NoHold,
+		GPU:            defs.GPU,
+		GPUCount:       defs.GPUCount,
+		RunPodCloud:    defs.RunPodCloud,
+		RunPodImage:    defs.RunPodImage,
 	}
 	if out.Contexts == nil {
 		out.Contexts = []string{}
@@ -103,6 +112,12 @@ func (a *App) contextCommand(_ context.Context, args []string) error {
 	}
 	if out.Backend != "grok" {
 		out.NoHold = nil
+	}
+	if out.Backend != "runpod" {
+		out.GPU = ""
+		out.GPUCount = 0
+		out.RunPodCloud = ""
+		out.RunPodImage = ""
 	}
 	if a.json {
 		return a.emit(out)
@@ -131,6 +146,18 @@ func (a *App) contextCommand(_ context.Context, args []string) error {
 		}
 		if err == nil && out.NoHold != nil {
 			_, err = fmt.Fprintf(a.Out, "No-hold: %t\n", *out.NoHold)
+		}
+		if err == nil && out.GPU != "" {
+			_, err = fmt.Fprintf(a.Out, "GPU: %s\n", out.GPU)
+		}
+		if err == nil && out.GPUCount > 0 {
+			_, err = fmt.Fprintf(a.Out, "GPU count: %d\n", out.GPUCount)
+		}
+		if err == nil && out.RunPodCloud != "" {
+			_, err = fmt.Fprintf(a.Out, "RunPod cloud: %s\n", out.RunPodCloud)
+		}
+		if err == nil && out.RunPodImage != "" {
+			_, err = fmt.Fprintf(a.Out, "RunPod image: %s\n", out.RunPodImage)
 		}
 	case "use":
 		_, err = fmt.Fprintln(a.Out, name)

@@ -94,8 +94,8 @@ MACHINES
   sortie libvirt                       show and control sessions in virt-manager and virsh
   sortie screenshot [ID] FILE          save the current VNC frame as a PNG file
   sortie rename ID NAME                change a local session name
-  sortie resume [ID...]                ask cloud agents to resume their turns
-  sortie pause [ID...]                 end Grok agent turns and switch sessions to zero-token keepalive
+  sortie resume [ID...]                resume cloud agents or start stopped RunPod pods
+  sortie pause [ID...]                 pause Grok agent turns or stop RunPod pods
   sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
   sortie prune [--dry-run | --yes]     preview or forget archived, cancelled or expired Grok sessions, delete their deploy keys
   sortie recover --scan | ID           find untracked Grok agents, finish an interrupted launch or save a run log
@@ -152,8 +152,8 @@ inspect for read-only state (status may resume an idle Grok agent), and sortie s
 machine-readable specification.
 
 ENVIRONMENT
-  SORTIE_BACKEND       default backend (grok, provider, ssh, or experimental agy; case-insensitive);
-                       when unset, the config.yaml context, else grok
+  SORTIE_BACKEND       default backend (grok, provider, runpod, ssh, or experimental agy;
+                       case-insensitive); when unset, the config.yaml context, else grok
   SORTIE_EXPERIMENTAL_AGY
                        set 1/true to opt in to the experimental agy backend (Antigravity enforces
                        agent-environment quotas and its remote agent declines SSH setup)
@@ -165,6 +165,14 @@ ENVIRONMENT
                        on-failure retry budget, 1-20 (default 3)
   SORTIE_PROVIDER      default external provider name for --backend=provider (runs sortie-provider-<NAME>);
                        when unset, the config.yaml context
+  SORTIE_RUNPOD_GPU    default GPU spec or alias for --backend=runpod (e.g. "RTX 4090" or auto);
+                       when unset, the config.yaml context, else auto
+  SORTIE_RUNPOD_GPU_COUNT
+                       default GPUs per RunPod pod, 1-8; when unset, the config.yaml context, else 1
+  SORTIE_RUNPOD_CLOUD  default RunPod cloud tier (secure or community); when unset, the config.yaml
+                       context, else secure
+  SORTIE_RUNPOD_IMAGE  default container image for --backend=runpod; when unset, the config.yaml
+                       context, else the default RunPod PyTorch image
   SORTIE_NOMAD_*       managed Nomad server settings (see sortie nomad --help)
   SORTIE_SSH_KEY       SSH private key (default ~/.ssh/id_ed25519); cloud backends need it
                        unencrypted (its public half is derived from it); ssh and provider also
@@ -182,6 +190,7 @@ ENVIRONMENT
   GH_TOKEN, GITHUB_TOKEN
                        GitHub token, else the gh CLI's
   CURSOR_API_KEY       Grok user API key for sortie usage (create one under grok.com/dashboard/api-keys)
+  RUNPOD_API_KEY       RunPod API key for --backend=runpod (create under RunPod Settings -> API Keys)
   XDG_CONFIG_HOME      backend defaults and contexts live in $XDG_CONFIG_HOME/sortie/config.yaml
                        (default ~/.config/sortie/config.yaml; a relative value is an error)
   XDG_STATE_HOME       sessions live in $XDG_STATE_HOME/sortie (default
@@ -255,6 +264,17 @@ These limits end at readiness and do not limit the workload or attached session.
                        on PATH (default: $SORTIE_PROVIDER, else the config.yaml context)
   --provider-opt=KEY=VALUE
                        provider option passed to provision (repeatable, provider backend only)
+  --gpu=SPEC           RunPod GPU type, short alias like "RTX 4090", or auto for best value
+                       (default: $SORTIE_RUNPOD_GPU, else the config.yaml context, else auto)
+  --gpu-count=N        GPUs per RunPod pod, 1-8
+                       (default: $SORTIE_RUNPOD_GPU_COUNT, else the config.yaml context, else 1)
+  --runpod-cloud=TIER  secure or community cloud tier for RunPod
+                       (default: $SORTIE_RUNPOD_CLOUD, else the config.yaml context, else secure)
+  --runpod-image=REF   container image for RunPod pod
+                       (default: $SORTIE_RUNPOD_IMAGE, else the config.yaml context, else RunPod PyTorch)
+  --runpod-opt=KEY=VALUE
+                       RunPod option (repeatable: disk, volume, datacenter, min-vram, max-price,
+                       workload, sort, cuda, template, network-volume)
   --env-file=PATH      NAME=VALUE lines exported to gauntlet or a script profile; uploaded over SSH
                        (mode 600), so join tokens never reach the agent prompt or argv;
                        required keys are checked before the machine starts (k0s: K0S_TOKEN,
@@ -915,7 +935,7 @@ func isHelpArg(args []string) bool {
 // dispatch handles them without the store.
 func storeBackedCmd(cmd string) bool {
 	if _, ok := extraHandlers[cmd]; ok {
-		return cmd != "manager" && cmd != "skill" && cmd != "completion" && cmd != "context" && cmd != "cache" && cmd != "lock"
+		return cmd != "manager" && cmd != "skill" && cmd != "completion" && cmd != "context" && cmd != "cache" && cmd != "lock" && cmd != "gpus"
 	}
 	switch cmd {
 	case "attach", "logs", "ps", "status", "pull", "ssh", "exec", "wait", "ls", "list", "rm", "prune":
@@ -1262,6 +1282,13 @@ type runFlags struct {
 	backend, host                         string
 	provider                              string              // external provider name for --backend=provider
 	providerOpts                          map[string][]string // parsed --provider-opt KEY=VALUE pairs
+	gpu                                   string              // RunPod GPU spec, alias or auto
+	gpuCount                              int                 // GPUs per RunPod pod (1-8)
+	gpuCountSet                           bool                // whether --gpu-count was set on the CLI
+	runpodCloud                           string              // RunPod cloud tier (secure or community)
+	runpodImage                           string              // RunPod pod container image
+	runpodImageExplicit                   bool                // whether image came from flag, env or config (not built-in default)
+	runpodOpts                            map[string]string   // parsed --runpod-opt KEY=VALUE pairs
 	message                               string              // extra instructions for a cloud agent's prompt
 	rendezvous                            string              // as given; "" is tailcat
 	detach, keep, noHold, noHoldSet, help bool
@@ -1368,7 +1395,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 // "/"; trailing args pass verbatim. Backend names are trimmed and case-folded to canonical spelling.
 func parseRunOptions(args []string) (runFlags, error) {
 	var f runFlags
-	var rawProviderOpts, setup []string
+	var rawProviderOpts, rawRunPodOpts, setup []string
 	var sawNoHold, sawHold bool
 	profile, haveProfile := "", false
 	for i := 0; i < len(args); i++ {
@@ -1565,6 +1592,32 @@ func parseRunOptions(args []string) (runFlags, error) {
 			if pair, err = value(); err == nil {
 				rawProviderOpts = append(rawProviderOpts, pair)
 			}
+		case "gpu":
+			err = checkedStr(&f.gpu, func(v string) bool { return !textbound.HasControl(v) }, "--gpu contains invalid characters")
+		case "gpu-count":
+			err = intRange(&f.gpuCount, 1, 8)
+			f.gpuCountSet = true
+		case "runpod-cloud":
+			var v string
+			if v, err = value(); err == nil {
+				v = strings.ToLower(v)
+				choices := []string{"secure", "community"}
+				if !slices.Contains(choices, v) {
+					err = usageErrf("--runpod-cloud expects secure or community%s", didYouMean(v, choices))
+				} else {
+					f.runpodCloud = v
+				}
+			}
+		case "runpod-image":
+			err = checkedStr(&f.runpodImage, session.ValidImage, "--runpod-image: not a container image reference")
+			if err == nil {
+				f.runpodImageExplicit = true
+			}
+		case "runpod-opt":
+			var pair string
+			if pair, err = value(); err == nil {
+				rawRunPodOpts = append(rawRunPodOpts, pair)
+			}
 		case "message":
 			if f.message, err = value(); err == nil {
 				if verr := backend.ValidateMessage(f.message); verr != nil {
@@ -1723,10 +1776,31 @@ func parseRunOptions(args []string) (runFlags, error) {
 			return f, usageErrf("%s", perr.Error())
 		}
 	}
-	if f.message != "" && (f.backend == "ssh" || f.backend == "provider") {
+	if f.gpu != "" && f.backend != "runpod" {
+		return f, usageErrf("--gpu is for the runpod backend only")
+	}
+	if f.gpuCountSet && f.backend != "runpod" {
+		return f, usageErrf("--gpu-count is for the runpod backend only")
+	}
+	if f.runpodCloud != "" && f.backend != "runpod" {
+		return f, usageErrf("--runpod-cloud is for the runpod backend only")
+	}
+	if f.runpodImage != "" && f.backend != "runpod" {
+		return f, usageErrf("--runpod-image is for the runpod backend only")
+	}
+	if len(rawRunPodOpts) > 0 && f.backend != "runpod" {
+		return f, usageErrf("--runpod-opt is for the runpod backend only")
+	}
+	if len(rawRunPodOpts) > 0 {
+		var rerr error
+		if f.runpodOpts, rerr = backend.ParseRunPodOpts(rawRunPodOpts); rerr != nil {
+			return f, usageErrf("%s", rerr.Error())
+		}
+	}
+	if f.message != "" && (f.backend == "ssh" || f.backend == "provider" || f.backend == "runpod") {
 		return f, usageErrf("--message is for cloud backends; the %s backend has no agent to read it", f.backend)
 	}
-	if f.rendezvous != "" && (f.backend == "ssh" || f.backend == "provider") {
+	if f.rendezvous != "" && (f.backend == "ssh" || f.backend == "provider" || f.backend == "runpod") {
 		return f, usageErrf("--rendezvous is for cloud backends; the %s backend reports its address directly", f.backend)
 	}
 	if (f.rendezvous == backend.RendezvousTailnet || f.rendezvous == backend.RendezvousBoot) && f.backend == "agy" {
@@ -1776,11 +1850,22 @@ func foldBackendName(s string) string {
 
 func (f runFlags) options() map[string]string {
 	opts := map[string]string{
-		"host":     f.host,
-		"provider": f.provider,
+		"host":         f.host,
+		"provider":     f.provider,
+		"gpu":          f.gpu,
+		"runpod_cloud": f.runpodCloud,
+	}
+	if f.gpuCount > 0 {
+		opts["gpu_count"] = strconv.Itoa(f.gpuCount)
+	}
+	if f.runpodImage != "" && (f.runpodOpts["template"] == "" || f.runpodImageExplicit) {
+		opts["runpod_image"] = f.runpodImage
 	}
 	if enc, err := backend.EncodeProviderOpts(f.providerOpts); err == nil && enc != "" {
 		opts["provider_opts"] = enc
+	}
+	if enc, err := backend.EncodeRunPodOpts(f.runpodOpts); err == nil && enc != "" {
+		opts["runpod_opts"] = enc
 	}
 	return opts
 }

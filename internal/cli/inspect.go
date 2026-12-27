@@ -22,6 +22,9 @@ type statusOutput struct {
 	MachineError *string    `json:"machine_error"`
 	Run          string     `json:"run"`
 	Resumed      bool       `json:"resumed"`
+	GPU          *string    `json:"gpu"`
+	GPUCount     *int       `json:"gpu_count"`
+	CostPerHour  *float64   `json:"cost_per_hour"`
 	Inventory    *inventory `json:"inventory,omitempty"`
 }
 
