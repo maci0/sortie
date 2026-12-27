@@ -240,3 +240,129 @@ func TestSleepOrRealClock(t *testing.T) {
 		t.Fatalf("canceled ctx: (%v, %v), want (false, context.Canceled)", woken, err)
 	}
 }
+
+func TestUsageRunPodCostOutputWatchAndReplay(t *testing.T) {
+	out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+	a := &App{Out: out, Err: errOut, Store: session.Store{Dir: t.TempDir()}}
+	s := &session.Session{
+		ID:          "20261225-150000",
+		Name:        "gpuworker",
+		Backend:     "runpod",
+		Agent:       "pod-abc123",
+		Profile:     "shell",
+		GPU:         "NVIDIA GeForce RTX 4090",
+		GPUCount:    1,
+		Cloud:       "secure",
+		CostPerHour: 0.44,
+		Created:     time.Now(),
+	}
+	if err := a.Store.Save(s); err != nil {
+		t.Fatal(err)
+	}
+
+	bal1, bal2 := 42.18, 41.96
+	readings := []backend.Usage{
+		{
+			Source:            "runpod-billing",
+			CostUSD:           1.23,
+			CostPerHour:       0.44,
+			BilledSeconds:     10080, // 2h48m
+			GPUCostUSD:        1.15,
+			DiskCostUSD:       0.08,
+			GPU:               "NVIDIA GeForce RTX 4090",
+			GPUCount:          1,
+			AccountBalanceUSD: &bal1,
+		},
+		{
+			Source:            "runpod-billing",
+			CostUSD:           1.45,
+			CostPerHour:       0.44,
+			BilledSeconds:     11880, // +30m
+			GPUCostUSD:        1.35,
+			DiskCostUSD:       0.10,
+			GPU:               "NVIDIA GeForce RTX 4090",
+			GPUCount:          1,
+			AccountBalanceUSD: &bal2,
+		},
+	}
+	calls := 0
+	stubUsageOf(t, func(_ context.Context, _ backend.Backend, _ *session.Session) (backend.Usage, error) {
+		u := readings[min(calls, len(readings)-1)]
+		calls++
+		return u, nil
+	})
+
+	// JSON output matches schema exactly and carries all RunPod cost fields.
+	a.json = true
+	if err := a.dispatch(t.Context(), []string{"usage", s.Name}); err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatalf("usage JSON %q: %v", out, err)
+	}
+	if got, want := keys(doc), fieldNames(schemaFor(t, "usage").OutputFields); !slices.Equal(got, want) {
+		t.Fatalf("usage fields %v, schema declares %v", got, want)
+	}
+	var parsed usageOutput
+	if err := json.Unmarshal(out.Bytes(), &parsed); err != nil || parsed.CostUSD != 1.23 || parsed.CostPerHour != 0.44 ||
+		parsed.BilledSeconds != 10080 || parsed.GPUCostUSD != 1.15 || parsed.DiskCostUSD != 0.08 ||
+		parsed.GPU != "NVIDIA GeForce RTX 4090" || parsed.GPUCount != 1 || parsed.AccountBalanceUSD == nil || *parsed.AccountBalanceUSD != 42.18 {
+		t.Fatalf("runpod usage JSON = %+v, err = %v", parsed, err)
+	}
+
+	// Text watch prints full cost reading then delta reading.
+	a.json = false
+	out.Reset()
+	calls = 0
+	sleeps := 0
+	fakeSleep(t, a, func(context.Context, time.Duration) error {
+		if sleeps++; sleeps > 1 {
+			return context.Canceled
+		}
+		return nil
+	})
+	err := a.dispatch(t.Context(), []string{"usage", "--watch", s.ID})
+	if !errors.Is(err, context.Canceled) || calls != 2 {
+		t.Fatalf("watch = %v after %d calls", err, calls)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("watch lines = %q", lines)
+	}
+	for _, want := range []string{`cost=$1.23`, `rate=$0.44/hr`, `gpu="NVIDIA GeForce RTX 4090"x1`, `billed=2h48m`, `source=runpod-billing`, `gpu_cost=$1.15`, `disk_cost=$0.08`, `balance=$42.18`} {
+		if !strings.Contains(lines[0], want) {
+			t.Errorf("line 0 missing %q: %q", want, lines[0])
+		}
+	}
+	for _, want := range []string{`delta cost=$0.22`, `rate=$0.44/hr`, `billed=30m`, `gpu_cost=$0.20`, `disk_cost=$0.02`, `balance=$41.96`} {
+		if !strings.Contains(lines[1], want) {
+			t.Errorf("line 1 missing %q: %q", want, lines[1])
+		}
+	}
+
+	// Post-removal replay returns last recorded RunPod cost usage by numeric ID.
+	if err := a.Store.Remove(s.ID); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	a.json = true
+	if err := a.dispatch(t.Context(), []string{"usage", s.ID}); err != nil {
+		t.Fatal(err)
+	}
+	parsed = usageOutput{}
+	if err := json.Unmarshal(out.Bytes(), &parsed); err != nil || parsed.CostUSD != 1.45 || parsed.BilledSeconds != 11880 || parsed.GPU != "NVIDIA GeForce RTX 4090" {
+		t.Fatalf("replayed runpod usage = %+v, err = %v", parsed, err)
+	}
+}
+
+func TestUsageDiffClampsNegativeCost(t *testing.T) {
+	bal := 10.0
+	diff := usageDiff(
+		backend.Usage{Source: "runpod-billing", CostUSD: 1.0, GPUCostUSD: 0.5, DiskCostUSD: 0.1, CostPerHour: 0.5, GPU: "RTX 4090", GPUCount: 2, AccountBalanceUSD: &bal},
+		backend.Usage{Source: "runpod-billing", CostUSD: 2.0, GPUCostUSD: 1.5, DiskCostUSD: 0.4},
+	)
+	if diff.CostUSD != 0 || diff.GPUCostUSD != 0 || diff.DiskCostUSD != 0 || diff.CostPerHour != 0.5 || diff.GPU != "RTX 4090" || diff.GPUCount != 2 || diff.AccountBalanceUSD != &bal {
+		t.Fatalf("clamped diff = %+v", diff)
+	}
+}

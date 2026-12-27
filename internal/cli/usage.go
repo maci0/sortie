@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/maci0/sortie/internal/backend"
@@ -21,7 +22,7 @@ var usageOf = backend.UsageOf
 func init() {
 	addCommand((*App).usage,
 		"usage [--watch] [ID | --all]",
-		"Show Grok agent token, cache, and launch/follow-up overhead; uses CURSOR_API_KEY when set, else estimates from the conversation. --watch prints deltas.",
+		"Show Grok agent token, cache, and overhead counters or RunPod pod cost and billing. --watch prints deltas.",
 		"usage --watch worker", "read_only", []schemaArg{
 			idArg,
 			{Name: "--all", Short: "-a", Type: "boolean", Description: "read all saved sessions"},
@@ -30,7 +31,15 @@ func init() {
 		str("id"), boolean("delta"), str("source"),
 		integer("cache_read_tokens"), integer("cache_write_tokens"), integer("input_tokens"), integer("output_tokens"), integer("total_tokens"),
 		schemaField{Name: "cache_hit_percent", Type: "number", Nullable: true},
-		integer("model_steps"), integer("followups"), integer("launch_tokens"), integer("followup_tokens"))
+		integer("model_steps"), integer("followups"), integer("launch_tokens"), integer("followup_tokens"),
+		schemaField{Name: "cost_usd", Type: "number"},
+		schemaField{Name: "cost_per_hour", Type: "number"},
+		integer("billed_seconds"),
+		schemaField{Name: "gpu_cost_usd", Type: "number"},
+		schemaField{Name: "disk_cost_usd", Type: "number"},
+		str("gpu"),
+		integer("gpu_count"),
+		schemaField{Name: "account_balance_usd", Type: "number", Nullable: true})
 }
 
 func (a *App) usage(ctx context.Context, args []string) error {
@@ -142,19 +151,27 @@ func (a *App) readUsage(ctx context.Context, s *session.Session) (backend.Usage,
 }
 
 type usageOutput struct {
-	ID               string   `json:"id"`
-	Delta            bool     `json:"delta"`
-	Source           string   `json:"source"`
-	CacheReadTokens  uint64   `json:"cache_read_tokens"`
-	CacheWriteTokens uint64   `json:"cache_write_tokens"`
-	InputTokens      uint64   `json:"input_tokens"`
-	OutputTokens     uint64   `json:"output_tokens"`
-	TotalTokens      uint64   `json:"total_tokens"`
-	CacheHitPercent  *float64 `json:"cache_hit_percent"`
-	ModelSteps       uint64   `json:"model_steps"`
-	Followups        uint64   `json:"followups"`
-	LaunchTokens     uint64   `json:"launch_tokens"`
-	FollowupTokens   uint64   `json:"followup_tokens"`
+	ID                string   `json:"id"`
+	Delta             bool     `json:"delta"`
+	Source            string   `json:"source"`
+	CacheReadTokens   uint64   `json:"cache_read_tokens"`
+	CacheWriteTokens  uint64   `json:"cache_write_tokens"`
+	InputTokens       uint64   `json:"input_tokens"`
+	OutputTokens      uint64   `json:"output_tokens"`
+	TotalTokens       uint64   `json:"total_tokens"`
+	CacheHitPercent   *float64 `json:"cache_hit_percent"`
+	ModelSteps        uint64   `json:"model_steps"`
+	Followups         uint64   `json:"followups"`
+	LaunchTokens      uint64   `json:"launch_tokens"`
+	FollowupTokens    uint64   `json:"followup_tokens"`
+	CostUSD           float64  `json:"cost_usd"`
+	CostPerHour       float64  `json:"cost_per_hour"`
+	BilledSeconds     uint64   `json:"billed_seconds"`
+	GPUCostUSD        float64  `json:"gpu_cost_usd"`
+	DiskCostUSD       float64  `json:"disk_cost_usd"`
+	GPU               string   `json:"gpu"`
+	GPUCount          int      `json:"gpu_count"`
+	AccountBalanceUSD *float64 `json:"account_balance_usd"`
 }
 
 func (a *App) emitUsage(id string, delta bool, u backend.Usage) error {
@@ -166,6 +183,9 @@ func (a *App) emitUsage(id string, delta bool, u backend.Usage) error {
 		CacheHitPercent: hit,
 		ModelSteps:      u.ModelSteps, Followups: u.Followups,
 		LaunchTokens: u.LaunchTokens, FollowupTokens: u.FollowupTokens,
+		CostUSD: u.CostUSD, CostPerHour: u.CostPerHour, BilledSeconds: u.BilledSeconds,
+		GPUCostUSD: u.GPUCostUSD, DiskCostUSD: u.DiskCostUSD,
+		GPU: u.GPU, GPUCount: u.GPUCount, AccountBalanceUSD: u.AccountBalanceUSD,
 	}
 	if a.json {
 		return a.emit(out)
@@ -180,17 +200,32 @@ func (a *App) emitUsage(id string, delta bool, u backend.Usage) error {
 
 func usageDiff(newer, older backend.Usage) backend.Usage {
 	return backend.Usage{
-		CacheReadTokens:  subCount(newer.CacheReadTokens, older.CacheReadTokens),
-		CacheWriteTokens: subCount(newer.CacheWriteTokens, older.CacheWriteTokens),
-		InputTokens:      subCount(newer.InputTokens, older.InputTokens),
-		OutputTokens:     subCount(newer.OutputTokens, older.OutputTokens),
-		TotalTokens:      subCount(newer.TotalTokens, older.TotalTokens),
-		Source:           newer.Source,
-		ModelSteps:       subCount(newer.ModelSteps, older.ModelSteps),
-		Followups:        subCount(newer.Followups, older.Followups),
-		LaunchTokens:     subCount(newer.LaunchTokens, older.LaunchTokens),
-		FollowupTokens:   subCount(newer.FollowupTokens, older.FollowupTokens),
+		CacheReadTokens:   subCount(newer.CacheReadTokens, older.CacheReadTokens),
+		CacheWriteTokens:  subCount(newer.CacheWriteTokens, older.CacheWriteTokens),
+		InputTokens:       subCount(newer.InputTokens, older.InputTokens),
+		OutputTokens:      subCount(newer.OutputTokens, older.OutputTokens),
+		TotalTokens:       subCount(newer.TotalTokens, older.TotalTokens),
+		Source:            newer.Source,
+		ModelSteps:        subCount(newer.ModelSteps, older.ModelSteps),
+		Followups:         subCount(newer.Followups, older.Followups),
+		LaunchTokens:      subCount(newer.LaunchTokens, older.LaunchTokens),
+		FollowupTokens:    subCount(newer.FollowupTokens, older.FollowupTokens),
+		CostUSD:           subFloat(newer.CostUSD, older.CostUSD),
+		CostPerHour:       newer.CostPerHour,
+		BilledSeconds:     subCount(newer.BilledSeconds, older.BilledSeconds),
+		GPUCostUSD:        subFloat(newer.GPUCostUSD, older.GPUCostUSD),
+		DiskCostUSD:       subFloat(newer.DiskCostUSD, older.DiskCostUSD),
+		GPU:               newer.GPU,
+		GPUCount:          newer.GPUCount,
+		AccountBalanceUSD: newer.AccountBalanceUSD,
 	}
+}
+
+func subFloat(newer, older float64) float64 {
+	if newer >= older {
+		return newer - older
+	}
+	return 0
 }
 
 func subCount(newer, older uint64) uint64 {
@@ -212,7 +247,64 @@ func usageHitPercent(u backend.Usage) *float64 {
 	return &p
 }
 
+func isCostUsage(u backend.Usage) bool {
+	if u.Source == "runpod-billing" || u.Source == "runpod-estimate" {
+		return true
+	}
+	noTokens := u.TotalTokens == 0 && u.InputTokens == 0 && u.OutputTokens == 0 &&
+		u.CacheReadTokens == 0 && u.CacheWriteTokens == 0
+	hasCost := u.CostUSD > 0 || u.CostPerHour > 0 || u.BilledSeconds > 0 ||
+		u.GPUCostUSD > 0 || u.DiskCostUSD > 0 || u.GPU != "" || u.GPUCount > 0 ||
+		u.AccountBalanceUSD != nil
+	return noTokens && hasCost
+}
+
+func formatBilledDuration(secs uint64) string {
+	d := time.Duration(secs) * time.Second
+	s := d.String()
+	if secs >= 3600 && strings.HasSuffix(s, "0m0s") {
+		return strings.TrimSuffix(s, "0m0s")
+	}
+	if secs >= 60 && strings.HasSuffix(s, "0s") {
+		return strings.TrimSuffix(s, "0s")
+	}
+	return s
+}
+
+func formatCostUsage(u backend.Usage) string {
+	parts := []string{fmt.Sprintf("cost=$%.2f", u.CostUSD)}
+	if u.CostPerHour > 0 {
+		parts = append(parts, fmt.Sprintf("rate=$%.2f/hr", u.CostPerHour))
+	}
+	if u.GPU != "" {
+		gpu := fmt.Sprintf("%q", textbound.SingleLine(u.GPU))
+		if u.GPUCount > 0 {
+			gpu += fmt.Sprintf("x%d", u.GPUCount)
+		}
+		parts = append(parts, "gpu="+gpu)
+	}
+	if u.BilledSeconds > 0 {
+		parts = append(parts, "billed="+formatBilledDuration(u.BilledSeconds))
+	}
+	if u.Source != "" {
+		parts = append(parts, "source="+textbound.SingleLine(u.Source))
+	}
+	if u.GPUCostUSD > 0 {
+		parts = append(parts, fmt.Sprintf("gpu_cost=$%.2f", u.GPUCostUSD))
+	}
+	if u.DiskCostUSD > 0 {
+		parts = append(parts, fmt.Sprintf("disk_cost=$%.2f", u.DiskCostUSD))
+	}
+	if u.AccountBalanceUSD != nil {
+		parts = append(parts, fmt.Sprintf("balance=$%.2f", *u.AccountBalanceUSD))
+	}
+	return strings.Join(parts, " ")
+}
+
 func formatUsage(u backend.Usage) string {
+	if isCostUsage(u) {
+		return formatCostUsage(u)
+	}
 	hit := "-"
 	if p := usageHitPercent(u); p != nil {
 		hit = strconv.FormatFloat(*p, 'f', 1, 64) + "%"
