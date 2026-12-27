@@ -1,0 +1,878 @@
+@font-face {
+  font-family: Anybody;
+  src: url("fonts/anybody.woff2") format("woff2");
+  font-weight: 400 800;
+  font-stretch: 50% 150%;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: B612;
+  src: url("fonts/b612-regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: B612;
+  src: url("fonts/b612-bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "B612 Mono";
+  src: url("fonts/b612-mono.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+:root {
+  --zenith: #0b2257;
+  --day: #17386e;
+  --cloud: #f4f8ff;
+  --haze: #c9dcf5;
+  --strip: #2f74e6;
+  --sun: #ffc98a;
+  --halo: 0 0 0.12em rgb(9 26 66 / 0.5), 0 0 0.5em rgb(9 26 66 / 0.6), 0 0 1.4em rgb(9 26 66 / 0.6);
+  --edge: clamp(1.25rem, 5vw, 5.5rem);
+  --wide: 122%;
+  color-scheme: dark;
+  background: var(--day);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 1rem;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--cloud);
+  font: 400 clamp(1.0625rem, 0.98rem + 0.35vw, 1.25rem) / 1.55 B612, system-ui, sans-serif;
+  overflow-x: clip;
+}
+
+/* Invisible on dark sky. Keeps words legible while cloud or horizon passes behind them. */
+.scene {
+  text-shadow: var(--halo);
+}
+
+.command,
+pre {
+  text-shadow: none;
+}
+
+#sky {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100lvh;
+  opacity: 0;
+  transition: opacity 0.9s ease-out;
+}
+
+/* Until the live sky is up, and whenever it cannot run, each scene shows a still of itself. */
+.scene {
+  background: var(--still, none) 50% 50% / cover no-repeat;
+}
+
+.hero {
+  --still: url("img/hero.avif");
+}
+
+
+.skip {
+  position: absolute;
+  left: var(--edge);
+  top: -6rem;
+  z-index: 2;
+  padding: 0.6rem 1rem;
+  background: var(--cloud);
+  color: var(--zenith);
+}
+
+.skip:focus {
+  top: 1rem;
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+a {
+  color: inherit;
+  text-decoration-thickness: 0.08em;
+  text-underline-offset: 0.22em;
+}
+
+a:hover {
+  text-decoration-thickness: 0.16em;
+}
+
+:focus-visible {
+  outline: 3px solid var(--sun);
+  outline-offset: 4px;
+}
+
+/* Header */
+
+.bar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.4rem var(--edge);
+}
+
+.mark {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: -0.5rem;
+  font: 680 1.5rem / 1 Anybody, system-ui, sans-serif;
+  font-stretch: 112%;
+  text-decoration: none;
+}
+
+.bar nav {
+  display: flex;
+  gap: clamp(1rem, 3vw, 2.2rem);
+  font-size: 1rem;
+}
+
+.links a,
+.bar nav a,
+.foot nav a {
+  padding-block: 0.5rem;
+}
+
+.bar nav a {
+  text-decoration: none;
+}
+
+.bar nav a:hover {
+  text-decoration: underline;
+}
+
+/* Type */
+
+h1,
+h2 {
+  margin: 0;
+  font-family: Anybody, "Arial Black", system-ui, sans-serif;
+  font-weight: 660;
+  font-stretch: var(--wide);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(2.1rem, 6.7vw, 9rem);
+  line-height: 1.02;
+}
+
+h1 span {
+  display: block;
+  white-space: nowrap;
+  transform-origin: 0 50%;
+}
+
+h1 br {
+  display: none;
+}
+
+h2 {
+  font-size: clamp(2.1rem, 4.6vw, 5rem);
+  line-height: 1.02;
+}
+
+p {
+  margin: 0;
+  max-width: 34em;
+  text-wrap: pretty;
+}
+
+p code,
+li code {
+  font-family: "B612 Mono", ui-monospace, monospace;
+  font-size: 0.94em;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.8rem;
+}
+
+/* Commands are flight strips: paper in a coloured holder, readable over any sky. */
+
+.command,
+pre {
+  background: var(--cloud);
+  color: var(--zenith);
+  border-left: 0.6rem solid var(--strip);
+  border-radius: 3px;
+}
+
+pre code {
+  font: inherit;
+}
+
+.command {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.command code {
+  padding: 0.75rem 1rem;
+  font: 400 clamp(0.875rem, 0.8rem + 0.3vw, 1.0625rem) / 1.5 "B612 Mono", ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+
+.command span {
+  white-space: nowrap;
+}
+
+.command button {
+  flex: none;
+  min-width: 5.2rem;
+  padding: 0 1rem;
+  border: 0;
+  border-left: 1px solid #b9cbe6;
+  border-radius: 0 3px 3px 0;
+  background: none;
+  color: #1c4fb0;
+  font: 700 0.9375rem / 1 B612, system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.command button:hover {
+  background: #dfeafb;
+}
+
+.command button:focus-visible {
+  outline-offset: -4px;
+  outline-color: var(--strip);
+}
+
+pre {
+  margin: 0;
+  padding: 1rem 1.2rem;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  font: 400 clamp(0.875rem, 0.8rem + 0.3vw, 1.0625rem) / 1.6 "B612 Mono", ui-monospace, monospace;
+}
+
+/* Scenes */
+
+.scene {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 1.5rem;
+  min-height: 100svh;
+  padding: 6rem var(--edge);
+  overflow-x: clip;
+}
+
+.hero {
+  align-content: start;
+  gap: clamp(1.8rem, 5vh, 3.5rem);
+  min-height: max(100svh, 40rem);
+  padding-block: clamp(6.5rem, 16vh, 11rem) 2rem;
+}
+
+.lede {
+  display: grid;
+  gap: 1.3rem;
+  justify-items: start;
+}
+
+.lede > p {
+  max-width: 31em;
+}
+
+/* Shade behind the words that cross sunlit cloud. */
+.lede,
+.leg,
+.fleet,
+.record > div {
+  isolation: isolate;
+}
+
+/* Above the shade, which reaches up behind it. */
+.hero h1 {
+  position: relative;
+  z-index: 1;
+}
+
+.lede {
+  position: relative;
+}
+
+.lede::before,
+.leg::before,
+.fleet::before,
+.record > div::before {
+  position: absolute;
+  z-index: -1;
+  left: calc(var(--shade-edge, var(--edge)) + 12rem);
+  top: 50%;
+  width: 62rem;
+  height: 38rem;
+  background: radial-gradient(
+    closest-side,
+    rgb(9 26 66 / 0.5),
+    rgb(9 26 66 / 0.44) 20%,
+    rgb(9 26 66 / 0.29) 45%,
+    rgb(9 26 66 / 0.11) 72%,
+    rgb(9 26 66 / 0.03) 88%,
+    transparent
+  );
+  content: "";
+  transform: translate(-50%, -50%);
+}
+
+.lede::before {
+  --shade-edge: 0rem;
+
+  top: 65%;
+}
+
+.record > div::before {
+  --shade-edge: 6rem;
+
+  top: 9rem;
+}
+
+.leg {
+  min-height: 115svh;
+}
+
+.leg > p {
+  max-width: 27em;
+}
+
+.leg .command + .command {
+  margin-top: -0.8rem;
+}
+
+.fleet {
+  min-height: 130svh;
+}
+
+.fleet > p {
+  max-width: 24em;
+}
+
+.replicas {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 3.2ch;
+  align-items: center;
+  gap: 1rem;
+  width: min(34rem, 100%);
+}
+
+.replicas output {
+  font: 680 1.8rem / 1 Anybody, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+input[type="range"] {
+  width: 100%;
+  height: 2.75rem;
+  margin: 0;
+  background: none;
+  appearance: none;
+  cursor: grab;
+}
+
+input[type="range"]:active {
+  cursor: grabbing;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgb(244 248 255 / 0.35), var(--cloud));
+}
+
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgb(244 248 255 / 0.35), var(--cloud));
+}
+
+/* The handle is the logo's arrowhead. */
+input[type="range"]::-webkit-slider-thumb {
+  width: 2.6rem;
+  height: 2.2rem;
+  margin-top: calc(2px - 1.1rem);
+  appearance: none;
+  background: var(--sun);
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 28% 50%);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 2.6rem;
+  height: 2.2rem;
+  border: 0;
+  border-radius: 0;
+  background: var(--sun);
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 28% 50%);
+}
+
+/* The words stay put while the fleet is up. */
+.record {
+  align-content: start;
+  min-height: 190svh;
+  padding-block: 0;
+}
+
+.record > div {
+  position: sticky;
+  top: 0;
+  display: grid;
+  gap: 1.3rem;
+  align-content: start;
+  height: 100svh;
+  padding-top: 6vh;
+}
+
+/* Hold the words back until they are clear of the fleet they describe. */
+@supports (animation-timeline: view()) {
+  .live .record > div {
+    animation: surface linear both;
+    animation-timeline: view();
+    animation-range: entry 82% entry 100%;
+  }
+
+  @keyframes surface {
+    from {
+      opacity: 0;
+    }
+  }
+}
+
+.record h2 {
+  font-size: clamp(2.6rem, 6.4vw, 8.5rem);
+}
+
+.record p {
+  max-width: 40em;
+}
+
+/* Profiles */
+
+.hold {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: clamp(2rem, 5vw, 5rem);
+  width: 100%;
+  margin-top: 1rem;
+}
+
+.names {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.1rem 1rem;
+  align-content: start;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+.names label {
+  position: relative;
+  cursor: pointer;
+}
+
+.names input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  cursor: pointer;
+}
+
+.names span {
+  display: block;
+  padding-block: 0.42rem;
+  font: 560 clamp(1.3rem, 2.35vw, 2.9rem) / 1.1 Anybody, system-ui, sans-serif;
+  font-stretch: 72%;
+  white-space: nowrap;
+  color: var(--haze);
+  transition: font-stretch 0.35s cubic-bezier(0.16, 1, 0.3, 1), color 0.2s;
+}
+
+.names label:hover span {
+  color: var(--cloud);
+  font-stretch: 88%;
+}
+
+.names input:checked + span {
+  color: var(--sun);
+  font-stretch: 102%;
+  font-weight: 760;
+}
+
+.panels article {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+}
+
+.panels article + article {
+  margin-top: 2.5rem;
+}
+
+.picking .panels article {
+  display: none;
+  margin: 0;
+}
+
+.picking .panels article.shown {
+  display: grid;
+}
+
+.needs {
+  color: var(--haze);
+}
+
+/* Backends and trust */
+
+.terms {
+  display: grid;
+  gap: clamp(2rem, 5vh, 3.4rem);
+  width: 100%;
+  margin: 1rem 0;
+}
+
+.terms > div {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 1rem clamp(1.5rem, 4vw, 4rem);
+}
+
+dt {
+  font: 600 clamp(1.4rem, 2.5vw, 2.6rem) / 1.08 Anybody, system-ui, sans-serif;
+  font-stretch: 104%;
+}
+
+dd {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+  margin: 0;
+}
+
+.aside {
+  color: var(--haze);
+}
+
+/* Repeat */
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(2.5rem, 6vw, 6rem);
+  width: 100%;
+  margin-top: 1rem;
+}
+
+.pair > div {
+  display: grid;
+  gap: 0.9rem;
+  align-content: start;
+  justify-items: start;
+}
+
+.pair p {
+  margin-block: 0.4rem;
+}
+
+/* Landing */
+
+.land {
+  align-content: start;
+  min-height: 150svh;
+  padding-top: 11vh;
+}
+
+.land ol {
+  display: grid;
+  gap: 0.7rem;
+  width: 100%;
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.land li {
+  display: grid;
+  grid-template-columns: 10rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.3rem 1rem;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8rem 2rem;
+  padding: 2rem var(--edge);
+  background: #050b1d;
+  color: var(--haze);
+  font-size: 1rem;
+}
+
+.foot nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.6rem;
+}
+
+#pause {
+  margin-left: auto;
+  padding: 0.6rem 1rem;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+#pause:hover {
+  color: var(--cloud);
+}
+
+/* The headline gathers speed once, as the first craft climbs out of the cloud. */
+@media (prefers-reduced-motion: no-preference) {
+  h1 span {
+    animation: accelerate 2.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  h1 span + span {
+    animation-delay: 0.12s;
+  }
+
+  @keyframes accelerate {
+    from {
+      font-stretch: 50%;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .names span,
+  #sky {
+    transition: none;
+  }
+}
+
+@media (max-width: 60rem) {
+  .hold,
+  .pair,
+  .terms > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .panels {
+    min-height: 17rem;
+  }
+}
+
+/* Portrait: words in the upper sky, flights below. The fleet is the other way round. */
+@media (max-aspect-ratio: 1 / 1) {
+  .leg {
+    align-content: start;
+    padding-top: 12svh;
+  }
+
+  /* Narrow enough to leave the sun alone. */
+  .lede::before {
+    left: 6rem;
+    top: 84%;
+    width: 27rem;
+    height: 16rem;
+  }
+
+  .leg::before {
+    top: calc(12svh + 9rem);
+  }
+
+  .fleet {
+    align-content: end;
+    padding-bottom: 20svh;
+  }
+
+  .fleet::before {
+    top: calc(100% - 20svh - 9rem);
+  }
+
+  .land {
+    min-height: 200svh;
+  }
+}
+
+@media (max-height: 45rem) and (min-aspect-ratio: 1 / 1) {
+  .record > div {
+    gap: 0.5rem;
+    padding-top: 2vh;
+  }
+}
+
+@media (max-width: 36rem) {
+  :root {
+    --wide: 100%;
+  }
+
+  h1 {
+    font-size: 13.4vw;
+    font-stretch: 112%;
+  }
+
+  h1 br {
+    display: inline;
+  }
+
+  .names {
+    gap: 0 0.6rem;
+  }
+
+  .names span {
+    padding-block: 0.6rem;
+    font-size: 1.3rem;
+    font-stretch: 62%;
+  }
+
+  .names label:hover span,
+  .names input:checked + span {
+    font-stretch: 74%;
+  }
+
+  .land li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .command button {
+    min-width: 4.2rem;
+    padding-inline: 0.7rem;
+  }
+
+  #pause {
+    margin-left: 0;
+  }
+}
+
+/* Which sky: live, or a still for each scene */
+
+.live #sky {
+  opacity: 1;
+}
+
+.still .leg {
+  --still: url("img/loop.avif");
+}
+
+.still .fleet {
+  --still: url("img/fleet.avif");
+}
+
+.still .record {
+  --still: url("img/record.avif");
+}
+
+.still .profiles,
+.still .backends {
+  --still: url("img/cruise.avif");
+}
+
+.still .trust,
+.still .repeat {
+  --still: url("img/dusk.avif");
+}
+
+.still .land {
+  --still: url("img/runway.avif");
+}
+
+.live .scene {
+  background: none;
+}
+
+/* A still needs no room to fly through. */
+.still .leg,
+.still .fleet,
+.still .record {
+  min-height: 100svh;
+}
+
+.still .live-only {
+  display: none;
+}
+
+@media (max-aspect-ratio: 1 / 1) {
+  .hero {
+    --still: url("img/hero-tall.avif");
+  }
+
+  .still .leg {
+    --still: url("img/loop-tall.avif");
+  }
+
+  .still .fleet {
+    --still: url("img/fleet-tall.avif");
+  }
+
+  .still .record {
+    --still: url("img/record-tall.avif");
+  }
+
+  .still .profiles,
+  .still .backends {
+    --still: url("img/cruise-tall.avif");
+  }
+
+  .still .trust,
+  .still .repeat {
+    --still: url("img/dusk-tall.avif");
+  }
+
+  .still .land {
+    --still: url("img/runway-tall.avif");
+  }
+}

@@ -48,7 +48,7 @@ See the [profile reference](profiles/README.md#profile-reference) for all worklo
 | Run fleets | [Compose, transfers and telemetry](fleet/README.md) · [Reproducible environments](fleet/environments.md) · [Sync and build caches](fleet/sync.md) · [Automatic replacement for opted-in workers](fleet/reconcile.md) · [Single-profile Compose examples](../examples/README.md) |
 | Manage Nomad | [Jobs and nodes](nomad/README.md) · [TLS and ACLs](nomad/security.md) |
 | Verify deployments | [End-to-end testing](testing/README.md) · [Nomad integration test](testing/nomad.md) · [Live verification](labs/live-verification.md) |
-| Understand the design | [Architecture and provider protocol](project/architecture.md) · [Threat model](project/THREAT_MODEL.md) · [Security reporting](../SECURITY.md) |
+| Understand the design | [Architecture and provider protocol](project/architecture.md) · [Threat model](project/THREAT_MODEL.md) · [Security reporting](../SECURITY.md) · [Project page](project/site.md) |
 
 ## Detached deadlines and ports
 

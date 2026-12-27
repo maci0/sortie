@@ -36,7 +36,7 @@ Update help, README usage, and schema in the same change as each new command or 
 - `internal/cli/cli.go`: one summary line per top-level command in `usage`; flags belong only in per-command `fs.Usage` or `cmdUsage`.
 - FlagSet owners (`logs`, `wait`, `rm`, `update` in `internal/cli/cmds.go`, `internal/cli/update.go`, and flag-owning `compose` subcommands) use `setUsage`; hand-parsed `run`/`doctor`, flagless commands, and `addCommand` commands (e.g. `stats`) use `cmdUsage[cmd]` in `internal/cli/cli.go`. Route `help CMD` via `cmdUsage` or the FlagSet switch.
 - `schemaCommands` (`internal/cli/schema.go`): include args, `output_fields` matching `-o json`, error kinds, and effects (`TestSchemaEntries`, `TestJSONOutputMatchesSchema`). Register new error kinds in `errorKinds` (`internal/cli/output.go`).
-- New profiles: add `profile_NAME.sh`/`.py` in `internal/remote` (`remote.Profiles` exposes them in `--profile` and `run --help`), add a README Profiles row, and register exit-2 required env keys in `profileEnvs` and arg rules in `profileArgs` (`internal/cli/profile.go`) to fail before provisioning.
+- New profiles: add `profile_NAME.sh`/`.py` in `internal/remote` (`remote.Profiles` exposes them in `--profile` and `run --help`), add a README Profiles row and a `site/index.html` profile (`TestSiteListsEveryProfile`), and register exit-2 required env keys in `profileEnvs` and arg rules in `profileArgs` (`internal/cli/profile.go`) to fail before provisioning.
 
 ### Secrets and remote commands
 

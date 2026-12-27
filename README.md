@@ -9,7 +9,7 @@ Sortie runs workloads on remote machines over SSH. Choose a [backend](docs/backe
 
 ![Sortie selects a backend, launches a profile on a machine and inspects the session over SSH.](docs/assets/diagrams/overview.svg)
 
-[Quickstart](#getting-started) · [Sortiefile and sortie.yaml](#save-a-project-in-sortieyaml) · [Documentation](docs/README.md) · [Agent skill](skills/sortie/SKILL.md) · [Backend contexts](docs/setup/README.md) · [Fleet operations](docs/fleet/README.md) · [Diagnostics](docs/setup/diagnostics.md)
+[Project page](https://maci0.github.io/sortie/) · [Quickstart](#getting-started) · [Sortiefile and sortie.yaml](#save-a-project-in-sortieyaml) · [Documentation](docs/README.md) · [Agent skill](skills/sortie/SKILL.md) · [Backend contexts](docs/setup/README.md) · [Fleet operations](docs/fleet/README.md) · [Diagnostics](docs/setup/diagnostics.md)
 
 ```sh
 sortie run shell                      # a fresh VM, your terminal attached to it

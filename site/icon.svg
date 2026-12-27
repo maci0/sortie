@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="sortie icon">
+  <title>sortie</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0%" stop-color="#1e40af"/>
+      <stop offset="55%" stop-color="#142459"/>
+      <stop offset="100%" stop-color="#0b1224"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.4"/>
+    </linearGradient>
+    <linearGradient id="arc" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="55%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#7dd3fc"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="72%" cy="32%" r="36%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="14" y="14" width="228" height="228" rx="54" fill="url(#tile)"/>
+  <rect x="14" y="14" width="228" height="228" rx="54" fill="url(#glow)"/>
+  <rect x="15.5" y="15.5" width="225" height="225" rx="52.5" fill="none" stroke="url(#rim)" stroke-width="2.5"/>
+  <!-- Launch trajectory arc -->
+  <path d="M72 178 C120 176 164 148 186 92" fill="none" stroke="url(#arc)" stroke-width="18" stroke-linecap="round"/>
+  <!-- Arrowhead -->
+  <path d="M150 96 L196 66 L199 120 L180 100 Z" fill="#67d4ff"/>
+  <path d="M160 93 L196 66 L186 99 Z" fill="#e0f2fe" fill-opacity="0.6"/>
+  <!-- Crisp terminal prompt chevron '>' -->
+  <path d="M62 84 L110 128 L62 172" fill="none" stroke="#f8fafc" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
