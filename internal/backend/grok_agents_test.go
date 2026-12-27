@@ -51,7 +51,8 @@ func TestGrokSortieAgentsKeepsOnlySortieLaunches(t *testing.T) {
 				{"bcId":"bc-err","name":"k0s VM o/r@feat/x (20261209-140000)","status":"BACKGROUND_COMPOSER_STATUS_ERROR"},
 				{"bcId":"bc-paused","name":"shell VM o/r@main (1207-150000)","status":"BACKGROUND_COMPOSER_STATUS_PAUSED"},
 				{"bcId":"bc-done","name":"shell VM o/r@main (20261209-130000)","status":"BACKGROUND_COMPOSER_STATUS_COMPLETED"},
-				{"bcId":"bc-new","name":"bench VM o/r@main (20261209-120000)","status":"BACKGROUND_COMPOSER_STATUS_EXPIRED"}],
+				{"bcId":"bc-exp","name":"shell VM o/r@main (20261209-123000)","status":"BACKGROUND_COMPOSER_STATUS_EXPIRED"},
+				{"bcId":"bc-new","name":"bench VM o/r@main (20261209-120000)","status":"BACKGROUND_COMPOSER_STATUS_FUTURE"}],
 				"didLoadStatus":true}`
 		case "GetBackgroundComposerConversation":
 			prompt := "I own this cloud workspace and want a VM " + legacyPromptMark + ". Keep your turn open."

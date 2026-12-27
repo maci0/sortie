@@ -213,7 +213,7 @@ func TestFeedStatusMatchesList(t *testing.T) {
 		{"ARCHIVED", "IDLE", true, Stopped},
 		{"STATUS_CHANGED", "ARCHIVED", false, Stopped},
 		{"DELETED", "RUNNING", false, Stopped},
-		{"STATUS_CHANGED", "EXPIRED", false, Unknown},
+		{"STATUS_CHANGED", "EXPIRED", false, Stopped},
 		{"STATUS_CHANGED", "", false, Unknown},
 	} {
 		if got := feedStatus("BACKGROUND_COMPOSER_UPDATE_KIND_"+tc.kind, "CLOUD_AGENT_WORKFLOW_STATUS_"+tc.workflow, tc.archived); got != tc.want {

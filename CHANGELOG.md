@@ -2,6 +2,13 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Fixed
+
+- Report unarchived Grok VMs whose agent chat turn ended (`BACKGROUND_COMPOSER_STATUS_FINISHED` / `IDLE`) as `running` instead of `finished` in `ls`, `ps`, `status`, and `inspect` (including `-o json` and `--all=false` / `--filter status=running`), as `running` (or `paused` when unreachable over SSH) instead of `shutoff` in `libvirt`, and as `idle` instead of `finished` for untracked agents in `doctor`, while keeping internal turn-resume triggers in `status` and `keepalive`.
+- Map expired Grok composers (`_EXPIRED`) to `stopped` (and prunable) in `grokStatusOf`, `Prunable`, and `GrokFeed`, and reflect expired sessions in `prune` help and empty-list notes.
+
 ## 0.43.0
 
 ### Fixed

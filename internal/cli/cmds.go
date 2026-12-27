@@ -344,8 +344,21 @@ func (a *App) status(ctx context.Context, s *session.Session, allowResume bool) 
 	return a.printStatus(s, result)
 }
 
+var statusBackendFor = backendFor
+
+// displayMachineState maps a backend status to the machine state shown to users.
+// For Grok, backend.Finished means only that the agent's chat turn ended (normal
+// under --no-hold or after a hold turn); the VM stays available until archived or
+// expired, so showing "finished" falsely suggests the VM is done.
+func displayMachineState(s *session.Session, st backend.Status) backend.Status {
+	if s.Backend == "grok" && st == backend.Finished {
+		return backend.Running
+	}
+	return st
+}
+
 func (a *App) readStatus(ctx context.Context, s *session.Session, allowResume bool) (statusOutput, error) {
-	b, err := backendFor(s)
+	b, err := statusBackendFor(s)
 	if err != nil {
 		return statusOutput{}, err
 	}
@@ -421,7 +434,7 @@ func (a *App) readStatus(ctx context.Context, s *session.Session, allowResume bo
 	return statusOutput{
 		Name: optional(s.Name), Labels: append([]string{}, s.Labels...), ID: s.ID,
 		Backend: s.Backend, Repo: optional(s.Repo), Branch: optional(s.Branch), Profile: s.ProfileName(),
-		Machine: string(machine), MachineError: optional(cause), Run: textbound.SingleLine(textbound.RedactHome(run)),
+		Machine: string(displayMachineState(s, machine)), MachineError: optional(cause), Run: textbound.SingleLine(textbound.RedactHome(run)),
 		Resumed: resumed, Inventory: resources,
 	}, nil
 }
@@ -1382,7 +1395,7 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 		if ctx.Err() != nil {
 			return
 		}
-		b, err := backendFor(all[i])
+		b, err := statusBackendFor(all[i])
 		if err != nil {
 			probeErrs[i] = err
 			return
@@ -1442,6 +1455,9 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 		}
 	})
 	<-grokDone
+	for i, s := range all {
+		states[i] = displayMachineState(s, states[i])
+	}
 	if grokErr != nil && grokCount > listProbes {
 		fmt.Fprintln(a.Err, "warning: Grok fleet status unavailable; reporting unknown")
 	}
@@ -1714,7 +1730,7 @@ func (a *App) remove(ctx context.Context, args []string) error {
 	return errors.Join(errs...)
 }
 
-// prunable reports whether b's provider confirms s's agent archived or cancelled; false for a backend
+// prunable reports whether b's provider confirms s's agent archived, cancelled or expired; false for a backend
 // that cannot say. Tests swap it.
 var prunable = func(ctx context.Context, b backend.Backend, s *session.Session) (bool, error) {
 	check, ok := b.(interface {
@@ -1766,7 +1782,7 @@ func (a *App) prune(ctx context.Context, dry bool) error {
 		}
 	}
 	noteEmpty := func() {
-		a.note("no archived or cancelled Grok sessions to prune")
+		a.note("no archived, cancelled or expired Grok sessions to prune")
 		if len(sessions) > 0 {
 			a.note(fmt.Sprintf("%d other session(s) kept; list them with sortie ls, remove one with sortie rm ID", len(sessions)))
 		}
@@ -2501,7 +2517,7 @@ func (a *App) resumeAgent(ctx context.Context, s *session.Session, raw bool) boo
 	if s.NoHold {
 		return false
 	}
-	b, err := backendFor(s)
+	b, err := statusBackendFor(s)
 	if err != nil {
 		return false
 	}

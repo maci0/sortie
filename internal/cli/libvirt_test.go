@@ -130,7 +130,7 @@ func TestOSInfoHas(t *testing.T) {
 
 func TestDomainState(t *testing.T) {
 	for st, want := range map[backend.Status]libvirt.State{
-		backend.Running: libvirt.Running, backend.Stopped: libvirt.Shutoff, backend.Finished: libvirt.Shutoff,
+		backend.Running: libvirt.Running, backend.Stopped: libvirt.Shutoff, backend.Finished: libvirt.Paused,
 		backend.Failed: libvirt.Crashed, backend.Refused: libvirt.Crashed, backend.Unknown: libvirt.Paused,
 	} {
 		if got := domainState(st); got != want {
@@ -527,7 +527,7 @@ func TestLibvirtRemembersMachines(t *testing.T) {
 func TestLibvirtAgentStates(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("SSH_AUTH_SOCK", "")
-	calls, states := 0, map[string]backend.Status{"bc-1": backend.Finished, "bc-2": backend.Running}
+	calls, states := 0, map[string]backend.Status{"bc-1": backend.Stopped, "bc-2": backend.Running, "bc-3": backend.Finished}
 	old := grokAgentStates
 	defer func() { grokAgentStates = old }()
 	grokAgentStates = func(context.Context) (map[string]backend.Status, error) { calls++; return states, nil }
@@ -536,7 +536,7 @@ func TestLibvirtAgentStates(t *testing.T) {
 	a.Sleep = func(_ context.Context, d time.Duration) error {
 		now = now.Add(d)
 		if slept++; slept == 3 {
-			states = map[string]backend.Status{"bc-1": backend.Running}
+			states = map[string]backend.Status{"bc-1": backend.Running, "bc-3": backend.Finished}
 		}
 		return nil
 	}
@@ -545,14 +545,15 @@ func TestLibvirtAgentStates(t *testing.T) {
 	live := &session.Session{ID: "2", Backend: "grok", Agent: "bc-2"}
 	open := &session.Session{ID: "3", Backend: "grok", Agent: "bc-1"}
 	other := &session.Session{ID: "4", Backend: "ssh", Agent: "bc-1"}
+	idle := &session.Session{ID: "5", Backend: "grok", Agent: "bc-3", Transport: "none", Addr: "y"}
 	w.ask(t.Context(), []*session.Session{other})
 	if calls != 0 {
 		t.Error("asked without a Grok session")
 	}
 	w.links["3"], w.seen["3"] = &link{}, machine{state: libvirt.Running}
 	w.seen["1"] = machine{state: libvirt.Paused, kernel: "6.1", hardware: libvirt.Hardware{CPUs: 4, VNC: 5901}}
-	w.ask(t.Context(), []*session.Session{gone, live, open, other})
-	if w.seen["1"].state != libvirt.Shutoff || w.seen["2"].state != libvirt.Running || w.seen["3"].state != libvirt.Running || w.seen["4"].state != 0 || calls != 1 {
+	w.ask(t.Context(), []*session.Session{gone, live, open, other, idle})
+	if w.seen["1"].state != libvirt.Shutoff || w.seen["2"].state != libvirt.Running || w.seen["3"].state != libvirt.Running || w.seen["4"].state != 0 || w.seen["5"].state != libvirt.Running || calls != 1 {
 		t.Fatalf("%+v after %d calls", w.seen, calls)
 	}
 
@@ -567,6 +568,13 @@ func TestLibvirtAgentStates(t *testing.T) {
 	}
 	if w.connect(t.Context(), gone) {
 		t.Error("a machine that does not answer did")
+	}
+	// An unreachable turn-ended Grok VM is paused (suspended), not shutoff.
+	if w.connect(t.Context(), idle) {
+		t.Error("an unreachable idle VM answered")
+	}
+	if w.seen["5"].state != libvirt.Paused {
+		t.Errorf("unreachable idle Grok VM state = %d, want Paused (%d)", w.seen["5"].state, libvirt.Paused)
 	}
 	if len(w.slots) != 0 || len(w.opening) != 0 {
 		t.Errorf("%d attempts counted, %d opening", len(w.slots), len(w.opening))

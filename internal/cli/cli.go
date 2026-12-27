@@ -95,7 +95,7 @@ MACHINES
   sortie resume [ID...]                ask cloud agents to resume their turns
   sortie pause [ID...]                 end Grok agent turns and switch sessions to zero-token keepalive
   sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
-  sortie prune [--dry-run | --yes]     preview or forget archived or cancelled Grok sessions, delete their deploy keys
+  sortie prune [--dry-run | --yes]     preview or forget archived, cancelled or expired Grok sessions, delete their deploy keys
   sortie recover --scan | ID           find untracked Grok agents, finish an interrupted launch or save a run log
   sortie session export|import|recover
                                        export, import or recover sessions
@@ -308,7 +308,7 @@ Examples:
 
 const statusUsage = `Usage: sortie status [ID]
 
-Show machine and profile state. status can resume a finished Grok agent. inspect never requests a resume.
+Show machine and profile state. status can resume an idle Grok agent. inspect never requests a resume.
 Use sortie ps to find session IDs.
 
   -h, --help           show this help
@@ -335,7 +335,7 @@ var cmdUsage = map[string]string{
 	"ls":       "Usage: sortie ls" + listUsageBody,
 	"exec":     "Usage: sortie exec [-it] ID|-- COMMAND...\n\nRun one command on the machine (in the checkout for the gauntlet profile) and exit with its status,\nlike docker exec. Same as sortie ssh with a COMMAND; a missing COMMAND is a usage error, never a shell.\n\n" + firstWordHelp + "\n\n  -i, --interactive    accepted for docker exec compatibility; stdin is always forwarded\n  -t, --tty            fail without a terminal (a terminal gets a TTY by default)\n  -h, --help           show this help\n\nExamples: sortie exec 1207-150000 uname -a\n          sortie exec -- uname -a\n",
 	"list":     "Usage: sortie list" + listUsageBody,
-	"prune":    "Usage: sortie prune [--dry-run | --yes]\n\nPreview or forget archived or cancelled Grok sessions and delete their deploy keys. Saved logs are\npreserved. Previews unless --yes is given.\n\n  --dry-run            " + previewArg.Description + "\n  -y, --yes            " + applyArg.Description + "\n  -h, --help           show this help\n\nExample: sortie prune --yes\n",
+	"prune":    "Usage: sortie prune [--dry-run | --yes]\n\nPreview or forget archived, cancelled or expired Grok sessions and delete their deploy keys. Saved logs are\npreserved. Previews unless --yes is given.\n\n  --dry-run            " + previewArg.Description + "\n  -y, --yes            " + applyArg.Description + "\n  -h, --help           show this help\n\nExample: sortie prune --yes\n",
 	"doctor":   "Usage: sortie doctor [OPTIONS]\n\nCheck local prerequisites for a backend and profile without starting anything.\n\n  --backend=NAME       %s (agy is experimental: set SORTIE_EXPERIMENTAL_AGY=1)\n                       (default: $SORTIE_BACKEND, else the config.yaml context, else %s)\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n                       (default: $SORTIE_HOST, else the config.yaml context)\n  --provider=NAME      external provider for the provider backend\n                       (default: $SORTIE_PROVIDER, else the config.yaml context)\n  --profile=NAME       profile to check for: %s (default gauntlet)\n  -a, --all            also check other backends, rendezvous, workers and local services\n  -h, --help           show this help\n\nExample: sortie doctor --profile=bench\n",
 	"version":  "Usage: sortie version|--version|-v\n\nPrint the version.\n\n  -h, --help           show this help\n\nExample: sortie -o json version\n",
 	"schema":   "Usage: sortie schema [COMMAND]\n\nPrint the capability document (https://clispec.dev, version " + clispecVersion + ") as JSON: commands, arguments,\noutput fields, error kinds and exit codes. With COMMAND, only that command's entry.\nNeeds no network, credentials, or session store.\n\n  -h, --help           show this help\n\nExample: sortie schema logs\n",

@@ -20,13 +20,14 @@ import (
 // Finished/Failed stay archivable). Oracle, re-derived from the raw bytes:
 // archived always Stopped; _RUNNING/_CREATING/_QUEUED Running; _ERROR
 // Failed; _FINISHED Finished; _COMPLETED/_CANCELLED/_ARCHIVED/_SUCCEEDED/
-// _PAUSED Stopped; empty, any other string, or malformed/wrong-typed JSON
+// _EXPIRED/_PAUSED Stopped; empty, any other string, or malformed/wrong-typed JSON
 // Unknown with a cause. No other Status may appear.
 func FuzzGrokStatusErr(f *testing.F) {
 	for _, b := range []string{
 		`{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_RUNNING"}}}`,
 		`{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_FINISHED"}}}`,
 		`{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_COMPLETED"}}}`,
+		`{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_EXPIRED"}}}`,
 		`{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_PAUSED"}}}`,
 		`{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_QUEUED"}}}`,
 		`{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_ERROR"}}}`,
@@ -92,7 +93,7 @@ func FuzzGrokStatusErr(f *testing.F) {
 				want, wantErr = Unknown, true
 			case strings.HasSuffix(s, "_COMPLETED"), strings.HasSuffix(s, "_CANCELLED"),
 				strings.HasSuffix(s, "_ARCHIVED"), strings.HasSuffix(s, "_SUCCEEDED"),
-				strings.HasSuffix(s, "_PAUSED"):
+				strings.HasSuffix(s, "_EXPIRED"), strings.HasSuffix(s, "_PAUSED"):
 				want = Stopped
 			default:
 				want, wantErr = Unknown, true
@@ -114,7 +115,7 @@ func FuzzGrokStatusErr(f *testing.F) {
 			s := doc.Composer.Composer.Status
 			if !(strings.HasSuffix(s, "_COMPLETED") || strings.HasSuffix(s, "_CANCELLED") ||
 				strings.HasSuffix(s, "_ARCHIVED") || strings.HasSuffix(s, "_SUCCEEDED") ||
-				strings.HasSuffix(s, "_PAUSED")) {
+				strings.HasSuffix(s, "_EXPIRED") || strings.HasSuffix(s, "_PAUSED")) {
 				t.Fatalf("StatusErr(%s) = Stopped for non-terminal status %q", body, s)
 			}
 		}

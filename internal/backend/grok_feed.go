@@ -190,7 +190,8 @@ func (f *GrokFeed) apply(agent string, st Status) {
 // feedStatus maps an update to the status grokStatusOf gives the same agent.
 func feedStatus(kind, workflow string, archived bool) Status {
 	switch {
-	case archived, strings.HasSuffix(kind, "_DELETED"), strings.HasSuffix(workflow, "_ARCHIVED"):
+	case archived, strings.HasSuffix(kind, "_DELETED"), strings.HasSuffix(workflow, "_ARCHIVED"),
+		strings.HasSuffix(workflow, "_EXPIRED"):
 		return Stopped
 	case strings.HasSuffix(workflow, "_RUNNING"), strings.HasSuffix(workflow, "_NOT_YET_STARTED"),
 		strings.HasSuffix(workflow, "_WAITING_FOR_BACKGROUND_WORK"):

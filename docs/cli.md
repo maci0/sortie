@@ -360,7 +360,7 @@ JSON fields · `items`
 
 ## sortie prune
 
-Preview or forget archived or cancelled Grok sessions, preserving saved logs.
+Preview or forget archived, cancelled or expired Grok sessions, preserving saved logs.
 
 - `--dry-run` (boolean) preview targets without changing them; the default without --yes
 - `-y, --yes` (boolean) apply; without it, preview
@@ -546,7 +546,7 @@ JSON fields · `id`, `cpu_percent`, `memory_used_kib`, `memory_total_kib`, `disk
 
 ## sortie status
 
-Machine state and whether the profile still runs; asks a finished Grok agent to resume.
+Machine state and whether the profile still runs; asks an idle Grok agent to resume.
 
 - `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
 

@@ -80,7 +80,7 @@ func TestListWatchFollowsGrok(t *testing.T) {
 		sleeps = append(sleeps, d)
 		switch len(sleeps) {
 		case 1: // the change ends this pause
-			feed.set(agent, backend.Finished)
+			feed.set(agent, backend.Stopped)
 			<-ctx.Done()
 			return ctx.Err()
 		case 2:
@@ -91,7 +91,7 @@ func TestListWatchFollowsGrok(t *testing.T) {
 	if err := a.list(t.Context(), "ls", "--watch", "--format", "{{.Name}} {{.Machine}}"); !errors.Is(err, stop) {
 		t.Fatal(err)
 	}
-	if want := "worker running\nworker finished\n"; out.String() != want {
+	if want := "worker running\nworker stopped\n"; out.String() != want {
 		t.Errorf("listed %q, want %q", out, want)
 	}
 	if want := []time.Duration{5 * time.Second, time.Second, 5 * time.Second}; !slices.Equal(sleeps, want) || feed.started != 1 {
@@ -820,5 +820,140 @@ func TestNoHoldConfigEnvHoldOverrideAndCompose(t *testing.T) {
 	}
 	if _, err := badSpec.plan(fleetState{}, false); !errors.As(err, &usage) {
 		t.Fatalf("compose ssh no_hold = %v, want usageError", err)
+	}
+}
+
+type fakeStatusResumeBackend struct {
+	failingBackend
+	status backend.Status
+	resume func(context.Context, *session.Session) (bool, error)
+}
+
+func (f fakeStatusResumeBackend) Status(context.Context, *session.Session) backend.Status {
+	return f.status
+}
+
+func (f fakeStatusResumeBackend) StatusErr(context.Context, *session.Session) (backend.Status, error) {
+	return f.status, nil
+}
+
+func (f fakeStatusResumeBackend) Resume(ctx context.Context, s *session.Session) (bool, error) {
+	if f.resume == nil {
+		return false, nil
+	}
+	return f.resume(ctx, s)
+}
+
+// Grok reports BACKGROUND_COMPOSER_STATUS_FINISHED (IDLE) once an agent's chat turn
+// ends, even while the VM is alive or wakes on SSH. ls, status, and inspect must show
+// running (so --all=false and external managers do not treat live VMs as done), while
+// status still triggers Resume for hold-mode sessions.
+func TestGrokFinishedDisplaysAsRunning(t *testing.T) {
+	store := session.Store{Dir: t.TempDir()}
+	hold := &session.Session{ID: "20261227-100001", Name: "hold", Backend: "grok", Profile: "shell", Agent: "bc-hold"}
+	noHold := &session.Session{ID: "20261227-100002", Name: "nohold", Backend: "grok", Profile: "shell", Agent: "bc-nohold", NoHold: true}
+	stopped := &session.Session{ID: "20261227-100003", Name: "done", Backend: "grok", Profile: "shell", Agent: "bc-done"}
+	if err := store.Save(hold); err != nil {
+		t.Fatal(err)
+	}
+
+	var resumes atomic.Int32
+	oldBackend := statusBackendFor
+	statusBackendFor = func(s *session.Session) (backend.Backend, error) {
+		if s.Backend == "grok" {
+			st := backend.Finished
+			if s.Agent == stopped.Agent {
+				st = backend.Stopped
+			}
+			return fakeStatusResumeBackend{
+				status: st,
+				resume: func(context.Context, *session.Session) (bool, error) {
+					resumes.Add(1)
+					return true, nil
+				},
+			}, nil
+		}
+		return oldBackend(s)
+	}
+	t.Cleanup(func() { statusBackendFor = oldBackend })
+
+	// Single Grok session (per-session status path): ls, ls --all=false, and -o json all report running.
+	var out, errb bytes.Buffer
+	a := &App{Store: store, Out: &out, Err: &errb}
+	if err := a.list(t.Context(), "ls", "--all=false", "--format", "{{.Name}} {{.Machine}}"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "hold running\n"; got != want {
+		t.Fatalf("single ls --all=false = %q, want %q", got, want)
+	}
+	out.Reset()
+	a.json = true
+	if err := a.list(t.Context(), "ls"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"machine":"running"`) {
+		t.Fatalf("single ls -o json = %s, want machine running", out.String())
+	}
+	a.json = false
+
+	// Multi-session Grok listing path (grokAgentStates).
+	if err := store.Save(noHold); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(stopped); err != nil {
+		t.Fatal(err)
+	}
+	swapStates(t, func(context.Context) (map[string]backend.Status, error) {
+		return map[string]backend.Status{
+			hold.Agent:    backend.Finished,
+			noHold.Agent:  backend.Finished,
+			stopped.Agent: backend.Stopped,
+		}, nil
+	})
+	out.Reset()
+	if err := a.list(t.Context(), "ls", "--all=false", "--format", "{{.Name}} {{.Machine}}"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "hold running\nnohold running\n"; got != want {
+		t.Fatalf("multi ls --all=false = %q, want %q", got, want)
+	}
+	out.Reset()
+	if err := a.list(t.Context(), "ls", "--filter", "status=stopped", "--format", "{{.Name}} {{.Machine}}"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "done stopped\n"; got != want {
+		t.Fatalf("multi ls --filter status=stopped = %q, want %q", got, want)
+	}
+
+	// inspect shows running and never calls Resume.
+	res, err := a.readStatus(t.Context(), hold, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Machine != "running" || res.Resumed || resumes.Load() != 0 {
+		t.Fatalf("inspect(hold) = %+v, resumes=%d; want machine=running resumed=false resumes=0", res, resumes.Load())
+	}
+
+	// status shows running AND still resumes a hold-mode Grok session whose turn ended.
+	res, err = a.readStatus(t.Context(), hold, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Machine != "running" || !res.Resumed || resumes.Load() != 1 {
+		t.Fatalf("status(hold) = %+v, resumes=%d; want machine=running resumed=true resumes=1", res, resumes.Load())
+	}
+
+	// status on --no-hold shows running and skips Resume.
+	res, err = a.readStatus(t.Context(), noHold, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Machine != "running" || res.Resumed || resumes.Load() != 1 {
+		t.Fatalf("status(noHold) = %+v, resumes=%d; want machine=running resumed=false resumes=1", res, resumes.Load())
+	}
+
+	// Non-Grok backends preserve backend.Finished verbatim.
+	if got := displayMachineState(&session.Session{Backend: "provider"}, backend.Finished); got != backend.Finished {
+		t.Fatalf("displayMachineState(provider, Finished) = %v, want finished", got)
 	}
 }

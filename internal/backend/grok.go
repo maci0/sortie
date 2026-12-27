@@ -538,7 +538,7 @@ func grokStatusOf(agent, status string, archived bool) (Status, bool, error) {
 		return Unknown, false, fmt.Errorf("grok status for agent %s: provider returned no status", agent)
 	case strings.HasSuffix(status, "_COMPLETED"), strings.HasSuffix(status, "_CANCELLED"),
 		strings.HasSuffix(status, "_ARCHIVED"), strings.HasSuffix(status, "_SUCCEEDED"),
-		strings.HasSuffix(status, "_PAUSED"):
+		strings.HasSuffix(status, "_EXPIRED"), strings.HasSuffix(status, "_PAUSED"):
 		return Stopped, paused, nil
 	}
 	// Unrecognized status (new enum value, renamed field): Unknown, never
@@ -628,7 +628,8 @@ func (grok) Prunable(ctx context.Context, s *session.Session) (bool, error) {
 		return false, err
 	}
 	switch {
-	case c.IsArchived, strings.HasSuffix(c.Status, "_ARCHIVED"), strings.HasSuffix(c.Status, "_CANCELLED"):
+	case c.IsArchived, strings.HasSuffix(c.Status, "_ARCHIVED"), strings.HasSuffix(c.Status, "_CANCELLED"),
+		strings.HasSuffix(c.Status, "_EXPIRED"):
 		return true, nil
 	default:
 		return false, nil

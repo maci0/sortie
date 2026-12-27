@@ -623,7 +623,7 @@ func (w *libvirtWatch) ask(ctx context.Context, sessions []*session.Session) {
 		if st, ok := states[s.Agent]; ok && s.Backend == "grok" && w.links[s.ID] == nil && !w.isHeldLocked(s.ID) {
 			old := w.seen[s.ID]
 			m := old
-			m.state, m.sample = domainState(st), libvirt.Sample{}
+			m.state, m.sample = domainState(displayMachineState(s, st)), libvirt.Sample{}
 			if m != old {
 				w.seen[s.ID] = m
 				changed = true
@@ -792,12 +792,12 @@ func (w *libvirtWatch) providerState(ctx context.Context, s *session.Session) li
 }
 
 // domainState maps a machine that SSH does not reach. libvirt clients show a domain without a state as
-// running, so an unknown one is paused.
+// running, so an unknown or turn-ended (suspended) one is paused; only Stopped is shutoff.
 func domainState(st backend.Status) libvirt.State {
 	switch st {
 	case backend.Running:
 		return libvirt.Running
-	case backend.Stopped, backend.Finished:
+	case backend.Stopped:
 		return libvirt.Shutoff
 	case backend.Failed, backend.Refused:
 		return libvirt.Crashed

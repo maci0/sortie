@@ -182,7 +182,7 @@ var schemaCommands = []schemaCommand{
 		Extensions: map[string]any{"x-idempotency": "runs an arbitrary command", "x-remote-exit-status": true},
 	},
 	{
-		Name: "status", Description: "Machine state and whether the profile still runs; asks a finished Grok agent to resume.",
+		Name: "status", Description: "Machine state and whether the profile still runs; asks an idle Grok agent to resume.",
 
 		Effects: "idempotent", OutputKind: "data", Cardinality: "single",
 		Args: []schemaArg{idArg},
@@ -230,7 +230,7 @@ var schemaCommands = []schemaCommand{
 		Extensions:   map[string]any{"x-dry-run-output": []schemaField{stringsField("targets"), boolean("dry_run")}, "x-idempotency": "a removed session ID no longer resolves, so a repeat reports not_found"},
 	},
 	{
-		Name: "prune", Args: []schemaArg{previewArg, applyArg}, Extensions: map[string]any{"x-dry-run-output": []schemaField{stringsField("targets"), boolean("dry_run")}}, Description: "Preview or forget archived or cancelled Grok sessions, preserving saved logs.",
+		Name: "prune", Args: []schemaArg{previewArg, applyArg}, Extensions: map[string]any{"x-dry-run-output": []schemaField{stringsField("targets"), boolean("dry_run")}}, Description: "Preview or forget archived, cancelled or expired Grok sessions, preserving saved logs.",
 		Effects: "idempotent", OutputKind: "data", Cardinality: "single",
 		OutputFields: []schemaField{{Name: "removed", Type: "array", Items: &schemaItems{Type: "string"}}},
 		Errors:       errorsOf(),

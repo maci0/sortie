@@ -68,6 +68,8 @@ func (a *App) grokAgentChecks(ctx context.Context) []check {
 		state := string(ag.Status)
 		if ag.Paused {
 			state = "paused"
+		} else if ag.Status == backend.Finished {
+			state = "idle"
 		}
 		advice := fmt.Sprintf("sortie rm --force %s releases it and deletes its conversation", ag.ID)
 		if ag.Status == backend.Unknown {
