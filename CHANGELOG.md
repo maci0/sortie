@@ -10,6 +10,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - RunPod launch flags (`--gpu=SPEC|auto|best-value|cheapest|best-vram`, `--gpu-count`, `--runpod-cloud`, `--runpod-image`, repeatable `--runpod-opt`), env vars (`RUNPOD_API_KEY`, `SORTIE_RUNPOD_GPU`, `SORTIE_RUNPOD_GPU_COUNT`, `SORTIE_RUNPOD_CLOUD`, `SORTIE_RUNPOD_IMAGE`), `config.yaml` context fields (`gpu`, `gpu_count`, `runpod_cloud`, `runpod_image`), and Compose `sortie.yaml` service fields (`gpu`, `gpu_count`, `runpod_cloud`, `runpod_image`, `runpod_opt`).
 - `sortie gpus` command and shared bang-for-the-buck GPU ranker (`tflops` default by dense FP16/BF16 `TFLOPS/$`, `blender` by Blender OpenData Cycles median score/`$`, `fp32`, `llm`, `training`, `balanced`, `vram`) backed by `/v2/catalog/gpus` with automatic unauthenticated `api.runpod.io/graphql` fallback.
 - USD spend accounting (`estimated_usd`), live burn rate (`burn_rate_usd_per_hour`), per-backend breakdown (`by_backend`), and hard `--daily-usd` launch guardrail in `sortie budget`.
+- A project page at <https://maci0.github.io/sortie/>, served from `site/`.
 
 ### Changed
 
