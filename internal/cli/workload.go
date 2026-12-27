@@ -122,6 +122,9 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 						return serr
 					}
 				}
+				if berr := a.reopenBudget(ctx, s); berr != nil {
+					a.writeErrLocked(fmt.Sprintf("warning: could not reopen budget for session %s: %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(berr.Error()))))
+				}
 				a.record(s, "resume", nil)
 			} else if s.NoHold {
 				if cur, lerr := a.Store.Load(s.ID); lerr == nil && cur.NoHold {

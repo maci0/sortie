@@ -622,7 +622,11 @@ func (a *App) connect(ctx context.Context, op *operationJournal, s *session.Sess
 		}
 		return nil, perr
 	}
-	// Stage 2A merge: call a.updateBudgetCost(ctx, s) here after Provision records CostPerHour.
+	if s.CostPerHour > 0 || s.GPU != "" {
+		if berr := a.updateBudgetCost(ctx, s); berr != nil {
+			a.writeErrLocked(fmt.Sprintf("warning: could not record cost rate in budget for session %s: %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(berr.Error()))))
+		}
+	}
 	if err := op.mark(s, opSetup); err != nil {
 		return nil, err
 	}

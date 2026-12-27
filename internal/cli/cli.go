@@ -63,6 +63,7 @@ RUN AND FOLLOW
   sortie rm [-f] [--dry-run] [ID... | AGENT... | --all]
                                        stop the run, release the machine, delete its deploy key
   sortie profiles                      list built-in profiles and environment keys
+  sortie gpus [OPTIONS]                rank RunPod GPUs by price, VRAM, compute and value
 
 INSPECT
   sortie status [ID]                   show machine and profile state (may resume Grok)
@@ -70,7 +71,7 @@ INSPECT
   sortie health [ID]                   check profile readiness
   sortie top [ID]                      list processes by CPU use
   sortie stats [OPTIONS] [ID | --all]  sample resources or use --watch for a dashboard
-  sortie usage [--watch] [ID | --all]  show Grok agent token and cache use
+  sortie usage [--watch] [ID | --all]  show Grok token/cache use or RunPod pod cost
   sortie snapshot [ID]                 show recorded environment versions
   sortie history [--since DUR] [ID]    list recorded lifecycle events
   sortie events [--follow=false] [ID]  follow local lifecycle events
@@ -121,7 +122,7 @@ SETUP AND LOCAL STATE
   sortie context ls|show|use           manage backend defaults
   sortie config [validate|view|--file PATH]
                                        check defaults or preview Compose
-  sortie budget [OPTIONS]              report machine hours or set launch limits
+  sortie budget [OPTIONS]              report machine hours and USD spend or set launch limits
   sortie cache ls|prune                list or prune release binaries
   sortie system df|orphans|prune|prune-boot
                                        inspect state, prune release caches or remove boot rendezvous

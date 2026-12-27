@@ -54,12 +54,13 @@ JSON fields · `results`, `dry_run`
 
 ## sortie budget
 
-Report today's managed machine-hours (SSH sessions excluded) and optionally set local launch limits. Omitted flags keep their current limits.
+Report today's managed machine-hours and estimated USD cost (SSH sessions excluded) and optionally set local launch limits. Omitted flags keep their current limits.
 
 - `--daily-hours` (number) UTC-day machine-hour threshold, 0 disables it
+- `--daily-usd` (number) UTC-day estimated USD threshold, 0 disables it
 - `--max-active` (integer) maximum active managed sessions, 0 disables it
 
-JSON fields · `utc_day`, `machine_hours`, `active`, `daily_hours`, `max_active`
+JSON fields · `utc_day`, `machine_hours`, `active`, `daily_hours`, `max_active`, `estimated_usd`, `burn_rate_usd_per_hour`, `daily_usd`, `by_backend`
 
 ## sortie cache
 
@@ -126,7 +127,7 @@ List, show or select a backend context from config.yaml.
 - `ACTION` (string, required) list, show or select a backend context · `ls`, `show`, `use`
 - `NAME` (string) required for use, optional for show
 
-JSON fields · `current_context`, `contexts`, `name`, `backend`, `host`, `provider`, `no_hold`
+JSON fields · `current_context`, `contexts`, `name`, `backend`, `host`, `provider`, `no_hold`, `gpu`, `gpu_count`, `runpod_cloud`, `runpod_image`
 
 ## sortie cp
 
@@ -157,7 +158,7 @@ Show tracked changes in the Gauntlet checkout since launch.
 
 Check local prerequisites for a backend and profile without starting anything.
 
-- `--backend` (string) backend to check; agy is experimental and requires SORTIE_EXPERIMENTAL_AGY=1 (default: $SORTIE_BACKEND, else the config.yaml context, else grok) · `agy`, `grok`, `provider`, `ssh`
+- `--backend` (string) backend to check; agy is experimental and requires SORTIE_EXPERIMENTAL_AGY=1 (default: $SORTIE_BACKEND, else the config.yaml context, else grok) · `agy`, `grok`, `provider`, `runpod`, `ssh`
 - `--host` (string) [USER@]HOST[:PORT] for the ssh backend (default: $SORTIE_HOST, else the config.yaml context)
 - `--provider` (string) external provider name for the provider backend (default: $SORTIE_PROVIDER, else the config.yaml context)
 - `--profile` (string) launch profile to check for · default `gauntlet` · `bench`, `blender`, `buildkit`, `code-server`, `devcontainer`, `docker`, `gauntlet`, `geekbench`, `ghrunner`, `jupyter`, `k0s`, `nomad`, `ollama`, `paseo`, `playwright`, `postgres`, `ray`, `redis`, `shell`, `vllm`
@@ -201,6 +202,21 @@ Copy the script's artifacts/ directory to a new local directory.
 
 JSON fields · `id`
 
+## sortie gpus
+
+List RunPod GPUs with pricing, availability, and value metrics (VRAM/$, FP16 TFLOPS/$, memory bandwidth/$, workload score). Uses the public catalog without RUNPOD_API_KEY, or REST v2 for live per-cloud availability when set.
+
+- `--cloud` (string) cloud tier: all, secure, or community · default `all` · `all`, `secure`, `community`
+- `--count` (integer) GPU count per pod, 1-8 · default `1`
+- `--min-vram` (integer) minimum per-GPU VRAM in GB · default `0`
+- `--max-price` (number) maximum hourly USD for count GPUs, 0 disables · default `0`
+- `--available` (boolean) only GPUs with non-NONE availability
+- `--workload` (string) value score preset: balanced, llm, training, or vram · default `balanced` · `balanced`, `llm`, `training`, `vram`
+- `--sort` (string) sort key: value, price, vram, vram-per-dollar, tflops-per-dollar, or bw-per-dollar · default `value` · `value`, `price`, `vram`, `vram-per-dollar`, `tflops-per-dollar`, `bw-per-dollar`
+- `--limit` (integer) maximum rows to return, 0 shows all · default `0`
+
+JSON fields · `source`, `workload`, `sort`, `count`, `spec_note`, `items`
+
 ## sortie health
 
 Check profile readiness over SSH.
@@ -238,7 +254,7 @@ Show machine and workload state and resource inventory without resuming an idle 
 - `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
 - `-f, --format` (string) print the session through a Go template, text mode
 
-JSON fields · `name`, `labels`, `id`, `backend`, `repo`, `branch`, `profile`, `machine`, `machine_error`, `run`, `resumed`, `inventory`
+JSON fields · `name`, `labels`, `id`, `backend`, `repo`, `branch`, `profile`, `machine`, `machine_error`, `run`, `resumed`, `gpu`, `gpu_count`, `cost_per_hour`, `inventory`
 
 ## sortie job
 
@@ -339,7 +355,7 @@ JSON fields · `status`, `http`, `rpc`, `logs`
 
 ## sortie pause
 
-End a Grok agent's active turn without stopping its VM and mark the session no-hold.
+Pause a Grok agent's turn (no-hold) or stop a RunPod pod to pause GPU billing.
 
 - `ID` (string[]) session IDs or names; without one, the newest session for this repo, or the only session
 
@@ -417,7 +433,7 @@ JSON fields · `id`, `action`
 
 ## sortie resume
 
-Ask a supported cloud agent to resume its turn.
+Resume a cloud agent's turn or start a stopped RunPod pod.
 
 - `ID` (string[]) session IDs or names; without one, the newest session for this repo, or the only session
 
@@ -455,10 +471,15 @@ Start a machine, run a launch profile on it, and attach; with --detach, print th
 - `--dry-run` (boolean) preview the launch without contacting a provider
 - `--name` (string) unique session name (letter first, then letters, digits, ., _ or -)
 - `-l, --label` (string[]) searchable KEY=VALUE metadata (repeatable, no secrets)
-- `--backend` (string) machine backend; agy is experimental and requires SORTIE_EXPERIMENTAL_AGY=1 (default: $SORTIE_BACKEND, else the config.yaml context, else grok) · `agy`, `grok`, `provider`, `ssh`
+- `--backend` (string) machine backend; agy is experimental and requires SORTIE_EXPERIMENTAL_AGY=1 (default: $SORTIE_BACKEND, else the config.yaml context, else grok) · `agy`, `grok`, `provider`, `runpod`, `ssh`
 - `--host` (string) [USER@]HOST[:PORT] for the ssh backend (default: $SORTIE_HOST, else the config.yaml context); its host key must be in ~/.ssh/known_hosts
 - `--provider` (string) external provider name for the provider backend (default: $SORTIE_PROVIDER, else the config.yaml context); runs sortie-provider-<NAME> on PATH
 - `--provider-opt` (string[]) KEY=VALUE option passed to the external provider (repeatable, provider backend only)
+- `--gpu` (string) RunPod GPU type, short alias like RTX 4090, or auto for best value (default: $SORTIE_RUNPOD_GPU, else the config.yaml context, else auto)
+- `--gpu-count` (integer) GPUs per RunPod pod, 1-8 (default: $SORTIE_RUNPOD_GPU_COUNT, else the config.yaml context, else 1)
+- `--runpod-cloud` (string) RunPod cloud tier (default: $SORTIE_RUNPOD_CLOUD, else the config.yaml context, else secure) · `secure`, `community`
+- `--runpod-image` (string) container image for RunPod pod (default: $SORTIE_RUNPOD_IMAGE, else the config.yaml context, else RunPod PyTorch image)
+- `--runpod-opt` (string[]) KEY=VALUE option for the runpod backend (repeatable: disk, volume, datacenter, min-vram, max-price, workload, sort, cuda, template, network-volume)
 - `--env-file` (path) NAME=VALUE lines exported to gauntlet or a script profile, uploaded over SSH; required keys are checked before the machine starts
 - `-e, --env` (string[]) NAME whose value, from sortie's environment, joins the env file (repeatable; wins over --env-file); NAME=VALUE is a usage error
 - `--image` (string) container image to run the script profile in (docker on the machine, privileged, host network)
@@ -551,7 +572,7 @@ Machine state and whether the profile still runs; asks an idle Grok agent to res
 
 - `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
 
-JSON fields · `name`, `labels`, `id`, `backend`, `repo`, `branch`, `profile`, `machine`, `machine_error`, `run`, `resumed`
+JSON fields · `name`, `labels`, `id`, `backend`, `repo`, `branch`, `profile`, `machine`, `machine_error`, `run`, `resumed`, `gpu`, `gpu_count`, `cost_per_hour`
 
 ## sortie stop
 
@@ -605,13 +626,13 @@ JSON fields · `current`, `latest`, `update_available`, `changed`, `previous`
 
 ## sortie usage
 
-Show Grok agent token, cache, and launch/follow-up overhead; uses CURSOR_API_KEY when set, else estimates from the conversation. --watch prints deltas.
+Show Grok agent token, cache, and overhead counters or RunPod pod cost and billing. --watch prints deltas.
 
 - `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
 - `-a, --all` (boolean) read all saved sessions
 - `--watch` (boolean) keep reading every minute and print the change since the previous reading
 
-JSON fields · `id`, `delta`, `source`, `cache_read_tokens`, `cache_write_tokens`, `input_tokens`, `output_tokens`, `total_tokens`, `cache_hit_percent`, `model_steps`, `followups`, `launch_tokens`, `followup_tokens`
+JSON fields · `id`, `delta`, `source`, `cache_read_tokens`, `cache_write_tokens`, `input_tokens`, `output_tokens`, `total_tokens`, `cache_hit_percent`, `model_steps`, `followups`, `launch_tokens`, `followup_tokens`, `cost_usd`, `cost_per_hour`, `billed_seconds`, `gpu_cost_usd`, `disk_cost_usd`, `gpu`, `gpu_count`, `account_balance_usd`
 
 ## sortie version
 

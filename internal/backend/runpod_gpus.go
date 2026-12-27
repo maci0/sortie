@@ -471,15 +471,16 @@ func workloadWeights(workload string) (wVRAM, wBW, wTFLOPS float64) {
 }
 
 func selectTierForGPU(g RunPodGPU, cloud string, count int, availOnly bool) (chosenCloud string, price float64, ok bool) {
-	tierOK := func(avail bool, tierPrice float64, maxCount int) bool {
-		if tierPrice <= 0 {
+	tierOK := func(offered bool, tierPrice float64, maxCount int) bool {
+		if !offered || tierPrice <= 0 {
+			return false
+		}
+		if maxCount > 0 && maxCount < count {
 			return false
 		}
 		if availOnly {
-			if !avail || strings.ToUpper(g.Availability) == "NONE" {
-				return false
-			}
-			if maxCount > 0 && maxCount < count {
+			level := strings.ToUpper(strings.TrimSpace(g.Availability))
+			if level == "" || level == "NONE" {
 				return false
 			}
 		}

@@ -310,6 +310,47 @@ func sampleRunPodCatalog() []RunPodGPU {
 	}
 }
 
+func TestRankGPUsIgnoresUnofferedPlaceholderPrices(t *testing.T) {
+	t.Parallel()
+	cat := []RunPodGPU{
+		{
+			ID:                 "AMD Instinct MI300X OAM",
+			DisplayName:        "MI300X",
+			VRAMGB:             192,
+			SecureAvailable:    true,
+			CommunityAvailable: false,
+			SecurePrice:        2.39,
+			CommunityPrice:     0.50, // placeholder price on unoffered community tier
+			Availability:       "",
+		},
+		{
+			ID:                 "NVIDIA GeForce RTX 4090",
+			DisplayName:        "RTX 4090",
+			VRAMGB:             24,
+			SecureAvailable:    true,
+			CommunityAvailable: true,
+			SecurePrice:        0.59,
+			CommunityPrice:     0.34,
+			Availability:       "HIGH",
+		},
+	}
+
+	ranked := RankGPUs(cat, RankOptions{Cloud: "all"})
+	if len(ranked) != 2 {
+		t.Fatalf("len(ranked) = %d, want 2", len(ranked))
+	}
+	for _, r := range ranked {
+		if r.ID == "AMD Instinct MI300X OAM" && (r.Cloud != "secure" || r.PricePerHour != 2.39) {
+			t.Errorf("MI300X picked (%s, $%.2f), want (secure, $2.39)", r.Cloud, r.PricePerHour)
+		}
+	}
+	// AvailableOnly skips empty availability (null stockStatus).
+	avail := RankGPUs(cat, RankOptions{Cloud: "all", AvailableOnly: true})
+	if len(avail) != 1 || avail[0].ID != "NVIDIA GeForce RTX 4090" {
+		t.Fatalf("avail = %+v, want only RTX 4090", avail)
+	}
+}
+
 func TestRankGPUsMetricsAndFilters(t *testing.T) {
 	t.Parallel()
 	cat := sampleRunPodCatalog()
