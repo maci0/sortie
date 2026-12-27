@@ -274,8 +274,8 @@ These limits end at readiness and do not limit the workload or attached session.
   --runpod-image=REF   container image for RunPod pod
                        (default: $SORTIE_RUNPOD_IMAGE, else the config.yaml context, else RunPod PyTorch)
   --runpod-opt=KEY=VALUE
-                       RunPod option (repeatable: disk, volume, datacenter, min-vram, max-price,
-                       workload, sort, cuda, template, network-volume)
+                       RunPod option (repeatable: disk, volume, datacenter, min-vram, min-vcpu,
+                       min-ram, max-price, workload, sort, cuda, template, network-volume)
   --env-file=PATH      NAME=VALUE lines exported to gauntlet or a script profile; uploaded over SSH
                        (mode 600), so join tokens never reach the agent prompt or argv;
                        required keys are checked before the machine starts (k0s: K0S_TOKEN,

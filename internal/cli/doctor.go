@@ -38,6 +38,7 @@ var grokSortieAgents = backend.GrokSortieAgents
 // RunPod doctor probes; tests swap them for fixed responses.
 var (
 	runPodAccountBalance = backend.RunPodAccountBalance
+	runPodAccountQuota   = backend.RunPodAccountQuota
 	runPodSortiePods     = backend.RunPodSortiePods
 )
 
@@ -260,6 +261,8 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	var runpodBalance float64
 	var runpodBillingMode string
 	var runpodBalanceErr error
+	var runpodQuota backend.RunPodQuota
+	var runpodQuotaErr error
 	var runpodPodChecks []check
 	if f.backend == "runpod" {
 		runpodKeySet = backend.HasRunPodAPIKey()
@@ -270,6 +273,11 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 				pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 				defer cancel()
 				runpodBalance, runpodBillingMode, runpodBalanceErr = runPodAccountBalance(pctx)
+			})
+			wg.Go(func() {
+				pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+				defer cancel()
+				runpodQuota, runpodQuotaErr = runPodAccountQuota(pctx)
 			})
 			if !*all {
 				wg.Go(func() {
@@ -442,6 +450,20 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 			}
 			label += ")"
 			checks = append(checks, check{name: label})
+		}
+		if runpodKeySet {
+			if runpodQuotaErr != nil {
+				checks = append(checks, check{name: "RunPod account quota", err: runpodQuotaErr, warn: true})
+			} else {
+				qlabel := fmt.Sprintf("RunPod account quota (%d active GPUs across %d pods", runpodQuota.ActiveGPUs, runpodQuota.ActivePods)
+				if runpodQuota.SpendRateLimit != nil {
+					qlabel += fmt.Sprintf(", spend rate $%.2f/$%.2f/hr", runpodQuota.SpendRateCurrent, *runpodQuota.SpendRateLimit)
+				} else if runpodQuota.SpendRateCurrent > 0 {
+					qlabel += fmt.Sprintf(", spend rate $%.2f/hr", runpodQuota.SpendRateCurrent)
+				}
+				qlabel += ")"
+				checks = append(checks, check{name: qlabel})
+			}
 		}
 		if runpodKeySet && !*all {
 			checks = append(checks, runpodPodChecks...)

@@ -137,7 +137,7 @@ var schemaCommands = []schemaCommand{
 			{Name: "--gpu-count", Type: "integer", Description: "GPUs per RunPod pod, 1-8 (default: $SORTIE_RUNPOD_GPU_COUNT, else the config.yaml context, else 1)"},
 			{Name: "--runpod-cloud", Type: "string", Enum: []string{"secure", "community"}, Description: "RunPod cloud tier (default: $SORTIE_RUNPOD_CLOUD, else the config.yaml context, else secure)"},
 			{Name: "--runpod-image", Type: "string", Description: "container image for RunPod pod (default: $SORTIE_RUNPOD_IMAGE, else the config.yaml context, else RunPod PyTorch image)"},
-			{Name: "--runpod-opt", Type: "string[]", Description: "KEY=VALUE option for the runpod backend (repeatable: disk, volume, datacenter, min-vram, max-price, workload, sort, cuda, template, network-volume)"},
+			{Name: "--runpod-opt", Type: "string[]", Description: "KEY=VALUE option for the runpod backend (repeatable: disk, volume, datacenter, min-vram, min-vcpu, min-ram, max-price, workload, sort, cuda, template, network-volume)"},
 			{Name: "--env-file", Type: "path", Description: "NAME=VALUE lines exported to gauntlet or a script profile, uploaded over SSH; required keys are checked before the machine starts"},
 			{Name: "--env", Short: "-e", Type: "string[]", Description: "NAME whose value, from sortie's environment, joins the env file (repeatable; wins over --env-file); NAME=VALUE is a usage error"},
 			{Name: "--image", Type: "string", Description: "container image to run the script profile in (docker on the machine, privileged, host network)"},

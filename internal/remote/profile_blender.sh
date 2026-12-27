@@ -19,9 +19,69 @@ if [[ ! $first =~ ^[1-9][0-9]{0,6}$ || ! $last =~ ^[1-9][0-9]{0,6}$ ]] ||
   exit 2
 fi
 
+detect_nvidia_driver_major() {
+  drv_major=''
+  local drv=''
+  if command -v nvidia-smi >/dev/null 2>&1; then
+    drv=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n 1 | cut -d. -f1 || true)
+  fi
+  if [[ $drv =~ ^[0-9]+$ ]]; then
+    drv_major=$drv
+  fi
+}
+
+check_cuda_init() {
+  if ! command -v python3 >/dev/null 2>&1; then
+    return 0
+  fi
+  local out rc=0
+  out=$(python3 -c "import ctypes, sys
+try:
+    lib = ctypes.CDLL('libcuda.so.1')
+except OSError as e:
+    print(f'missing libcuda.so.1: {e}')
+    sys.exit(2)
+rc = lib.cuInit(0)
+if rc != 0:
+    print(f'cuInit(0) returned {rc}')
+    sys.exit(1)" 2>&1) || rc=$?
+  if ((rc != 0)); then
+    echo "blender profile: NVIDIA GPU present but CUDA initialization failed (${out}); refusing silent CPU fallback (set BLENDER_CYCLES_DEVICE=CPU to override)" >&2
+    exit 1
+  fi
+}
+
+download_from_mirrors() {
+  local series=$1 tarball=$2 dest=$3
+  local mirrors=(
+    "https://download.blender.org/release/Blender${series}/${tarball}"
+    "https://mirrors.ocf.berkeley.edu/blender/release/Blender${series}/${tarball}"
+    "https://ftp.nluug.nl/pub/graphics/blender/release/Blender${series}/${tarball}"
+    "https://mirror.clarkson.edu/blender/release/Blender${series}/${tarball}"
+  )
+  downloaded=0
+  local url
+  for url in "${mirrors[@]}"; do
+    rm -f -- "$dest"
+    if curl -fsSL --connect-timeout 15 --speed-limit 1000000 --speed-time 10 "$url" -o "$dest" 2>&2; then
+      downloaded=1
+      return 0
+    fi
+  done
+}
+
 install_blender() {
-  local default_ver='5.3.1'
-  local default_sha='32949925325bb85ee4273ea4c05841aa7abad81c5549c1543409f6824bc182fe'
+  local ver53='5.3.1'
+  local sha53='32949925325bb85ee4273ea4c05841aa7abad81c5549c1543409f6824bc182fe'
+  local ver52='5.2.6'
+  local sha52='cb46b4a3f2cb033e4a1813d024ca5b184bd8738194e5aca8e6d313cd8a4cde4e'
+  local default_ver=$ver53
+  local drv_major=''
+  detect_nvidia_driver_major
+  # Blender 5.3+ requires NVIDIA driver >= 580 for Cycles GPU; use 5.2.6 on 570 and older drivers.
+  if [[ -n $drv_major ]] && ((drv_major < 580)); then
+    default_ver=$ver52
+  fi
   local ver=${BLENDER_VERSION:-$default_ver}
   if [[ ! $ver =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "blender profile: invalid BLENDER_VERSION: $ver" >&2
@@ -57,20 +117,26 @@ install_blender() {
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/sortie-blender.XXXXXX")
   trap 'rm -rf -- "$tmp"' RETURN
   local tarball="blender-${ver}-linux-x64.tar.xz"
-  local base="https://download.blender.org/release/Blender${series}"
   local sha=''
-  if [[ $ver == "$default_ver" ]]; then
-    sha=$default_sha
-  else
-    local sha_list
-    sha_list=$(curl -fsSL --retry 3 "${base}/blender-${ver}.sha256")
-    sha=$(awk -v f="$tarball" '$2 == f {print $1; exit}' <<<"$sha_list")
-    if [[ ! $sha =~ ^[0-9a-f]{64}$ ]]; then
-      echo "blender profile: could not verify SHA256 for $tarball" >&2
-      exit 1
-    fi
+  case "$ver" in
+    "$ver53") sha=$sha53 ;;
+    "$ver52") sha=$sha52 ;;
+    *)
+      local sha_list
+      sha_list=$(curl -fsSL --retry 3 "https://download.blender.org/release/Blender${series}/blender-${ver}.sha256")
+      sha=$(awk -v f="$tarball" '$2 == f {print $1; exit}' <<<"$sha_list")
+      if [[ ! $sha =~ ^[0-9a-f]{64}$ ]]; then
+        echo "blender profile: could not verify SHA256 for $tarball" >&2
+        exit 1
+      fi
+      ;;
+  esac
+  local downloaded=0
+  download_from_mirrors "$series" "$tarball" "$tmp/$tarball"
+  if ((downloaded == 0)); then
+    echo "blender profile: failed to download $tarball from all mirrors" >&2
+    exit 1
   fi
-  curl -fsSL --retry 3 "${base}/${tarball}" -o "$tmp/$tarball"
   printf '%s  %s\n' "$sha" "$tmp/$tarball" | sha256sum -c - >&2
   tar -xJf "$tmp/$tarball" -C "$tmp"
   rm -rf -- "$dir"
@@ -87,11 +153,17 @@ cycles_device=${BLENDER_CYCLES_DEVICE:-auto}
 case "$cycles_device" in
   auto)
     if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
+      check_cuda_init
       cycles_device=OPTIX
     elif command -v rocm-smi >/dev/null 2>&1 && rocm-smi --showid >/dev/null 2>&1; then
       cycles_device=HIP
     else
       cycles_device=""
+    fi
+    ;;
+  OPTIX|CUDA)
+    if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
+      check_cuda_init
     fi
     ;;
   NONE|none)

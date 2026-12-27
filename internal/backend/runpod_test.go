@@ -232,7 +232,7 @@ func TestRunPodProvisionHappyPathAndIdempotent(t *testing.T) {
 		PubKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey user@host",
 		Log:    &logBuf,
 		Persist: func(cur *session.Session) error {
-			if pollCalls.Load() == 0 && cur.Agent == "pod_abc123" && cur.GPU == "NVIDIA GeForce RTX 4090" && cur.Cloud == "community" {
+			if pollCalls.Load() == 0 && cur.Agent == "pod_abc123" && cur.GPU == "NVIDIA GeForce RTX 4090" && cur.Cloud == "secure" {
 				persistedBeforePoll = true
 			}
 			return nil
@@ -245,11 +245,11 @@ func TestRunPodProvisionHappyPathAndIdempotent(t *testing.T) {
 		t.Error("Persist was not called before polling with pod metadata")
 	}
 	if gotCreate.Name != "sortie-20261227-120000" || gotCreate.Image != DefaultRunPodImage ||
-		gotCreate.Cloud != "COMMUNITY" || gotCreate.Disk != 60 || gotCreate.GPU.MinCUDAVersion != "12.8" ||
+		gotCreate.Cloud != "SECURE" || gotCreate.Disk != 60 || gotCreate.GPU.MinCUDAVersion != "12.8" ||
 		len(gotCreate.Ports) != 1 || gotCreate.Ports[0] != "22/tcp" ||
-		gotCreate.Env["PUBLIC_KEY"] == "" ||
+		gotCreate.Env["PUBLIC_KEY"] == "" || gotCreate.Env["NVIDIA_DRIVER_CAPABILITIES"] != "all" ||
 		gotCreate.Mounts == nil || gotCreate.Mounts.Persistent == nil || gotCreate.Mounts.Persistent.Size != 100 ||
-		gotCreate.Mounts.Network == nil || gotCreate.Mounts.Network.ID != "nvol_9" || gotCreate.Mounts.Network.Path != "/mnt/models" ||
+		len(gotCreate.Mounts.Network) != 1 || gotCreate.Mounts.Network[0].VolumeID != "nvol_9" || gotCreate.Mounts.Network[0].Path != "/mnt/models" ||
 		len(gotCreate.DataCenterIDs) != 2 {
 		t.Errorf("unexpected create request: %+v", gotCreate)
 	}
@@ -259,8 +259,8 @@ func TestRunPodProvisionHappyPathAndIdempotent(t *testing.T) {
 	if s.Transport != session.TransportSSH || s.Addr != "213.192.6.97:40180" || s.User != "root" || s.HostKey != hk || s.CostPerHour != 0.34 {
 		t.Errorf("session after Provision = %+v", s)
 	}
-	if execCalls.Load() != 2 {
-		t.Errorf("execCalls = %d, want 2 (retry succeeded)", execCalls.Load())
+	if execCalls.Load() != 3 {
+		t.Errorf("execCalls = %d, want 3 (2 host-key attempts + 1 CUDA health check)", execCalls.Load())
 	}
 
 	// Second Provision on populated session is an idempotent no-op.
@@ -600,7 +600,197 @@ func TestRunPodWaitReadyFailsFastWithoutDirectSSH(t *testing.T) {
 	t.Cleanup(func() { runpodDirectSSHTimeout = oldTimeout })
 
 	_, _, _, err := waitRunPodReady(t.Context(), "rp_test_secret_token", "pod_proxyonly")
-	if err == nil || !strings.Contains(err.Error(), "proxy SSH only") {
+	if err == nil || !errors.Is(err, errRunPodNoDirectSSH) || !strings.Contains(err.Error(), "proxy SSH only") {
 		t.Fatalf("waitRunPodReady = %v, want proxy-SSH-only error", err)
+	}
+}
+
+func TestRunPodWaitReadyFailsOnStartTimeout(t *testing.T) {
+	setupRunPodTestEnv(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"pod_stuck","status":"PROVISIONING","cost":0.59}`))
+	}))
+	oldStart := runpodStartTimeout
+	runpodStartTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { runpodStartTimeout = oldStart })
+
+	_, _, _, err := waitRunPodReady(t.Context(), "rp_test_secret_token", "pod_stuck")
+	if err == nil || !errors.Is(err, errRunPodStartTimeout) {
+		t.Fatalf("waitRunPodReady = %v, want errRunPodStartTimeout", err)
+	}
+}
+
+func TestRunPodProvisionRetriesBrokenCUDAAndDeletesPod(t *testing.T) {
+	hk := testRunPodHostKey(t)
+	var creates atomic.Int32
+	var deleted []string
+	setupRunPodTestEnv(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v2/catalog/gpus":
+			_, _ = w.Write([]byte(`{"gpus":[
+				{"id":"NVIDIA GeForce RTX 4090","name":"RTX 4090","memory":24,"secure":true,"community":true,"price":{"secure":0.59,"community":0.34},"maxCount":{"secure":8,"community":4},"availability":"HIGH","dataCenters":[{"id":"TW-1"},{"id":"US-TX-3"}]}
+			]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/v2/pods":
+			n := creates.Add(1)
+			w.WriteHeader(http.StatusCreated)
+			if n == 1 {
+				_, _ = w.Write([]byte(`{"id":"pod_bad999","status":"PROVISIONING","cost":0.59,"dataCenterId":"TW-1","gpu":{"id":"NVIDIA GeForce RTX 4090","count":1}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"id":"pod_good","status":"PROVISIONING","cost":0.59,"dataCenterId":"US-TX-3","gpu":{"id":"NVIDIA GeForce RTX 4090","count":1}}`))
+		case r.Method == http.MethodGet && (r.URL.Path == "/v2/pods/pod_bad999" || r.URL.Path == "/v2/pods/pod_good"):
+			id := strings.TrimPrefix(r.URL.Path, "/v2/pods/")
+			dc := "US-TX-3"
+			if id == "pod_bad999" {
+				dc = "TW-1"
+			}
+			_, _ = w.Write([]byte(`{"id":"` + id + `","status":"RUNNING","cost":0.59,"dataCenterId":"` + dc + `","gpu":{"id":"NVIDIA GeForce RTX 4090","count":1},"ssh":{"direct":{"host":"198.51.100.10","port":22022,"username":"root"}}}`))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/exec"):
+			var req struct {
+				Command []string `json:"command"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			cmdStr := strings.Join(req.Command, " ")
+			if strings.Contains(cmdStr, "cuInit") {
+				if strings.Contains(r.URL.Path, "pod_bad999") {
+					_, _ = w.Write([]byte(`{"stdout":"CUINIT: 999\n","exitCode":1,"timedOut":false}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{"stdout":"CUINIT: 0\n","exitCode":0,"timedOut":false}`))
+				return
+			}
+			b, _ := json.Marshal(hk + "\n")
+			_, _ = w.Write([]byte(`{"stdout":` + string(b) + `,"exitCode":0,"timedOut":false}`))
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v2/pods/"):
+			deleted = append(deleted, strings.TrimPrefix(r.URL.Path, "/v2/pods/"))
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+
+	b, err := New("runpod", map[string]string{"gpu": "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &session.Session{ID: "20261227-130000", Backend: "runpod"}
+	if err := b.Provision(t.Context(), s, Env{PubKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey"}); err != nil {
+		t.Fatalf("Provision: %v", err)
+	}
+	if creates.Load() != 2 || s.Agent != "pod_good" || s.Cloud != "secure" {
+		t.Fatalf("creates=%d agent=%s cloud=%s, want 2/pod_good/secure", creates.Load(), s.Agent, s.Cloud)
+	}
+	if len(deleted) != 1 || deleted[0] != "pod_bad999" {
+		t.Fatalf("deleted = %v, want [pod_bad999]", deleted)
+	}
+}
+
+func TestRunPodProvisionAutoFallbackAndAccountLimitNoRetry(t *testing.T) {
+	hk := testRunPodHostKey(t)
+	var triedGPUs []string
+	var lastCreate runpodCreatePodRequest
+	setupRunPodTestEnv(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v2/catalog/gpus":
+			if r.URL.Query().Get("minVcpuCountPerGpu") != "14" || r.URL.Query().Get("minRamPerGpu") != "64" {
+				t.Errorf("catalog placement query = %s", r.URL.RawQuery)
+			}
+			_, _ = w.Write([]byte(`{"gpus":[
+				{"id":"NVIDIA GeForce RTX 4090","name":"RTX 4090","memory":24,"secure":true,"community":false,"price":{"secure":0.59,"community":0},"maxCount":{"secure":8,"community":0},"availability":"HIGH"},
+				{"id":"NVIDIA A40","name":"A40","memory":48,"secure":true,"community":false,"price":{"secure":0.40,"community":0},"maxCount":{"secure":8,"community":0},"availability":"HIGH"}
+			]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/v2/pods":
+			var req runpodCreatePodRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			lastCreate = req
+			triedGPUs = append(triedGPUs, req.GPU.ID)
+			if req.GPU.ID == "NVIDIA GeForce RTX 4090" {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"detail":"There are no longer any instances available with the requested specifications."}`))
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":"pod_fallback","status":"RUNNING","cost":0.40,"gpu":{"id":"NVIDIA A40","count":1}}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v2/pods/pod_fallback":
+			_, _ = w.Write([]byte(`{"id":"pod_fallback","status":"RUNNING","cost":0.40,"gpu":{"id":"NVIDIA A40","count":1},"ssh":{"direct":{"host":"198.51.100.11","port":22022,"username":"root"}}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/v2/pods/pod_fallback/exec":
+			b, _ := json.Marshal(hk + "\n")
+			_, _ = w.Write([]byte(`{"stdout":` + string(b) + `,"exitCode":0,"timedOut":false}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+
+	enc, err := EncodeRunPodOpts(map[string]string{"min-vcpu": "14", "min-ram": "64"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := New("runpod", map[string]string{"gpu": "auto", "runpod_opts": enc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixedNow := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	s := &session.Session{ID: "20261227-130100", Backend: "runpod"}
+	if err := b.Provision(t.Context(), s, Env{
+		PubKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey",
+		Now:    func() time.Time { return fixedNow },
+		TTL:    2 * time.Hour,
+	}); err != nil {
+		t.Fatalf("Provision fallback: %v", err)
+	}
+	if len(triedGPUs) != 2 || triedGPUs[0] != "NVIDIA GeForce RTX 4090" || triedGPUs[1] != "NVIDIA A40" {
+		t.Fatalf("triedGPUs = %v, want [4090, A40]", triedGPUs)
+	}
+	if lastCreate.StopAt != "2026-12-27T14:00:00Z" || lastCreate.GPU.MinVCPUCountPerGPU != 14 || lastCreate.GPU.MinRAMPerGPU != 64 {
+		t.Fatalf("create req = %+v", lastCreate)
+	}
+
+	// Account limit error must NOT fall through to the second candidate.
+	var limitCalls atomic.Int32
+	setupRunPodTestEnv(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet && r.URL.Path == "/v2/catalog/gpus" {
+			_, _ = w.Write([]byte(`{"gpus":[
+				{"id":"NVIDIA GeForce RTX 4090","name":"RTX 4090","memory":24,"secure":true,"community":false,"price":{"secure":0.59,"community":0},"maxCount":{"secure":8,"community":0},"availability":"HIGH"},
+				{"id":"NVIDIA A40","name":"A40","memory":48,"secure":true,"community":false,"price":{"secure":0.40,"community":0},"maxCount":{"secure":8,"community":0},"availability":"HIGH"}
+			]}`))
+			return
+		}
+		limitCalls.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"detail":"This account's plan allows 8 concurrent GPUs across Pods and Serverless; 8 are in use."}`))
+	}))
+	s2 := &session.Session{ID: "20261227-130200", Backend: "runpod"}
+	err = b.Provision(t.Context(), s2, Env{PubKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey"})
+	var notStarted *ProvisionNotStarted
+	if !errors.As(err, &notStarted) || limitCalls.Load() != 1 {
+		t.Fatalf("account limit: err=%v calls=%d, want ProvisionNotStarted after 1 call", err, limitCalls.Load())
+	}
+}
+
+func TestRunPodAccountQuota(t *testing.T) {
+	setupRunPodTestEnv(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v2/pods":
+			_, _ = w.Write([]byte(`{"pods":[
+				{"id":"p1","name":"other-1","status":"RUNNING","gpu":{"id":"NVIDIA GeForce RTX 4090","count":4}},
+				{"id":"p2","name":"sortie-1","status":"STARTING","gpu":{"id":"NVIDIA GeForce RTX 4090","count":2}},
+				{"id":"p3","name":"stopped-1","status":"EXITED","gpu":{"id":"NVIDIA A40","count":1}}
+			],"pagination":{"nextCursor":""}}`))
+		case "/v2/account/limits":
+			_, _ = w.Write([]byte(`{"spendRate":{"current":3.42,"limit":80.0},"serverlessWorkers":{"limit":10}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	q, err := RunPodAccountQuota(t.Context())
+	if err != nil {
+		t.Fatalf("RunPodAccountQuota: %v", err)
+	}
+	if q.ActiveGPUs != 6 || q.ActivePods != 2 || q.SpendRateCurrent != 3.42 || q.SpendRateLimit == nil || *q.SpendRateLimit != 80.0 {
+		t.Fatalf("quota = %+v", q)
 	}
 }

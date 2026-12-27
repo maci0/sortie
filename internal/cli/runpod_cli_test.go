@@ -245,9 +245,11 @@ func TestDoctorRunPod(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 
 	oldBalance := runPodAccountBalance
+	oldQuota := runPodAccountQuota
 	oldPods := runPodSortiePods
 	t.Cleanup(func() {
 		runPodAccountBalance = oldBalance
+		runPodAccountQuota = oldQuota
 		runPodSortiePods = oldPods
 	})
 
@@ -258,10 +260,14 @@ func TestDoctorRunPod(t *testing.T) {
 		t.Fatalf("missing key: err=%v\nout:\n%s", err, out.String())
 	}
 
-	// Valid key + balance + untracked sortie-* pod warns without failing doctor.
+	// Valid key + balance + quota + untracked sortie-* pod warns without failing doctor.
 	t.Setenv("RUNPOD_API_KEY", "rpa_test_key_12345")
 	runPodAccountBalance = func(context.Context) (float64, string, error) {
 		return 42.18, "PREPAID", nil
+	}
+	limit := 80.0
+	runPodAccountQuota = func(context.Context) (backend.RunPodQuota, error) {
+		return backend.RunPodQuota{ActiveGPUs: 3, ActivePods: 2, SpendRateCurrent: 1.52, SpendRateLimit: &limit}, nil
 	}
 	runPodSortiePods = func(context.Context) ([]backend.RunPodPodSummary, error) {
 		return []backend.RunPodPodSummary{
@@ -283,6 +289,9 @@ func TestDoctorRunPod(t *testing.T) {
 	got := out.String()
 	if !strings.Contains(got, "ok    RunPod API key ($42.18 PREPAID)") {
 		t.Errorf("missing balance ok line:\n%s", got)
+	}
+	if !strings.Contains(got, "ok    RunPod account quota (3 active GPUs across 2 pods, spend rate $1.52/$80.00/hr)") {
+		t.Errorf("missing quota ok line:\n%s", got)
 	}
 	if strings.Contains(got, "pod-tracked") {
 		t.Errorf("tracked pod should not warn:\n%s", got)

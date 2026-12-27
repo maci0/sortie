@@ -52,9 +52,11 @@ type RunPodGPU struct {
 
 // GPUCatalogOptions filters a RunPod GPU catalog request.
 type GPUCatalogOptions struct {
-	Count   int
-	Cloud   string // "", "secure", "community"
-	MinCUDA string
+	Count         int
+	Cloud         string // "", "secure", "community"
+	MinCUDA       string
+	MinVCPUPerGPU int
+	MinRAMPerGPU  int
 }
 
 // RankOptions filters, scores, and sorts RunPod GPUs.
@@ -173,6 +175,12 @@ func fetchRunPodGPUsV2(ctx context.Context, apiKey string, opts GPUCatalogOption
 	}
 	if cuda := strings.TrimSpace(opts.MinCUDA); cuda != "" {
 		q.Set("minCudaVersion", cuda)
+	}
+	if opts.MinVCPUPerGPU > 0 {
+		q.Set("minVcpuCountPerGpu", strconv.Itoa(opts.MinVCPUPerGPU))
+	}
+	if opts.MinRAMPerGPU > 0 {
+		q.Set("minRamPerGpu", strconv.Itoa(opts.MinRAMPerGPU))
 	}
 
 	endpoint := strings.TrimRight(runpodAPIBase, "/") + "/v2/catalog/gpus?" + q.Encode()

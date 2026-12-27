@@ -479,7 +479,7 @@ Start a machine, run a launch profile on it, and attach; with --detach, print th
 - `--gpu-count` (integer) GPUs per RunPod pod, 1-8 (default: $SORTIE_RUNPOD_GPU_COUNT, else the config.yaml context, else 1)
 - `--runpod-cloud` (string) RunPod cloud tier (default: $SORTIE_RUNPOD_CLOUD, else the config.yaml context, else secure) · `secure`, `community`
 - `--runpod-image` (string) container image for RunPod pod (default: $SORTIE_RUNPOD_IMAGE, else the config.yaml context, else RunPod PyTorch image)
-- `--runpod-opt` (string[]) KEY=VALUE option for the runpod backend (repeatable: disk, volume, datacenter, min-vram, max-price, workload, sort, cuda, template, network-volume)
+- `--runpod-opt` (string[]) KEY=VALUE option for the runpod backend (repeatable: disk, volume, datacenter, min-vram, min-vcpu, min-ram, max-price, workload, sort, cuda, template, network-volume)
 - `--env-file` (path) NAME=VALUE lines exported to gauntlet or a script profile, uploaded over SSH; required keys are checked before the machine starts
 - `-e, --env` (string[]) NAME whose value, from sortie's environment, joins the env file (repeatable; wins over --env-file); NAME=VALUE is a usage error
 - `--image` (string) container image to run the script profile in (docker on the machine, privileged, host network)

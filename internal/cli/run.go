@@ -611,7 +611,7 @@ func (a *App) connect(ctx context.Context, op *operationJournal, s *session.Sess
 	*phase = "machine provisioning"
 	perr := l.backend.Provision(ctx, s, backend.Env{
 		PubKey: string(l.pubKey), Rendezvous: a.rendezvous(s, l.gh), Log: a.errWriter(), Persist: a.Store.Save,
-		TopicReader: a.TopicReader, Now: a.Now, Message: l.flags.message, NoHold: l.flags.noHold, PrepareGrok: func() bool { return a.soleLaunch(s) },
+		TopicReader: a.TopicReader, Now: a.Now, TTL: l.flags.ttl, Message: l.flags.message, NoHold: l.flags.noHold, PrepareGrok: func() bool { return a.soleLaunch(s) },
 	})
 	if err := a.Store.Save(s); err != nil { // records the agent even when Provision failed, for cleanup
 		return nil, errors.Join(perr, err)

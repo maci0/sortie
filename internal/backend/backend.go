@@ -77,6 +77,9 @@ type Env struct {
 	// Now supplies the wall clock for persisted instants (grok trust decided_at); nil uses
 	// time.Now. A simulator fixes it to replay byte-for-byte.
 	Now func() time.Time
+	// TTL is the optional run lifetime (--ttl); backends that support server-side
+	// auto-stop (RunPod stopAt) use it so a dead launcher still halts billing.
+	TTL time.Duration
 }
 
 func (e Env) warn(what string, err error) {

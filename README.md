@@ -234,8 +234,8 @@ PROFILE              see sortie profiles for built-ins and required environment 
 --runpod-image=REF   RunPod container image (default: $SORTIE_RUNPOD_IMAGE, else config.yaml,
                      else runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404)
 --runpod-opt=KEY=VALUE
-                     RunPod pod option (repeatable: disk, volume, datacenter, min-vram, max-price,
-                     workload, sort, cuda, template, network-volume)
+                     RunPod pod option (repeatable: disk, volume, datacenter, min-vram, min-vcpu,
+                     min-ram, max-price, workload, sort, cuda, template, network-volume)
 --env-file=PATH      NAME=VALUE lines exported to gauntlet or a script profile; uploaded over SSH (mode 600)
 -e, --env=NAME       add NAME with its value from sortie's environment to the env file
                      (repeatable; wins over an --env-file line); NAME=VALUE is refused

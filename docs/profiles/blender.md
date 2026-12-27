@@ -26,11 +26,12 @@ rsync -a render-a:/shared/renders/shot/ ./renders/shot/
 
 ## Render one scene on a RunPod GPU
 
-On Linux x86_64 workers without `blender` on `PATH` (such as fresh RunPod pods), the `blender` profile installs SHA256-verified Blender `5.3.1` (override with `BLENDER_VERSION`) and auto-enables Cycles GPU rendering (`OPTIX` on NVIDIA, `HIP` on AMD; override with `BLENDER_CYCLES_DEVICE=OPTIX|CUDA|HIP|CPU|NONE`).
+On Linux x86_64 workers without `blender` on `PATH` (such as fresh RunPod pods), the `blender` profile downloads SHA256-verified Blender across official mirrors (`5.3.1` on NVIDIA driver `>= 580` or non-NVIDIA hosts, `5.2.6` on older `< 580` drivers; override with `BLENDER_VERSION`), verifies CUDA `cuInit(0)` to refuse silent CPU fallback, and auto-enables Cycles GPU rendering (`OPTIX` on NVIDIA, `HIP` on AMD; override with `BLENDER_CYCLES_DEVICE=OPTIX|CUDA|HIP|CPU|NONE`). Use `--runpod-opt=min-vcpu=14` for CPU-heavy scene preparation before each frame.
 
 ```sh
 sortie gpus --workload blender --available --limit 5
-sortie run --backend=runpod --gpu=auto --runpod-cloud=secure --runpod-opt=workload=blender \
+sortie run --backend=runpod --gpu=auto --runpod-cloud=secure \
+  --runpod-opt=workload=blender --runpod-opt=min-vcpu=14 \
   --upload ./shot.blend:/tmp/shot.blend --download /tmp/frames:./frames --rm \
   blender /tmp/shot.blend /tmp/frames 1 8
 ```

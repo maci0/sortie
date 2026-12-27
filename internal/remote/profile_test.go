@@ -183,14 +183,26 @@ func TestBlenderFrameRange(t *testing.T) {
 	if r.code != 0 || r.stdout != wantOptix {
 		t.Fatalf("optix render = %d, %q, %s", r.code, r.stdout, r.stderr)
 	}
-	// Auto-detect selects OPTIX when nvidia-smi reports a GPU.
+	// Auto-detect selects OPTIX when nvidia-smi and cuInit succeed.
 	gpuStub := stubDir(t, map[string]string{
 		"blender":    `printf '%s\n' "$@"`,
 		"nvidia-smi": `echo "GPU 0: NVIDIA GeForce RTX 4090"`,
 		"rocm-smi":   `exit 1`,
+		"python3":    `exit 0`,
 	})
 	r = runProfile(t, "profile_blender.sh", gpuStub, home, nil, args)
 	if r.code != 0 || r.stdout != wantOptix {
 		t.Fatalf("auto nvidia render = %d, %q, %s", r.code, r.stdout, r.stderr)
+	}
+	// Broken CUDA driver (cuInit != 0) must fail loudly instead of silently rendering on CPU.
+	brokenStub := stubDir(t, map[string]string{
+		"blender":    `printf '%s\n' "$@"`,
+		"nvidia-smi": `echo "GPU 0: NVIDIA GeForce RTX 4090"`,
+		"rocm-smi":   `exit 1`,
+		"python3":    `echo "cuInit(0) returned 999"; exit 1`,
+	})
+	r = runProfile(t, "profile_blender.sh", brokenStub, home, nil, args)
+	if r.code == 0 || !strings.Contains(r.stderr, "CUDA initialization failed") {
+		t.Fatalf("broken cuda render = %d, stderr=%q, want non-zero with CUDA failure", r.code, r.stderr)
 	}
 }
