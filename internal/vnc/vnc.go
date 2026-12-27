@@ -1,9 +1,6 @@
-// Package vnc speeds up a VNC display (RFC 6143) over a slow connection with long round trips. It sits
-// between a viewer on this computer and a server without a password, and asks the server for more than the
-// viewer does: JPEG for photographic areas, which TigerVNC sharpens once they rest, updates that do not wait for the
-// viewer's requests, and fences, by which the server measures the connection and does not queue outdated frames. It
-// decodes the display itself and gives the viewer plain pixels, which gtk-vnc
-// shows many times faster. So it can have the picture before there is a viewer, and keep it for the next one.
+// Package vnc accelerates passwordless VNC (RFC 6143) over high-RTT links. It negotiates
+// JPEG, continuous updates, and fences (which gtk-vnc omits), decodes frames into a
+// persistent screen (prefetched before viewing and retained after close), and serves raw pixels.
 package vnc
 
 import (
@@ -44,8 +41,7 @@ const (
 	encClipboard     = -0x3F5E1A32 // 0xC0A1E5CE
 )
 
-// optional are the encodings that the server uses only if the viewer knows them, the preferred ones first. gtk-vnc
-// 1.6, the viewer of virt-manager, knows all.
+// optional lists preferred server encodings used only when supported by the viewer (gtk-vnc 1.6 supports all).
 var optional = []int32{encExtendedKey, encLEDState, encExtendedSize, encDesktopSize, encDesktopName, encClipboard,
 	encAlphaCursor, encCursor, encPointerChange}
 
@@ -67,8 +63,7 @@ const (
 	clipboardCaps  = 1 << 24 // the extended clipboard message that a viewer needs to use it
 )
 
-// TCP that has sent nothing for about a round trip begins again with a few packets for each, and a change of the whole
-// desktop of a Grok VM took 1.5 s instead of 0.6 s. While a distant display is in use, fences keep the server sending.
+// Fences keep idle tunnel TCP from collapsing cwnd (cut full Grok desktop updates from 1.5s to 0.6s).
 const (
 	sendEvery = 100 * time.Millisecond
 	warmFor   = 5 * time.Second // after the last input or update
@@ -78,9 +73,8 @@ const (
 // Limits of displays without a viewer.
 const (
 	maxUnseen = 1 << 27 // bytes and pixels of a server between two requests
-	// The picture stays up to date with a request minPause after each update. While the display keeps changing, that
-	// doubles up to maxShare times as long as the last update took to arrive, or perMiB of all displays if that is more,
-	// to leave the connection and the processor to others.
+	// Background refresh polls minPause after each update, doubling under sustained changes up to
+	// maxShare * lastUpdateDuration or perMiB * totalMiB to bound CPU/link load.
 	minPause = time.Second
 	maxShare = 10
 	perMiB   = 10 * time.Millisecond

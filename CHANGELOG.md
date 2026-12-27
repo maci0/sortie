@@ -2,6 +2,18 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Added
+
+- `sortie skill install --force` (`-f`) to refresh an outdated or modified `SKILL.md` atomically while still refusing symlinks.
+
+### Changed
+
+- Expanded the bundled agent skill (`skills/sortie/SKILL.md`) with non-interactive execution rules, JSON/schema guidance, Grok `--keep`/`--no-hold`/`keepalive --no-turn` lifecycle details, fleet workflows, and diagnostics.
+- Improved agent-facing CLI help and schema (`--help`, `run --help`, `inspect --help`, `logs --help`, `help backend NAME`, and `schema` `x-non-interactive`).
+- Condensed post-0.38 lab reports, session/backend docs, and Go package comments, and updated `docs/sessions/libvirt.md` and `README.md` for turn-ended Grok VMs and expired-session pruning.
+
 ## 0.44.0
 
 ### Fixed

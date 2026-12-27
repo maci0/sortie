@@ -12,13 +12,9 @@ Deferred generating the VM's tailcat key locally to know its address before boot
 
 `TriggerEnvironmentBuild` is called best-effort after `install` updates in `internal/backend/grokenv.go`. Not built: setting `TS_AUTHKEY` via `DashboardService/CreateBackgroundComposerSecretBatch` for `--rendezvous=tailnet`. Both work with the grok CLI login but are undocumented. [Dashboard API lab](../labs/grok-dashboard-api.md)
 
-## Keep a Grok VM awake without an agent turn
+## Keep or hold a Grok VM without an agent turn
 
-Implemented via `grok.Wake` (`ReadMachineTextFile` on `/proc/uptime`): `sortie keepalive --no-turn` polls on a 5m default interval, and explicit SSH dials auto-wake suspended Grok VMs once on transient failure (`vm.WithWake`). Both 5- and 10-minute reads held working and idle VMs awake for 4 hours, while `GetMachine` alone did not. Untested: beyond 4 hours and intervals over 10 minutes. [Sidebar and machine API lab](../labs/grok-sidebar-api.md#idle-vm)
-
-## Hold a Grok VM without its agent
-
-Implemented strictly opt-in via `sortie run --backend=grok --no-hold`: ends the agent turn once SSH is up (and pauses `--rendezvous=boot` agents with `PauseBackgroundComposer` when no `--message` is given), avoiding the wait's 1.6 model steps an hour and hold refusals. Requires an online host (`keepalive` defaults to 5m `/proc/uptime` reads without turns, and explicit SSH dials auto-wake once). 5- and 10-minute reads held working and idle VMs for 4 hours. Open: beyond 4 hours and intervals over 10 minutes. [Idle VM](../labs/grok-sidebar-api.md#idle-vm)
+Implemented via `grok.Wake` (`ReadMachineTextFile` on `/proc/uptime`) and opt-in `sortie run --backend=grok --no-hold` (ends the agent turn once SSH is up, pausing `--rendezvous=boot` agents with `PauseBackgroundComposer` when no `--message` is given, avoiding hold tokens/refusals). `sortie keepalive --no-turn` polls every 5m by default on an online host, and explicit SSH dials auto-wake suspended Grok VMs once (`vm.WithWake`). 5m and 10m reads held working and idle VMs awake for 4h (`GetMachine` alone did not); untested beyond 4h or >10m intervals. [Sidebar and machine API lab](../labs/grok-sidebar-api.md#idle-vm)
 
 ## Keep a Grok VM awake from inside, without its agent
 
@@ -26,7 +22,7 @@ Not built. Grok's API needs the Grok login, which must not be on a VM. Tested: l
 
 ## Grok environment for one launch
 
-Decided against, after a test: `environment_json_override` in the launch request starts SSH at boot without writing your personal Grok environment. 7 of 7 trial launches were ready in 13.0 to 18.7 s. The VM then starts on the default image, without the setup and snapshot of your environment, so it does not suit every launch. Only a first launch in a repository without a personal environment would lose nothing (it now waits 36 to 109 s for the agent and writes to your account), which does not justify a second launch path. Reconsider if Grok keeps the snapshot with an override. [Protobuf lab](../labs/grok-protobuf-api.md#an-environment-in-the-launch-request)
+Decided against after testing: `environment_json_override` starts SSH at boot without touching personal Grok env (7/7 trials ready in 13.0–18.7 s), but boots the default image without `install`/snapshots. Only a first-ever repo launch loses nothing (vs 36–109 s agent setup), not worth a second launch path unless Grok preserves snapshots with overrides. [Protobuf lab](../labs/grok-protobuf-api.md#an-environment-in-the-launch-request)
 
 ## Local SSH connection multiplexer daemon
 

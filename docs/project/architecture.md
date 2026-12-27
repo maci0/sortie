@@ -27,8 +27,8 @@ Sortie ships one Go binary. Backends establish SSH access. Upload, setup, attach
 | `internal/textbound` | rune-safe untrusted error truncation, `DisplayPath`, `RedactFSErr`, `HomeDir`, `SyncDir` (shared durable-publish fsync), `HasControl` (control/invisible-format rule for shell-bound fields) + `HasVariationSelector` (blocks emoji selectors for login/agent/provider handle), `ReadCappedFile` |
 | `internal/sshtest` | in-process test SSH server |
 | `internal/libvirt` | hand-written libvirt RPC subset for `virt-manager`/`virsh` (list, describe, graphs, console, VNC, screenshot, and lifecycle actions; Go client libs lack server side); fed by `internal/cli/libvirt.go`, session-unaware |
-| `internal/vnc` | speeds up a VNC display between a local viewer and a distant server: asks for JPEG, continuous updates and fences, which the viewer does not, decodes Tight, ZRLE and raw areas into a screen, and gives the viewer plain pixels of what changed. The screen exists without a viewer, too, before the first and between two. `internal/cli/libvirt.go` uses it |
-| `internal/echo` | shows the keys typed into a distant console before the machine echoes them, where the echo is certain, and corrects the line if the machine answers differently. `internal/cli/libvirt_ready.go` uses it |
+| `internal/vnc` | VNC accelerator for `internal/cli/libvirt.go`: requests JPEG/continuous updates/fences, decodes Tight/ZRLE/raw into a persistent screen (even without a viewer), and sends raw pixel diffs |
+| `internal/echo` | predictive local echo for distant consoles (`internal/cli/libvirt_ready.go`), correcting mismatches on echo |
 | `internal/held` | keeps the output of a shell that waits for its user |
 | `internal/deadnet` | stalled HTTP connection test helper |
 | `internal/tools` | `tools`-tagged pin for `govulncheck` (`golang.org/x/vuln`) in `go.mod` so `make vuln` runs a `go.sum`-verified binary; never compiled into shipped binaries |
@@ -61,7 +61,7 @@ Implement `Backend` in `internal/backend/NAME.go`, register via `init` → `Regi
 - `Workdir`: checkout path (`{id}`/`{repo}` substituted); default `remote.SessionDir + "/{repo}"` unless provider clones itself.
 - `Status`: must stay fast (`status`/`ls` pass 1m `probeTimeout`; `ls` SSH dial uses 20s `versionProbeTimeout`; `provisionCloud` passes launch ctx; `rm` uses `Probe` under `probeTimeout`, not `Status`).
 - Optional `Resume(ctx, s) (bool, error)` (only `grok`): reopens ended agent turns. Called by `status` while a profile runs or for profile-less sessions (and once if run state is unreadable), `wait` per active poll (and once after unreadable run state), interactive `attach`/`ssh` every 2m (`resumeWhile`), and `provisionCloud` once when a `Finished` agent stops before posting its address. Reads `Status` before sending, again under the per-session trust lock (preventing duplicate follow-ups), and again after a lost response to adopt landed follow-ups.
-- Optional `Prunable(ctx, s) (bool, error)` (only `grok`): `prune` forgets a session only when true (Grok archived/cancelled, never paused — paused composers may hold files). Bounded by `probeTimeout` in `ls`'s `listProbes` pool; never contacts guest or releases.
+- Optional `Prunable(ctx, s) (bool, error)` (only `grok`): `prune` forgets a session only when true (Grok archived/cancelled/expired, never paused: paused composers may hold files). Bounded by `probeTimeout` in `ls`'s `listProbes` pool; never contacts guest or releases.
 - Tests inject clocks, sleeps, and ntfy entropy; production uses wall-clock time and `crypto/rand`.
 
 ## External providers

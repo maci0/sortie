@@ -333,6 +333,7 @@ func (a *App) schema(args []string) error {
 		Commands: cmds,
 		Extensions: map[string]any{
 			"x-remote-exit-status": "wait, exec, ssh and a managed run (--rm, --timeout, --ttl, --publish or --download) exit with the remote command's status (0-255), which can equal any code above",
+			"x-non-interactive":    "put -o json before the command; pass explicit ID or --name; use run -d (or --rm/--timeout/--ttl/--download) without a TTY, exec ID -- CMD for commands, logs/events --follow=false and stats --no-stream for snapshots, and inspect for read-only state",
 		},
 	})
 }

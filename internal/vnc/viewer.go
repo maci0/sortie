@@ -11,8 +11,8 @@ import (
 // tile is the width and height of the areas for which viewer notes changes.
 const tile = 64
 
-// virt-manager may redraw its window whenever gtk-vnc finds nothing to read and after each rectangle, and needs up to
-// 250 ms for that. So the pixels follow a request at once, in pieces, and faster than gtk-vnc reads.
+// virt-manager repaints (up to 250ms) when gtk-vnc stalls on reads or after each rectangle;
+// stream pixels immediately in pieces with a large send buffer.
 const (
 	piece      = 128 << 10
 	sendBuffer = 8 << 20 // for a picture of 1920x1080; the system may allow less

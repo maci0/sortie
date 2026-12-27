@@ -144,7 +144,7 @@ func (a *App) streamInput(ctx context.Context, s *session.Session, cmd string, s
 
 func (a *App) logs(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("logs", flag.ContinueOnError)
-	a.setUsage(fs, "sortie logs [OPTIONS] [ID]", "Show the run log. Press Ctrl-C to stop following.\n\nExample: sortie logs --tail 1 --follow=false 1207-150000")
+	a.setUsage(fs, "sortie logs [OPTIONS] [ID]", "Show or follow the run log (follows by default; pass --follow=false for a snapshot).\nPress Ctrl-C to stop following.\n\nExample: sortie logs --tail 1 --follow=false 1207-150000")
 	saved := fs.Bool("saved", false, "read the saved local log, also after removal by numeric ID (no following)")
 	follow := fs.Bool("follow", true, "follow new lines (default true, --follow=false for a snapshot)")
 	fs.BoolVar(follow, "f", true, "short for --follow")
@@ -723,11 +723,9 @@ func linkedCmd(body string) string {
 		`h=$(git -C "$w" rev-parse -q --verify HEAD); ` + body + `; fi; done`
 }
 
-// nestedCmd defines nested, which lists the work in every submodule and other repository inside checkout
-// $1, whose content is tree $2, for rm's check: pull brings only their commit IDs. A submodule still at
-// the commit that commit $3 of the checkout records has none, whether or not a remote branch has it. Nor have
-// the oldest commits of a shallow clone, which came from another repository. $3 is empty for a repository
-// added since. $4 precedes the paths shown. It needs worktreeCmd before it in the same shell.
+// nestedCmd defines nested for rm's unpushed-work check: lists unpushed/uncommitted work in
+// submodules and nested repos inside checkout $1 (tree $2), excluding commits recorded in parent
+// commit $3 (empty for newly added repos) and shallow roots. $4 prefixes paths; requires worktreeCmd.
 var nestedCmd = `nested() { l=$(git -C "$1" -c core.quotePath=false ls-tree -r "$2") || return 1; ` +
 	`printf '%s\n' "$l" | sed -n 's/^160000 commit [0-9a-f]*[[:space:]]//p' | while IFS= read -r p; do if [ -e "$1/$p/.git" ]; then ( ` +
 	`b=; [ -z "$3" ] || b=$(git -C "$1" rev-parse -q --verify "${3}:${p}" 2>/dev/null); cd "$1/$p" || exit 1; git cat-file -e "$b^{commit}" 2>/dev/null || b=; ` +
@@ -742,10 +740,8 @@ var nestedCmd = `nested() { l=$(git -C "$1" -c core.quotePath=false ls-tree -r "
 // notLocalCtx keeps the line.
 const nestedPrefix = "submodule "
 
-// lfsCmd defines lfs, which lists the Git LFS files on the machine whose pointers the raw diff printed by
-// command "$@" adds, for rm's check: pull brings only the pointers. A pointer that a remote branch has, now
-// or in its history, needs no file from the machine: a commit that moves or reverts a file adds it again. If
-// that history cannot be read, the file counts. It needs worktreeCmd before it in the same shell.
+// lfsCmd defines lfs for rm's check: lists local Git LFS objects for pointers added by raw diff "$@",
+// excluding pointers already present on any remote branch (counts if history is unreadable). Requires worktreeCmd.
 const lfsCmd = `store=$(git rev-parse --git-common-dir)/lfs/objects && stored() { git cat-file --batch | ` +
 	`LC_ALL=C sed -n 's,^oid sha256:\(..\)\(..\)\([0-9a-f]\{60\}\)$,\1/\2/\1\2\3,p' | sort -u | ` +
 	`while IFS= read -r o; do [ ! -e "$store/$o" ] || printf '` + lfsPrefix + `%s\n' "${o##*/}"; done; } && ` +
@@ -759,9 +755,8 @@ const lfsCmd = `store=$(git rev-parse --git-common-dir)/lfs/objects && stored() 
 // lfsPrefix starts each line lfsCmd prints. Like nestedPrefix, it is no object ID.
 const lfsPrefix = "Git LFS file "
 
-// pull copies the commits made on the machine since the run started (plus a detached HEAD, stashes, uncommitted
-// work, linked worktrees and the refs of refsCmd, kept under refs/sortie/) into the local repo as
-// refs/remotes/sortie-ID/*, via a git bundle streamed over SSH, with no GitHub push.
+// pull fetches remote commits, detached HEAD, stashes, uncommitted work, linked worktrees, and
+// refsCmd refs (under refs/sortie/) into refs/remotes/sortie-ID/* via SSH git bundle (no GitHub push).
 func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if !s.Gauntlet() {
 		return usageErrf("pull needs a Gauntlet checkout")
@@ -2509,10 +2504,8 @@ func (a *App) wakeOnce(ctx context.Context, s *session.Session) {
 	cancel()
 }
 
-// resumeAgent re-opens a cloud agent's turn when it ended early while the run still goes, so the
-// provider does not recycle the VM under it. Never sends follow-ups to --no-hold sessions. A failure
-// is a warning: the caller's own work does not depend on it. A declined agent is reported once, since
-// callers poll. raw marks a terminal in raw mode (attach), which needs "\r\n" line ends.
+// resumeAgent reopens an ended cloud-agent turn while a run is active (skips --no-hold).
+// Failures warn without failing the caller; declined agents warn once. raw uses "\r\n" for attach.
 func (a *App) resumeAgent(ctx context.Context, s *session.Session, raw bool) bool {
 	if s.NoHold {
 		return false

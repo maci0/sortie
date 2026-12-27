@@ -17,7 +17,7 @@ func init() {
 		if c.Name == "status" {
 			fields := append(slices.Clone(c.OutputFields), schemaField{Name: "inventory", Type: "object", Fields: inventoryFields})
 			addCommand((*App).inspect, "inspect [--format TEMPLATE] [ID]",
-				"Show machine and workload state and resource inventory.",
+				"Show machine and workload state and resource inventory without resuming an idle Grok agent.",
 				"inspect --format '{{.ID}} {{.Machine}}' worker", "read_only",
 				[]schemaArg{idArg, {Name: "--format", Short: "-f", Type: "string", Value: "TEMPLATE", Description: "print the session through a Go template, text mode"}}, fields...)
 			break
@@ -389,7 +389,15 @@ func (a *App) topicHelp(kind, name string) error {
 			fmt.Fprintln(a.Out, "See docs/backend/agy.md")
 			return nil
 		}
+		summary := map[string]string{
+			"grok":     "Default cloud VM backend (boot rendezvous starts SSH before the agent acts). Use --keep to retain a VM after a script exits, --no-hold for zero hold tokens (keep alive with keepalive --no-turn or auto-wake on SSH), and pause/resume to switch modes.",
+			"ssh":      "Direct TCP SSH to a server you own (requires host key in ~/.ssh/known_hosts; uses SORTIE_SSH_KEY or ssh-agent). rm cleans session work and leaves the server running.",
+			"provider": "External provider executable sortie-provider-<NAME> on PATH; pass --provider-opt=KEY=VALUE for provider-specific options.",
+		}[name]
 		opts := map[string]string{"ssh": " --host=user@server", "provider": " --provider=NAME"}[name]
+		if summary != "" {
+			fmt.Fprintln(a.Out, summary)
+		}
 		fmt.Fprintf(a.Out, "Usage: sortie run --backend=%s%s PROFILE [ARGS...]\nCheck with sortie doctor --backend=%s%s\nSee docs/backend/%s.md\n", name, opts, name, opts, name)
 	case "rendezvous":
 		desc := map[string]string{"tailcat": "report the address straight to this machine", "ntfy": "post the address to a temporary topic on ntfy.sh", "gitref": "use a hidden ref in the private repository", "tailnet": "use a Grok TS_AUTHKEY secret and MagicDNS", "boot": "start SSH from the Grok environment and report the address straight to this machine"}[name]

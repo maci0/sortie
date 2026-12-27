@@ -45,6 +45,8 @@ EXAMPLES
   sortie run gauntlet review -r project
                                        run gauntlet on this repo's branch, attached
   sortie run shell                     a disposable VM with a shell
+  sortie -o json run -d --keep --no-hold shell
+                                       detached zero-token cloud VM with JSON output
   sortie run -d -e K0S_TOKEN k0s       join a k0s cluster as a worker
 
 RUN AND FOLLOW
@@ -127,7 +129,8 @@ SETUP AND LOCAL STATE
   sortie agent status|events|metrics|stop [ID]
                                        inspect or control the opt-in resident sortie-agent daemon
   sortie update|upgrade [--check]      replace this binary with the latest checksum-verified release
-  sortie skill install [DIRECTORY]     install the bundled agent guide
+  sortie skill install [--force] [DIRECTORY]
+                                       install or update the bundled agent guide
   sortie completion SHELL              print a shell completion script
   sortie manager                       run the latest Sortie Manager and open the browser
   sortie schema [COMMAND]              print the capability document (clispec.dev, JSON)
@@ -142,6 +145,11 @@ GLOBAL FLAGS (before the command)
   -o, --output=FMT     auto, text or json (default auto, which is text); json prints one JSON
                        document for data commands and errors as JSON on stderr. Logs and remote
                        command output stay raw.
+
+For scripts and agents: put -o json before the command, pass -d (or --rm/--timeout) to run without a TTY,
+use exec ID -- CMD for one command, logs/events --follow=false and stats --no-stream for snapshots,
+inspect for read-only state (status may resume an idle Grok agent), and sortie schema [COMMAND] for the
+machine-readable specification.
 
 ENVIRONMENT
   SORTIE_BACKEND       default backend (grok, provider, ssh, or experimental agy; case-insensitive);
@@ -204,6 +212,7 @@ const runUsage = `Usage: sortie run [OPTIONS] PROFILE [ARGS...]
 
 Start a machine, run PROFILE on it, and attach. OPTIONS go before PROFILE; ARGS after it go to the
 profile verbatim: gauntlet's flags, or a script profile's own arguments.
+Without -d or a managed wait flag (--rm, --timeout, --ttl, --download), run requires a TTY and attaches.
 Startup allows 15 minutes for shell and 1 hour for other profiles. Rollback has 2 minutes more.
 These limits end at readiness and do not limit the workload or attached session.
 
@@ -280,6 +289,7 @@ These limits end at readiness and do not limit the workload or attached session.
 
 Examples:
   sortie run -d --keep bench
+  sortie -o json run -d --keep --no-hold shell
   sortie run --backend=ssh --host=user@server ./job.sh arg
 `
 
@@ -1353,12 +1363,9 @@ func parseRunFlags(args []string) (runFlags, error) {
 	return f, err
 }
 
-// parseRunOptions parses run's OPTIONS PROFILE [ARGS...]. Options are --NAME, --NAME=VALUE (or --NAME
-// VALUE for valued flags), either with one dash, the short forms expandShort reads and help tokens, in
-// any order; a "--" ends them. The next argument is PROFILE: a launch profile, or the operator's own
-// script when it contains a path separator. Everything after PROFILE goes to the profile untouched,
-// flags included. The backend name (env or flag) is trimmed and case-folded, so "SSH" and "ssh" are
-// one backend and the session records the canonical spelling.
+// parseRunOptions parses OPTIONS PROFILE [ARGS...] (--NAME, --NAME=VALUE, --NAME VALUE, single-dash,
+// short forms, help tokens; "--" ends options). PROFILE is a built-in name or script path containing
+// "/"; trailing args pass verbatim. Backend names are trimmed and case-folded to canonical spelling.
 func parseRunOptions(args []string) (runFlags, error) {
 	var f runFlags
 	var rawProviderOpts, setup []string

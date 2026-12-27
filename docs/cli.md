@@ -233,7 +233,7 @@ JSON fields · `version`, `sessions`, `backends`, `profiles`
 
 ## sortie inspect
 
-Show machine and workload state and resource inventory.
+Show machine and workload state and resource inventory without resuming an idle Grok agent.
 
 - `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
 - `-f, --format` (string) print the session through a Go template, text mode
@@ -503,9 +503,10 @@ JSON fields · `action`, `id`, `record`
 
 ## sortie skill
 
-Install the bundled guide under DIRECTORY/sortie/SKILL.md (default ~/.agents/skills). Preserve local edits.
+Install the bundled guide under DIRECTORY/sortie/SKILL.md (default ~/.agents/skills). Preserve local edits unless --force is given.
 
 - `ACTION` (string, required) skill operation · `install`
+- `-f, --force` (boolean) overwrite an existing modified or outdated SKILL.md
 - `DIRECTORY` (path) parent directory for installed skills
 
 JSON fields · `path`, `changed`

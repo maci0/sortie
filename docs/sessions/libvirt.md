@@ -10,33 +10,33 @@ Each saved session appears as a QEMU/KVM domain named by session name (or ID).
 
 | virt-manager | Meaning |
 |---|---|
-| Running | The machine answers over SSH, or its provider reports it running |
-| Paused | Paused via libvirt (`sortie pause`), not checked yet, or an SSH machine does not answer |
-| Shut off | Stopped via libvirt, the provider reports it stopped, or its agent finished |
-| Crashed | The provider reports a failure or refusal |
+| Running | Answers over SSH, or provider reports it running (including unarchived Grok VMs whose agent turn ended) |
+| Paused | Paused via libvirt (`sortie pause`), unchecked, unreachable SSH machine, or unreachable Grok VM whose agent turn ended (suspended) |
+| Shut off | Stopped via libvirt, or provider reports it stopped (archived, cancelled, or expired) |
+| Crashed | Provider reports a failure or refusal |
 
-Every machine shows its name and description at once. The other values below need Linux on the machine. Sortie reads the graphs' values every second and the rest every 5 seconds. It [saves](../recovery.md#state-and-durability) the last ones, so the next start shows them at once. A machine that stops answering keeps them, except its display and graphs.
+Name and description appear immediately; other fields require Linux. Graphs poll every 1 s, details every 5 s, and the [last readings](../recovery.md#state-and-durability) persist across restarts. Unreachable machines keep prior details except display and graphs.
 
-One call at the start reads the states of all Grok agents, before Sortie has connected to their machines. Sortie connects to 128 machines at a time and to 8 at one address. It tries a machine that does not answer again after 1 second, then at growing intervals up to 30 seconds, and at once when its address changes. A machine that its provider reports as ended is dialed again when the provider reports it running, or after 10 minutes. While a client is connected, new and removed sessions show within about 0.1 seconds. With a simulated round trip of 238 ms, 122 machines behind tailcat tunnels are read within 4 seconds.
+Startup batches all Grok agent states in one call before dialing (up to 128 concurrent connections, 8 per address). Unreachable machines retry with exponential backoff (1 s to 30 s) or immediately on address change; provider-stopped machines wait until reported running or 10 min. While connected, session additions/removals appear within ~0.1 s. Under 238 ms simulated RTT, 122 tailcat machines read within 4 s.
 
-| Page of a machine | Shows |
+| Machine page | Shows |
 |---|---|
-| Overview | Name, profile and architecture. The description has the system and kernel, the backend with an SSH address, the repository with branch and checkout, the session ID and creation time, and below these the image and labels |
-| OS information | The distribution and version. virt-manager names only systems in the libosinfo database of your computer. For others it shows the rolling distribution they are based on, such as Arch Linux for CachyOS, or Generic Linux. The description always has the exact name |
-| Performance | CPU, memory, disk and network use |
-| CPUs, Memory | Number and model of the CPUs, size of the memory |
-| Disk | Device and size of the root filesystem |
-| NIC | MAC and IP addresses of the interface with the default IPv4 route. The IP addresses need the `ip` command, which minimal images lack |
+| Overview | Name, profile, arch; description lists OS/kernel, backend + SSH addr, repo@branch + checkout, session ID/created time, image, and labels |
+| OS information | Distro/version from local `libosinfo` (falls back to base rolling distro, e.g. Arch Linux for CachyOS, or Generic Linux; exact OS is in Description) |
+| Performance | CPU, memory, disk, and network graphs |
+| CPUs, Memory | CPU count/model and total RAM |
+| Disk | Root filesystem device and size |
+| NIC | MAC and IP addresses of the default IPv4 route interface (requires `ip`) |
 
-| Tab under Edit, Connection Details | Shows |
+| Edit → Connection Details | Shows |
 |---|---|
-| Overview | CPUs and memory of all machines read so far that are running or paused |
-| Virtual Networks | One network per session with the interface and its subnets |
-| Storage | One pool per session with the size and use of the root filesystem |
+| Overview | Aggregate CPUs and RAM of read running/paused machines |
+| Virtual Networks | One network per session with interface and subnets |
+| Storage | One pool per session with root filesystem size and usage |
 
-A network or pool is inactive until its machine was read once. Other values on these pages are virt-manager's defaults, such as the chipset and a disabled DHCP range.
+Networks and pools stay inactive until their machine is read; other fields (chipset, disabled DHCP range) are virt-manager defaults.
 
-virt-manager draws the memory, disk and network graphs only with their polling switched on under Edit, Preferences, Polling, or with:
+Enable memory, disk, and network graphs under Edit → Preferences → Polling, or via:
 
 ```sh
 for graph in memory disk net; do
@@ -46,33 +46,29 @@ done
 
 ## Text console
 
-The console is the shell of `sortie ssh`, in the checkout for a Gauntlet session. One waits on every connected machine, so its prompt shows at once.
+Runs `sortie ssh` (in checkout for Gauntlet) from a pre-opened shell per connected machine.
 
-At a round trip of 20 ms or more, characters and backspaces typed at a prompt show before the machine echoes them. If the machine answers differently, the line is corrected. Sortie does this only where it expects the echo, so not for a password, in full-screen programs or in a shell that colors its input. A program that turns the echo off at a usual prompt shows what you type for up to a second.
+At ≥20 ms RTT, Sortie predicts local echo for typed characters and backspaces at prompts (correcting mismatches), disabled for passwords, full-screen apps, and colorized input; echo-off programs at a normal prompt may show input for up to 1 s.
 
-libvirt does not transmit the window size, so the terminal has 80 columns and 24 rows. Change that in the shell with `stty cols 160 rows 48`.
+libvirt omits terminal resize, defaulting to 80×24; resize with `stty cols 160 rows 48`.
 
 ## VNC
 
-Uses the lowest-port VNC server (5900–5999) listening on `127.0.0.1` or `0.0.0.0`. Grok VMs run a passwordless desktop on 5901; Sortie starts none elsewhere. With TigerVNC installed:
+Uses the lowest-port VNC server (5900–5999) on `127.0.0.1` or `0.0.0.0`. Grok VMs run a passwordless desktop on 5901; elsewhere start TigerVNC manually:
 
 ```sh
 sortie exec worker 'nohup Xvnc :1 -localhost -SecurityTypes None >/dev/null 2>&1 &'
 ```
 
-Without a password, any user on the machine can connect. The display appears within seconds (in an open window: View → Consoles).
+Any local user on the machine can connect to a passwordless server. Displays appear within seconds (View → Consoles); windows open before connect, and `sortie libvirt`'s terminal prints connect failures (virt-manager shows only disconnect).
 
-The window opens before the display is connected. If that fails, virt-manager says only that the viewer was disconnected, and the terminal of `sortie libvirt` prints the reason.
+For passwordless servers (RFB ≥3.8; passworded or older servers pass through unchanged), Sortie decodes frames locally to avoid viewer stalls:
 
-Sortie speeds up the display of a server without a password. It decodes the picture itself, so virt-manager has little work, also when the whole desktop changes:
+- **Prefetch:** fetches TigerVNC frames before click (8 concurrent) and retains them after close, polling every ~1 s (backing off under sustained changes or many machines); live updates follow after 1 RTT.
+- **Quality:** JPEG for photos/video, exact text; TigerVNC sharpens idle areas in 4–6 s on Grok VMs (high quality from start at <30 ms RTT).
+- **Fences:** sends 10 Hz fences while open and for 5 min after input so continuous-update servers avoid TCP idle slowdown.
 
-- **Before the click.** From TigerVNC, Sortie fetches the picture before you open the window, for 8 machines at a time, and keeps it after you close the window. It asks for changes about every second, and less often while the display keeps changing or with many machines, so what shows first can be some seconds old. The changes follow after one round trip.
-- **Quality.** Photos and video arrive as JPEG, while text stays exact. TigerVNC sharpens them once they rest, which took 4 to 6 seconds for the whole desktop of a Grok VM. For a round trip under 30 ms, the JPEG quality is high from the start.
-- **Traffic.** A server with continuous updates, such as TigerVNC, sends changes without waiting for requests. While a window is open, and until 5 minutes after the last input, Sortie makes a distant server answer 10 times a second. Without that, the connection slows down when it rests.
-
-A server with a password, or one older than protocol 3.8, is passed through unchanged.
-
-`sortie screenshot worker desktop.png` captures a lossless PNG frame directly (no virt-manager, works on Windows too; requires a passwordless server and a new file; ~4.7 MB for Grok's 1920×1200 wallpaper desktop). `virsh -c 'URI' screenshot worker desktop.png` captures the same PNG over the libvirt socket.
+`sortie screenshot worker desktop.png` captures a lossless PNG directly (works on Windows too; passwordless VNC, new file; ~4.7 MB for Grok's 1920×1200 desktop); `virsh -c 'URI' screenshot worker desktop.png` captures over the libvirt socket.
 
 ## Actions
 
@@ -95,11 +91,11 @@ A server with a password, or one older than protocol 3.8, is passed through unch
 
 ## Limits
 
-- Creating new domains (`virsh define` / `virt-install`), cloning, migrating, snapshots, and changing hardware (`vcpu`, `memory`, devices) are refused.
-- To rename a shut-off session, use `virsh domrename`, `virsh edit`, or virt-manager's XML tab rather than Overview → Name (virt-manager's Overview rename calls `undefine` before `defineXML`).
-- Sortie connects to the machines when it starts, and stays connected while a client is and for 5 minutes after the last one left, so that a reopened virt-manager is ready at once. An open connection keeps a cloud agent from ending its unused machine. Press Ctrl-C when you are done.
-- Each machine has one SSH connection with the readings and a waiting shell, and with TigerVNC a waiting picture. That takes 9 MB of memory for 1920x1200 pixels. Sortie fetches pictures for up to 1/64 of the computer's memory, but at least 384 MiB, which is 43 of them, and at most 2 GiB. A display beyond that is fetched when its window opens, and kept afterwards within another third of that memory. On a Grok VM, the readings take 0.7% of a CPU core and send 130 bytes a second.
-- On Linux, each connection through a tailcat tunnel takes about 12 MB of memory, so 122 take 1.4 GB. These are fixed receive buffers of the WireGuard library.
-- The socket is `$XDG_RUNTIME_DIR/sortie/libvirt.sock`, or `libvirt/libvirt.sock` in the [session store](local-state.md) without that variable. Only your user can connect.
+- Domain creation (`virsh define` / `virt-install`), cloning, migration, snapshots, and hardware edits (`vcpu`, `memory`, devices) are refused.
+- Rename shut-off domains via `virsh domrename`, `virsh edit`, or virt-manager's XML tab (Overview → Name calls `undefine` + `defineXML`).
+- Connections stay open while a client is attached plus 5 min linger (keeping cloud agents from releasing unused VMs); stop with Ctrl-C when done.
+- One SSH connection per machine carries readings (0.7% CPU core, 130 B/s on Grok), a waiting shell, and (with TigerVNC) a buffered frame (9 MB for 1920×1200). Prefetch memory caps at `clamp(RAM/64, 384 MiB, 2 GiB)` (~43 frames at 384 MiB); extra displays fetch on open and keep up to 4/3 of that cap.
+- On Linux, each tailcat tunnel allocates ~12 MB of fixed WireGuard receive buffers (~1.4 GB for 122 tunnels).
+- Socket: `$XDG_RUNTIME_DIR/sortie/libvirt.sock` (else `libvirt/libvirt.sock` in [session store](local-state.md)), user-only permissions.
 
 [Sessions](README.md) · [Resource dashboard](stats.md) · [Measured latency](../labs/virt-manager-latency.md) · [Documentation](../README.md)

@@ -316,6 +316,8 @@ func takesOption(command, action, option string) bool {
 		return action == "logs"
 	case "mux":
 		return action == "start"
+	case "skill":
+		return action == "install"
 	case "agent":
 		switch option {
 		case "--limit":

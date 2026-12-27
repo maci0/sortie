@@ -449,10 +449,9 @@ func (s *Server) emit(ev event) {
 	}
 }
 
-// virt-manager drops an event about an object whose description it has read but not registered yet. It then lists
-// all objects, reads the description for a second copy of the object and drops that too. So a client that read a
-// description and does not do so after an event, or only after listing all, gets the event again, first after
-// reminderFirst and then at doubling intervals until reminderLast has passed.
+// virt-manager drops events arriving between reading an object's XML and registering it, then
+// relists and discards a second XML read. Re-emit events (doubling reminderFirst..reminderLast)
+// until the client reads the object's XML outside a full listing.
 const (
 	reminderFirst = 250 * time.Millisecond
 	reminderLast  = 16 * time.Second

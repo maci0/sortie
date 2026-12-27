@@ -24,27 +24,27 @@ A `warning: Grok reports:` line during the launch is Grok's own. `No usable buil
 
 ## Keep a detached VM reachable
 
-Use the built-in foreground command on a host that stays online. It accepts multiple IDs or names. Stop it with Ctrl-C before removal.
+Run `sortie keepalive` in the foreground on an online host (takes multiple IDs/names; Ctrl-C before removal):
 
 ```sh
 sortie keepalive --interval 10m desk
 ```
 
-It follows Grok's update stream and reopens ended turns within ~10s (exponentially backing off on rapid turn-ends) while polling every session each interval if the stream drops. Launches and follow-ups use `composer-2.5` and embed the exact single-command hold loop. If an agent declines to hold or ends its turn repeatedly without holding, `keepalive` switches that session to zero-token `/proc/uptime` reads (5m interval) instead of retrying indefinitely.
+Follows Grok's update stream to reopen ended turns within ~10s (exponential backoff on rapid turn-ends) and polls every interval if the stream drops. Launches/follow-ups use `composer-2.5` with the single-command hold loop. If an agent declines or repeatedly fails to hold, `keepalive` switches that session to zero-token 5m `/proc/uptime` reads.
 
-`sortie keepalive --no-turn desk` keeps the VM awake without agent turns, by reading `/proc/uptime` through Grok's API every 5 minutes; add `--pause` (or run `sortie pause desk`) to end active turns on existing sessions and mark them `no_hold`. For new launches, pass `--no-hold`, set `SORTIE_NO_HOLD=1`, or set `no_hold: true` in `config.yaml` or `sortie.yaml` (`--hold` overrides per launch). **Warning:** `--no-turn` only keeps VMs awake while that `sortie keepalive` process stays running on an online host (`keepalive --no-turn` prints this warning on startup). Without those periodic reads, Grok suspends an idle VM after about 15 minutes (or ~10 minutes after the last read), even if background processes are running on the VM, and work stops until something wakes it. In [testing](../labs/grok-sidebar-api.md#idle-vm) both 5- and 10-minute reads held working and idle VMs for 4 hours, the longest tried. While the agent runs its wait command (default hold mode, no external keepalive process required), the VM stays up without any process on your host.
+`sortie keepalive --no-turn desk` skips agent turns and reads `/proc/uptime` every 5m; add `--pause` (or run `sortie pause desk`) to end active turns and mark `no_hold`. For new launches, set `--no-hold`, `SORTIE_NO_HOLD=1`, or `no_hold: true` in `config.yaml`/`sortie.yaml` (`--hold` overrides). **Warning:** `--no-turn` keeps VMs awake only while `sortie keepalive` runs on an online host (printed at startup); without reads, Grok suspends idle VMs after ~15m (~10m after last read) even with background processes. In [testing](../labs/grok-sidebar-api.md#idle-vm), 5m and 10m reads held working/idle VMs for 4h (longest tried); default hold mode needs no host process.
 
-Use `sortie inspect desk` to check without resuming, `sortie status desk` to allow resuming (or a zero-token wake on `no_hold` sessions), `sortie pause desk` to stop an active hold turn, or `sortie resume desk` explicitly. `--keep` controls release on workload exit; it cannot keep a sleeping host connected. A polling script is also included:
+`sortie inspect desk` checks without resuming; `sortie status desk` resumes idle hold-mode agents (or zero-token wakes `no_hold` VMs); `sortie pause`/`resume` switch modes explicitly. `--keep` only prevents release on workload exit. Alternative shell loop:
 
 ```sh
 scripts/grok-keepalive.sh ID
 ```
 
-It runs `sortie status` every 600s by default (`SORTIE_KEEPALIVE_SECONDS` overrides). The agent holds its turn with one command polling for release every 30s; the poll catches early turn ends. Experimentally, managed VMs lost SSH 12–15 minutes after composer idle ([measured again](../labs/grok-sidebar-api.md#idle-vm): about 15) and a follow-up restored SSH in ~2–3 minutes, so 600s stays within the idle window.
+Polls `sortie status` every 600s (`SORTIE_KEEPALIVE_SECONDS` overrides), inside the 12–15m idle suspension window ([re-measured](../labs/grok-sidebar-api.md#idle-vm): ~15m; follow-up restores SSH in ~2–3m).
 
-Sortie's login is the `cursor::session` 60-day JWT in `~/.grok/auth.json`, read on every RPC without refreshing. After expiry, `sortie status` and `sortie run` fail with 401 until `grok`/`cursor-agent` refreshes it or `grok login` runs.
+Auth reads the 60-day `cursor::session` JWT in `~/.grok/auth.json` on each RPC without refreshing; on 401 expiry, run `grok login`.
 
-Host-side keepalive can also be called directly: `POST https://api2.cursor.sh/aiserver.v1.BackgroundComposerService/AddAsyncFollowupBackgroundComposer` with `Authorization: Bearer <token>` and `{"bcId":AGENT,"followup":"Keepalive. Reply ok and end your turn."}`, which starts a turn, refreshes the idle timer, and may re-enter the release-polling hold. 30-minute pokes left a hibernation gap; 5–10 minutes keeps SSH reachable. Process-line tokens on a running VM cannot reach the composer API: `--trace-auth-token` is a website-scoped user OIDC JWT (`aud: https://cursor.com`), and `--auth-token`/`--pty-auth-token` are local-daemon credentials. Any VM process can read them, so treat the VM as holding a website-scoped user token ([token usage lab](../labs/grok-token-usage.md)).
+Direct host-side follow-up: `POST https://api2.cursor.sh/aiserver.v1.BackgroundComposerService/AddAsyncFollowupBackgroundComposer` with `Authorization: Bearer <token>` and `{"bcId":AGENT,"followup":"Keepalive. Reply ok and end your turn."}` (5–10m keeps SSH up; 30m left hibernation gaps). VM process-line tokens (`--trace-auth-token` website OIDC JWT `aud: https://cursor.com`, `--auth-token`/`--pty-auth-token` local daemon) cannot call the composer API, but any VM process can read them ([token usage lab](../labs/grok-token-usage.md)).
 
 ## Release and recovery
 

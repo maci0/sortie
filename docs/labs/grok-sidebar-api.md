@@ -1,14 +1,14 @@
 # Grok sidebar and machine API
 
-Studied 2026-12-25 with grok CLI 2.0.25. The sidebar of the grok TUI lists cloud agents, so every Sortie VM appears there. This page records the RPCs behind it, the others in the same service that reach a VM, and [what Sortie uses](#what-sortie-uses). The routes are undocumented and may change without notice.
+Studied 2026-12-25 with grok CLI 2.0.25. Documents the undocumented RPCs behind the grok TUI cloud-agent sidebar, same-service VM file RPCs, and [what Sortie uses](#what-sortie-uses). Routes may change without notice.
 
 ## Findings
 
-- **Live status.** `StreamBackgroundComposerUpdates` sends a list of agents, then each change as it happens. A cursor resumes it after a disconnect.
-- **Files without SSH.** `ReadMachineTextFile`, `ListMachineDirectory` and `WriteMachineTextFile` work on a running VM with the login Sortie already uses. They answered before tailcat was up.
-- **The SSH address is one of those files.** Reading `/tmp/tc.log` gave the address 4.3 s before Sortie's own report arrived.
-- **Paging works.** Page tokens reach past the 1,000 agents of one request.
-- **File reads keep a VM awake.** Grok suspends the VM of an idle agent after about 15 minutes. File reads every 5 or 10 minutes prevented that for 4 hours without an agent turn, and one read wakes a suspended VM ([idle VM](#idle-vm)).
+- **Live status:** `StreamBackgroundComposerUpdates` sends an initial list then live change events, resumable via cursor.
+- **Files without SSH:** `ReadMachineTextFile`, `ListMachineDirectory`, and `WriteMachineTextFile` work with Sortie's login before tailcat is up.
+- **SSH address file:** reading `/tmp/tc.log` returned the address 4.3 s before Sortie's rendezvous report arrived.
+- **Paging:** `nextPageToken` pages past 1,000 agents.
+- **File-read keepalive:** Grok suspends idle VMs after ~15 min; file reads every 5 or 10 min kept VMs awake for 4 h without an agent turn, and one read wakes a suspended VM ([idle VM](#idle-vm)).
 
 ## Method
 
@@ -113,26 +113,26 @@ Paths must be absolute. Anyone with the Grok login can read what that user can r
 | Sortie receives the address | | 44.4 s |
 | `sortie run` returns | 29.2 s | 47.9 s |
 
-Times count from the start of `sortie run`, with `--rendezvous=tailcat`. The 30 s between readable files and the address are the agent's.
+Times from `sortie run` start (`--rendezvous=tailcat`); the 30 s gap is agent time.
 
-Errors name the stage: `Cloud Agent machine is not ready yet` with `NO_VM_CONNECTION_INFO_YET`, then `Cloud Agent machine is gone` with `MACHINE_NOT_PROVISIONED`, although the VM had yet to start. For a moment after the launch the answer can also be `Background composer not found.` or `pod not found in backgroundComposerPod kv`. All are 404 with the Connect code `not_found`, so asking again helps. After that, `File not found` with `machineFileReason=FILE_NOT_FOUND` means the VM runs and the bootstrap has not.
+404 (`not_found`) errors are transient during boot (`NO_VM_CONNECTION_INFO_YET`, `MACHINE_NOT_PROVISIONED`, `Background composer not found.`, `pod not found in backgroundComposerPod kv`); `FILE_NOT_FOUND` means the VM is up before bootstrap ran.
 
 ### Idle VM
 
-After pausing a shell VM (`PauseBackgroundComposer`) for 25 min, `/proc/uptime` advanced 775 s in 1,511 s (~13 min idle before suspension if suspended once). `GetMachine` + file read woke it (read 3.3 s, files intact, SSH up 20 s later, agent still `FINISHED`/`IDLE`, no turn). The next test shows that the read alone wakes a VM. Subsequent `WakeBackgroundComposer` returned `signaled: true` with no visible effect. (An earlier run was excluded after an unknown Sortie process sent a follow-up at 6 min.)
+Pausing a shell VM (`PauseBackgroundComposer`) for 25 min advanced `/proc/uptime` 775 s in 1,511 s (~13 min idle before suspension). `GetMachine` + file read woke it (3.3 s read, files intact, SSH up 20 s later, agent still `FINISHED`/`IDLE`, no turn); subsequent `WakeBackgroundComposer` returned `signaled: true` with no visible effect. (Earlier run excluded after an unknown Sortie process sent a follow-up at 6 min.)
 
-Four disposable agents, 2026-12-25, answered `OK` and ended their turn. From then on each VM got one kind of call for 40 min, and `/proc/uptime` was compared with the clock at the end. A suspended VM's uptime stands still.
+Four disposable agents (2026-12-25) replied `OK` and ended their turn, then received one call type for 40 min (suspended uptime freezes):
 
 | Call | Clock | Uptime grew by | Suspended |
 |---|---:|---:|---|
-| none | 2,403 s | 919 s | yes, after about 15 min |
-| `GetMachine` every 60 s | 2,441 s | 905 s | yes, after about 15 min |
+| none | 2,403 s | 919 s | yes (~15 min) |
+| `GetMachine` every 60 s | 2,441 s | 905 s | yes (~15 min) |
 | `ReadMachineTextFile` every 60 s | 2,443 s | 2,442 s | no |
 | `ReadMachineTextFile` every 300 s | 2,410 s | 2,410 s | no |
 
-File reads keep an idle VM awake and `GetMachine` does not. A file read also woke the two suspended VMs, in 1.8 and 1.9 s, the first without any `GetMachine` call. No agent started a turn. One VM per variant.
+File reads kept idle VMs awake (`GetMachine` did not) and woke both suspended VMs in 1.8–1.9 s without `GetMachine` or a new turn (1 VM/variant).
 
-A 4-hour run later on 2026-12-25 (`run-251312`, 8 disposable shell VMs, all removed) tested 5- and 10-minute reads, a running workload (`go clean -cache && go build ./... && go test` plus a `curl` check every 60 s), an offline gap, and no reads. Each VM logged wall clock and `/proc/uptime` locally every 5 s.
+A 4-hour run (`run-251312`, 2026-12-25, 8 disposable shell VMs, all removed) tested 5- and 10-min reads, active work (`go clean -cache && go build ./... && go test` + 60 s `curl`), an offline gap, and no reads, logging wall clock and `/proc/uptime` every 5 s:
 
 | VM | Keepalive | Uptime at end | Gaps > 10 s | Work cycles | Result |
 |---|---|---:|---|---:|---|
@@ -142,12 +142,12 @@ A 4-hour run later on 2026-12-25 (`run-251312`, 8 disposable shell VMs, all remo
 | `work-10m` | read every 10 min | 14,450 s | none (2,883 lines) | 46 | awake 4 h |
 | `hold` | agent foreground hold | 14,464 s | none (2,881 lines) | 46 | awake 4 h |
 | `bg` | agent background `wait.sh` | 14,497 s | none (2,893 lines) | 47 | awake 4 h |
-| `offline` | reads paused at 90.9 min, resumed at 151.0 min | 11,461 s | 2,991 s at 6,051 s uptime | 37 | paused ~10 min after last read; resumed with state intact (`dmono` 5.1 s) |
-| `work-none` | none (local work + `/proc/uptime` read every 5 s) | 925 s | 13,526 s at 915 s uptime | 3 | paused 14.9 min after start; resumed on final read (`dmono` 5.2 s) |
+| `offline` | reads paused 90.9–151.0 min | 11,461 s | 2,991 s at 6,051 s uptime | 37 | paused ~10 min after last read; resumed intact (`dmono` 5.1 s) |
+| `work-none` | none (local work + 5 s `/proc/uptime`) | 925 s | 13,526 s at 915 s uptime | 3 | paused 14.9 min after start; resumed on final read (`dmono` 5.2 s) |
 
-First read after pause succeeded on attempt 1: `offline` returned `200` in 3.3 s (SSH back in 7.3 s), and `work-none` in 3.0 s (SSH back in 11.2 s). Every working VM logged `rc=1` from an unrelated `internal/remote` test failure (`profile_k0s_stop_test.go:142`) while `net=0` succeeded. Not measured: runs over 4 hours and intervals over 10 minutes.
+First read after pause succeeded on attempt 1: `offline` 200 in 3.3 s (SSH back 7.3 s), `work-none` 3.0 s (SSH back 11.2 s). Working VMs logged `rc=1` from an unrelated `profile_k0s_stop_test.go:142` failure while `net=0` passed. Untested: >4 h runs, >10 min intervals.
 
-**From inside the VM.** The read counts because it is a call to Grok's API. Local work, outbound `curl`, and reading `/proc/uptime` on the VM make no such call; `work-none` paused 14.9 min after start. The API needs the Grok login, which must not be on a VM: any process there could read it, and it covers the whole account. The tokens Grok itself puts on the VM [are refused](grok-token-usage.md) by the API. What works from inside today is the agent's [wait command](grok-hold-prompt.md#holding-the-vm) (for 1.6 model steps an hour) or a background `wait.sh` left running by the agent (`bg`, awake 4 h).
+**From inside the VM:** only Grok API calls reset idle suspension (local work, `curl`, and local `/proc/uptime` reads do not; `work-none` paused at 14.9 min). Grok's account login must not be placed on VMs, and VM-resident tokens [are refused](grok-token-usage.md). In-VM options are the agent's [wait command](grok-hold-prompt.md#holding-the-vm) (1.6 model steps/h) or an agent-started background `wait.sh` (`bg`, awake 4 h).
 
 ## Other calls
 
@@ -193,7 +193,7 @@ All on 2026-12-25 with shell VMs of one repository, launched 1.3 s apart unless 
 | `--rendezvous=boot` with the file | 5 | 14.2, 14.2, 14.3, 14.8, 16.7 s |
 | The same as default, 1.5 s apart | 40 | 14.0 to 20.8 s, median 17.0 s |
 
-- **Slow `boot` launches:** later that day, 7 of 39 default launches took 39 to 49 s. Sortie took `pod not found in backgroundComposerPod kv` for a refusal and stopped announcing the launch, so the boot terminal waited in vain and the agent started SSH. The answer was logged in one of them, and two more had no boot note. The other four were not inspected. Since the fix, 40 of 40 launches 2 s apart took 15.1 to 24.3 s (median 16.7 s), two of which got that answer.
+- **Slow `boot` launches:** 7/39 default launches took 39–49 s after Sortie misread `pod not found in backgroundComposerPod kv` as a refusal and stopped announcing (forcing agent fallback; logged on 1, 2 had no boot note, 4 uninspected). Post-fix: 40/40 launches (2 s apart) took 15.1–24.3 s (median 16.7 s), including 2 hitting that error.
 - **Address:** across the 5 `tailcat` launches, the log held the address 0.0, 1.6, 1.9, 2.2, and 12.5 s before the report arrived (last lost its 1st report). 4 launches with vs 4 without took 23–85 s vs 24–46 s (agent-dominated; slowest had 1 refusal).
 - **Refusals:** all 40 default-boot agents ran the wait and held >3 min. Pre-snapshot launch fell back to agent SSH (43.4 s). One agent instructed via `--message` declined at ~90 s; SSH stayed up and `status`/`keepalive` warned.
 - **Recovery:** 3 launchers `SIGKILL`ed after agent start: `sortie recover` connected 41 s after kill #1, in 6 s when started 106 s after kill #2, and 34 s after kill #3 (`bench`: SSH worked, no profile ran, journal stayed `setup`).

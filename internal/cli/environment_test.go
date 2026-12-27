@@ -78,8 +78,26 @@ func TestSkillInstallPreservesEdits(t *testing.T) {
 	if err := os.WriteFile(path, []byte("edited"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.installSkill(t.Context(), args); err == nil {
-		t.Fatal("overwrote edits")
+	if err := a.installSkill(t.Context(), args); err == nil || !strings.Contains(err.Error(), "--force") {
+		t.Fatalf("overwrote edits or missing --force hint: %v", err)
+	}
+	// --force overwrites modified/outdated SKILL.md, then reports changed=false when already up to date.
+	forceArgs := []string{"install", "--force", dir}
+	for _, changed := range []bool{true, false} {
+		out.Reset()
+		if err := a.installSkill(t.Context(), forceArgs); err != nil || !strings.Contains(out.String(), fmt.Sprintf(`"changed":%t`, changed)) {
+			t.Fatalf("--force: %s %v", out.String(), err)
+		}
+	}
+	// --force still refuses to overwrite a symlink.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "other"), path); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.installSkill(t.Context(), forceArgs); err == nil {
+		t.Fatal("--force overwrote symlink")
 	}
 }
 

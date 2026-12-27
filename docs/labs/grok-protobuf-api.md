@@ -1,14 +1,14 @@
 # Protobuf definitions in the Grok CLI
 
-Extracted 2026-12-25 from grok CLI 2.0.25 and 2.0.15. This page records which services and messages the CLI contains, how they were read, how far they can be trusted and [what Sortie could use](#what-sortie-could-use). The routes are undocumented and may change without notice.
+Extracted 2026-12-25 from grok CLI 2.0.25 and 2.0.15. Records services, messages, extraction method, confidence, and [what Sortie could use](#what-sortie-could-use). Undocumented routes may change without notice.
 
 ## Findings
 
-- **Nearly complete.** 190 `.proto` files with 39 services, 2,215 methods, 8,189 messages and 1,018 enums compile with `protoc`. Another 81 messages exist only in the Rust binary and are [partly typed](#rust-only-messages).
-- **Boot events per VM.** `AttachBackgroundComposerLogs` streams each boot step with its time, the exit codes of the environment's commands and the VM's status, failure reason included. Sortie quotes them when a launch gets no address.
-- **Launch answer.** `StartBackgroundComposerFromSnapshotResponse` has a field `initial_action_not_started` (7), new in 2.0.25. None of 8 accepted starts set it.
-- **An environment for one launch.** `environment_json_override` in the launch request replaces the environment for one agent. It started SSH at boot in a [trial](#an-environment-in-the-launch-request), without the prepared snapshot. Sortie does not use it.
-- **A VM without an agent.** `CreateBackgroundComposerPod` returns a pod ID and takes no prompt. Not tried.
+- **Nearly complete:** 190 `.proto` files (39 services, 2,215 methods, 8,189 messages, 1,018 enums) compile with `protoc`; 81 more messages exist only in the Rust binary ([partly typed](#rust-only-messages)).
+- **Boot events:** `AttachBackgroundComposerLogs` streams boot steps, timings, environment exit codes, and VM status/failure reasons (quoted by Sortie when a launch gets no address).
+- **Launch answer:** `StartBackgroundComposerFromSnapshotResponse.initial_action_not_started` (7), added in 2.0.25; unset in 8/8 accepted starts.
+- **Per-launch environment:** `environment_json_override` replaces the environment for one launch; started SSH at boot in a [trial](#an-environment-in-the-launch-request) without the prepared snapshot (unused by Sortie).
+- **Agentless VM:** `CreateBackgroundComposerPod` returns a pod ID with no prompt (not tried).
 
 ## Method
 
@@ -104,16 +104,16 @@ Most other additions concern organizations, custom roles and bots.
 
 ## Boot events
 
-`POST /aiserver.v1.BackgroundComposerService/AttachBackgroundComposerLogs` with `{"bcId": "bc-..."}` is a Connect server stream, framed like the [update stream](grok-sidebar-api.md#update-stream). It repeats all events since the VM's creation, then stays open without a final message. `lastEventId` and `lastSetupEventId` exist for resuming. Not tried. Reading the replay took about 1.2 s. A second without messages marked its end.
+`POST /aiserver.v1.BackgroundComposerService/AttachBackgroundComposerLogs` (`{"bcId": "bc-..."}`) is a Connect server stream framed like the [update stream](grok-sidebar-api.md#update-stream). Replays all events since VM creation then stays open (~1.2 s replay; 1 s silence marks end). `lastEventId`/`lastSetupEventId` resume fields exist (untried).
 
 | Response field | Content |
 |---|---|
-| `event.event` | an `anyrun.v1.PodEvent`: a step's start or end, output and exit code of install and start commands, image pulls, snapshots, or `error` |
-| `event.waterfallUpdate` | the same steps as a tree |
-| `updatedStatus` | `creating`, `running`, `failed` or `terminated`. `failed` has a reason, details and one of 22 error reasons such as `NO_CAPACITY`, `SNAPSHOT_RESTORE_FAILED` and `POD_HIBERNATED` |
-| `startError` | an error that prevented the start |
+| `event.event` | `anyrun.v1.PodEvent`: step start/end, install/start output and exit codes, image pulls, snapshots, or `error` |
+| `event.waterfallUpdate` | same steps as a tree |
+| `updatedStatus` | `creating`, `running`, `failed` (reason, details, 22 codes e.g. `NO_CAPACITY`, `SNAPSHOT_RESTORE_FAILED`, `POD_HIBERNATED`), or `terminated` |
+| `startError` | error preventing start |
 
-Two shell VMs started from the repository's snapshot sent 69 messages each. The second one:
+Two snapshot-booted shell VMs sent 69 messages each (2nd VM):
 
 | Step | From | Took |
 |---|---:|---:|
@@ -125,48 +125,46 @@ Two shell VMs started from the repository's snapshot sent 69 messages each. The 
 | `environmentSetup` | 1.10 s | 0.24 s |
 | `waitForVmConnectionAndMarkRunning` | 1.47 s | 1.45 s |
 
-VM was up 0.8 s after its first event (small fraction of [14–21 s](grok-sidebar-api.md#trials) launch). Agent recorded at 4.1 s; stream opened then answered at 8.8 s with boot done. The stream includes command output, so secrets printed by environment commands can appear.
+VM booted in 0.8 s (small fraction of [14–21 s](grok-sidebar-api.md#trials) launch). Agent recorded at 4.1 s; stream answered at 8.8 s with boot done. Stream includes command output, which may contain secrets printed by environment commands.
 
 ### Starts that fail
 
-Ten disposable agents on 2026-12-25, since deleted. `environment_json_override` (6 in `DevcontainerStartingPoint`) changed the environment for one agent at a time, not the account's.
+10 disposable agents (2026-12-25, deleted); `environment_json_override` (field 6 in `DevcontainerStartingPoint`) modified single launches only.
 
 | Cause | Start answer | Afterwards |
 |---|---|---|
-| None | 200 | `creating`, then `running` |
-| Branch missing on GitHub, 3 runs | 200 | two streams sent only `startError`, under 3 s after the answer: `The starting branch or commit "..." does not exist in ...`. `GetBackgroundComposerInfo` had the same text and status `ERROR` 2 s later. The third stream sent nothing in 12 s, and the status was still `RUNNING` |
-| The same through `sortie run` | 404 with that text | no agent |
-| Unknown environment build | 400, `Requested environment build is invalid.` | no agent |
-| Override with a missing snapshot, a missing Dockerfile, or an `install` that exits with 3 | 200 | the VM starts on the default image, without the snapshot and without running `install`. `start` and `terminals` still run. Every `installExitCode` is `0` and the agent finishes. `startupWarnings` in `GetBackgroundComposerInfo` says: `No usable build for your environment, so this agent started on the default image without its setup.` |
-| Override with only a `start` that exits with 4 | 200 | the command runs, the VM stays up and the agent finishes, without a warning. Only the stream tells, with `startExitCode: "4"` |
+| None | 200 | `creating` → `running` |
+| Branch missing on GitHub (3 runs) | 200 | 2 streams sent only `startError` in <3 s (`The starting branch or commit "..." does not exist in ...`); `GetBackgroundComposerInfo` matched with `ERROR` 2 s later; 3rd sent nothing in 12 s (`RUNNING`) |
+| Same via `sortie run` | 404 with same text | no agent |
+| Unknown environment build | 400 (`Requested environment build is invalid.`) | no agent |
+| Missing snapshot/Dockerfile or `install` exit 3 | 200 | boots default image without snapshot/`install`; `start` and `terminals` run; `installExitCode: 0`, agent finishes; `startupWarnings` reports `No usable build for your environment, so this agent started on the default image without its setup.` |
+| `start` exits 4 | 200 | VM stays up, agent finishes, no warning; only stream reports `startExitCode: "4"` |
 
-No VM reached `failed` or `terminated`. A `PodCreatingStatus` can name a phase, `QUEUED` included, and a slow step. Neither was seen set.
-
-Refusals are Connect errors whose `message` is often just `Error`. The explanation is in `details[].debug.details.detail`.
+No VM reached `failed`/`terminated`; `PodCreatingStatus` (`QUEUED`, slow step) was never set. Connect refusals often carry `message: "Error"` with the real reason in `details[].debug.details.detail`.
 
 ### An environment in the launch request
 
-`environment_json_override` can start SSH at boot without your personal Grok environment. Tested on 2026-12-25 with disposable agents of one repository, since deleted. The personal environment was byte-identical afterwards.
+`environment_json_override` starts SSH at boot without modifying your personal environment (2026-12-25, disposable agents deleted; personal env unchanged):
 
 | Override | Result |
 |---|---|
-| `start` and `terminals` | the terminal ran 4.9 to 5.6 s after the request. Default image, no warning |
-| Only `terminals` | the terminal did not run in 75 s |
-| Only `start` | the command ran |
-| Personal environment with its `install`, and other `terminals` | the terminal ran, `install` did not. Default image, with the warning above |
-| `start`, `terminals` and `snapshot` set to the current build's ID | the same |
-| Any of them with that build in `requested_environment_build_id` | 400, `Requested environment build is invalid.` |
+| `start` + `terminals` | terminal ran 4.9–5.6 s post-request; default image, no warning |
+| `terminals` only | did not run in 75 s |
+| `start` only | command ran |
+| Personal env `install` + other `terminals` | terminal ran, `install` skipped; default image + warning |
+| `start`, `terminals`, `snapshot` = current build ID | same |
+| Any with `requested_environment_build_id` = current build | 400 (`Requested environment build is invalid.`) |
 
-The override replaces the personal environment: its terminals did not run. No combination kept the prepared snapshot.
+Overrides replace personal terminals and never kept the prepared snapshot.
 
-A trial build of Sortie put the ordinary SSH bootstrap of the launch into such a terminal, with its topic and listener address. That needs no boot note and no change to the account. Launches alternated, 2 s apart, and times count from the start of `sortie run`:
+Trial putting the launch SSH bootstrap in an override terminal (alternating launches 2 s apart, timed from `sortie run`):
 
 | Launch | VMs | Ready |
 |---|---:|---|
-| SSH in the launch request | 7 | 13.0 to 18.7 s, median 15.3 s |
-| `--rendezvous=boot`, default | 7 | 15.3, 15.7, 16.9, 18.1, 39.3, 43.4, 48.5 s |
+| SSH in launch request | 7 | 13.0–18.7 s (median 15.3 s) |
+| `--rendezvous=boot` (default) | 7 | 15.3, 15.7, 16.9, 18.1, 39.3, 43.4, 48.5 s |
 
-The three slow ones had [another cause](grok-sidebar-api.md#trials), since fixed. With the fix the default took 15.1 to 24.3 s, median 16.7 s, so speed is no argument for the override. What it has is a fast first launch in a repository and an untouched account. What it loses is whatever your environment's `install` or snapshot sets up. The agents of both variants still held their turn after 75 s, where this was checked (2 each).
+The 3 slow runs hit [another bug](grok-sidebar-api.md#trials) (fixed: default now 15.1–24.3 s, median 16.7 s), removing any speed advantage. Overrides speed up first-ever repo launches without touching account env, at the cost of losing `install`/snapshots. Agents in both variants still held at 75 s (2 each checked).
 
 ## What Sortie could use
 

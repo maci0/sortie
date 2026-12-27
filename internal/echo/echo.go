@@ -1,9 +1,6 @@
-// Package echo shows what is typed into a distant terminal at once instead of after a round trip, as mosh
-// does. It shows a key only if its echo is certain: at the end of a line, at the first prompt of a shell, or after
-// the machine echoed the key before unchanged or printed a prompt like one at which it did so earlier. So a
-// password does not appear, and full-screen programs and shells that color their input get no guesses. When the
-// machine sends anything but the expected echo, the guesses are erased first, so the screen always ends up as the
-// machine wants it.
+// Package echo predicts local terminal echo over high-RTT links (like mosh) only when echo is
+// certain: at line end, first shell prompt, or after prior unchanged echoes at similar prompts
+// (skipping passwords, full-screen apps, and colorized input). Unexpected output erases guesses first.
 package echo
 
 import (

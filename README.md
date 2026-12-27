@@ -78,13 +78,13 @@ Your browser opens when ready; otherwise open the printed private login link (ke
 
 ### Install the agent skill (optional)
 
-Install the bundled [Sortie skill](skills/sortie/SKILL.md) offline; it points agents to the installed CLI’s help and schema.
+Install the bundled [Sortie skill](skills/sortie/SKILL.md) offline; it covers non-interactive usage, JSON/schema discovery, Grok lifecycle options, fleets, and diagnostics.
 
 ```sh
 sortie skill install
 ```
 
-Writes `~/.agents/skills/sortie/SKILL.md` and prints its path. For one project, run `sortie skill install .agents/skills` from its root. Reinstalling an identical file is safe; local edits are never overwritten.
+Writes `~/.agents/skills/sortie/SKILL.md` and prints its path. For one project, run `sortie skill install .agents/skills` from its root. Reinstalling an identical file is safe; local edits are preserved unless `--force` (`-f`) is given to refresh an outdated or modified copy.
 
 ## Usage
 
@@ -144,7 +144,7 @@ sortie rename ID NAME                change a local session name
 sortie resume [ID...]                ask cloud agents to resume their turns
 sortie pause [ID...]                 end Grok agent turns and switch sessions to zero-token keepalive
 sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
-sortie prune [--dry-run | --yes]     preview or forget archived or cancelled Grok sessions, delete their deploy keys
+sortie prune [--dry-run | --yes]     preview or forget archived, cancelled or expired Grok sessions, delete their deploy keys
 sortie recover --scan | ID           find untracked Grok agents, finish an interrupted launch or save a run log
 sortie session export|import|recover export, import or recover sessions
 
@@ -175,7 +175,8 @@ sortie info                          show local capabilities and session count
 sortie agent status|events|metrics|stop [ID]
                                      inspect or control the opt-in resident sortie-agent daemon
 sortie update|upgrade [--check]      replace this binary with the latest checksum-verified release
-sortie skill install [DIRECTORY]     install the bundled agent guide
+sortie skill install [--force] [DIRECTORY]
+                                     install or update the bundled agent guide
 sortie completion SHELL              print a shell completion script
 sortie manager                       run the latest Sortie Manager and open the browser
 sortie schema [COMMAND]              print the capability document (clispec.dev, JSON)

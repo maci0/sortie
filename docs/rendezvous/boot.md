@@ -22,9 +22,9 @@ Each SSH key + bootstrap version gets its own terminal and seed, letting multipl
 
 ## If the agent declines
 
-SSH is up before the agent answers. A launch that runs something of yours, a profile or a `--setup` script, therefore connects, copies `--upload` files and then waits until the agent holds the VM, which took 38 to 56 seconds from the launch in most trials. If the agent declines, Sortie [starts another one](../backend/grok.md#if-ssh-setup-stops), and nothing of yours has run yet. An agent still undecided after three minutes does not stop the launch, and Sortie says so. With `--message` it does not wait.
+Because SSH opens before the agent answers, launches with a profile or `--setup` script connect, upload `--upload` files, then wait up to 3 min for the agent to hold the VM (38–56 s in most trials; skipped with `--message`). If it declines, Sortie [starts another agent](../backend/grok.md#if-ssh-setup-stops) before running your workload; if still undecided at 3 min, Sortie warns and proceeds.
 
-A plain `shell` launch does not wait. If its agent declines later, Sortie keeps that VM and does not ask the agent again. `status`, `wait`, `keepalive` and an attached session warn that Grok can recycle the VM within minutes. Copy your work off it. Nothing watches a detached shell, so run `sortie status ID` about three minutes after launching one that must keep running. None of [40 agents](../labs/grok-sidebar-api.md#trials) declined; one instructed to decline did so after ~90s.
+Plain `shell` launches do not wait: if the agent declines later, Sortie keeps the VM without retrying, and `status`/`wait`/`keepalive`/attached sessions warn that Grok may recycle it within minutes. Check detached shells with `sortie status ID` after ~3 min. 0/40 [trial agents](../labs/grok-sidebar-api.md#trials) declined; one instructed to decline did so at ~90 s.
 
 ## Remove it
 

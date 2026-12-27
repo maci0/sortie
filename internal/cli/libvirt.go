@@ -42,30 +42,27 @@ func init() {
 }
 
 const (
-	libvirtLook    = 100 * time.Millisecond // between checks for a changed session list, with a client
-	libvirtRefresh = 5 * time.Second        // between readings of the session list without a sign of a change
-	// After a machine did not answer, the next attempt waits libvirtFirst and each further one twice as long as
-	// the one before, up to libvirtRetry. That is also the time between readings of the agents' states.
+	libvirtLook    = 100 * time.Millisecond // session list poll interval with connected clients
+	libvirtRefresh = 5 * time.Second        // session list refresh without change signal
+	// Reconnect backoff (libvirtFirst..libvirtRetry); libvirtRetry also bounds Grok agent state polls.
 	libvirtFirst  = time.Second
 	libvirtRetry  = 30 * time.Second
-	libvirtLinger = 5 * time.Minute // connections stay open after the last client left, for the next one
-	// libvirtReading limits the wait for the next reading. It leaves a lost machine to the SSH keepalive.
+	libvirtLinger = 5 * time.Minute // keep connections open after last client disconnects
+	// libvirtReading bounds wait for next sample; SSH keepalive detects dead links.
 	libvirtReading = time.Minute
-	// libvirtFresh is the age of the last reading at which a connection may be lost, so that what is ready
-	// there is not used.
+	// libvirtFresh is the max reading age before a connection is treated as possibly stale.
 	libvirtFresh   = 5 * time.Second
-	displayTimeout = 10 * time.Second // to open a display or a console on an open connection
-	// Connection attempts at once, in total and to one address. They mostly wait, but sshd refuses some above
-	// 10 (MaxStartups). One that takes longer than libvirtSlow, as to a lost machine, leaves its place in the
-	// total to another.
+	displayTimeout = 10 * time.Second // open display/console on existing connection
+	// Total and per-address dial concurrency (sshd MaxStartups defaults to 10); dials slower
+	// than libvirtSlow release their global slot so dead machines do not block others.
 	libvirtDials     = 128
 	libvirtHostDials = 8
 	libvirtSlow      = 5 * time.Second
-	// libvirtPictures are fetched at once, so that those of many machines leave room for what a user opens.
+	// libvirtPictures bounds concurrent background VNC prefetches.
 	libvirtPictures = 8
-	// libvirtGone is how often a provider confirms the end of a machine before Sortie dials it again.
+	// libvirtGone is how many provider-stopped polls pass before redialing.
 	libvirtGone = 20
-	// maxReading bounds one saved reading. A usual one has 600 bytes.
+	// maxReading caps one persisted machine reading (~600 B typical).
 	maxReading = 8 << 10
 )
 
