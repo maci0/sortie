@@ -72,7 +72,7 @@ func addCommand(fn handler, usage, summary, example, effects string, args []sche
 	}
 	cmdUsage[name] = help.String() + "\n  -h, --help           show this help\n\nExample: sortie " + example + "\n"
 	errs := sessionErrors
-	if slices.Contains([]string{"info", "nomad", "job", "node", "cache", "system", "config", "skill", "manager", "supervisor", "lock", "budget", "mux", "completion", "libvirt"}, name) {
+	if slices.Contains([]string{"info", "nomad", "job", "node", "cache", "system", "config", "skill", "manager", "supervisor", "lock", "budget", "mux", "completion", "libvirt", "gpus"}, name) {
 		errs = baseErrors
 	}
 	c := schemaCommand{Name: name, Description: summary, Effects: effects, Args: args, Errors: errs, OutputFields: fields, OutputKind: "data", Cardinality: "single"}
@@ -80,7 +80,7 @@ func addCommand(fn handler, usage, summary, example, effects string, args []sche
 		c.OutputKind = "opaque"
 		c.Cardinality = ""
 		c.MediaType = "text/plain"
-	} else if slices.Contains([]string{"history", "journal", "archive"}, name) {
+	} else if slices.Contains([]string{"history", "journal", "archive", "gpus"}, name) {
 		c.Cardinality = "bounded"
 	}
 	if effects == "non_idempotent" {
@@ -118,8 +118,8 @@ func init() {
 		{"start", "Rerun a stopped or completed script on its existing machine."},
 		{"stop", "Stop a workload, preserving its machine and files."},
 		{"restart", "Stop then rerun a script on its existing machine."},
-		{"resume", "Ask a supported cloud agent to resume its turn."},
-		{"pause", "End a Grok agent's active turn without stopping its VM and mark the session no-hold."},
+		{"resume", "Resume a cloud agent's turn or start a stopped RunPod pod."},
+		{"pause", "Pause a Grok agent's turn (no-hold) or stop a RunPod pod to pause GPU billing."},
 	} {
 		op := action.name
 		addCommand(func(a *App, ctx context.Context, args []string) error {
@@ -393,8 +393,9 @@ func (a *App) topicHelp(kind, name string) error {
 			"grok":     "Default cloud VM backend (boot rendezvous starts SSH before the agent acts). Use --keep to retain a VM after a script exits, --no-hold for zero hold tokens (keep alive with keepalive --no-turn or auto-wake on SSH), and pause/resume to switch modes.",
 			"ssh":      "Direct TCP SSH to a server you own (requires host key in ~/.ssh/known_hosts; uses SORTIE_SSH_KEY or ssh-agent). rm cleans session work and leaves the server running.",
 			"provider": "External provider executable sortie-provider-<NAME> on PATH; pass --provider-opt=KEY=VALUE for provider-specific options.",
+			"runpod":   "GPU cloud pods via RunPod API (requires RUNPOD_API_KEY and an SSH key). Select GPUs with --gpu (or auto for best value), --gpu-count, --runpod-cloud, --runpod-image, and --runpod-opt. pause stops the pod; resume restarts it.",
 		}[name]
-		opts := map[string]string{"ssh": " --host=user@server", "provider": " --provider=NAME"}[name]
+		opts := map[string]string{"ssh": " --host=user@server", "provider": " --provider=NAME", "runpod": " --gpu=auto"}[name]
 		if summary != "" {
 			fmt.Fprintln(a.Out, summary)
 		}

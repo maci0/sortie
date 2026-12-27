@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -214,6 +215,11 @@ func (a *App) batch(ctx context.Context, args []string) error {
 type service struct {
 	ServiceExtras                           `yaml:",inline"`
 	Backend, Host, Provider, Profile, Image string
+	GPU                                     string   `yaml:"gpu"`
+	GPUCount                                int      `yaml:"gpu_count"`
+	RunPodCloud                             string   `yaml:"runpod_cloud"`
+	RunPodImage                             string   `yaml:"runpod_image"`
+	RunPodOpt                               []string `yaml:"runpod_opt"`
 	Args, Upload, Download                  []string
 	Labels                                  map[string]string
 	Replicas                                *int
@@ -273,10 +279,20 @@ func (cfg composeSpec) plan(state fleetState, launch bool) ([]job, error) {
 		if s.Profile == "" {
 			return nil, usageErrf("%s: profile is required", name)
 		}
-		for _, kv := range []struct{ k, v string }{{"backend", s.Backend}, {"host", s.Host}, {"provider", s.Provider}, {"image", s.Image}, {"env-file", s.EnvFile}} {
+		for _, kv := range []struct{ k, v string }{
+			{"backend", s.Backend}, {"host", s.Host}, {"provider", s.Provider},
+			{"gpu", s.GPU}, {"runpod-cloud", s.RunPodCloud}, {"runpod-image", s.RunPodImage},
+			{"image", s.Image}, {"env-file", s.EnvFile},
+		} {
 			if kv.v != "" {
 				args = append(args, "--"+kv.k+"="+kv.v)
 			}
+		}
+		if s.GPUCount != 0 {
+			args = append(args, "--gpu-count="+strconv.Itoa(s.GPUCount))
+		}
+		for _, v := range s.RunPodOpt {
+			args = append(args, "--runpod-opt="+v)
 		}
 		for _, k := range slices.Sorted(maps.Keys(s.Labels)) {
 			if slices.Contains([]string{"compose", "compose-slot", "compose-replaces"}, k) {

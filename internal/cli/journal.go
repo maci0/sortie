@@ -189,7 +189,7 @@ func (a *App) claimProvision(s *session.Session) (*operationJournal, error) {
 // unknownProvision reports a request that may have created a machine no record names. A cloud launch
 // saves its topic first, so without one Grok received no request. An agy handle is its session ID.
 func unknownProvision(s *session.Session, phase operationPhase) bool {
-	return phase == opRequested && s.Agent == "" && (s.Backend == "provider" || s.Backend == "grok" && s.Topic != "")
+	return phase == opRequested && s.Agent == "" && (s.Backend == "provider" || s.Backend == "runpod" || s.Backend == "grok" && s.Topic != "")
 }
 
 func unknownProvisionError(id string) error {

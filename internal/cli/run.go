@@ -303,7 +303,7 @@ func (l *launch) checkLocal(ctx context.Context) (err error) {
 		if l.pubKey, err = authorizedPubKey(vm.FileKeyPubAndErr); err != nil {
 			return err
 		}
-	} else if f.backend == "provider" {
+	} else if f.backend == "provider" || f.backend == "runpod" {
 		if l.pubKey, err = authorizedPubKey(func() (string, error) { return vm.UsablePubKey(ctx) }); err != nil {
 			return err
 		}
@@ -622,6 +622,7 @@ func (a *App) connect(ctx context.Context, op *operationJournal, s *session.Sess
 		}
 		return nil, perr
 	}
+	// Stage 2A merge: call a.updateBudgetCost(ctx, s) here after Provision records CostPerHour.
 	if err := op.mark(s, opSetup); err != nil {
 		return nil, err
 	}
@@ -825,8 +826,8 @@ func (a *App) rollback(op *operationJournal, s *session.Session, l *launch) erro
 	if op.phase != opClaimed { // before the request no machine exists, and Release can fail without its backend's tools
 		release = l.backend.Release(ctx, s)
 	}
-	// A provider's release deletes the machine, wiped or not.
-	released := release == nil && (len(errs) == 0 || s.Backend == "provider")
+	// A provider or runpod release deletes the machine, wiped or not.
+	released := release == nil && (len(errs) == 0 || s.Backend == "provider" || s.Backend == "runpod")
 	if err := release; err != nil {
 		errs = append(errs, fmt.Errorf("release %s resource %s: %w", s.Backend, s.Agent, err))
 	} else if err := a.closeBudget(ctx, s); err != nil {
@@ -915,7 +916,7 @@ func removeSessionCmd(s *session.Session, cloud bool) string {
 	// A container or a profile using sudo may leave directories only root can empty.
 	d := qSessionDir(s)
 	cmd := "{ rm -rf " + d + " 2>/dev/null || sudo -n rm -rf " + d + "; }"
-	if cloud || s.Backend == "provider" {
+	if cloud || s.Backend == "provider" || s.Backend == "runpod" {
 		// The machine goes away with its files, so a failed wipe must not keep it.
 		cmd = "{ " + cmd + " || true; }"
 	}

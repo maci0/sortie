@@ -22,10 +22,14 @@ import (
 )
 
 type backendDefaults struct {
-	Backend  string `yaml:"backend" json:"backend"`
-	Host     string `yaml:"host" json:"host"`
-	Provider string `yaml:"provider" json:"provider"`
-	NoHold   *bool  `yaml:"no_hold,omitempty" json:"no_hold,omitempty"`
+	Backend     string `yaml:"backend" json:"backend"`
+	Host        string `yaml:"host" json:"host"`
+	Provider    string `yaml:"provider" json:"provider"`
+	NoHold      *bool  `yaml:"no_hold,omitempty" json:"no_hold,omitempty"`
+	GPU         string `yaml:"gpu,omitempty" json:"gpu,omitempty"`
+	GPUCount    int    `yaml:"gpu_count,omitempty" json:"gpu_count,omitempty"`
+	RunPodCloud string `yaml:"runpod_cloud,omitempty" json:"runpod_cloud,omitempty"`
+	RunPodImage string `yaml:"runpod_image,omitempty" json:"runpod_image,omitempty"`
 }
 
 type sortieConfig struct {
@@ -194,6 +198,9 @@ func (d *backendDefaults) normalize() error {
 	d.Backend = foldBackendName(textbound.TrimEnvToken(d.Backend))
 	d.Host = textbound.TrimEnvToken(d.Host)
 	d.Provider = foldBackendName(textbound.TrimEnvToken(d.Provider))
+	d.GPU = textbound.TrimEnvToken(d.GPU)
+	d.RunPodCloud = strings.ToLower(textbound.TrimEnvToken(d.RunPodCloud))
+	d.RunPodImage = textbound.TrimEnvToken(d.RunPodImage)
 	if d.Backend != "" && !session.KnownBackend(d.Backend) {
 		return usageErrf("unknown backend in config.yaml")
 	}
@@ -205,6 +212,18 @@ func (d *backendDefaults) normalize() error {
 	if d.Provider != "" && !session.ValidProviderName(d.Provider) {
 		return usageErrf("invalid provider name in config.yaml")
 	}
+	if d.GPU != "" && textbound.HasControl(d.GPU) {
+		return usageErrf("invalid gpu in config.yaml")
+	}
+	if d.GPUCount < 0 || d.GPUCount > 8 {
+		return usageErrf("gpu_count in config.yaml expects 1-8")
+	}
+	if d.RunPodCloud != "" && d.RunPodCloud != "secure" && d.RunPodCloud != "community" {
+		return usageErrf("runpod_cloud in config.yaml expects secure or community")
+	}
+	if d.RunPodImage != "" && !session.ValidImage(d.RunPodImage) {
+		return usageErrf("invalid runpod_image in config.yaml")
+	}
 	return nil
 }
 
@@ -215,10 +234,14 @@ func (cfg sortieConfig) backendForContext(name string) backendDefaults {
 		noHold = ctx.NoHold
 	}
 	return backendDefaults{
-		Backend:  cmp.Or(ctx.Backend, cfg.Defaults.Backend),
-		Host:     cmp.Or(ctx.Host, cfg.Defaults.Host),
-		Provider: cmp.Or(ctx.Provider, cfg.Defaults.Provider),
-		NoHold:   noHold,
+		Backend:     cmp.Or(ctx.Backend, cfg.Defaults.Backend),
+		Host:        cmp.Or(ctx.Host, cfg.Defaults.Host),
+		Provider:    cmp.Or(ctx.Provider, cfg.Defaults.Provider),
+		NoHold:      noHold,
+		GPU:         cmp.Or(ctx.GPU, cfg.Defaults.GPU),
+		GPUCount:    cmp.Or(ctx.GPUCount, cfg.Defaults.GPUCount),
+		RunPodCloud: cmp.Or(ctx.RunPodCloud, cfg.Defaults.RunPodCloud),
+		RunPodImage: cmp.Or(ctx.RunPodImage, cfg.Defaults.RunPodImage),
 	}
 }
 
@@ -254,6 +277,49 @@ func applyRunConfig(f *runFlags) error {
 				}
 			} else if defaults.NoHold != nil {
 				f.noHold = *defaults.NoHold
+			}
+		}
+	case "runpod":
+		envGPU := textbound.TrimEnvToken(os.Getenv("SORTIE_RUNPOD_GPU"))
+		if envGPU != "" && textbound.HasControl(envGPU) {
+			return usageErrf("SORTIE_RUNPOD_GPU contains invalid characters")
+		}
+		f.gpu = cmp.Or(f.gpu, envGPU, defaults.GPU, "auto")
+		if !f.gpuCountSet {
+			if raw := textbound.TrimEnvToken(os.Getenv("SORTIE_RUNPOD_GPU_COUNT")); raw != "" {
+				n, perr := strconv.Atoi(raw)
+				if perr != nil || n < 1 || n > 8 {
+					return usageErrf("SORTIE_RUNPOD_GPU_COUNT expects 1-8")
+				}
+				f.gpuCount = n
+			} else if defaults.GPUCount > 0 {
+				f.gpuCount = defaults.GPUCount
+			} else {
+				f.gpuCount = 1
+			}
+		}
+		if f.runpodCloud == "" {
+			if raw := strings.ToLower(textbound.TrimEnvToken(os.Getenv("SORTIE_RUNPOD_CLOUD"))); raw != "" {
+				if raw != "secure" && raw != "community" {
+					return usageErrf("SORTIE_RUNPOD_CLOUD expects secure or community")
+				}
+				f.runpodCloud = raw
+			} else {
+				f.runpodCloud = cmp.Or(defaults.RunPodCloud, "secure")
+			}
+		}
+		if f.runpodImage == "" {
+			if raw := textbound.TrimEnvToken(os.Getenv("SORTIE_RUNPOD_IMAGE")); raw != "" {
+				if !session.ValidImage(raw) {
+					return usageErrf("SORTIE_RUNPOD_IMAGE: not a container image reference")
+				}
+				f.runpodImage = raw
+				f.runpodImageExplicit = true
+			} else if defaults.RunPodImage != "" {
+				f.runpodImage = defaults.RunPodImage
+				f.runpodImageExplicit = true
+			} else {
+				f.runpodImage = backend.DefaultRunPodImage
 			}
 		}
 	}

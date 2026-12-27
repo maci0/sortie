@@ -35,6 +35,12 @@ const maxPubKeyBytes = 16 << 10
 // grokSortieAgents lists the live Grok agents sortie launched; tests swap it for a fixed list.
 var grokSortieAgents = backend.GrokSortieAgents
 
+// RunPod doctor probes; tests swap them for fixed responses.
+var (
+	runPodAccountBalance = backend.RunPodAccountBalance
+	runPodSortiePods     = backend.RunPodSortiePods
+)
+
 // check is one doctor line: a failed check makes doctor exit 1, a warning does not.
 type check struct {
 	name string
@@ -78,6 +84,52 @@ func (a *App) grokAgentChecks(ctx context.Context) []check {
 		untracked = append(untracked, check{
 			name: fmt.Sprintf("Grok agent %s (%s) %q", ag.ID, state, ag.Name),
 			err:  errors.New("no session tracks it; " + advice), warn: true})
+	}
+	if len(untracked) == 0 {
+		return []check{{name: name + ": every live one has a session"}}
+	}
+	return untracked
+}
+
+// runpodPodChecks lists untracked RunPod pods whose names start with sortie- so users
+// can terminate leaked GPU spend.
+func (a *App) runpodPodChecks(ctx context.Context) []check {
+	const name = "RunPod pods sortie launched"
+	pods, err := runPodSortiePods(ctx)
+	if err != nil {
+		return []check{{name: name, err: err, warn: true}}
+	}
+	sessions, err := a.Store.List()
+	if err != nil {
+		return []check{{name: name, err: err, warn: true}}
+	}
+	tracked := map[string]bool{}
+	for _, s := range sessions {
+		if s.Backend == "runpod" && s.Agent != "" {
+			tracked[s.Agent] = true
+		}
+	}
+	var untracked []check
+	for _, p := range pods {
+		if tracked[p.ID] {
+			continue
+		}
+		detail := cmp.Or(p.Status, "UNKNOWN")
+		if p.GPU != "" {
+			if p.GPUCount > 1 {
+				detail += fmt.Sprintf(", %dx %s", p.GPUCount, p.GPU)
+			} else {
+				detail += ", " + p.GPU
+			}
+		}
+		if p.CostPerHour > 0 {
+			detail += fmt.Sprintf(", $%.2f/hr", p.CostPerHour)
+		}
+		untracked = append(untracked, check{
+			name: fmt.Sprintf("RunPod pod %s (%s) %q", p.ID, detail, p.Name),
+			err:  errors.New("no session tracks it; remove or terminate it in the RunPod console to avoid unintended GPU spend"),
+			warn: true,
+		})
 	}
 	if len(untracked) == 0 {
 		return []check{{name: name + ": every live one has a session"}}
@@ -204,6 +256,30 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	if f.backend == "ssh" && berr == nil {
 		wg.Go(func() { serverChecks = a.probeServer(ctx, b, *all) })
 	}
+	var runpodKeySet bool
+	var runpodBalance float64
+	var runpodBillingMode string
+	var runpodBalanceErr error
+	var runpodPodChecks []check
+	if f.backend == "runpod" {
+		runpodKeySet = strings.Trim(os.Getenv("RUNPOD_API_KEY"), " \t\r\n") != ""
+		if !runpodKeySet {
+			runpodBalanceErr = errors.New("RUNPOD_API_KEY is not set (create a key in RunPod Settings -> API Keys)")
+		} else {
+			wg.Go(func() {
+				pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+				defer cancel()
+				runpodBalance, runpodBillingMode, runpodBalanceErr = runPodAccountBalance(pctx)
+			})
+			if !*all {
+				wg.Go(func() {
+					pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+					defer cancel()
+					runpodPodChecks = a.runpodPodChecks(pctx)
+				})
+			}
+		}
+	}
 	// Cloud skips HasUsableKey's agent dial; one signer load serves both the SSH-key
 	// and derived-public-key checks.
 	var keyErr error
@@ -213,7 +289,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	if cloud {
 		derivedPub, derivedErr = vm.FileKeyPubAndErr()
 		keyErr = derivedErr
-	} else if f.backend == "provider" {
+	} else if f.backend == "provider" || f.backend == "runpod" {
 		_, keyErr = authorizedPubKey(func() (string, error) { return vm.UsablePubKey(ctx) })
 	} else {
 		keyErr = vm.HasUsableKey(ctx)
@@ -356,6 +432,20 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 			bin := backend.ProviderBinary(f.provider)
 			checks = append(checks, check{name: bin + " on PATH", err: onPath(bin)})
 		}
+	case "runpod":
+		if runpodBalanceErr != nil {
+			checks = append(checks, check{name: "RunPod API key", err: runpodBalanceErr})
+		} else {
+			label := fmt.Sprintf("RunPod API key ($%.2f", runpodBalance)
+			if runpodBillingMode != "" {
+				label += " " + runpodBillingMode
+			}
+			label += ")"
+			checks = append(checks, check{name: label})
+		}
+		if runpodKeySet && !*all {
+			checks = append(checks, runpodPodChecks...)
+		}
 	case "ssh":
 		if berr == nil {
 			checks = append(checks, serverChecks...)
@@ -451,6 +541,25 @@ func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(s
 			err = onPath(backend.ProviderBinary(f.provider))
 		}
 		warning("External provider executable", err)
+	}
+	if f.backend != "runpod" {
+		if strings.Trim(os.Getenv("RUNPOD_API_KEY"), " \t\r\n") == "" {
+			warning("RunPod API key (RUNPOD_API_KEY)", errors.New("RUNPOD_API_KEY is not set"))
+		} else {
+			pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+			bal, mode, err := runPodAccountBalance(pctx)
+			cancel()
+			if err != nil {
+				warning("RunPod API key (RUNPOD_API_KEY)", err)
+			} else {
+				label := fmt.Sprintf("RunPod API key ($%.2f", bal)
+				if mode != "" {
+					label += " " + mode
+				}
+				label += ")"
+				checks = append(checks, check{name: label})
+			}
+		}
 	}
 	if f.backend != "ssh" {
 		f.host = cmp.Or(f.host, textbound.TrimEnvToken(os.Getenv("SORTIE_HOST")), defaults.Host)

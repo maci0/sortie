@@ -188,6 +188,20 @@ func optional(s string) *string {
 	return &s
 }
 
+func optionalInt(n int) *int {
+	if n == 0 {
+		return nil
+	}
+	return &n
+}
+
+func optionalFloat(v float64) *float64 {
+	if v == 0 {
+		return nil
+	}
+	return &v
+}
+
 // templateData is the struct v for a Go template: its fields by name, with pointers followed and an absent
 // value empty. A template prints a nil pointer as <nil>, and eq refuses any pointer.
 func templateData(v reflect.Value) any {
@@ -224,6 +238,9 @@ type lsItem struct {
 	MicroagentVersion *string  `json:"microagent_version"`
 	Dir               string   `json:"dir"`  // local checkout pull writes into
 	Host              *string  `json:"host"` // host:port over SSH; null for a tailcat relay
+	GPU               *string  `json:"gpu"`
+	GPUCount          *int     `json:"gpu_count"`
+	CostPerHour       *float64 `json:"cost_per_hour"`
 }
 
 // pullResult is `pull -o json`: every ref under refs/remotes/sortie-ID after the fetch.

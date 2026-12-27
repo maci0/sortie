@@ -34,7 +34,7 @@ func gitRefRepo(ctx context.Context) (string, error) {
 
 const launchDiagnosticBytes = 4096
 
-var launchCredentials = regexp.MustCompile(`(?s:-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$))|tc[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|(?i:bearer|basic)[ \t]+[^ \t\r\n]+|[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s@]+@`)
+var launchCredentials = regexp.MustCompile(`(?s:-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$))|tc[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|rpa_[A-Za-z0-9_-]+|(?i:bearer|basic)[ \t]+[^ \t\r\n]+|[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s@]+@`)
 
 type launchDiagnostic struct {
 	message string
@@ -45,7 +45,7 @@ func (e launchDiagnostic) Error() string { return e.message }
 func (e launchDiagnostic) Unwrap() error { return e.cause }
 
 func launchError(err error, s *session.Session, l *launch) error {
-	secrets := []string{s.Topic, os.Getenv("GH_TOKEN"), os.Getenv("GITHUB_TOKEN"), os.Getenv("CURSOR_API_KEY")}
+	secrets := []string{s.Topic, os.Getenv("GH_TOKEN"), os.Getenv("GITHUB_TOKEN"), os.Getenv("CURSOR_API_KEY"), os.Getenv("RUNPOD_API_KEY")}
 	if s.Transport == session.TransportTailcat {
 		secrets = append(secrets, s.Addr)
 	}
