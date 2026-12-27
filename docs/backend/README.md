@@ -8,6 +8,7 @@ The backend determines who supplies the machine, how Sortie connects and what `s
 | [Antigravity](agy.md) *(experimental)* | `SORTIE_EXPERIMENTAL_AGY=1`, signed-in `agy`, local tmux, unencrypted SSH file key | Strict agent-environment quotas (e.g. 15 environments) and the agent declined SSH setup in trials | Local CLI closes. Check for a held remote conversation |
 | [SSH](ssh.md) | `--host`, verified host key, SSH file key or agent | Direct TCP SSH | Host stays up. Session directory is removed |
 | [Provider](provider.md) | Trusted `sortie-provider-NAME` on PATH, `--provider=NAME`, SSH file key or agent | Provider returns a TCP SSH endpoint and optional host key | Provider receives `release HANDLE` |
+| [RunPod](runpod.md) | `RUNPOD_API_KEY`, SSH file key or agent | Direct TCP SSH with `/exec`-pinned host key | Final usage saved; pod deleted (`DELETE /v2/pods/{id}`), stopping all billing |
 
 ## Try a backend
 

@@ -24,13 +24,13 @@ sortie run [OPTIONS] PROFILE [ARGS...]
 ```
 
 1. [Choose a backend](backend/README.md), optionally save it in a [context](setup/README.md), and check the launcher with `sortie doctor --backend=grok --profile=shell`.
-2. For a cloud agent, [choose a rendezvous](rendezvous/README.md) to discover the SSH endpoint. Direct SSH and provider launches skip this step.
+2. For a cloud agent, [choose a rendezvous](rendezvous/README.md) to discover the SSH endpoint. Direct SSH, provider, and RunPod launches skip this step.
 3. [Choose a profile](profiles/README.md). Use `sortie profiles` for environment keys and `sortie run --help` for options.
 4. [Operate the session](sessions/README.md) by name or ID. Run `sortie health ID` to check workload readiness. Keep cloud machines until you have collected the outputs.
 
 ## Backends · where it runs
 
-[Grok](backend/grok.md) · [Antigravity](backend/agy.md) · [SSH](backend/ssh.md) · [External provider](backend/provider.md)
+[Grok](backend/grok.md) · [Antigravity](backend/agy.md) · [SSH](backend/ssh.md) · [External provider](backend/provider.md) · [RunPod](backend/runpod.md)
 
 ## Profiles · what it runs
 

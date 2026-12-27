@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-Sortie runs workloads on remote machines over SSH. Choose a [backend](docs/backend/README.md) to launch a machine on Grok, your SSH server, an external provider, or experimental Antigravity (`SORTIE_EXPERIMENTAL_AGY=1`). Select a [rendezvous](docs/rendezvous/README.md) for cloud address discovery and a [profile](docs/profiles/README.md) for [Gauntlet](https://github.com/maci0/gauntlet), Paseo Bun, cluster workers, GitHub Actions, Blender, benchmarks, shells or custom scripts.
+Sortie runs workloads on remote machines over SSH. Choose a [backend](docs/backend/README.md) to launch a machine on Grok, RunPod GPU pods, your SSH server, an external provider, or experimental Antigravity (`SORTIE_EXPERIMENTAL_AGY=1`). Select a [rendezvous](docs/rendezvous/README.md) for cloud address discovery and a [profile](docs/profiles/README.md) for [Gauntlet](https://github.com/maci0/gauntlet), Paseo Bun, cluster workers, GitHub Actions, Blender, benchmarks, shells or custom scripts.
 
 ![Sortie selects a backend, launches a profile on a machine and inspects the session over SSH.](docs/assets/diagrams/overview.svg)
 
@@ -38,9 +38,10 @@ To install this checkout instead (e.g. if the published binary lacks `sortie ski
 
 ### Check your backend
 
-Every backend needs an SSH key. Cloud VMs default to an unencrypted `~/.ssh/id_ed25519`. The `ssh` and `provider` backends also accept ssh-agent keys. Override paths with `SORTIE_SSH_KEY` and `SSH_AUTH_SOCK`.
+Every backend needs an SSH key. Cloud VMs default to an unencrypted `~/.ssh/id_ed25519`. The `ssh`, `provider`, and `runpod` backends also accept ssh-agent keys. Override paths with `SORTIE_SSH_KEY` and `SSH_AUTH_SOCK`.
 
 - **Existing [SSH server](docs/backend/ssh.md)**: authorize your public key, verify the server key in `~/.ssh/known_hosts` and check the linked worker prerequisites.
+- **[RunPod](docs/backend/runpod.md)**: set `RUNPOD_API_KEY`, compare GPU bang-for-the-buck with `sortie gpus` (works without a key via public GraphQL), and run `sortie doctor --backend=runpod --profile=shell`.
 - **[Grok](docs/backend/grok.md) or [Gauntlet](docs/profiles/gauntlet.md)**: use a clean, pushed GitHub branch. Gauntlet also needs a GitHub token (`GH_TOKEN`, `GITHUB_TOKEN` or a signed-in `gh`), `~/.microagent/config.toml` (override with `MICROAGENT_CONFIG`), and Git identity (`git config user.name` and `user.email`). `sortie usage` also needs a user API key in `CURSOR_API_KEY`. Run `sortie doctor` to check the defaults.
 
 ### Try an SSH session
@@ -78,7 +79,7 @@ Your browser opens when ready; otherwise open the printed private login link (ke
 
 ### Install the agent skill (optional)
 
-Install the bundled [Sortie skill](skills/sortie/SKILL.md) offline; it covers non-interactive usage, JSON/schema discovery, Grok lifecycle options, fleets, and diagnostics.
+Install the bundled [Sortie skill](skills/sortie/SKILL.md) offline; it covers non-interactive usage, JSON/schema discovery, Grok and RunPod lifecycle options, GPU discovery, cost budgets, fleets, and diagnostics.
 
 ```sh
 sortie skill install
@@ -116,7 +117,8 @@ sortie inspect [OPTIONS] [ID]        read state and resource inventory without r
 sortie health [ID]                   check profile readiness
 sortie top [ID]                      list processes by CPU use
 sortie stats [OPTIONS] [ID | --all]  sample resources or use --watch for a dashboard
-sortie usage [--watch] [ID | --all]  show Grok agent token and cache use
+sortie usage [--watch] [ID | --all]  show Grok token/cache use or RunPod USD spend and balance
+sortie gpus [OPTIONS]                rank RunPod GPUs by value score, price, VRAM/$, TFLOPS/$ and GB/s/$
 sortie snapshot [ID]                 show recorded environment versions
 sortie history [--since DUR] [ID]    list recorded lifecycle events
 sortie events [--follow=false] [ID]  follow local lifecycle events
@@ -141,8 +143,8 @@ sortie mux start|status|stop         run or inspect the local SSH connection mul
 sortie libvirt                       show and control sessions in virt-manager and virsh
 sortie screenshot [ID] FILE          save the current VNC frame as a PNG file
 sortie rename ID NAME                change a local session name
-sortie resume [ID...]                ask cloud agents to resume their turns
-sortie pause [ID...]                 end Grok agent turns and switch sessions to zero-token keepalive
+sortie resume [ID...]                resume cloud agent turns or start stopped RunPod pods
+sortie pause [ID...]                 end Grok turns (zero-token keepalive) or stop RunPod pods
 sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
 sortie prune [--dry-run | --yes]     preview or forget archived, cancelled or expired Grok sessions, delete their deploy keys
 sortie recover --scan | ID           find untracked Grok agents, finish an interrupted launch or save a run log
@@ -167,7 +169,7 @@ sortie doctor [OPTIONS]              check local prerequisites for a backend and
 sortie context ls|show|use           manage backend defaults
 sortie config [validate|view|--file PATH]
                                      check defaults or preview Compose
-sortie budget [OPTIONS]              report machine hours or set launch limits
+sortie budget [OPTIONS]              report machine hours, USD spend and burn rate or set launch limits
 sortie cache ls|prune                list or prune release binaries
 sortie system df|orphans|prune|prune-boot
                                      inspect state, prune release caches or remove boot rendezvous
@@ -216,7 +218,7 @@ PROFILE              see sortie profiles for built-ins and required environment 
 --dry-run            preview the launch without contacting a provider
 --replicas=N         launch 1-256 sessions; more than one needs --detach
 --parallel=N         concurrent replica launches (1-32, default 4), needs --replicas
---backend=NAME       agy, grok, provider, ssh (agy is experimental: set SORTIE_EXPERIMENTAL_AGY=1)
+--backend=NAME       agy, grok, provider, runpod, ssh (agy is experimental: set SORTIE_EXPERIMENTAL_AGY=1)
                      (default: $SORTIE_BACKEND, else the config.yaml context, else grok)
 --host=[USER@]HOST[:PORT]
                      server for the ssh backend; its host key must be in ~/.ssh/known_hosts
@@ -225,6 +227,15 @@ PROFILE              see sortie profiles for built-ins and required environment 
                      on PATH (default: $SORTIE_PROVIDER, else the config.yaml context)
 --provider-opt=KEY=VALUE
                      provider option passed to provision (repeatable, provider backend only)
+--gpu=SPEC           RunPod GPU model or selector: auto (default), best-value, cheapest, best-vram,
+                     or GPU ID/alias (default: $SORTIE_RUNPOD_GPU, else config.yaml context)
+--gpu-count=N        RunPod GPUs per pod, 1-8 (default: $SORTIE_RUNPOD_GPU_COUNT, else config.yaml, else 1)
+--runpod-cloud=TIER  RunPod cloud tier: secure or community (default: $SORTIE_RUNPOD_CLOUD, else config.yaml)
+--runpod-image=REF   RunPod container image (default: $SORTIE_RUNPOD_IMAGE, else config.yaml,
+                     else runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404)
+--runpod-opt=KEY=VALUE
+                     RunPod pod option (repeatable: disk, volume, datacenter, min-vram, max-price,
+                     workload, sort, cuda, template, network-volume)
 --env-file=PATH      NAME=VALUE lines exported to gauntlet or a script profile; uploaded over SSH (mode 600)
 -e, --env=NAME       add NAME with its value from sortie's environment to the env file
                      (repeatable; wins over an --env-file line); NAME=VALUE is refused
@@ -317,12 +328,13 @@ The [backend guide](docs/backend/README.md) compares prerequisites and removal b
 | [`agy`](docs/backend/agy.md) *(experimental)* | `SORTIE_EXPERIMENTAL_AGY=1`, Antigravity login, and local tmux | Strict agent-environment quotas (15 environments, `RESOURCE_EXHAUSTED`); agent refuses tailcat SSH setup |
 | [`ssh`](docs/backend/ssh.md) | your server, its host key in `~/.ssh/known_hosts`; bash, git, tmux, curl, sha256sum or shasum | host-dependent |
 | [`provider`](docs/backend/provider.md) | `sortie-provider-<NAME>` on `PATH` returning a direct TCP SSH endpoint (`provision`/`status`/`release`) | provider-dependent |
+| [`runpod`](docs/backend/runpod.md) | `RUNPOD_API_KEY` and SSH file key or agent; direct TCP SSH with `/exec`-pinned host key | account & region GPU availability (`sortie gpus`) |
 
-A detached cloud workload requests release on exit unless `--keep`, `--timeout`, `--publish` or `--restart=on-failure` is set; detaching alone does not keep the VM. Kept VMs stay until `sortie rm` or `--ttl`. Shell sessions have no exit marker and require explicit removal. [Foreground cleanup and transfers](docs/fleet/README.md#transfers-and-cleanup) follow selected options; copy out needed files before forced removal. [Grok keepalive and conversation deletion](docs/backend/grok.md) · [Antigravity session cleanup](docs/backend/agy.md)
+A detached cloud workload requests release on exit unless `--keep`, `--timeout`, `--publish` or `--restart=on-failure` is set; detaching alone does not keep the VM. Kept VMs stay until `sortie rm` or `--ttl`. Shell sessions have no exit marker and require explicit removal. [Foreground cleanup and transfers](docs/fleet/README.md#transfers-and-cleanup) follow selected options; copy out needed files before forced removal. [Grok keepalive and conversation deletion](docs/backend/grok.md) · [RunPod billing and pause/resume](docs/backend/runpod.md) · [Antigravity session cleanup](docs/backend/agy.md)
 
 ## Rendezvous
 
-Grok and Antigravity need a channel to return the VM’s tailcat address. Default is [boot](docs/rendezvous/boot.md) on Grok (the repo's Grok environment starts SSH before the agent acts, falling back to the agent on failure) and [tailcat](docs/rendezvous/tailcat.md) on Antigravity; both report directly to the launcher over the SSH relays. [ntfy](docs/rendezvous/ntfy.md) rate-limits and bans busy IPs. [Git ref](docs/rendezvous/gitref.md) requires a private GitHub repo for any cloud profile. [Tailnet](docs/rendezvous/tailnet.md) requires Grok runtime config and MagicDNS. SSH and external providers supply the endpoint directly. [Compare trust and setup](docs/rendezvous/README.md).
+Grok and Antigravity need a channel to return the VM’s tailcat address. Default is [boot](docs/rendezvous/boot.md) on Grok (the repo's Grok environment starts SSH before the agent acts, falling back to the agent on failure) and [tailcat](docs/rendezvous/tailcat.md) on Antigravity; both report directly to the launcher over the SSH relays. [ntfy](docs/rendezvous/ntfy.md) rate-limits and bans busy IPs. [Git ref](docs/rendezvous/gitref.md) requires a private GitHub repo for any cloud profile. [Tailnet](docs/rendezvous/tailnet.md) requires Grok runtime config and MagicDNS. SSH, external providers, and RunPod supply the endpoint directly. [Compare trust and setup](docs/rendezvous/README.md).
 
 ## Status
 
@@ -334,7 +346,7 @@ The [profile lab](docs/labs/address-discovery-and-profile-e2e.md) verified a k0s
 
 ## Docs
 
-- [Create a manifest and watch source files](docs/fleet/watch.md), [lock profile scripts](docs/fleet/locks.md), [roll out replacements](docs/fleet/rolling.md) and [limit machine hours](docs/fleet/budget.md).
+- [Create a manifest and watch source files](docs/fleet/watch.md), [lock profile scripts](docs/fleet/locks.md), [roll out replacements](docs/fleet/rolling.md) and [limit machine hours and USD spend](docs/fleet/budget.md).
 - [Watch resource use](docs/sessions/stats.md), [open sessions in virt-manager or save a screenshot](docs/sessions/libvirt.md), [resume copies](docs/sessions/copy.md) and [recover interrupted operations](docs/sessions/journal.md).
 - [Troubleshoot an SSH session](docs/setup/troubleshooting.md) or [create a private support bundle](docs/sessions/diagnose.md).
 

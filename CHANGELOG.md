@@ -2,6 +2,22 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Added
+
+- RunPod GPU cloud backend (`--backend=runpod`) using REST API v2 (`https://api.runpod.io/v2`) with `RUNPOD_API_KEY` Bearer auth, same-host HTTPS redirect guard (`httpguard`), error redaction (including `rpa_...` tokens), direct TCP SSH (`ports: ["22/tcp"]`, `env.PUBLIC_KEY` via `vm.UsablePubKey`), early pod-ID/rate persistence for Ctrl-C rollback, and zero-TOFU SSH host-key pinning via `POST /v2/pods/{id}/exec` over TLS.
+- RunPod launch flags (`--gpu=SPEC|auto|best-value|cheapest|best-vram`, `--gpu-count`, `--runpod-cloud`, `--runpod-image`, repeatable `--runpod-opt`), env vars (`RUNPOD_API_KEY`, `SORTIE_RUNPOD_GPU`, `SORTIE_RUNPOD_GPU_COUNT`, `SORTIE_RUNPOD_CLOUD`, `SORTIE_RUNPOD_IMAGE`), `config.yaml` context fields (`gpu`, `gpu_count`, `runpod_cloud`, `runpod_image`), and Compose `sortie.yaml` service fields (`gpu`, `gpu_count`, `runpod_cloud`, `runpod_image`, `runpod_opt`).
+- `sortie gpus` command and shared bang-for-the-buck GPU ranker (`VRAM/$`, dense FP16/BF16 `TFLOPS/$`, memory bandwidth `GB/s/$`, workload-weighted `value_score` for `balanced`, `llm`, `training`, and `vram`) backed by `/v2/catalog/gpus` with automatic unauthenticated `api.runpod.io/graphql` fallback.
+- USD spend accounting (`estimated_usd`), live burn rate (`burn_rate_usd_per_hour`), per-backend breakdown (`by_backend`), and hard `--daily-usd` launch guardrail in `sortie budget`.
+
+### Changed
+
+- `sortie pause` and `sortie resume` support RunPod pods (`POST /v2/pods/{id}/action` `stop`/`start`), closing/reopening local budget intervals and refreshing dynamic SSH IP/port and pinned host keys on resume.
+- `sortie usage` reports RunPod pod billing (`/v2/billing/pods` exact spend or live uptime estimate, hourly rate, GPU/disk breakdown, billed seconds, and account balance) and saves a final reading to `events/` before `sortie rm` deletes the pod.
+- `sortie inspect` and `sortie ps -o json` include `gpu`, `gpu_count`, and `cost_per_hour`; `sortie doctor --backend=runpod` verifies `RUNPOD_API_KEY`, SSH key, account balance/billing mode (`/v2/billing/balance`), and untracked `sortie-*` pods (`/v2/pods`).
+- Added `docs/backend/runpod.md` and updated backend, setup, budget, architecture, threat-model, README, and bundled agent skill docs for RunPod, cost accounting, and GPU discovery.
+
 ## 0.45.0
 
 ### Added

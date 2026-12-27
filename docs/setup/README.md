@@ -13,6 +13,12 @@ contexts:
   fleet:
     backend: provider
     provider: fleet
+  gpu:
+    backend: runpod
+    gpu: auto
+    gpu_count: 1
+    runpod_cloud: secure
+    runpod_image: runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404
 ```
 
 - `sortie context ls` lists contexts and marks the current one with `*`.
@@ -23,14 +29,16 @@ contexts:
 Each launch uses the first nonempty value per setting, in order.
 
 1. Explicit launch flags or the equivalent Compose service fields.
-2. `SORTIE_BACKEND`, `SORTIE_HOST`, and `SORTIE_PROVIDER`.
+2. `SORTIE_BACKEND`, `SORTIE_HOST`, `SORTIE_PROVIDER`, `SORTIE_RUNPOD_GPU`, `SORTIE_RUNPOD_GPU_COUNT`, `SORTIE_RUNPOD_CLOUD`, and `SORTIE_RUNPOD_IMAGE` (`RUNPOD_API_KEY` authenticates RunPod API calls).
 3. Settings in the active context.
 4. The YAML `defaults` mapping.
 5. The built-in backend default, `grok`.
 
-A host default applies to SSH, and a provider default applies to the external
-provider backend. `context show` reports saved configuration before environment
-and flag overrides. Existing sessions keep their recorded backend.
+A host default applies to SSH, a provider default applies to the external
+provider backend, and `gpu`, `gpu_count`, `runpod_cloud`, and `runpod_image`
+apply to [RunPod](../backend/runpod.md) (Compose `sortie.yaml` services also
+accept `runpod_opt`). `context show` reports saved configuration before
+environment and flag overrides. Existing sessions keep their recorded backend.
 
 ## Local configuration commands
 

@@ -12,12 +12,12 @@ Sortie ships one Go binary. Backends establish SSH access. Upload, setup, attach
 | `cmd/sortie-agent` | opt-in zero-dependency SSH-stdio guest helper and resident daemon (`--stdio`, `--daemon`, `--proxy`, `--version`), disabled unless `SORTIE_AGENT` (and `SORTIE_AGENT_DAEMON=1` for daemon mode) is set |
 | `internal/agent` | NDJSON RPC protocol, client, server, and stdlib-only handlers (`ping`, `stats` with optional `nvidia-smi`, `inventory`, `machine`, `run_state`, `health`, `sync_inspect`) |
 | `internal/cli` | command dispatch, `run` flags, launch rollback; `addCommand` (`commands.go`) registers dispatch, help, schema together; `output.go` (JSON output/errors), `schema.go` (clispec) |
-| `internal/backend` | `Backend` interface/registry (`grok`, `agy`, `provider`, `ssh`) and cloud prompt; above `vm`/`session`/`ntfy`, below `cli` |
-| `internal/vm` | SSH client: tailcat (cloud) or TCP (`known_hosts` or `provider`-only pinned `HostKey`), keepalive, uploads, reconnecting PTY attach, `Stream`, `OpenStdio`, and Unix `sortie mux` pool daemon/client; takes `Conn` projection (transport/ID/addr/user/host_key), never imports `session` |
+| `internal/backend` | `Backend` interface/registry (`grok`, `agy`, `provider`, `runpod`, `ssh`), cloud prompt, and RunPod GPU catalog/value ranker (`runpod.go`, `runpod_gpus.go`, `gpu_specs.go`); above `vm`/`session`/`ntfy`, below `cli` |
+| `internal/vm` | SSH client: tailcat (cloud) or TCP (`known_hosts` or `provider`/`runpod` pinned `HostKey`), keepalive, uploads, reconnecting PTY attach, `Stream`, `OpenStdio`, and Unix `sortie mux` pool daemon/client; takes `Conn` projection (transport/ID/addr/user/host_key), never imports `session` |
 | `internal/remote` | embedded remote scripts (`setup.sh`, `run.sh`, `toolchains.sh`, `launch.sh`, `profile_*`) and per-session `vars` |
 | `internal/github` | REST API: latest release, verified downloads, deploy keys |
 | `internal/gitrepo` | local repo checks, GitHub remote parsing, `RepoOfDir`, `GitCtx`, `SafeConfigArgs` pins, `GIT_CONFIG_*` strip |
-| `internal/httpguard` | shared `CheckRedirect` (same host, no https→http downgrade) for GitHub API, grok RPC, ntfy poll |
+| `internal/httpguard` | shared `CheckRedirect` (same host, no https→http downgrade) for GitHub API, grok RPC, RunPod API, ntfy poll |
 | `internal/ntfy` | ntfy topic polling; shared `AddressIn` parser and `WaitWith` wait loop used by all rendezvous |
 | `internal/session` | one JSON file/session in `$XDG_STATE_HOME/sortie` (`~/.local/state/sortie` default); `KnownBackend` shared with `backend.Register`; delegates branch/topic validation to `gitrepo.ValidBranch`/`ntfy.ValidTopic`; `Resolve` restore fallback uses `gitrepo.RepoOfDir` |
 | `internal/execctx` | `exec.CommandContext` with Unix process-group cancellation (plain on Windows) for `git`/`gh`, `agy` tmux, external providers (prevents grandchild pipe leaks) |
@@ -60,7 +60,9 @@ Implement `Backend` in `internal/backend/NAME.go`, register via `init` → `Regi
 - `Cloud`: true for disposable machines whose agent watches `ReleaseFile` (`~/.sortie-release`, written by `run.sh`/`launch.sh` on exit unless `--keep`, or by `rm` wipe); `provisionCloud` handles prompt and address wait.
 - `Workdir`: checkout path (`{id}`/`{repo}` substituted); default `remote.SessionDir + "/{repo}"` unless provider clones itself.
 - `Status`: must stay fast (`status`/`ls` pass 1m `probeTimeout`; `ls` SSH dial uses 20s `versionProbeTimeout`; `provisionCloud` passes launch ctx; `rm` uses `Probe` under `probeTimeout`, not `Status`).
-- Optional `Resume(ctx, s) (bool, error)` (only `grok`): reopens ended agent turns. Called by `status` while a profile runs or for profile-less sessions (and once if run state is unreadable), `wait` per active poll (and once after unreadable run state), interactive `attach`/`ssh` every 2m (`resumeWhile`), and `provisionCloud` once when a `Finished` agent stops before posting its address. Reads `Status` before sending, again under the per-session trust lock (preventing duplicate follow-ups), and again after a lost response to adopt landed follow-ups.
+- Optional `Pause(ctx, s) error` (`grok`, `runpod`): ends Grok turns (zero-token keepalive) or stops a RunPod pod (`POST /v2/pods/{id}/action {"action":"stop"}`), closing its local budget interval.
+- Optional `Resume(ctx, s) (bool, error)` (`grok`, `runpod`): on `grok`, reopens ended agent turns (called by `status` while a profile runs or for profile-less sessions, and once if run state is unreadable; `wait` per active poll and once after unreadable run state; interactive `attach`/`ssh` every 2m via `resumeWhile`; and `provisionCloud` once when a `Finished` agent stops before posting its address; reads `Status` before sending, again under the per-session trust lock to prevent duplicate follow-ups, and again after a lost response to adopt landed follow-ups). On `runpod`, starts a stopped pod (`{"action":"start"}`), refreshes dynamic direct TCP IP/port and `/exec`-pinned `host_key`, and reopens the budget interval.
+- Optional `Usage(ctx, s) (Usage, error)` (`grok`, `runpod`): returns Grok token/cache overhead or RunPod billing/estimate USD spend, hourly rate, GPU/disk split, billed seconds, and account balance (`rm` records a final event before release).
 - Optional `Prunable(ctx, s) (bool, error)` (only `grok`): `prune` forgets a session only when true (Grok archived/cancelled/expired, never paused: paused composers may hold files). Bounded by `probeTimeout` in `ls`'s `listProbes` pool; never contacts guest or releases.
 - Tests inject clocks, sleeps, and ntfy entropy; production uses wall-clock time and `crypto/rand`.
 
@@ -73,6 +75,14 @@ Implement `Backend` in `internal/backend/NAME.go`, register via `init` → `Regi
 - `release <handle>`: idempotent deletion (exit 0 if already gone); aborts after 10m (2m on failed-launch rollback) and keeps the session for retry.
 
 Uses `TransportSSH` (no tailcat/ntfy); pins reported `host_key` instead of `~/.ssh/known_hosts`. Before uploads/setup, `waitCloudInit` (`internal/cli/environment.go`) runs `cloud-init status --wait` if `/run/cloud-init/status.json` shows cloud-init started ([recipe](../backend/provider.md#cloud-init)).
+
+## RunPod backend
+
+`runpod` (`internal/backend/runpod.go`, `runpod_gpus.go`, `gpu_specs.go`) manages GPU pods over REST API v2 (`https://api.runpod.io/v2`) using `RUNPOD_API_KEY` (`Authorization: Bearer`, `httpguard.SameHost`, 8 MiB response cap, 30s timeout).
+
+- `Provision`: resolves `--gpu=SPEC` (or `auto`, `best-value`, `cheapest`, `best-vram`) through `FetchRunPodGPUs` + `MatchRunPodGPU`, creates `sortie-<ID>` with `ports: ["22/tcp"]` and `env.PUBLIC_KEY` (`vm.UsablePubKey`), and persists pod ID (`s.Agent`), `s.GPU`, `s.GPUCount`, `s.Cloud`, and `s.CostPerHour` before polling so Ctrl-C rollback always deletes the pod. Once `RUNNING` with a direct TCP SSH endpoint, fetches `/etc/ssh/ssh_host_*_key.pub` via `POST /v2/pods/{id}/exec` over TLS and pins `s.HostKey` (`TransportSSH`, `Cloud() == false`, no rendezvous).
+- `gpus` and ranker: `FetchRunPodGPUs` queries `/v2/catalog/gpus?include=AVAILABILITY&product=POD` (`runpod-v2`) when `RUNPOD_API_KEY` is set or falls back to unauthenticated `https://api.runpod.io/graphql` (`gpuTypes`, `runpod-graphql`). `RankGPUs` computes `VRAM/$`, dense FP16/BF16 `TFLOPS/$`, `GB/s/$`, and workload-weighted `value_score` (`balanced`, `llm`, `training`, `vram`).
+- Lifecycle and billing: `Pause`/`Resume` call `/v2/pods/{id}/action` (`stop`/`start`, with resume refreshing IP/port and host key); `Release` calls `DELETE /v2/pods/{id}` (404 treated as gone); `Usage` reads `/v2/billing/pods` (`runpod-billing`) or falls back to uptime × rate (`runpod-estimate`) plus `/v2/billing/balance`; `RunPodSortiePods` paginates `GET /v2/pods` (up to 100 pages) for `doctor`. `budget` tracks UTC-day hours, `estimated_usd`, `burn_rate_usd_per_hour`, `by_backend`, and `--daily-usd` launch caps ([RunPod guide](../backend/runpod.md), [budgets](../fleet/budget.md)).
 
 ## Launch
 
