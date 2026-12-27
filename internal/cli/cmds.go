@@ -2496,13 +2496,13 @@ func (a *App) resumeWhile(ctx context.Context, s *session.Session) func() {
 	})
 }
 
-// canResume reports whether s's backend has agents resumeAgent can re-open.
+// canResume reports whether s's backend has cloud agents resumeAgent can re-open.
 func canResume(s *session.Session) bool {
 	if s.NoHold {
 		return false
 	}
 	b, err := backendFor(s)
-	if err != nil {
+	if err != nil || !b.Cloud() {
 		return false
 	}
 	_, ok := b.(resumer)
@@ -2534,7 +2534,7 @@ func (a *App) resumeAgent(ctx context.Context, s *session.Session, raw bool) boo
 		return false
 	}
 	b, err := statusBackendFor(s)
-	if err != nil {
+	if err != nil || !b.Cloud() {
 		return false
 	}
 	r, ok := b.(resumer)

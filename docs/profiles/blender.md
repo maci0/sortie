@@ -24,6 +24,17 @@ mkdir -p ./renders/shot
 rsync -a render-a:/shared/renders/shot/ ./renders/shot/
 ```
 
+## Render one scene on a RunPod GPU
+
+On Linux x86_64 workers without `blender` on `PATH` (such as fresh RunPod pods), the `blender` profile installs SHA256-verified Blender `5.3.1` (override with `BLENDER_VERSION`) and auto-enables Cycles GPU rendering (`OPTIX` on NVIDIA, `HIP` on AMD; override with `BLENDER_CYCLES_DEVICE=OPTIX|CUDA|HIP|CPU|NONE`).
+
+```sh
+sortie gpus --workload blender --available --limit 5
+sortie run --backend=runpod --gpu=auto --runpod-cloud=secure --runpod-opt=workload=blender \
+  --upload ./shot.blend:/tmp/shot.blend --download /tmp/frames:./frames --rm \
+  blender /tmp/shot.blend /tmp/frames 1 8
+```
+
 ## Render one scene with managed transfers
 
 For a self-contained scene, choose fresh worker paths and a new local destination. This example stages a file, runs Blender, then downloads the output directory; keep the launcher running.

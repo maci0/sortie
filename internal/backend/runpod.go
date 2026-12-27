@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -39,6 +40,7 @@ const (
 // Test-overridable polling intervals.
 var (
 	runpodPollInterval      = 3 * time.Second
+	runpodDirectSSHTimeout  = 30 * time.Second
 	runpodExecRetryInterval = 2 * time.Second
 	runpodExecMaxAttempts   = 15
 )
@@ -46,19 +48,24 @@ var (
 const runpodHostKeyCmd = `for f in /etc/ssh/ssh_host_ed25519_key.pub /etc/ssh/ssh_host_ecdsa_key.pub /etc/ssh/ssh_host_rsa_key.pub; do [ -s "$f" ] && awk '{print $1" "$2}' "$f" && exit 0; done; exit 1`
 
 var validRunPodWorkloads = map[string]bool{
-	"balanced": true,
+	"tflops":   true,
+	"blender":  true,
+	"fp32":     true,
 	"llm":      true,
 	"training": true,
+	"balanced": true,
 	"vram":     true,
 }
 
 var validRunPodSorts = map[string]bool{
-	"value":             true,
-	"price":             true,
-	"vram":              true,
-	"vram-per-dollar":   true,
-	"tflops-per-dollar": true,
-	"bw-per-dollar":     true,
+	"value":              true,
+	"price":              true,
+	"vram":               true,
+	"vram-per-dollar":    true,
+	"tflops-per-dollar":  true,
+	"fp32-per-dollar":    true,
+	"bw-per-dollar":      true,
+	"blender-per-dollar": true,
 }
 
 const validRunPodOptKeysDesc = "disk, volume, datacenter, min-vram, max-price, workload, sort, cuda, template, network-volume"
@@ -120,11 +127,11 @@ func validateRunPodOpt(key, val string) error {
 		}
 	case "workload":
 		if !validRunPodWorkloads[strings.ToLower(val)] {
-			return fmt.Errorf("--runpod-opt workload must be one of: balanced, llm, training, vram")
+			return fmt.Errorf("--runpod-opt workload must be one of: tflops, blender, fp32, llm, training, balanced, vram")
 		}
 	case "sort":
 		if !validRunPodSorts[strings.ToLower(val)] {
-			return fmt.Errorf("--runpod-opt sort must be one of: value, price, vram, vram-per-dollar, tflops-per-dollar, bw-per-dollar")
+			return fmt.Errorf("--runpod-opt sort must be one of: value, price, vram, vram-per-dollar, tflops-per-dollar, fp32-per-dollar, bw-per-dollar, blender-per-dollar")
 		}
 	case "cuda":
 		if !validCUDAVersion(val) {
@@ -256,14 +263,55 @@ func (runpodBackend) Cloud() bool { return false }
 
 func (runpodBackend) Workdir() string { return remote.SessionDir + "/{repo}" }
 
+const maxRunPodConfigBytes = 64 << 10
+
 func runpodAPIKey() string {
-	return strings.Trim(os.Getenv("RUNPOD_API_KEY"), " \t\r\n")
+	if raw, ok := os.LookupEnv("RUNPOD_API_KEY"); ok {
+		return strings.Trim(raw, " \t\r\n")
+	}
+	return readRunPodConfigKey()
+}
+
+// HasRunPodAPIKey reports whether a RunPod API key is available from RUNPOD_API_KEY
+// or ~/.runpod/config.toml.
+func HasRunPodAPIKey() bool { return runpodAPIKey() != "" }
+
+func readRunPodConfigKey() string {
+	home, err := textbound.HomeDir()
+	if err != nil {
+		return ""
+	}
+	f, err := textbound.OpenNoFollowRegular(filepath.Join(home, ".runpod", "config.toml"))
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxRunPodConfigBytes+1))
+	if err != nil || len(b) > maxRunPodConfigBytes {
+		return ""
+	}
+	for line := range strings.SplitSeq(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok || strings.TrimSpace(k) != "apikey" {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
+			v = v[1 : len(v)-1]
+		}
+		return strings.Trim(v, " \t\r\n")
+	}
+	return ""
 }
 
 func requireRunPodAPIKey() (string, error) {
 	key := runpodAPIKey()
 	if key == "" {
-		return "", errors.New("RUNPOD_API_KEY is not set (create a key in RunPod Settings -> API Keys)")
+		return "", errors.New("RUNPOD_API_KEY is not set (set RUNPOD_API_KEY or configure ~/.runpod/config.toml)")
 	}
 	return key, nil
 }
@@ -615,6 +663,7 @@ func (b runpodBackend) Provision(ctx context.Context, s *session.Session, env En
 
 func waitRunPodReady(ctx context.Context, apiKey, podID string) (runpodPod, string, string, error) {
 	path := "/v2/pods/" + url.PathEscape(podID)
+	var runningSince time.Time
 	for {
 		status, raw, err := runpodDoJSON(ctx, apiKey, http.MethodGet, path, nil)
 		if err != nil {
@@ -640,6 +689,12 @@ func waitRunPodReady(ctx context.Context, apiKey, podID string) (runpodPod, stri
 					return runpodPod{}, "", "", fmt.Errorf("runpod pod %s invalid SSH endpoint: %w", podID, herr)
 				}
 				return pod, user, addr, nil
+			}
+			if runningSince.IsZero() {
+				runningSince = time.Now()
+			}
+			if time.Since(runningSince) >= runpodDirectSSHTimeout || (runpodDirectSSHTimeout > 0 && pod.Runtime.uptimeSecs() >= int64(runpodDirectSSHTimeout/time.Second)) {
+				return runpodPod{}, "", "", fmt.Errorf("runpod pod %s is RUNNING without a public direct-SSH port (host offers proxy SSH only; try --runpod-cloud=secure or another datacenter/GPU)", podID)
 			}
 		}
 

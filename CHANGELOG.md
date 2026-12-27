@@ -6,9 +6,9 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ### Added
 
-- RunPod GPU cloud backend (`--backend=runpod`) using REST API v2 (`https://api.runpod.io/v2`) with `RUNPOD_API_KEY` Bearer auth, same-host HTTPS redirect guard (`httpguard`), error redaction (including `rpa_...` tokens), direct TCP SSH (`ports: ["22/tcp"]`, `env.PUBLIC_KEY` via `vm.UsablePubKey`), early pod-ID/rate persistence for Ctrl-C rollback, and zero-TOFU SSH host-key pinning via `POST /v2/pods/{id}/exec` over TLS.
+- RunPod GPU cloud backend (`--backend=runpod`) using REST API v2 (`https://api.runpod.io/v2`) with `RUNPOD_API_KEY` (or `~/.runpod/config.toml`) Bearer auth, same-host HTTPS redirect guard (`httpguard`), error redaction (including `rpa_...` tokens), direct TCP SSH (`ports: ["22/tcp"]`, `env.PUBLIC_KEY` via `vm.UsablePubKey`, 30s fail-fast rollback on proxy-only hosts), early pod-ID/rate persistence for Ctrl-C rollback, and zero-TOFU SSH host-key pinning via `POST /v2/pods/{id}/exec` over TLS.
 - RunPod launch flags (`--gpu=SPEC|auto|best-value|cheapest|best-vram`, `--gpu-count`, `--runpod-cloud`, `--runpod-image`, repeatable `--runpod-opt`), env vars (`RUNPOD_API_KEY`, `SORTIE_RUNPOD_GPU`, `SORTIE_RUNPOD_GPU_COUNT`, `SORTIE_RUNPOD_CLOUD`, `SORTIE_RUNPOD_IMAGE`), `config.yaml` context fields (`gpu`, `gpu_count`, `runpod_cloud`, `runpod_image`), and Compose `sortie.yaml` service fields (`gpu`, `gpu_count`, `runpod_cloud`, `runpod_image`, `runpod_opt`).
-- `sortie gpus` command and shared bang-for-the-buck GPU ranker (`VRAM/$`, dense FP16/BF16 `TFLOPS/$`, memory bandwidth `GB/s/$`, workload-weighted `value_score` for `balanced`, `llm`, `training`, and `vram`) backed by `/v2/catalog/gpus` with automatic unauthenticated `api.runpod.io/graphql` fallback.
+- `sortie gpus` command and shared bang-for-the-buck GPU ranker (`tflops` default by dense FP16/BF16 `TFLOPS/$`, `blender` by Blender OpenData Cycles median score/`$`, `fp32`, `llm`, `training`, `balanced`, `vram`) backed by `/v2/catalog/gpus` with automatic unauthenticated `api.runpod.io/graphql` fallback.
 - USD spend accounting (`estimated_usd`), live burn rate (`burn_rate_usd_per_hour`), per-backend breakdown (`by_backend`), and hard `--daily-usd` launch guardrail in `sortie budget`.
 
 ### Changed
@@ -16,7 +16,8 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - `sortie pause` and `sortie resume` support RunPod pods (`POST /v2/pods/{id}/action` `stop`/`start`), closing/reopening local budget intervals and refreshing dynamic SSH IP/port and pinned host keys on resume.
 - `sortie usage` reports RunPod pod billing (`/v2/billing/pods` exact spend or live uptime estimate, hourly rate, GPU/disk breakdown, billed seconds, and account balance) and saves a final reading to `events/` before `sortie rm` deletes the pod.
 - `sortie inspect` and `sortie ps -o json` include `gpu`, `gpu_count`, and `cost_per_hour`; `sortie doctor --backend=runpod` verifies `RUNPOD_API_KEY`, SSH key, account balance/billing mode (`/v2/billing/balance`), and untracked `sortie-*` pods (`/v2/pods`).
-- Added `docs/backend/runpod.md` and updated backend, setup, budget, architecture, threat-model, README, and bundled agent skill docs for RunPod, cost accounting, and GPU discovery.
+- `blender` profile: auto-installs SHA256-verified Blender `5.3.1` (`BLENDER_VERSION` override) when absent on Linux x86_64 and auto-enables Cycles GPU rendering (`OPTIX`/`HIP`, `BLENDER_CYCLES_DEVICE` override).
+- Added `docs/backend/runpod.md` and updated backend, profile, setup, budget, architecture, threat-model, README, and bundled agent skill docs for RunPod, cost accounting, and GPU discovery.
 
 ## 0.45.0
 

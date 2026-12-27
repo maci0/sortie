@@ -13,7 +13,7 @@ sortie ssh gpu1
 
 ## Authentication and direct SSH
 
-RunPod uses REST API v2 (`https://api.runpod.io/v2`) authenticated with `RUNPOD_API_KEY` (`Authorization: Bearer`, same-host HTTPS redirect guard via `httpguard`; API keys and `rpa_...` tokens are redacted from launch and API errors).
+RunPod uses REST API v2 (`https://api.runpod.io/v2`) authenticated with `RUNPOD_API_KEY` (falling back to `~/.runpod/config.toml` when unset; sent via `Authorization: Bearer` with same-host HTTPS redirect guard via `httpguard`; API keys and `rpa_...` tokens are redacted from launch and API errors).
 
 Authorize an unencrypted SSH file key (`SORTIE_SSH_KEY` or `~/.ssh/id_ed25519`) or a non-certificate ssh-agent key. The private key never leaves the host, and RunPod account SSH keys are not overwritten.
 
@@ -21,7 +21,7 @@ During launch, Sortie:
 
 1. Creates pod `sortie-<ID>` with `ports: ["22/tcp"]` and `env.PUBLIC_KEY` (derived via `vm.UsablePubKey`).
 2. Persists the pod ID, GPU metadata, and hourly rate before polling so Ctrl-C rollback always deletes the pod.
-3. Polls until the pod reaches `RUNNING` with a direct TCP SSH endpoint (no cloud rendezvous).
+3. Polls until the pod reaches `RUNNING` with a direct TCP SSH endpoint (no cloud rendezvous; fails fast and rolls back within 30s if a NAT-only community host offers proxy SSH only).
 4. Fetches `/etc/ssh/ssh_host_*_key.pub` (ed25519, ecdsa, or rsa) via authenticated `POST /v2/pods/{id}/exec` over TLS and pins `host_key` in the session (`TransportSSH`, replacing `~/.ssh/known_hosts`).
 
 ## GPU discovery and bang-for-the-buck selection
@@ -30,27 +30,28 @@ Compare live pricing and value metrics without provisioning:
 
 ```sh
 sortie gpus [--cloud all|secure|community] [--count N] [--min-vram GB] \
-  [--max-price USD] [--available] [--workload balanced|llm|training|vram] \
-  [--sort value|price|vram|vram-per-dollar|tflops-per-dollar|bw-per-dollar] \
+  [--max-price USD] [--available] [--workload tflops|blender|fp32|llm|training|balanced|vram] \
+  [--sort value|price|vram|vram-per-dollar|tflops-per-dollar|fp32-per-dollar|bw-per-dollar|blender-per-dollar] \
   [--limit N]
 ```
 
-With `RUNPOD_API_KEY` set, `sortie gpus` queries `GET /v2/catalog/gpus?include=AVAILABILITY&product=POD` (`source=runpod-v2`). Without a key, it falls back to public `https://api.runpod.io/graphql` (`gpuTypes`, `source=runpod-graphql`).
+With `RUNPOD_API_KEY` (or `~/.runpod/config.toml`), `sortie gpus` queries `GET /v2/catalog/gpus?include=AVAILABILITY&product=POD` (`source=runpod-v2`). Without a key, it falls back to public `https://api.runpod.io/graphql` (`gpuTypes`, `source=runpod-graphql`).
 
-Each GPU is scored on `VRAM/$` (GB per USD/hr), dense FP16/BF16 `TFLOPS/$`, memory bandwidth `GB/s/$`, and a workload-weighted `value_score` (0–100):
+Each GPU is scored from real hardware/benchmark performance per dollar: dense FP16/BF16 Tensor `TFLOPS/$`, `FP32 TFLOPS/$`, Blender OpenData Cycles median score (`opendata.blender.org`) per dollar (`BLND/$`), memory bandwidth `GB/s/$`, and `VRAM/$`:
 
-| Workload | VRAM/$ | Bandwidth/$ | TFLOPS/$ |
-| --- | --- | --- | --- |
-| `balanced` *(default)* | 35% | 35% | 30% |
-| `llm` | 40% | 45% | 15% |
-| `training` | 20% | 20% | 60% |
-| `vram` | 80% | 10% | 10% |
-
-Models outside the reference spec table score on `VRAM/$` alone (`spec_known: false`).
+| Workload | Primary perf metric / weights |
+| --- | --- |
+| `tflops` *(default)* | 100% FP16/BF16 Tensor `TFLOPS/$` |
+| `blender` | 100% Blender OpenData Cycles score / `$` |
+| `fp32` | 100% FP32 vector `TFLOPS/$` |
+| `llm` | 50% `GB/s/$`, 35% `VRAM/$`, 15% `TFLOPS/$` |
+| `training` | 85% `TFLOPS/$`, 15% `GB/s/$` |
+| `balanced` | 50% `TFLOPS/$`, 30% `GB/s/$`, 20% `VRAM/$` |
+| `vram` | 100% `VRAM/$` |
 
 `sortie run --backend=runpod --gpu=SPEC` uses the same ranker over available GPUs:
 
-- `auto` *(default)*: highest-ranked available GPU using `--runpod-opt=sort=...` (default `value`) and `--runpod-opt=workload=...` (default `balanced`).
+- `auto` *(default)*: highest-ranked available GPU using `--runpod-opt=sort=...` (default `value`) and `--runpod-opt=workload=...` (default `tflops`).
 - `best-value`, `cheapest`, `best-vram`: rank by `value`, `price`, or `vram-per-dollar`.
 - Model ID or alias: exact RunPod ID/display name or unambiguous normalized substring (e.g. `RTX 4090`, `L40S`, `A100 SXM`).
 
@@ -73,8 +74,8 @@ Supported `--runpod-opt` keys:
 - `datacenter`: comma-separated datacenter IDs (e.g. `US-TX-3,EU-RO-1`).
 - `min-vram`: minimum per-GPU VRAM in GB.
 - `max-price`: maximum total hourly USD for `--gpu-count` GPUs.
-- `workload`: `balanced`, `llm`, `training`, or `vram`.
-- `sort`: `value`, `price`, `vram`, `vram-per-dollar`, `tflops-per-dollar`, or `bw-per-dollar`.
+- `workload`: `tflops`, `blender`, `fp32`, `llm`, `training`, `balanced`, or `vram`.
+- `sort`: `value`, `price`, `vram`, `vram-per-dollar`, `tflops-per-dollar`, `fp32-per-dollar`, `bw-per-dollar`, or `blender-per-dollar`.
 - `cuda`: minimum CUDA version `major.minor` (e.g. `12.4`).
 - `template`: RunPod template ID (omits the default image unless `--runpod-image` is set).
 - `network-volume`: `VOL_ID[:/mount/path]` (default mount `/workspace`).

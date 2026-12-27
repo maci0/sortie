@@ -118,7 +118,7 @@ func TestGPUsJSONMatchesSchemaAndMetrics(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
 		t.Fatal(err)
 	}
-	if parsed.Source != "runpod-v2" || parsed.Workload != "balanced" || parsed.Sort != "value" || parsed.Count != 2 || parsed.SpecNote == "" {
+	if parsed.Source != "runpod-v2" || parsed.Workload != "tflops" || parsed.Sort != "value" || parsed.Count != 2 || parsed.SpecNote == "" {
 		t.Fatalf("gpus header = %+v", parsed)
 	}
 	for _, it := range parsed.Items {
@@ -152,7 +152,7 @@ func TestGPUsFiltersSortsWorkloadsAndTextTable(t *testing.T) {
 	if err != nil || stderr != "" {
 		t.Fatalf("text gpus: err=%v stderr=%q", err, stderr)
 	}
-	for _, want := range []string{"GPU", "CLOUD", "AVAIL", "VRAM", "$/HR", "VRAM/$", "TFLOPS/$", "GB/S/$", "SCORE", "RTX 4090", "Mystery 32G", "Source: runpod-graphql | Workload: llm | Sort: price"} {
+	for _, want := range []string{"GPU", "CLOUD", "AVAIL", "VRAM", "$/HR", "TFLOPS", "TFLOPS/$", "BLND/$", "GB/S/$", "SCORE", "RTX 4090", "Mystery 32G", "Source: runpod-graphql | Workload: llm | Sort: price"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("text output missing %q:\n%s", want, stdout)
 		}

@@ -64,8 +64,8 @@ type RankOptions struct {
 	MinVRAM       int     // minimum per-GPU VRAM in GB
 	MaxPrice      float64 // maximum hourly cost (USD) for Count GPUs
 	AvailableOnly bool
-	Workload      string // "balanced" (default), "llm", "training", "vram"
-	Sort          string // "value" (default), "price", "vram", "vram-per-dollar", "tflops-per-dollar", "bw-per-dollar"
+	Workload      string // "tflops" (default), "blender", "fp32", "llm", "training", "balanced", "vram"
+	Sort          string // "value" (default), "price", "vram", "vram-per-dollar", "tflops-per-dollar", "fp32-per-dollar", "bw-per-dollar", "blender-per-dollar"
 	Limit         int
 }
 
@@ -79,8 +79,12 @@ type RankedGPU struct {
 	VRAMPerDollar      float64 `json:"vram_per_dollar"`
 	FP16TFLOPS         float64 `json:"fp16_tflops,omitempty"`
 	TFLOPSPerDollar    float64 `json:"tflops_per_dollar,omitempty"`
+	FP32TFLOPS         float64 `json:"fp32_tflops,omitempty"`
+	FP32PerDollar      float64 `json:"fp32_per_dollar,omitempty"`
 	MemBandwidthGBs    float64 `json:"mem_bandwidth_gbs,omitempty"`
 	BandwidthPerDollar float64 `json:"bandwidth_per_dollar,omitempty"`
+	BlenderScore       float64 `json:"blender_score,omitempty"`
+	BlenderPerDollar   float64 `json:"blender_per_dollar,omitempty"`
 	Arch               string  `json:"arch,omitempty"`
 	SpecKnown          bool    `json:"spec_known"`
 	ValueScore         float64 `json:"value_score"`
@@ -139,10 +143,11 @@ type v2CatalogGPU struct {
 	Availability           string          `json:"availability"`
 	StockStatus            string          `json:"stockStatus"`
 	MinVCPU                int             `json:"minVcpu"`
+	MinVCPUCount           int             `json:"minVcpuCount"`
 	MinRAMGB               int             `json:"minRam"`
 	MinMemory              int             `json:"minMemory"`
 	DataCenters            json.RawMessage `json:"dataCenters"`
-	CUDAVersions           []string        `json:"cudaVersions"`
+	CUDAVersions           json.RawMessage `json:"cudaVersions"`
 }
 
 type v2CatalogPrice struct {
@@ -250,6 +255,7 @@ func fetchRunPodGPUsV2(ctx context.Context, apiKey string, opts GPUCatalogOption
 		}
 
 		dcs := parseDataCenters(item.DataCenters)
+		cudas := parseCUDAVersions(item.CUDAVersions)
 		avail := normalizeAvailability(cmp.Or(item.Availability, item.StockStatus))
 		mfr := item.Manufacturer
 		if mfr == "" {
@@ -267,10 +273,10 @@ func fetchRunPodGPUsV2(ctx context.Context, apiKey string, opts GPUCatalogOption
 			MaxSecureCount:     maxSec,
 			MaxCommunityCount:  maxComm,
 			Availability:       avail,
-			MinVCPU:            item.MinVCPU,
+			MinVCPU:            cmp.Or(item.MinVCPUCount, item.MinVCPU),
 			MinRAMGB:           minRAM,
 			DataCenters:        dcs,
-			CUDAVersions:       item.CUDAVersions,
+			CUDAVersions:       cudas,
 		})
 	}
 	return out, nil
@@ -328,6 +334,31 @@ func parseDataCenters(raw json.RawMessage) []string {
 		for _, o := range objs {
 			if o.ID != "" {
 				out = append(out, o.ID)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func parseCUDAVersions(raw json.RawMessage) []string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil
+	}
+	var strs []string
+	if err := json.Unmarshal(trimmed, &strs); err == nil {
+		return strs
+	}
+	var objs []struct {
+		Version   string `json:"version"`
+		Available *bool  `json:"available"`
+	}
+	if err := json.Unmarshal(trimmed, &objs); err == nil {
+		out := make([]string, 0, len(objs))
+		for _, o := range objs {
+			if o.Version != "" && (o.Available == nil || *o.Available) {
+				out = append(out, o.Version)
 			}
 		}
 		return out
@@ -457,16 +488,22 @@ func readRunPodBody(r io.Reader) ([]byte, error) {
 	return b, nil
 }
 
-func workloadWeights(workload string) (wVRAM, wBW, wTFLOPS float64) {
+func workloadWeights(workload string) (wVRAM, wBW, wFP16, wFP32, wBlender float64) {
 	switch strings.ToLower(strings.TrimSpace(workload)) {
+	case "blender":
+		return 0, 0, 0, 0, 1.0
+	case "fp32":
+		return 0, 0, 0, 1.0, 0
 	case "llm":
-		return 0.40, 0.45, 0.15
+		return 0.35, 0.50, 0.15, 0, 0
 	case "training":
-		return 0.20, 0.20, 0.60
+		return 0, 0.15, 0.85, 0, 0
+	case "balanced":
+		return 0.20, 0.30, 0.50, 0, 0
 	case "vram":
-		return 0.80, 0.10, 0.10
-	default: // "balanced"
-		return 0.35, 0.35, 0.30
+		return 1.0, 0, 0, 0, 0
+	default: // "tflops"
+		return 0, 0, 1.0, 0, 0
 	}
 }
 
@@ -529,7 +566,7 @@ func RankGPUs(catalog []RunPodGPU, opts RankOptions) []RankedGPU {
 	}
 
 	candidates := make([]RankedGPU, 0, len(catalog))
-	var maxVRAMPerDollar, maxBWPerDollar, maxTFLOPSPerDollar float64
+	var maxVRAMPerDollar, maxBWPerDollar, maxTFLOPSPerDollar, maxFP32PerDollar, maxBlenderPerDollar float64
 
 	for _, g := range catalog {
 		tierCloud, price, ok := selectTierForGPU(g, cloud, count, opts.AvailableOnly)
@@ -553,10 +590,12 @@ func RankGPUs(catalog []RunPodGPU, opts RankOptions) []RankedGPU {
 		}
 
 		vramPerDollar := float64(vram) / price
-		var tflopsPerDollar, bwPerDollar float64
+		var tflopsPerDollar, fp32PerDollar, bwPerDollar, blenderPerDollar float64
 		if known {
 			tflopsPerDollar = spec.FP16TFLOPS / price
+			fp32PerDollar = spec.FP32TFLOPS / price
 			bwPerDollar = spec.MemBandwidthGBs / price
+			blenderPerDollar = spec.BlenderScore / price
 		}
 		if vramPerDollar > maxVRAMPerDollar {
 			maxVRAMPerDollar = vramPerDollar
@@ -566,6 +605,12 @@ func RankGPUs(catalog []RunPodGPU, opts RankOptions) []RankedGPU {
 		}
 		if tflopsPerDollar > maxTFLOPSPerDollar {
 			maxTFLOPSPerDollar = tflopsPerDollar
+		}
+		if fp32PerDollar > maxFP32PerDollar {
+			maxFP32PerDollar = fp32PerDollar
+		}
+		if blenderPerDollar > maxBlenderPerDollar {
+			maxBlenderPerDollar = blenderPerDollar
 		}
 
 		gCopy := g
@@ -579,26 +624,30 @@ func RankGPUs(catalog []RunPodGPU, opts RankOptions) []RankedGPU {
 			VRAMPerDollar:      vramPerDollar,
 			FP16TFLOPS:         spec.FP16TFLOPS,
 			TFLOPSPerDollar:    tflopsPerDollar,
+			FP32TFLOPS:         spec.FP32TFLOPS,
+			FP32PerDollar:      fp32PerDollar,
 			MemBandwidthGBs:    spec.MemBandwidthGBs,
 			BandwidthPerDollar: bwPerDollar,
+			BlenderScore:       spec.BlenderScore,
+			BlenderPerDollar:   blenderPerDollar,
 			Arch:               spec.Arch,
 			SpecKnown:          known,
 		}
 		candidates = append(candidates, r)
 	}
 
-	wVRAM, wBW, wTFLOPS := workloadWeights(opts.Workload)
+	wVRAM, wBW, wFP16, wFP32, wBlender := workloadWeights(opts.Workload)
 	for i := range candidates {
 		c := &candidates[i]
 		normVRAM := safeRatio(c.VRAMPerDollar, maxVRAMPerDollar)
 		var score float64
 		if c.SpecKnown {
 			normBW := safeRatio(c.BandwidthPerDollar, maxBWPerDollar)
-			normTFLOPS := safeRatio(c.TFLOPSPerDollar, maxTFLOPSPerDollar)
-			score = 100 * (wVRAM*normVRAM + wBW*normBW + wTFLOPS*normTFLOPS)
-		} else {
-			// Unknown models lack compute/bandwidth tables; score on VRAM/$ alone
-			// rather than penalizing missing specs to zero.
+			normFP16 := safeRatio(c.TFLOPSPerDollar, maxTFLOPSPerDollar)
+			normFP32 := safeRatio(c.FP32PerDollar, maxFP32PerDollar)
+			normBlender := safeRatio(c.BlenderPerDollar, maxBlenderPerDollar)
+			score = 100 * (wVRAM*normVRAM + wBW*normBW + wFP16*normFP16 + wFP32*normFP32 + wBlender*normBlender)
+		} else if wVRAM > 0 {
 			score = 100 * normVRAM
 		}
 		c.ValueScore = math.Round(score*100) / 100
@@ -616,8 +665,12 @@ func RankGPUs(catalog []RunPodGPU, opts RankOptions) []RankedGPU {
 			c = cmp.Compare(b.VRAMPerDollar, a.VRAMPerDollar)
 		case "tflops-per-dollar":
 			c = cmp.Compare(b.TFLOPSPerDollar, a.TFLOPSPerDollar)
+		case "fp32-per-dollar":
+			c = cmp.Compare(b.FP32PerDollar, a.FP32PerDollar)
 		case "bw-per-dollar":
 			c = cmp.Compare(b.BandwidthPerDollar, a.BandwidthPerDollar)
+		case "blender-per-dollar":
+			c = cmp.Compare(b.BlenderPerDollar, a.BlenderPerDollar)
 		default: // "value"
 			c = cmp.Compare(b.ValueScore, a.ValueScore)
 		}

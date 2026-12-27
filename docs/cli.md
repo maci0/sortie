@@ -204,15 +204,15 @@ JSON fields · `id`
 
 ## sortie gpus
 
-List RunPod GPUs with pricing, availability, and value metrics (VRAM/$, FP16 TFLOPS/$, memory bandwidth/$, workload score). Uses the public catalog without RUNPOD_API_KEY, or REST v2 for live per-cloud availability when set.
+List RunPod GPUs ranked by performance per dollar (FP16/FP32 TFLOPS/$, Blender OpenData Cycles score/$, memory bandwidth/$, VRAM/$). Uses the public catalog without RUNPOD_API_KEY, or REST v2 when set.
 
 - `--cloud` (string) cloud tier: all, secure, or community · default `all` · `all`, `secure`, `community`
 - `--count` (integer) GPU count per pod, 1-8 · default `1`
 - `--min-vram` (integer) minimum per-GPU VRAM in GB · default `0`
 - `--max-price` (number) maximum hourly USD for count GPUs, 0 disables · default `0`
 - `--available` (boolean) only GPUs with non-NONE availability
-- `--workload` (string) value score preset: balanced, llm, training, or vram · default `balanced` · `balanced`, `llm`, `training`, `vram`
-- `--sort` (string) sort key: value, price, vram, vram-per-dollar, tflops-per-dollar, or bw-per-dollar · default `value` · `value`, `price`, `vram`, `vram-per-dollar`, `tflops-per-dollar`, `bw-per-dollar`
+- `--workload` (string) ranking preset: tflops, blender, fp32, llm, training, balanced, or vram · default `tflops` · `tflops`, `blender`, `fp32`, `llm`, `training`, `balanced`, `vram`
+- `--sort` (string) sort key: value, price, vram, vram-per-dollar, tflops-per-dollar, fp32-per-dollar, bw-per-dollar, or blender-per-dollar · default `value` · `value`, `price`, `vram`, `vram-per-dollar`, `tflops-per-dollar`, `fp32-per-dollar`, `bw-per-dollar`, `blender-per-dollar`
 - `--limit` (integer) maximum rows to return, 0 shows all · default `0`
 
 JSON fields · `source`, `workload`, `sort`, `count`, `spec_note`, `items`

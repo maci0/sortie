@@ -9,6 +9,8 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -545,5 +547,60 @@ func TestRunPodAccountBalanceAndSortiePods(t *testing.T) {
 	}
 	if len(pods) != 2 || pods[0].ID != "pod_1" || pods[1].ID != "pod_2" || pods[1].GPUCount != 2 {
 		t.Errorf("pods = %+v", pods)
+	}
+}
+
+func TestRunPodConfigFileFallback(t *testing.T) {
+	home := t.TempDir()
+	cfgDir := filepath.Join(home, ".runpod")
+	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfgDir, "config.toml"), []byte("apikey = \"rpa_from_config\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	oldVal, hadEnv := os.LookupEnv("RUNPOD_API_KEY")
+	_ = os.Unsetenv("RUNPOD_API_KEY")
+	t.Cleanup(func() {
+		if hadEnv {
+			_ = os.Setenv("RUNPOD_API_KEY", oldVal)
+		} else {
+			_ = os.Unsetenv("RUNPOD_API_KEY")
+		}
+	})
+
+	if got := runpodAPIKey(); got != "rpa_from_config" {
+		t.Fatalf("runpodAPIKey() = %q, want rpa_from_config", got)
+	}
+	if !HasRunPodAPIKey() {
+		t.Fatal("HasRunPodAPIKey() = false, want true")
+	}
+	// Explicit empty RUNPOD_API_KEY suppresses config fallback.
+	t.Setenv("RUNPOD_API_KEY", "")
+	if got := runpodAPIKey(); got != "" {
+		t.Fatalf("explicit empty RUNPOD_API_KEY returned %q", got)
+	}
+}
+
+func TestRunPodWaitReadyFailsFastWithoutDirectSSH(t *testing.T) {
+	setupRunPodTestEnv(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"id": "pod_proxyonly",
+			"status": "RUNNING",
+			"cost": 0.69,
+			"ssh": {"direct": null},
+			"runtime": {"uptime": 35}
+		}`))
+	}))
+	oldTimeout := runpodDirectSSHTimeout
+	runpodDirectSSHTimeout = 30 * time.Second
+	t.Cleanup(func() { runpodDirectSSHTimeout = oldTimeout })
+
+	_, _, _, err := waitRunPodReady(t.Context(), "rp_test_secret_token", "pod_proxyonly")
+	if err == nil || !strings.Contains(err.Error(), "proxy SSH only") {
+		t.Fatalf("waitRunPodReady = %v, want proxy-SSH-only error", err)
 	}
 }

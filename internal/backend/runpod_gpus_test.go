@@ -379,15 +379,28 @@ func TestRankGPUsMetricsAndFilters(t *testing.T) {
 	if math.Abs(found4090.VRAMPerDollar-(24.0/0.34)) > 1e-6 {
 		t.Errorf("RTX 4090 VRAMPerDollar = %v", found4090.VRAMPerDollar)
 	}
-	// Unknown GPU gets 0 TFLOPS/$ and 0 BW/$ but non-zero VRAM/$ and ValueScore.
+	// Default workload ("tflops") ranks known GPUs by FP16 TFLOPS/$ (RTX 4090 #1)
+	// and scores unknown GPUs 0 on TFLOPS/$, while "balanced" falls back to VRAM/$.
+	if ranked[0].ID != "NVIDIA GeForce RTX 4090" || ranked[0].ValueScore != 100 {
+		t.Errorf("default tflops top = %s (score %.2f), want RTX 4090 (100)", ranked[0].ID, ranked[0].ValueScore)
+	}
 	if foundUnknown == nil {
 		t.Fatal("Custom Unknown GPU missing from ranked")
 	}
-	if foundUnknown.SpecKnown || foundUnknown.TFLOPSPerDollar != 0 || foundUnknown.BandwidthPerDollar != 0 {
-		t.Errorf("unknown GPU specs should be zero: %+v", foundUnknown)
+	if foundUnknown.SpecKnown || foundUnknown.TFLOPSPerDollar != 0 || foundUnknown.BandwidthPerDollar != 0 || foundUnknown.ValueScore != 0 {
+		t.Errorf("unknown GPU under tflops should be zero: %+v", foundUnknown)
 	}
-	if foundUnknown.VRAMPerDollar != 128 || foundUnknown.ValueScore <= 0 {
-		t.Errorf("unknown GPU should score cleanly on VRAM/$: %+v", foundUnknown)
+	balanced := RankGPUs(cat, RankOptions{AvailableOnly: true, Workload: "balanced"})
+	for _, r := range balanced {
+		if r.ID == "Custom Unknown Accelerator 64GB" && (r.VRAMPerDollar != 128 || r.ValueScore <= 0) {
+			t.Errorf("unknown GPU under balanced should score cleanly on VRAM/$: %+v", r)
+		}
+	}
+
+	// Workload: "blender" ranks by Blender OpenData Cycles median score / $.
+	byBlender := RankGPUs(cat, RankOptions{AvailableOnly: true, Workload: "blender"})
+	if byBlender[0].ID != "NVIDIA GeForce RTX 4090" || byBlender[0].BlenderPerDollar < 30000 {
+		t.Errorf("blender workload top = %s (%.1f pts/$), want RTX 4090 (>30000)", byBlender[0].ID, byBlender[0].BlenderPerDollar)
 	}
 
 	// Workload: "vram" should put A40 or Custom 64GB (128 GB/$) ahead of RTX 4090 (70.6 GB/$).

@@ -262,9 +262,9 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	var runpodBalanceErr error
 	var runpodPodChecks []check
 	if f.backend == "runpod" {
-		runpodKeySet = strings.Trim(os.Getenv("RUNPOD_API_KEY"), " \t\r\n") != ""
+		runpodKeySet = backend.HasRunPodAPIKey()
 		if !runpodKeySet {
-			runpodBalanceErr = errors.New("RUNPOD_API_KEY is not set (create a key in RunPod Settings -> API Keys)")
+			runpodBalanceErr = errors.New("RUNPOD_API_KEY is not set (set RUNPOD_API_KEY or configure ~/.runpod/config.toml)")
 		} else {
 			wg.Go(func() {
 				pctx, cancel := context.WithTimeout(ctx, probeTimeout)
@@ -543,7 +543,7 @@ func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(s
 		warning("External provider executable", err)
 	}
 	if f.backend != "runpod" {
-		if strings.Trim(os.Getenv("RUNPOD_API_KEY"), " \t\r\n") == "" {
+		if !backend.HasRunPodAPIKey() {
 			warning("RunPod API key (RUNPOD_API_KEY)", errors.New("RUNPOD_API_KEY is not set"))
 		} else {
 			pctx, cancel := context.WithTimeout(ctx, probeTimeout)

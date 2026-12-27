@@ -161,7 +161,12 @@ func TestBlenderFrameRange(t *testing.T) {
 	if err := os.WriteFile(scene, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	stub := stubDir(t, map[string]string{"blender": `printf '%s\n' "$@"`})
+	// Stub GPU probes as absent so host GPUs do not alter the CPU-only baseline check.
+	stub := stubDir(t, map[string]string{
+		"blender":    `printf '%s\n' "$@"`,
+		"nvidia-smi": `exit 1`,
+		"rocm-smi":   `exit 1`,
+	})
 	args := []string{scene, filepath.Join(home, "my frames"), "3", "5"}
 	r := runProfile(t, "profile_blender.sh", stub, home, nil, args)
 	want := strings.Join([]string{"--background", "--disable-autoexec", scene, "-o", filepath.Join(args[1], "frame-######"), "-F", "PNG", "-x", "1", "-f", "3..5", ""}, "\n")
@@ -171,5 +176,21 @@ func TestBlenderFrameRange(t *testing.T) {
 	args[3] = "2"
 	if r := runProfile(t, "profile_blender.sh", stub, home, nil, args); r.code != 2 {
 		t.Fatalf("reversed range exited %d", r.code)
+	}
+	args[3] = "5"
+	r = runProfile(t, "profile_blender.sh", stub, home, []string{"BLENDER_CYCLES_DEVICE=OPTIX"}, args)
+	wantOptix := want + "--\n--cycles-device\nOPTIX\n"
+	if r.code != 0 || r.stdout != wantOptix {
+		t.Fatalf("optix render = %d, %q, %s", r.code, r.stdout, r.stderr)
+	}
+	// Auto-detect selects OPTIX when nvidia-smi reports a GPU.
+	gpuStub := stubDir(t, map[string]string{
+		"blender":    `printf '%s\n' "$@"`,
+		"nvidia-smi": `echo "GPU 0: NVIDIA GeForce RTX 4090"`,
+		"rocm-smi":   `exit 1`,
+	})
+	r = runProfile(t, "profile_blender.sh", gpuStub, home, nil, args)
+	if r.code != 0 || r.stdout != wantOptix {
+		t.Fatalf("auto nvidia render = %d, %q, %s", r.code, r.stdout, r.stderr)
 	}
 }

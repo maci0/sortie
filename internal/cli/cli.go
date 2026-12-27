@@ -191,7 +191,7 @@ ENVIRONMENT
   GH_TOKEN, GITHUB_TOKEN
                        GitHub token, else the gh CLI's
   CURSOR_API_KEY       Grok user API key for sortie usage (create one under grok.com/dashboard/api-keys)
-  RUNPOD_API_KEY       RunPod API key for --backend=runpod (create under RunPod Settings -> API Keys)
+  RUNPOD_API_KEY       RunPod API key for --backend=runpod (falls back to ~/.runpod/config.toml)
   XDG_CONFIG_HOME      backend defaults and contexts live in $XDG_CONFIG_HOME/sortie/config.yaml
                        (default ~/.config/sortie/config.yaml; a relative value is an error)
   XDG_STATE_HOME       sessions live in $XDG_STATE_HOME/sortie (default
