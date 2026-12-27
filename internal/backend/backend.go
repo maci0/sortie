@@ -103,18 +103,26 @@ type Backend interface {
 	Release(ctx context.Context, s *session.Session) error
 }
 
-// Usage holds token, cache, and overhead counters for one cloud agent.
+// Usage holds token, cache, overhead, and cost counters for one backend session.
 type Usage struct {
-	CacheReadTokens  uint64 `json:"cache_read_tokens"`
-	CacheWriteTokens uint64 `json:"cache_write_tokens"`
-	InputTokens      uint64 `json:"input_tokens"`
-	OutputTokens     uint64 `json:"output_tokens"`
-	TotalTokens      uint64 `json:"total_tokens"`
-	Source           string `json:"source,omitempty"`
-	ModelSteps       uint64 `json:"model_steps,omitempty"`
-	Followups        uint64 `json:"followups,omitempty"`
-	LaunchTokens     uint64 `json:"launch_tokens,omitempty"`
-	FollowupTokens   uint64 `json:"followup_tokens,omitempty"`
+	CacheReadTokens   uint64   `json:"cache_read_tokens"`
+	CacheWriteTokens  uint64   `json:"cache_write_tokens"`
+	InputTokens       uint64   `json:"input_tokens"`
+	OutputTokens      uint64   `json:"output_tokens"`
+	TotalTokens       uint64   `json:"total_tokens"`
+	Source            string   `json:"source,omitempty"`
+	ModelSteps        uint64   `json:"model_steps,omitempty"`
+	Followups         uint64   `json:"followups,omitempty"`
+	LaunchTokens      uint64   `json:"launch_tokens,omitempty"`
+	FollowupTokens    uint64   `json:"followup_tokens,omitempty"`
+	CostUSD           float64  `json:"cost_usd,omitempty"`
+	CostPerHour       float64  `json:"cost_per_hour,omitempty"`
+	BilledSeconds     uint64   `json:"billed_seconds,omitempty"`
+	GPUCostUSD        float64  `json:"gpu_cost_usd,omitempty"`
+	DiskCostUSD       float64  `json:"disk_cost_usd,omitempty"`
+	GPU               string   `json:"gpu,omitempty"`
+	GPUCount          int      `json:"gpu_count,omitempty"`
+	AccountBalanceUSD *float64 `json:"account_balance_usd,omitempty"`
 }
 
 // ErrUsageUnavailable reports a backend that cannot read agent usage.

@@ -2,9 +2,8 @@ package session
 
 import "testing"
 
-// host_key replaces known_hosts verification at dial, and only
-// provider.Provision records one, so a file naming any other backend is
-// refused, not dialled.
+// host_key replaces known_hosts verification at dial, and only provider and
+// runpod Provision record one, so a file naming any other backend is refused.
 func TestHostKeyOnSSHBackendRefused(t *testing.T) {
 	hk := testSSHPubKey(t)
 	st := Store{Dir: t.TempDir()}

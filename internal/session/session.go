@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -35,15 +36,19 @@ type Session struct {
 	Labels      []string  `json:"labels,omitempty"`
 	ID          string    `json:"id"`
 	Backend     string    `json:"backend"`
-	Provider    string    `json:"provider,omitempty"`   // provider backend: sortie-provider-<name> suffix
-	Agent       string    `json:"agent,omitempty"`      // grok: background composer id; agy: local tmux session; provider: VM handle
-	TmuxDir     string    `json:"tmux_dir,omitempty"`   // agy: TMUX_TMPDIR of the tmux server that runs Agent; empty in older records
-	Transport   string    `json:"transport,omitempty"`  // TransportTailcat or TransportSSH
-	Addr        string    `json:"addr,omitempty"`       // tailcat address, or host:port for TransportSSH
-	HostKey     string    `json:"host_key,omitempty"`   // provider only: pinned SSH host public key ("<type> <base64>") replacing known_hosts
-	Topic       string    `json:"topic,omitempty"`      // cloud: rendezvous topic awaiting Addr; cleared once Addr is recorded
-	Rendezvous  string    `json:"rendezvous,omitempty"` // cloud: "tailcat", "gitref", "tailnet", "boot", or "" for ntfy; how Addr reaches the launcher
-	User        string    `json:"user,omitempty"`       // SSH user; empty means the local user name
+	Provider    string    `json:"provider,omitempty"`      // provider backend: sortie-provider-<name> suffix
+	Agent       string    `json:"agent,omitempty"`         // grok: background composer id; agy: local tmux session; provider: VM handle; runpod: pod id
+	TmuxDir     string    `json:"tmux_dir,omitempty"`      // agy: TMUX_TMPDIR of the tmux server that runs Agent; empty in older records
+	Transport   string    `json:"transport,omitempty"`     // TransportTailcat or TransportSSH
+	Addr        string    `json:"addr,omitempty"`          // tailcat address, or host:port for TransportSSH
+	HostKey     string    `json:"host_key,omitempty"`      // provider/runpod only: pinned SSH host public key ("<type> <base64>") replacing known_hosts
+	GPU         string    `json:"gpu,omitempty"`           // runpod: selected GPU ID
+	GPUCount    int       `json:"gpu_count,omitempty"`     // runpod: number of GPUs
+	Cloud       string    `json:"cloud,omitempty"`         // runpod: "secure" or "community"
+	CostPerHour float64   `json:"cost_per_hour,omitempty"` // runpod: hourly pod rate in USD
+	Topic       string    `json:"topic,omitempty"`         // cloud: rendezvous topic awaiting Addr; cleared once Addr is recorded
+	Rendezvous  string    `json:"rendezvous,omitempty"`    // cloud: "tailcat", "gitref", "tailnet", "boot", or "" for ntfy; how Addr reaches the launcher
+	User        string    `json:"user,omitempty"`          // SSH user; empty means the local user name
 	Branch      string    `json:"branch"`
 	Base        string    `json:"base"`    // commit the run started from; pull bundles what came after it
 	Repo        string    `json:"repo"`    // owner/name on GitHub
@@ -225,10 +230,10 @@ func (s *Session) validate() error {
 		}
 	}
 	if s.HostKey != "" {
-		// Only provider.Provision records a pin, from the plugin's report. Any other backend
-		// has no writer, and dial prefers a pin over ~/.ssh/known_hosts: a crafted file
+		// Only provider and runpod Provision record a pin. Any other backend has no
+		// writer, and dial prefers a pin over ~/.ssh/known_hosts: a crafted file
 		// would skip the host-key check on an ssh server.
-		if s.Backend != providerBackend {
+		if s.Backend != providerBackend && s.Backend != runpodBackend {
 			return fmt.Errorf("host_key on non-provider backend")
 		}
 		if s.Transport != TransportSSH {
@@ -238,8 +243,20 @@ func (s *Session) validate() error {
 			return fmt.Errorf("bad host key")
 		}
 	}
+	if s.GPUCount < 0 {
+		return errors.New("bad gpu_count")
+	}
+	if s.CostPerHour < 0 || math.IsNaN(s.CostPerHour) || math.IsInf(s.CostPerHour, 0) {
+		return errors.New("bad cost_per_hour")
+	}
+	if s.Cloud != "" && s.Cloud != "secure" && s.Cloud != "community" {
+		return errors.New("bad cloud")
+	}
+	if (s.GPU != "" || s.GPUCount != 0 || s.Cloud != "") && s.Backend != runpodBackend {
+		return errors.New("runpod metadata on non-runpod backend")
+	}
 	for _, f := range []struct{ name, val string }{
-		{"provider", s.Provider}, {"addr", s.Addr}, {"host_key", s.HostKey}, {"topic", s.Topic}, {"user", s.User}, {"agent", s.Agent}, {"branch", s.Branch},
+		{"provider", s.Provider}, {"addr", s.Addr}, {"host_key", s.HostKey}, {"gpu", s.GPU}, {"cloud", s.Cloud}, {"topic", s.Topic}, {"user", s.User}, {"agent", s.Agent}, {"branch", s.Branch},
 		{"base", s.Base}, {"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir}, {"tmux_dir", s.TmuxDir},
 	} {
 		if textbound.HasControl(f.val) {
@@ -320,7 +337,7 @@ func (s *Session) validate() error {
 		switch s.Backend {
 		case "grok":
 			want = "/workspace"
-		case "agy", sshBackend, providerBackend:
+		case "agy", sshBackend, providerBackend, runpodBackend:
 			if s.Repo != "" {
 				_, name, _ := strings.Cut(s.Repo, "/")
 				want = "~/.sortie/" + s.ID + "/" + name
@@ -502,13 +519,14 @@ func KnownBackend(name string) bool {
 	return slices.Contains(knownBackends, name)
 }
 
-var knownBackends = []string{"agy", "grok", "provider", "ssh"}
+var knownBackends = []string{"agy", "grok", "provider", "runpod", "ssh"}
 
-// sshBackend and providerBackend use TransportSSH; other known backends use
-// TransportTailcat. Empty Transport is allowed only when Addr is empty.
+// sshBackend, providerBackend, and runpodBackend use TransportSSH; other known
+// backends use TransportTailcat. Empty Transport is allowed only when Addr is empty.
 const (
 	sshBackend      = "ssh"
 	providerBackend = "provider"
+	runpodBackend   = "runpod"
 )
 
 // validTransportForBackend reports whether transport is the transport
@@ -517,7 +535,7 @@ func validTransportForBackend(backend, transport, addr string) bool {
 	if transport == "" {
 		return addr == ""
 	}
-	if backend == sshBackend || backend == providerBackend {
+	if backend == sshBackend || backend == providerBackend || backend == runpodBackend {
 		return transport == TransportSSH
 	}
 	return transport == TransportTailcat
@@ -613,7 +631,7 @@ func normalizeCreated(t time.Time) time.Time {
 func (s *Session) validUTF8Fields() error {
 	for _, f := range []struct{ name, v string }{
 		{"id", s.ID}, {"backend", s.Backend}, {"provider", s.Provider}, {"agent", s.Agent}, {"transport", s.Transport},
-		{"addr", s.Addr}, {"host_key", s.HostKey}, {"topic", s.Topic}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
+		{"addr", s.Addr}, {"host_key", s.HostKey}, {"gpu", s.GPU}, {"cloud", s.Cloud}, {"topic", s.Topic}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
 		{"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir}, {"tmux_dir", s.TmuxDir}, {"nomad_ip", s.NomadIP},
 	} {
 		if err := validUTF8(f.name, f.v); err != nil {

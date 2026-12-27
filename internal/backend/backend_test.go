@@ -56,7 +56,7 @@ func TestParseHost(t *testing.T) {
 
 func TestRegistry(t *testing.T) {
 	t.Parallel()
-	if got := strings.Join(Names(), ","); got != "agy,grok,provider,ssh" {
+	if got := strings.Join(Names(), ","); got != "agy,grok,provider,runpod,ssh" {
 		t.Errorf("Names = %s", got)
 	}
 	// session.Load rejects files naming backends this build lacks; the two
