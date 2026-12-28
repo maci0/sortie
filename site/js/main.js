@@ -1,5 +1,5 @@
 // @ts-check
-import { blend, frame, poses, standoff } from "./poses.js";
+import { blend, frame, poses, RECORD, standoff } from "./poses.js";
 import { Sky } from "./sky.js";
 
 const root = document.documentElement;
@@ -31,32 +31,8 @@ for (const button of document.querySelectorAll("[data-copy]")) {
   });
 }
 
-// Profiles
-
-const picker = find(".hold");
-const articles = [...picker.querySelectorAll("article")];
-const show = () => {
-  const chosen = /** @type {HTMLInputElement | null} */ (picker.querySelector("input:checked"));
-  for (const article of articles) article.classList.toggle("shown", article.dataset.profile === chosen?.value);
-};
-picker.classList.add("picking");
-picker.addEventListener("change", show);
-show();
-
-// Replicas
-
-const slider = /** @type {HTMLInputElement} */ (find("#replicas"));
-const recount = () => {
-  const n = slider.valueAsNumber;
-  find("#replicas-value").textContent = String(n);
-  find("#replicas-flag").textContent = `--replicas=${n}`;
-};
-slider.addEventListener("input", recount);
-recount();
-
 // Sky
 
-const FLEET = 905;
 /** Pixel budget, cloud resolution and march steps, best first. */
 const TIERS = [
   { pixels: 3.2e6, cloud: 0.5, steps: 96 },
@@ -216,7 +192,7 @@ async function fly() {
 
     const { pose: target, near } = poseAt(y);
     const pose = { ...target, camera: [...target.camera] };
-    const wanted = near === "record" || near === "cruise" ? FLEET : slider.valueAsNumber;
+    const wanted = near === "hero" || near === "flight" ? 1 : RECORD;
     count = Math.abs(wanted - count) < 0.02 ? wanted : count + (wanted - count) * (1 - Math.exp(-dt * 3.2));
 
     // The first craft climbs out of the cloud as the page opens, then creeps on.

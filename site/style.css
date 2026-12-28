@@ -65,8 +65,7 @@ body {
   text-shadow: var(--halo);
 }
 
-.command,
-pre {
+.command {
   text-shadow: none;
 }
 
@@ -223,16 +222,11 @@ li code {
 
 /* Commands are flight strips: paper in a coloured holder, readable over any sky. */
 
-.command,
-pre {
+.command {
   background: var(--cloud);
   color: var(--zenith);
   border-left: 0.6rem solid var(--strip);
   border-radius: 3px;
-}
-
-pre code {
-  font: inherit;
 }
 
 .command {
@@ -273,15 +267,6 @@ pre code {
   outline-color: var(--strip);
 }
 
-pre {
-  margin: 0;
-  padding: 1rem 1.2rem;
-  width: fit-content;
-  max-width: 100%;
-  overflow-x: auto;
-  font: 400 clamp(0.875rem, 0.8rem + 0.3vw, 1.0625rem) / 1.6 "B612 Mono", ui-monospace, monospace;
-}
-
 /* Scenes */
 
 .scene {
@@ -313,27 +298,17 @@ pre {
 }
 
 /* Shade behind the words that cross sunlit cloud. */
-.lede,
-.leg,
-.fleet,
-.record > div {
+.flight,
+.fleet > div {
   isolation: isolate;
 }
 
-/* Above the shade, which reaches up behind it. */
-.hero h1 {
-  position: relative;
-  z-index: 1;
-}
-
-.lede {
+.fleet > div {
   position: relative;
 }
 
-.lede::before,
-.leg::before,
-.fleet::before,
-.record > div::before {
+.flight::before,
+.fleet > div::before {
   position: absolute;
   z-index: -1;
   left: calc(var(--shade-edge, var(--edge)) + 12rem);
@@ -353,119 +328,36 @@ pre {
   transform: translate(-50%, -50%);
 }
 
-.lede::before {
-  --shade-edge: 0rem;
-
-  top: 65%;
-}
-
-.record > div::before {
+.fleet > div::before {
   --shade-edge: 6rem;
-
-  top: 9rem;
 }
 
-.leg {
-  min-height: 115svh;
+/* Clear of the bright horizon. */
+.flight {
+  align-content: start;
+  padding-top: 11svh;
 }
 
-.leg > p {
-  max-width: 27em;
-}
-
-.leg .command + .command {
-  margin-top: -0.8rem;
+.flight > p {
+  max-width: 30em;
 }
 
 .fleet {
-  min-height: 130svh;
-}
-
-.fleet > p {
-  max-width: 24em;
-}
-
-.replicas {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 3.2ch;
-  align-items: center;
-  gap: 1rem;
-  width: min(34rem, 100%);
-}
-
-.replicas output {
-  font: 680 1.8rem / 1 Anybody, system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-input[type="range"] {
-  width: 100%;
-  height: 2.75rem;
-  margin: 0;
-  background: none;
-  appearance: none;
-  cursor: grab;
-}
-
-input[type="range"]:active {
-  cursor: grabbing;
-}
-
-input[type="range"]::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, rgb(244 248 255 / 0.35), var(--cloud));
-}
-
-input[type="range"]::-moz-range-track {
-  height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, rgb(244 248 255 / 0.35), var(--cloud));
-}
-
-/* The handle is the logo's arrowhead. */
-input[type="range"]::-webkit-slider-thumb {
-  width: 2.6rem;
-  height: 2.2rem;
-  margin-top: calc(2px - 1.1rem);
-  appearance: none;
-  background: var(--sun);
-  clip-path: polygon(0 0, 100% 50%, 0 100%, 28% 50%);
-}
-
-input[type="range"]::-moz-range-thumb {
-  width: 2.6rem;
-  height: 2.2rem;
-  border: 0;
-  border-radius: 0;
-  background: var(--sun);
-  clip-path: polygon(0 0, 100% 50%, 0 100%, 28% 50%);
-}
-
-/* The words stay put while the fleet is up. */
-.record {
   align-content: start;
-  min-height: 190svh;
-  padding-block: 0;
-}
-
-.record > div {
-  position: sticky;
-  top: 0;
-  display: grid;
-  gap: 1.3rem;
-  align-content: start;
-  height: 100svh;
   padding-top: 6vh;
+}
+
+.fleet > div {
+  display: grid;
+  gap: 1rem;
 }
 
 /* Hold the words back until they are clear of the fleet they describe. */
 @supports (animation-timeline: view()) {
-  .live .record > div {
+  .live .fleet > div {
     animation: surface linear both;
     animation-timeline: view();
-    animation-range: entry 82% entry 100%;
+    animation-range: cover 56% cover 71%;
   }
 
   @keyframes surface {
@@ -475,159 +367,22 @@ input[type="range"]::-moz-range-thumb {
   }
 }
 
-.record h2 {
+.fleet h2 {
   font-size: clamp(2.6rem, 6.4vw, 8.5rem);
 }
 
-.record p {
+.fleet p {
   max-width: 40em;
-}
-
-/* Profiles */
-
-.hold {
-  display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-  gap: clamp(2rem, 5vw, 5rem);
-  width: 100%;
-  margin-top: 1rem;
-}
-
-.names {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.1rem 1rem;
-  align-content: start;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-legend {
-  position: absolute;
-  clip-path: inset(50%);
-}
-
-.names label {
-  position: relative;
-  cursor: pointer;
-}
-
-.names input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  appearance: none;
-  cursor: pointer;
-}
-
-.names span {
-  display: block;
-  padding-block: 0.42rem;
-  font: 560 clamp(1.3rem, 2.35vw, 2.9rem) / 1.1 Anybody, system-ui, sans-serif;
-  font-stretch: 72%;
-  white-space: nowrap;
-  color: var(--haze);
-  transition: font-stretch 0.35s cubic-bezier(0.16, 1, 0.3, 1), color 0.2s;
-}
-
-.names label:hover span {
-  color: var(--cloud);
-  font-stretch: 88%;
-}
-
-.names input:checked + span {
-  color: var(--sun);
-  font-stretch: 102%;
-  font-weight: 760;
-}
-
-.panels article {
-  display: grid;
-  gap: 1rem;
-  justify-items: start;
-}
-
-.panels article + article {
-  margin-top: 2.5rem;
-}
-
-.picking .panels article {
-  display: none;
-  margin: 0;
-}
-
-.picking .panels article.shown {
-  display: grid;
-}
-
-.needs {
-  color: var(--haze);
-}
-
-/* Backends and trust */
-
-.terms {
-  display: grid;
-  gap: clamp(2rem, 5vh, 3.4rem);
-  width: 100%;
-  margin: 1rem 0;
-}
-
-.terms > div {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  gap: 1rem clamp(1.5rem, 4vw, 4rem);
-}
-
-dt {
-  font: 600 clamp(1.4rem, 2.5vw, 2.6rem) / 1.08 Anybody, system-ui, sans-serif;
-  font-stretch: 104%;
-}
-
-dd {
-  display: grid;
-  gap: 1rem;
-  justify-items: start;
-  margin: 0;
-}
-
-.aside {
-  color: var(--haze);
-}
-
-/* Repeat */
-
-.pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: clamp(2.5rem, 6vw, 6rem);
-  width: 100%;
-  margin-top: 1rem;
-}
-
-.pair > div {
-  display: grid;
-  gap: 0.9rem;
-  align-content: start;
-  justify-items: start;
-}
-
-.pair p {
-  margin-block: 0.4rem;
 }
 
 /* Landing */
 
 .land {
   align-content: start;
-  min-height: 150svh;
-  padding-top: 11vh;
+  padding-block: 10vh 34vh;
 }
 
-.land ol {
+.steps {
   display: grid;
   gap: 0.7rem;
   width: 100%;
@@ -636,7 +391,7 @@ dd {
   list-style: none;
 }
 
-.land li {
+.steps li {
   display: grid;
   grid-template-columns: 10rem minmax(0, 1fr);
   align-items: center;
@@ -697,61 +452,34 @@ dd {
     scroll-behavior: auto;
   }
 
-  .names span,
   #sky {
     transition: none;
   }
 }
 
-@media (max-width: 60rem) {
-  .hold,
-  .pair,
-  .terms > div {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .panels {
-    min-height: 17rem;
-  }
-}
-
 /* Portrait: words in the upper sky, flights below. The fleet is the other way round. */
 @media (max-aspect-ratio: 1 / 1) {
-  .leg {
-    align-content: start;
-    padding-top: 12svh;
+  .flight {
+    padding-top: 7svh;
   }
 
-  /* Narrow enough to leave the sun alone. */
-  .lede::before {
-    left: 6rem;
-    top: 84%;
-    width: 27rem;
-    height: 16rem;
-  }
-
-  .leg::before {
-    top: calc(12svh + 9rem);
-  }
-
-  .fleet {
-    align-content: end;
-    padding-bottom: 20svh;
-  }
-
-  .fleet::before {
-    top: calc(100% - 20svh - 9rem);
-  }
-
-  .land {
-    min-height: 200svh;
+  .flight::before {
+    top: 55%;
   }
 }
 
 @media (max-height: 45rem) and (min-aspect-ratio: 1 / 1) {
-  .record > div {
-    gap: 0.5rem;
+  .flight {
+    gap: 0.8rem;
+    padding-top: 4svh;
+  }
+
+  .fleet {
     padding-top: 2vh;
+  }
+
+  .fleet > div {
+    gap: 0.5rem;
   }
 }
 
@@ -769,22 +497,7 @@ dd {
     display: inline;
   }
 
-  .names {
-    gap: 0 0.6rem;
-  }
-
-  .names span {
-    padding-block: 0.6rem;
-    font-size: 1.3rem;
-    font-stretch: 62%;
-  }
-
-  .names label:hover span,
-  .names input:checked + span {
-    font-stretch: 74%;
-  }
-
-  .land li {
+  .steps li {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -804,26 +517,12 @@ dd {
   opacity: 1;
 }
 
-.still .leg {
+.still .flight {
   --still: url("img/loop.avif");
 }
 
 .still .fleet {
-  --still: url("img/fleet.avif");
-}
-
-.still .record {
   --still: url("img/record.avif");
-}
-
-.still .profiles,
-.still .backends {
-  --still: url("img/cruise.avif");
-}
-
-.still .trust,
-.still .repeat {
-  --still: url("img/dusk.avif");
 }
 
 .still .land {
@@ -834,42 +533,17 @@ dd {
   background: none;
 }
 
-/* A still needs no room to fly through. */
-.still .leg,
-.still .fleet,
-.still .record {
-  min-height: 100svh;
-}
-
-.still .live-only {
-  display: none;
-}
-
 @media (max-aspect-ratio: 1 / 1) {
   .hero {
     --still: url("img/hero-tall.avif");
   }
 
-  .still .leg {
+  .still .flight {
     --still: url("img/loop-tall.avif");
   }
 
   .still .fleet {
-    --still: url("img/fleet-tall.avif");
-  }
-
-  .still .record {
     --still: url("img/record-tall.avif");
-  }
-
-  .still .profiles,
-  .still .backends {
-    --still: url("img/cruise-tall.avif");
-  }
-
-  .still .trust,
-  .still .repeat {
-    --still: url("img/dusk-tall.avif");
   }
 
   .still .land {

@@ -19,6 +19,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - `rename` and `job run|stop` separate their columns by two spaces. `drain` and `supervisor enable|disable` print lower case, like `mux` and `nomad`.
 - `node stats` prints a summary on a terminal. Redirected, it still prints all metrics as JSON.
 - An error that quotes remote output, such as a failed launch, keeps its line breaks on a terminal, indented. Redirected, it stays on one line. A failed replica's log goes under its row in the same way.
+- The project page is four short views instead of twelve and mentions the RunPod backend.
 
 ### Fixed
 
