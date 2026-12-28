@@ -25,7 +25,6 @@ func sitePage(t *testing.T) string {
 
 // The project page offers every command for copying, so each one has to parse.
 func TestSiteCommandsParse(t *testing.T) {
-	t.Setenv("K0S_TOKEN", "token") // -e NAME reads it
 	tag := regexp.MustCompile(`<[^>]+>`)
 	known := map[string]bool{}
 	for _, c := range schemaCommands {
@@ -60,27 +59,16 @@ func TestSiteCommandsParse(t *testing.T) {
 	}
 }
 
-func TestSiteListsEveryProfile(t *testing.T) {
+func TestSiteNumbersMatchTheCLI(t *testing.T) {
 	page := sitePage(t)
-	want := remote.Profiles()
-	for name, pattern := range map[string]string{
-		"choices": `name="profile" value="([^"]+)"`,
-		"details": `<article data-profile="([^"]+)"`,
-	} {
-		var got []string
-		for _, m := range regexp.MustCompile(pattern).FindAllStringSubmatch(page, -1) {
-			got = append(got, m[1])
-		}
-		slices.Sort(got)
-		if !slices.Equal(got, want) {
-			t.Errorf("profile %s = %v, want %v", name, got, want)
-		}
+	profiles := slices.DeleteFunc(remote.Profiles(), func(name string) bool { return name == "custom" })
+	if len(profiles) != 20 || !strings.Contains(page, "one of twenty <a") {
+		t.Errorf("there are %d built-in profiles; update the count on the page and in this test", len(profiles))
 	}
-	if n := len(want) - 1; n != 20 || !slices.Contains(want, "custom") || !strings.Contains(page, "Twenty are built in") {
-		t.Errorf("there are %d built-in profiles; update the count in the page's profile section", n)
-	}
-	if _, err := parseRunFlags([]string{"-d", "--replicas=257", "shell"}); err == nil || !strings.Contains(page, `max="256"`) {
-		t.Error("the replica slider does not end at the CLI's limit")
+	_, err := parseRunFlags([]string{"-d", "--replicas=256", "shell"})
+	_, over := parseRunFlags([]string{"-d", "--replicas=257", "shell"})
+	if err != nil || over == nil || !strings.Contains(page, "launches up to 256") {
+		t.Error("the replica limit on the page is not the CLI's")
 	}
 }
 

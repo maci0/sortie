@@ -6,7 +6,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ### Changed
 
-- The project page is less than half as long: six views instead of twelve. It now lists the RunPod backend.
+- The project page is four short views instead of twelve and mentions the RunPod backend.
 
 ## 0.46.0
 

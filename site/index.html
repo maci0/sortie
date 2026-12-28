@@ -38,7 +38,6 @@
       <span>sortie</span>
     </a>
     <nav aria-label="Main">
-      <a href="#profiles">Profiles</a>
       <a href="https://github.com/maci0/sortie/blob/main/docs/README.md">Docs</a>
       <a href="https://github.com/maci0/sortie">GitHub</a>
     </nav>
@@ -48,15 +47,14 @@
     <section class="scene hero" id="top" data-pose="hero">
       <h1><span>Borrow a <br>machine.</span> <span>Bring back <br>the work.</span></h1>
       <div class="lede">
-        <p>Sortie is a command-line tool. It starts a cloud VM or uses your own server, runs your job there over SSH, copies the results home and lets the machine go.</p>
+        <p>Sortie is a command-line tool that starts a cloud VM or uses your own server, runs your job there over SSH, copies the results home and lets the machine go.</p>
         <div class="command"><code>go install github.com/maci0/sortie/cmd/sortie@main</code><button type="button" data-copy>Copy</button></div>
-        <p class="links"><a href="#land">Try it on a server you have</a> <a href="https://github.com/maci0/sortie/releases/latest">Download a release</a></p>
       </div>
     </section>
 
     <section class="scene flight" id="flight" data-pose="flight" aria-labelledby="flight-title">
       <h2 id="flight-title">Out and back in four commands</h2>
-      <p>Sortie finds a machine, uploads your script and runs it in tmux, so a dropped connection does not end the job.</p>
+      <p>The job keeps running if your connection drops.</p>
       <ol class="steps">
         <li><span>Launch</span><div class="command"><code>sortie run <span>-d</span> <span>--keep</span> <span>--name</span> train ./train.sh</code><button type="button" data-copy>Copy</button></div></li>
         <li><span>Watch</span><div class="command"><code>sortie logs train</code><button type="button" data-copy>Copy</button></div></li>
@@ -67,236 +65,24 @@
 
     <section class="scene fleet" id="fleet" data-pose="fleet" data-early="0.05" aria-labelledby="fleet-title">
       <div>
-        <div class="claim">
-          <h2 id="fleet-title">905 at the same time</h2>
-          <p>On 12 December 2026, a single Grok Ultra account ran at least 905 VMs at once, each <a href="https://github.com/maci0/sortie/blob/main/docs/labs/vm-benchmarks.md#grok-ultra-concurrency">confirmed over SSH</a>. One command launches up to 256 sessions.<span class="live-only"> All 905 fly here until you drag the slider to a fleet of your own.</span></p>
-        </div>
-        <div class="own">
-          <div class="replicas">
-            <label for="replicas">Machines</label>
-            <input id="replicas" type="range" min="1" max="256" value="24">
-            <output id="replicas-value" for="replicas">24</output>
-          </div>
-          <div class="command"><code>sortie run <span>-d</span> <span id="replicas-flag">--replicas=24</span> shell</code><button type="button" data-copy>Copy</button></div>
-        </div>
+        <h2 id="fleet-title">905 at the same time</h2>
+        <p>One Grok Ultra account ran at least 905 VMs at once, each <a href="https://github.com/maci0/sortie/blob/main/docs/labs/vm-benchmarks.md#grok-ultra-concurrency">confirmed over SSH</a>. One command launches up to 256.</p>
       </div>
-    </section>
-
-    <section class="scene profiles" id="profiles" data-pose="cruise" aria-labelledby="profiles-title">
-      <h2 id="profiles-title">Pick what it carries</h2>
-      <p class="intro">A profile is the job that runs on the machine. Twenty are built in, and any script of yours is one too.</p>
-      <div class="hold">
-        <fieldset class="names">
-          <legend>Profile</legend>
-          <label><input type="radio" name="profile" value="shell" checked><span>shell</span></label>
-          <label><input type="radio" name="profile" value="custom"><span>your script</span></label>
-          <label><input type="radio" name="profile" value="gauntlet"><span>gauntlet</span></label>
-          <label><input type="radio" name="profile" value="docker"><span>docker</span></label>
-          <label><input type="radio" name="profile" value="buildkit"><span>buildkit</span></label>
-          <label><input type="radio" name="profile" value="devcontainer"><span>devcontainer</span></label>
-          <label><input type="radio" name="profile" value="code-server"><span>code-server</span></label>
-          <label><input type="radio" name="profile" value="jupyter"><span>jupyter</span></label>
-          <label><input type="radio" name="profile" value="ollama"><span>ollama</span></label>
-          <label><input type="radio" name="profile" value="vllm"><span>vllm</span></label>
-          <label><input type="radio" name="profile" value="ray"><span>ray</span></label>
-          <label><input type="radio" name="profile" value="playwright"><span>playwright</span></label>
-          <label><input type="radio" name="profile" value="postgres"><span>postgres</span></label>
-          <label><input type="radio" name="profile" value="redis"><span>redis</span></label>
-          <label><input type="radio" name="profile" value="k0s"><span>k0s</span></label>
-          <label><input type="radio" name="profile" value="nomad"><span>nomad</span></label>
-          <label><input type="radio" name="profile" value="ghrunner"><span>ghrunner</span></label>
-          <label><input type="radio" name="profile" value="paseo"><span>paseo</span></label>
-          <label><input type="radio" name="profile" value="blender"><span>blender</span></label>
-          <label><input type="radio" name="profile" value="bench"><span>bench</span></label>
-          <label><input type="radio" name="profile" value="geekbench"><span>geekbench</span></label>
-        </fieldset>
-        <div class="panels" aria-live="polite">
-        <article data-profile="shell">
-          <p>A plain machine with your terminal attached. Come back to it any time with sortie ssh.</p>
-          <p class="needs">Needs nothing beyond a backend.</p>
-          <div class="command"><code>sortie run shell</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/shell.md">Set up shell</a></p>
-        </article>
-        <article data-profile="custom">
-          <p>Uploads any script with a #! line and runs it. Give a path that contains a slash.</p>
-          <p class="needs">Needs nothing beyond a backend.</p>
-          <div class="command"><code>sortie run ./train.sh</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/custom.md">Run a custom script</a></p>
-        </article>
-        <article data-profile="gauntlet">
-          <p>Clones your branch on the machine and reviews it with Gauntlet. Fetch its commits with sortie pull.</p>
-          <p class="needs">Needs a microagent config and GitHub access on your side.</p>
-          <div class="command"><code>sortie run gauntlet review <span>-r</span> project</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/gauntlet.md">Set up gauntlet</a></p>
-        </article>
-        <article data-profile="docker">
-          <p>Starts Docker Engine and waits until it answers.</p>
-          <p class="needs">Needs root or passwordless sudo on the machine.</p>
-          <div class="command"><code>sortie run <span>-d</span> <span>--keep</span> docker</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/docker.md">Set up docker</a></p>
-        </article>
-        <article data-profile="buildkit">
-          <p>Runs one image build in a disposable BuildKit container.</p>
-          <p class="needs">Needs Docker Engine on the worker.</p>
-          <div class="command"><code>sortie run <span>--backend=ssh</span> <span>--host=user@worker</span> <span>--workdir=/srv/project</span> buildkit <span>--frontend</span> dockerfile.v0 <span>--local</span> context=src <span>--local</span> dockerfile=src</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/buildkit.md">Set up buildkit</a></p>
-        </article>
-        <article data-profile="devcontainer">
-          <p>Starts the Dev Container defined in a workspace on the worker.</p>
-          <p class="needs">Needs the Dev Container CLI and Docker on the worker.</p>
-          <div class="command"><code>sortie run <span>--backend=ssh</span> <span>--host=user@worker</span> <span>-d</span> <span>--workdir=/srv/project</span> devcontainer</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/devcontainer.md">Set up devcontainer</a></p>
-        </article>
-        <article data-profile="code-server">
-          <p>Serves a browser editor on the worker&#x27;s loopback. Reach it with sortie port.</p>
-          <p class="needs">Needs code-server on the worker and a PASSWORD.</p>
-          <div class="command"><code>sortie run <span>--backend=ssh</span> <span>--host=user@worker</span> <span>-d</span> <span>--env-file=editor.env</span> code-server</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/code-server.md">Set up code-server</a></p>
-        </article>
-        <article data-profile="jupyter">
-          <p>Serves JupyterLab on the worker&#x27;s loopback. Reach it with sortie port.</p>
-          <p class="needs">Needs JupyterLab on the worker and a JUPYTER_TOKEN.</p>
-          <div class="command"><code>sortie run <span>--backend=ssh</span> <span>--host=user@worker</span> <span>-d</span> <span>--env-file=notebook.env</span> jupyter</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/jupyter.md">Set up jupyter</a></p>
-        </article>
-        <article data-profile="ollama">
-          <p>Runs a local model server on the worker&#x27;s loopback, with cloud features off.</p>
-          <p class="needs">Needs Ollama and your models on the worker.</p>
-          <div class="command"><code>sortie run <span>--backend=ssh</span> <span>--host=user@worker</span> <span>-d</span> ollama</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/ollama.md">Set up ollama</a></p>
-        </article>
-        <article data-profile="vllm">
-          <p>Serves a model through vLLM on the worker&#x27;s loopback.</p>
-          <p class="needs">Needs vLLM, a suitable accelerator and a VLLM_MODEL.</p>
-          <div class="command"><code>sortie run <span>--backend=ssh</span> <span>--host=user@worker</span> <span>-d</span> <span>--env-file=model.env</span> vllm</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/vllm.md">Set up vllm</a></p>
-        </article>
-        <article data-profile="ray">
-          <p>Runs a Python script with its own Ray runtime in a private network namespace.</p>
-          <p class="needs">Needs Python with Ray on the worker.</p>
-          <div class="command"><code>sortie run <span>--backend=ssh</span> <span>--host=user@worker</span> <span>-d</span> <span>--workdir=/srv/jobs</span> ray task.py input.json</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/ray.md">Set up ray</a></p>
-        </article>
-        <article data-profile="playwright">
-          <p>Runs browsers on the worker and lets your local tests drive them.</p>
-          <p class="needs">Needs Playwright and its browsers on the worker.</p>
-          <div class="command"><code>sortie run <span>--backend=ssh</span> <span>--host=user@worker</span> <span>-d</span> playwright</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/playwright.md">Set up playwright</a></p>
-        </article>
-        <article data-profile="postgres">
-          <p>Runs a private PostgreSQL cluster with password login over loopback.</p>
-          <p class="needs">Needs PostgreSQL on the worker and a POSTGRES_PASSWORD.</p>
-          <div class="command"><code>sortie run <span>--backend=ssh</span> <span>--host=user@worker</span> <span>-d</span> <span>--env-file=db.env</span> postgres</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/postgres.md">Set up postgres</a></p>
-        </article>
-        <article data-profile="redis">
-          <p>Runs a temporary Redis on the worker&#x27;s loopback.</p>
-          <p class="needs">Needs redis-server on the worker.</p>
-          <div class="command"><code>sortie run <span>--backend=ssh</span> <span>--host=user@worker</span> <span>-d</span> redis</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/redis.md">Set up redis</a></p>
-        </article>
-        <article data-profile="k0s">
-          <p>Joins the machine to your k0s cluster as a Kubernetes worker.</p>
-          <p class="needs">Needs a join token from your controller.</p>
-          <div class="command"><code>sortie run <span>-d</span> <span>-e</span> K0S_TOKEN k0s</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/k0s.md">Set up k0s</a></p>
-        </article>
-        <article data-profile="nomad">
-          <p>Joins the machine to a Nomad cluster. Sortie can run the server for you.</p>
-          <p class="needs">Needs a private network between the two.</p>
-          <div class="command"><code>sortie run <span>-d</span> nomad</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/nomad.md">Set up nomad</a></p>
-        </article>
-        <article data-profile="ghrunner">
-          <p>Runs one GitHub Actions job in a rootless container, then deregisters.</p>
-          <p class="needs">Needs a runner registration token.</p>
-          <div class="command"><code>sortie run <span>-d</span> <span>--env-file=gh.env</span> ghrunner</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/ghrunner.md">Set up ghrunner</a></p>
-        </article>
-        <article data-profile="paseo">
-          <p>Runs the latest stable Paseo Bun daemon on the machine&#x27;s loopback.</p>
-          <p class="needs">Needs curl and tar on the machine.</p>
-          <div class="command"><code>sortie run <span>-d</span> <span>--keep</span> paseo</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/paseo.md">Set up paseo</a></p>
-        </article>
-        <article data-profile="blender">
-          <p>Renders a frame range to numbered PNGs. Give each worker its own range.</p>
-          <p class="needs">Needs Blender and the scene on the worker.</p>
-          <div class="command"><code>sortie run <span>--backend=ssh</span> <span>--host=user@worker</span> <span>-d</span> blender /shared/shot.blend /shared/frames 1 50</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/blender.md">Set up blender</a></p>
-        </article>
-        <article data-profile="bench">
-          <p>Measures CPU, memory, disk and download speed, then prints one line of JSON.</p>
-          <p class="needs">Needs nothing beyond a backend.</p>
-          <div class="command"><code>sortie run <span>-d</span> bench</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/bench.md">Set up bench</a></p>
-        </article>
-        <article data-profile="geekbench">
-          <p>Runs the Geekbench 6 CPU suite. Unlicensed results are published on Geekbench&#x27;s site.</p>
-          <p class="needs">Needs nothing beyond a backend.</p>
-          <div class="command"><code>sortie run <span>-d</span> geekbench</code><button type="button" data-copy>Copy</button></div>
-          <p><a href="https://github.com/maci0/sortie/blob/main/docs/profiles/geekbench.md">Set up geekbench</a></p>
-        </article>
-        </div>
-      </div>
-    </section>
-
-    <section class="scene backends" id="backends" data-pose="evening" aria-labelledby="backends-title">
-      <h2 id="backends-title">Choose where it flies</h2>
-      <dl class="places">
-        <div>
-          <dt>Grok cloud VMs</dt>
-          <dd>
-            <p>The default. In a trial of 40 launches, every VM was ready <a href="https://github.com/maci0/sortie/blob/main/docs/labs/grok-sidebar-api.md#trials">14 to 21 seconds</a> after the command.</p>
-            <div class="command"><code>sortie run <span>--backend=grok</span> shell</code><button type="button" data-copy>Copy</button></div>
-          </dd>
-        </div>
-        <div>
-          <dt>Your own server</dt>
-          <dd>
-            <p>Any <a href="https://github.com/maci0/sortie/blob/main/docs/backend/ssh.md">Linux x86_64 machine</a> you reach over SSH.</p>
-            <div class="command"><code>sortie run <span>--backend=ssh</span> <span>--host=user@worker</span> shell</code><button type="button" data-copy>Copy</button></div>
-          </dd>
-        </div>
-        <div>
-          <dt>RunPod GPUs</dt>
-          <dd>
-            <p>Starts a pod on the best-value GPU available. RunPod <a href="https://github.com/maci0/sortie/blob/main/docs/backend/runpod.md">bills your account</a>.</p>
-            <div class="command"><code>sortie run <span>--backend=runpod</span> shell</code><button type="button" data-copy>Copy</button></div>
-          </dd>
-        </div>
-        <div>
-          <dt>Any other provider</dt>
-          <dd>
-            <p>Put a <a href="https://github.com/maci0/sortie/blob/main/docs/backend/provider.md">sortie-provider-NAME</a> executable on your PATH.</p>
-            <div class="command"><code>sortie run <span>--backend=provider</span> <span>--provider=name</span> shell</code><button type="button" data-copy>Copy</button></div>
-          </dd>
-        </div>
-      </dl>
-      <p>Your private SSH key never leaves your computer, and env files travel over SSH only. Jobs run as the SSH user without a sandbox: read the <a href="https://github.com/maci0/sortie/blob/main/docs/project/THREAT_MODEL.md">threat model</a>.</p>
     </section>
 
     <section class="scene land" id="land" data-pose="runway" aria-labelledby="land-title">
-      <h2 id="land-title">Start with a server you have</h2>
-      <p>Replace <code>user@worker</code> with a machine you already reach over SSH.</p>
-      <ol class="steps">
-        <li><span>Install</span><div class="command"><code>go install github.com/maci0/sortie/cmd/sortie@main</code><button type="button" data-copy>Copy</button></div></li>
-        <li><span>Check the server</span><div class="command"><code>sortie doctor <span>--backend=ssh</span> <span>--host=user@worker</span> <span>--profile=shell</span></code><button type="button" data-copy>Copy</button></div></li>
-        <li><span>Launch</span><div class="command"><code>sortie run <span>--backend=ssh</span> <span>--host=user@worker</span> <span>-d</span> <span>--name</span> first shell</code><button type="button" data-copy>Copy</button></div></li>
-        <li><span>Say hello</span><div class="command"><code>sortie ssh first -- hostname</code><button type="button" data-copy>Copy</button></div></li>
-        <li><span>Clean up</span><div class="command"><code>sortie rm first</code><button type="button" data-copy>Copy</button></div></li>
-      </ol>
-      <p class="links"><a href="https://github.com/maci0/sortie#getting-started">Full quickstart</a> <a href="https://github.com/maci0/sortie/blob/main/docs/fleet/README.md#compose">Save it in sortie.yaml</a> <a href="https://github.com/maci0/sortie/blob/main/skills/sortie/SKILL.md">Let an agent fly</a></p>
+      <h2 id="land-title">Your turn</h2>
+      <p>Send your own script or one of twenty <a href="https://github.com/maci0/sortie/blob/main/docs/profiles/README.md">built-in profiles</a>. Fly on Grok cloud VMs, RunPod GPUs, your own server or <a href="https://github.com/maci0/sortie/blob/main/docs/backend/README.md">any other backend</a>.</p>
+      <div class="command"><code>go install github.com/maci0/sortie/cmd/sortie@main</code><button type="button" data-copy>Copy</button></div>
+      <p class="links"><a href="https://github.com/maci0/sortie#getting-started">Quickstart</a> <a href="https://github.com/maci0/sortie/releases/latest">Download a release</a></p>
     </section>
   </main>
 
   <footer class="foot">
     <p>Sortie runs on Linux and macOS and is free software under the <a href="https://github.com/maci0/sortie/blob/main/LICENSE">AGPL-3.0</a>.</p>
     <nav aria-label="Footer">
-      <a href="https://github.com/maci0/sortie/blob/main/docs/cli.md">Command reference</a>
       <a href="https://github.com/maci0/sortie/blob/main/CHANGELOG.md">Changelog</a>
       <a href="https://github.com/maci0/sortie/blob/main/SECURITY.md">Security</a>
-      <a href="https://github.com/maci0/sortie/issues">Issues</a>
     </nav>
     <button type="button" id="pause" aria-pressed="false" hidden>Pause the sky</button>
   </footer>

@@ -29,8 +29,6 @@ export const poses = {
   hero: { ...base, tall: [15, 11], pitch: 14.5, sun: 3.4, sunYaw: 24, exposure: 9.6, lead: 0.31 },
   flight: { ...base, tall: [15, 8], camera: [-2.5, 4.8, 16], pitch: 12, sun: 17, sunYaw: 76, exposure: 9, lead: 0.965, leadTrail: 0.95, cover: 0.52 },
   fleet: { ...base, tall: [0, 0], camera: [0, 16.5, 32.5], pitch: -11, sun: 8, sunYaw: 32, cover: 0.27, exposure: 12, lead: 1.5, fleet: 1, zoom: 1 },
-  cruise: { ...base, tall: [0, 14], camera: [0, 6, 24], pitch: 36, sun: 32, sunYaw: 150, exposure: 9.5, cover: 0.5, lead: 1.99, trail: 0 },
-  evening: { ...base, tall: [0, 17], camera: [0, 9, 26], pitch: 21, sun: 2, sunYaw: 60, exposure: 13, cover: 0.55, lead: 1.99, trail: 0, stars: 0.02 },
   runway: { ...base, tall: [0, 14], camera: [0, 0.13, 1.25], pitch: 12, sun: -5, sunYaw: 8, exposure: 60, saturation: 1.1, cover: 0.42, lead: 1.99, trail: 0, stars: 0.012, lamps: 1 },
 };
 
@@ -52,15 +50,16 @@ export function blend(a, b, t) {
     fov: mix(a.fov, b.fov),
     sun: mix(a.sun, b.sun),
     sunYaw: mix(a.sunYaw, b.sunYaw),
-    // Exposure spans stops, so blend it as stops.
-    exposure: a.exposure * (b.exposure / a.exposure) ** k,
+    // Exposure spans stops, so blend it as stops. Hold it back until the sun is down.
+    exposure: a.exposure * (b.exposure / a.exposure) ** (k ** 4),
     saturation: mix(a.saturation, b.saturation),
     cover: mix(a.cover, b.cover),
     lead: mix(a.lead, b.lead),
     leadTrail: mix(a.leadTrail, b.leadTrail),
     fleet: mix(a.fleet, b.fleet),
     zoom: mix(a.zoom, b.zoom),
-    trail: mix(a.trail, b.trail),
+    // Flights are gone before the camera descends through them.
+    trail: a.trail + (b.trail - a.trail) * Math.min(k * 4, 1),
     stars: mix(a.stars, b.stars),
     lamps: mix(a.lamps, b.lamps),
   };
