@@ -21,6 +21,7 @@ const (
 	styleRed    = "\x1b[31m"
 	styleGreen  = "\x1b[32m"
 	styleYellow = "\x1b[33m"
+	styleCyan   = "\x1b[36m"
 )
 
 // styled reports whether text output may carry SGR sequences: stdout is a capable terminal and NO_COLOR
@@ -67,6 +68,8 @@ type table struct {
 	head  []string
 	right []int // columns aligned right: numbers
 	state []int // columns colored by stateStyle
+	graph []int // columns of meters and graphs, colored by paintGraph
+	hide  []int // columns left out
 	// optional columns are left out when no row has a value for them.
 	optional []int
 	// spare columns are left out, in this order, while the table is wider than the terminal.
@@ -91,13 +94,12 @@ func (t *table) add(cells ...string) {
 	t.rows = append(t.rows, cells)
 }
 
-// write prints the table for a terminal of the given width; 0 is no terminal.
-func (t *table) write(out io.Writer, styled bool, width int) error {
-	var b strings.Builder
-	widths := make([]int, len(t.head))
-	var shown []int
+// layout returns the columns to print on a terminal of the given width, 0 being no terminal, the width of
+// every column, and what the printed ones take together.
+func (t *table) layout(width int) (shown, widths []int, total int) {
+	widths = make([]int, len(t.head))
 	for col, name := range t.head {
-		if slices.Contains(t.optional, col) && !slices.ContainsFunc(t.rows, func(row []string) bool { return row[col] != noValue }) {
+		if slices.Contains(t.hide, col) || slices.Contains(t.optional, col) && !slices.ContainsFunc(t.rows, func(row []string) bool { return row[col] != noValue }) {
 			continue
 		}
 		shown = append(shown, col)
@@ -111,7 +113,7 @@ func (t *table) write(out io.Writer, styled bool, width int) error {
 	if t.min != nil {
 		copy(widths, t.min)
 	}
-	total := 2 * (len(shown) - 1)
+	total = 2 * (len(shown) - 1)
 	for _, col := range shown {
 		total += widths[col]
 	}
@@ -121,7 +123,14 @@ func (t *table) write(out io.Writer, styled bool, width int) error {
 			total -= widths[col] + 2
 		}
 	}
-	line := func(row []string, style func(col int, cell string) string) {
+	return shown, widths, total
+}
+
+// write prints the table for a terminal of the given width; 0 is no terminal.
+func (t *table) write(out io.Writer, styled bool, width int) error {
+	var b strings.Builder
+	shown, widths, _ := t.layout(width)
+	line := func(row []string, color func(col int, cell string) string) {
 		start := 0
 		for i, col := range shown {
 			cell := row[col]
@@ -135,7 +144,7 @@ func (t *table) write(out io.Writer, styled bool, width int) error {
 			}
 			text := cell
 			if styled {
-				text = paint(style(col, cell), cell)
+				text = color(col, cell)
 			}
 			switch {
 			case slices.Contains(t.right, col):
@@ -149,17 +158,19 @@ func (t *table) write(out io.Writer, styled bool, width int) error {
 		b.WriteByte('\n')
 	}
 	if !t.bare {
-		line(t.head, func(int, string) string { return styleBold })
+		line(t.head, func(_ int, name string) string { return paint(styleBold, name) })
 	}
 	for _, row := range t.rows {
 		line(row, func(col int, cell string) string {
 			switch {
 			case cell == noValue:
-				return styleDim
+				return paint(styleDim, cell)
 			case slices.Contains(t.state, col):
-				return stateStyle(cell)
+				return paint(stateStyle(cell), cell)
+			case slices.Contains(t.graph, col):
+				return paintGraph(cell)
 			}
-			return ""
+			return cell
 		})
 	}
 	_, err := io.WriteString(out, b.String())

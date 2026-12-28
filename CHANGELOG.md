@@ -2,6 +2,16 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Added
+
+- `stats --watch` draws a CPU history per session and meters for memory and disk that turn yellow from 85% and red from 95%. Watching one session adds charts of its CPU and memory use.
+
+### Changed
+
+- `stats --watch` shows traffic per second next to the byte counters. At 80 columns, `stats --watch --all` shows the CPU history instead of the received bytes. `no data` moves from its own column to `RAM`.
+
 ## 0.47.0
 
 ### Changed

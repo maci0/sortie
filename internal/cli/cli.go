@@ -206,6 +206,8 @@ ENVIRONMENT
   TMUX_TMPDIR          directory of the local tmux server for agy launches (default /tmp when unset
                        or missing); the session records it
   NO_COLOR             any value turns off color and bold text on a terminal
+  LC_ALL, LC_CTYPE, LANG
+                       stats --watch draws graphs unless the first one set lacks UTF-8
   TERM                 terminal type sent to the machine (default xterm-256color when unset or
                        containing whitespace/controls)
 
