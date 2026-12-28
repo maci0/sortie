@@ -56,7 +56,7 @@ func (a *App) drainNomad(ctx context.Context, id string) error {
 	if a.json {
 		return a.emit(map[string]string{"id": s.ID, "node_id": nodeID})
 	}
-	_, err = fmt.Fprintf(a.Out, "Drain requested for %s (%s)\n", s.ID, nodeID)
+	_, err = fmt.Fprintf(a.Out, "drain requested for %s (%s)\n", s.ID, nodeID)
 	return err
 }
 

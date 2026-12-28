@@ -400,7 +400,7 @@ func TestLinkedWorktreeWorkIsSalvaged(t *testing.T) {
 	}
 	refused := func(when string) {
 		t.Helper()
-		if err := f.run("rm", f.s.ID); err == nil || !strings.Contains(err.Error(), "1 line(s) of work that is neither on GitHub nor pulled") {
+		if err := f.run("rm", f.s.ID); err == nil || !strings.Contains(err.Error(), "1 line of work that is neither on GitHub nor pulled") {
 			t.Fatalf("rm with %s = %v, want a refusal", when, err)
 		}
 	}

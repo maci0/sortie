@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -46,7 +47,7 @@ func addCommand(fn handler, usage, summary, example, effects string, args []sche
 	if strings.Contains(usage, "[ID") && slices.ContainsFunc(args, func(arg schemaArg) bool {
 		return strings.HasPrefix(arg.Description, idArg.Description) || arg.Description == idsArg.Description
 	}) {
-		help.WriteString(wrapText(idDefaultHelp, 0) + "\n")
+		help.WriteString("\n" + wrapText(idDefaultHelp, 0) + "\n")
 	}
 	for _, arg := range args {
 		if strings.HasPrefix(arg.Name, "-") {
@@ -117,7 +118,7 @@ func init() {
 	for _, action := range []struct{ name, description string }{
 		{"start", "Rerun a stopped or completed script on its existing machine."},
 		{"stop", "Stop a workload, preserving its machine and files."},
-		{"restart", "Stop then rerun a script on its existing machine."},
+		{"restart", "Stop, then rerun a script on its existing machine."},
 		{"resume", "Resume a cloud agent's turn or start a stopped RunPod pod."},
 		{"pause", "Pause a Grok agent's turn (no-hold) or stop a RunPod pod to pause GPU billing."},
 	} {
@@ -183,7 +184,7 @@ func (a *App) localID(ctx context.Context, id string) (string, error) {
 	s, err := a.resolve(ctx, id)
 	if err != nil {
 		if errors.As(err, new(session.NotFoundError)) {
-			err = fmt.Errorf("%w; after removal use the numeric ID", err)
+			err = fmt.Errorf("%w; after removal, use the numeric ID", err)
 		}
 		return "", err
 	}
@@ -301,13 +302,19 @@ func (a *App) info(_ context.Context, args []string) error {
 	if a.json {
 		return a.emit(map[string]any{"version": a.Version, "sessions": len(all), "backends": backend.Names(), "profiles": launchProfiles()})
 	}
-	fmt.Fprintf(a.Out, "Sortie %s\nSessions: %d\nBackends: %s\nProfiles: %s\n", a.Version, len(all), strings.Join(backend.Names(), ", "), strings.Join(launchProfiles(), ", "))
+	const valueCol = len("sessions  ")
+	if err := a.printFields([]field{
+		{"version", a.Version}, {"sessions", strconv.Itoa(len(all))}, {"backends", strings.Join(backend.Names(), ", ")},
+		{"profiles", wrapText(strings.Join(launchProfiles(), ", "), valueCol)},
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 
 func (a *App) rename(ctx context.Context, args []string) error {
 	if len(args) != 2 {
-		return usageErrf("rename expects ID NAME")
+		return usageErrf("rename needs ID NAME")
 	}
 	if args[0] == "" {
 		return errEmptyID
@@ -325,7 +332,7 @@ func (a *App) rename(ctx context.Context, args []string) error {
 	if a.json {
 		return a.emit(map[string]string{"id": s.ID, "name": args[1]})
 	}
-	fmt.Fprintln(a.Out, s.ID, args[1])
+	fmt.Fprintf(a.Out, "%s  %s\n", s.ID, args[1])
 	return nil
 }
 
@@ -358,54 +365,56 @@ func (a *App) topicHelp(kind, name string) error {
 		if !slices.Contains(launchProfiles(), name) {
 			return usageErrf("unknown profile%s (see sortie profiles)", didYouMean(name, launchProfiles()))
 		}
-		if name == "docker" {
-			fmt.Fprintln(a.Out, "Usage: sortie run -d --keep docker\n\nInstall and start Docker Engine on the worker. Use --keep to retain a cloud VM after readiness.\nSee docs/profiles/docker.md")
-			return nil
-		}
-		args := " [ARGS...]"
+		usage, about := "[OPTIONS] "+name+" [ARGS...]", profileHelp[name]
 		if rule, ok := profileArgs[name]; ok {
-			args = strings.TrimRight(" "+rule.usage, " ")
+			usage = strings.TrimRight("[OPTIONS] "+name+" "+rule.usage, " ")
 		}
-		fmt.Fprintf(a.Out, "Usage: sortie run [OPTIONS] %s%s\n", name, args)
-		if help := profileHelp[name]; help != "" {
-			fmt.Fprintf(a.Out, "\n%s\n", help)
+		if name == "docker" {
+			usage = "-d --keep docker"
 		}
 		env := profileEnvs[name]
-		if len(env.required) > 0 {
-			fmt.Fprintln(a.Out, "Required keys:", strings.Join(env.required, ", "))
+		facts := []field{
+			{"Required keys", strings.Join(env.required, ", ")}, {"Optional together", strings.Join(env.paired, ", ")},
+			{"Check with", "sortie doctor --profile=" + name}, {"Documentation", "docs/profiles/" + name + ".md"},
 		}
-		if len(env.paired) > 0 {
-			fmt.Fprintln(a.Out, "Optional together:", strings.Join(env.paired, ", "))
-		}
-		fmt.Fprintf(a.Out, "Check prerequisites with sortie doctor --profile=%s\nSee docs/profiles/%s.md\n", name, name)
+		return a.printTopic("sortie run "+usage, about, facts)
 	case "backend":
 		if !slices.Contains(backend.Names(), name) {
 			return usageErrf("unknown backend%s (see sortie run --help)", didYouMean(name, backend.Names()))
 		}
-		if name == "agy" {
-			fmt.Fprintln(a.Out, "Experimental backend (Antigravity enforces strict agent-environment quotas and declines SSH setup; opt in with SORTIE_EXPERIMENTAL_AGY=1).")
-			fmt.Fprintln(a.Out, "Usage: SORTIE_EXPERIMENTAL_AGY=1 sortie run --backend=agy PROFILE [ARGS...]")
-			fmt.Fprintln(a.Out, "Check with SORTIE_EXPERIMENTAL_AGY=1 sortie doctor --backend=agy")
-			fmt.Fprintln(a.Out, "See docs/backend/agy.md")
-			return nil
-		}
-		summary := map[string]string{
+		about := map[string]string{
+			"agy":      "Experimental backend. Antigravity enforces strict agent-environment quotas and declines SSH setup. Opt in with SORTIE_EXPERIMENTAL_AGY=1.",
 			"grok":     "Default cloud VM backend (boot rendezvous starts SSH before the agent acts). Use --keep to retain a VM after a script exits, --no-hold for zero hold tokens (keep alive with keepalive --no-turn or auto-wake on SSH), and pause/resume to switch modes.",
-			"ssh":      "Direct TCP SSH to a server you own (requires host key in ~/.ssh/known_hosts; uses SORTIE_SSH_KEY or ssh-agent). rm cleans session work and leaves the server running.",
+			"ssh":      "Direct TCP SSH to a server you own (requires host key in ~/.ssh/known_hosts; uses SORTIE_SSH_KEY or ssh-agent). Removal cleans session work and leaves the server running.",
 			"provider": "External provider executable sortie-provider-<NAME> on PATH; pass --provider-opt=KEY=VALUE for provider-specific options.",
-			"runpod":   "GPU cloud pods via RunPod API (requires RUNPOD_API_KEY and an SSH key). Select GPUs with --gpu (or auto for best value), --gpu-count, --runpod-cloud, --runpod-image, and --runpod-opt. pause stops the pod; resume restarts it.",
+			"runpod":   "GPU cloud pods via RunPod API (requires RUNPOD_API_KEY and an SSH key). Select GPUs with --gpu (or auto for best value), --gpu-count, --runpod-cloud, --runpod-image, and --runpod-opt. Use pause and resume to stop and restart the pod.",
 		}[name]
 		opts := map[string]string{"ssh": " --host=user@server", "provider": " --provider=NAME", "runpod": " --gpu=auto"}[name]
-		if summary != "" {
-			fmt.Fprintln(a.Out, summary)
+		env := ""
+		if name == "agy" {
+			env = "SORTIE_EXPERIMENTAL_AGY=1 "
 		}
-		fmt.Fprintf(a.Out, "Usage: sortie run --backend=%s%s PROFILE [ARGS...]\nCheck with sortie doctor --backend=%s%s\nSee docs/backend/%s.md\n", name, opts, name, opts, name)
+		return a.printTopic(env+"sortie run --backend="+name+opts+" PROFILE [ARGS...]", about, []field{
+			{"Check with", env + "sortie doctor --backend=" + name + opts}, {"Documentation", "docs/backend/" + name + ".md"},
+		})
 	case "rendezvous":
 		desc := map[string]string{"tailcat": "report the address straight to this machine", "ntfy": "post the address to a temporary topic on ntfy.sh", "gitref": "use a hidden ref in the private repository", "tailnet": "use a Grok TS_AUTHKEY secret and MagicDNS", "boot": "start SSH from the Grok environment and report the address straight to this machine"}[name]
 		if desc == "" {
 			return usageErrf("unknown rendezvous%s (see sortie run --help)", didYouMean(name, topicNames("rendezvous")))
 		}
-		fmt.Fprintf(a.Out, "Usage: sortie run --rendezvous=%s PROFILE [ARGS...]\nCloud address discovery: %s\nSee docs/rendezvous/%s.md\n", name, desc, name)
+		return a.printTopic("sortie run --rendezvous="+name+" PROFILE [ARGS...]", "Cloud address discovery: "+desc+".", []field{
+			{"Documentation", "docs/rendezvous/" + name + ".md"},
+		})
 	}
 	return nil
+}
+
+// printTopic prints the help of a profile, backend or rendezvous.
+func (a *App) printTopic(usage, about string, facts []field) error {
+	text := "Usage: " + usage + "\n\n"
+	if about != "" {
+		text += wrapText(about, 0) + "\n\n"
+	}
+	a.printHelp(text)
+	return a.printFields(facts)
 }

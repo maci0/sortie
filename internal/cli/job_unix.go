@@ -92,7 +92,7 @@ func readNomadJobspec(path string) ([]byte, error) {
 		return nil, errors.New("Nomad jobspec exceeds 1 MiB")
 	}
 	if err != nil {
-		return nil, textbound.RedactFSErr(err)
+		return nil, fmt.Errorf("%s: %w", path, textbound.RedactFSErr(err))
 	}
 	return hcl, nil
 }
@@ -132,18 +132,21 @@ func (a *App) printJobResult(result jobResult) error {
 	}
 	if result.ID != nil {
 		if result.Evaluation != nil && *result.Evaluation != "" {
-			_, err := fmt.Fprintln(a.Out, *result.ID, *result.Status, *result.Evaluation)
+			_, err := fmt.Fprintf(a.Out, "%s  %s  %s\n", *result.ID, *result.Status, *result.Evaluation)
 			return err
 		}
-		_, err := fmt.Fprintln(a.Out, *result.ID, *result.Status)
+		_, err := fmt.Fprintf(a.Out, "%s  %s\n", *result.ID, *result.Status)
 		return err
 	}
-	for _, job := range result.Jobs {
-		if _, err := fmt.Fprintf(a.Out, "%q\t%q\t%q\n", job.ID, job.Type, job.Status); err != nil {
-			return err
-		}
+	if len(result.Jobs) == 0 {
+		a.note("no jobs")
+		return nil
 	}
-	return nil
+	t := table{head: []string{"ID", "TYPE", "STATUS"}, state: []int{2}}
+	for _, job := range result.Jobs {
+		t.add(textbound.SingleLine(job.ID), textbound.SingleLine(job.Type), textbound.SingleLine(job.Status))
+	}
+	return a.printTable(&t)
 }
 
 func registerNomadJobBytes(ctx context.Context, client *http.Client, hcl []byte) (string, string, error) {
@@ -179,7 +182,7 @@ func registerNomadJobBytes(ctx context.Context, client *http.Client, hcl []byte)
 func readNomadJob(ctx context.Context, client *http.Client, id string) (nomadJob, error) {
 	var job nomadJob
 	if err := nomadReadAPI(ctx, client, "job/"+id+nomadDefaultNamespace, &job); err != nil {
-		return job, err
+		return job, nomadMissing(err, "no Nomad job named %q (see sortie job ls)", id)
 	}
 	if job.ID != id {
 		return job, errors.New("Nomad did not return the exact job ID")
@@ -246,7 +249,7 @@ func checkNomadJob(ctx context.Context, client *http.Client, id string, initial 
 		return job, false, err
 	}
 	if job.Type != "batch" {
-		return job, false, errors.New("job wait requires a batch job")
+		return job, false, errors.New("job wait needs a batch job")
 	}
 	if initial != nil && (job.CreateIndex != initial.CreateIndex || job.Version != initial.Version) {
 		return job, false, errors.New("job changed while waiting")

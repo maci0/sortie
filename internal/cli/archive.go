@@ -17,6 +17,7 @@ import (
 
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 const archiveMarker = ".sortie-archive-v1.json"
@@ -148,20 +149,27 @@ func (a *App) archive(ctx context.Context, args []string) error {
 			a.note("no matching archives")
 		}
 	}
-	prefix := ""
-	if action == "prune" {
-		prefix = "removed "
-		if dryRun {
-			prefix = "would remove "
-		}
+	if len(items) == 0 {
+		return pruneErr
 	}
+	what := "Archives in"
+	switch {
+	case action == "save":
+		what = "Saved in"
+	case dryRun:
+		what = "Dry run. Add --yes to remove these archives.\n" + what
+	case action == "prune":
+		what = "Removed from"
+	}
+	where := textbound.SingleLine(textbound.RedactHome(filepath.Dir(items[0].Path)))
+	if _, err := fmt.Fprintf(a.Out, "%s %s\n\n", what, where); err != nil {
+		return errors.Join(pruneErr, err)
+	}
+	t := table{head: []string{"FILE", "SAVED", "SIZE"}, right: []int{2}} // the file name starts with the session ID
 	for _, item := range items {
-		if _, err := fmt.Fprintf(a.Out, "%s%s  %s  %s  %d bytes\n", prefix, item.ID, item.SavedAt.Format(time.RFC3339),
-			textbound.SingleLine(item.Path), item.Bytes); err != nil {
-			return errors.Join(pruneErr, err)
-		}
+		t.add(textbound.SingleLine(filepath.Base(item.Path)), item.SavedAt.Format(time.RFC3339), byteSize(uint64(item.Bytes)))
 	}
-	return pruneErr
+	return errors.Join(pruneErr, a.printTable(&t))
 }
 
 func openArchiveRoot(stateDir string, create bool) (*os.Root, error) {
@@ -194,6 +202,19 @@ func openArchiveRoot(stateDir string, create bool) (*os.Root, error) {
 	return root, nil
 }
 
+// copyArtifacts downloads the session's artifacts directory to dest. A failed copy is explained when the run
+// wrote no such directory.
+func copyArtifacts(ctx context.Context, v *vm.VM, s *session.Session, dest string) error {
+	err := copyPath(ctx, v, transfer{local: dest, remote: sessionDirPath(s) + "/artifacts"}, true, true)
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	if out, probeErr := v.OutputCtx(ctx, "[ -d "+qSessionDir(s)+"/artifacts ] || echo none"); probeErr == nil && strings.TrimSpace(out) == "none" {
+		return errors.New("session " + s.ID + " has no artifacts")
+	}
+	return err
+}
+
 func (a *App) saveArchive(ctx context.Context, root *os.Root, s *session.Session) (archiveItem, error) {
 	v, err := a.dialVM(ctx, s)
 	if err != nil {
@@ -205,8 +226,7 @@ func (a *App) saveArchive(ctx context.Context, root *os.Root, s *session.Session
 		return archiveItem{}, err
 	}
 	defer os.RemoveAll(stage)
-	err = copyPath(ctx, v, transfer{filepath.Join(stage, "artifacts"), sessionDirPath(s) + "/artifacts"}, true, true)
-	if err != nil {
+	if err := copyArtifacts(ctx, v, s, filepath.Join(stage, "artifacts")); err != nil {
 		return archiveItem{}, err
 	}
 	name := s.ID + "-" + rand.Text() + ".tar"

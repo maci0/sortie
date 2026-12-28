@@ -162,7 +162,7 @@ func cacheDirectory(ctx context.Context, v *vm.VM, p string) (bool, error) {
 
 func (a *App) cacheSave(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] == "" {
-		return usageErrf("cache-save expects a session ID or name")
+		return usageErrf("cache-save needs a session ID or name")
 	}
 	if err := validateCaches(args[1:]); err != nil {
 		return err

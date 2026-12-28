@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -187,35 +188,38 @@ func (a *App) budget(ctx context.Context, args []string) error {
 	if a.json {
 		return a.emit(report)
 	}
-	if report.EstimatedUSD > 0 || report.BurnRateUSDPerHour > 0 || report.DailyUSD > 0 {
-		if _, err = fmt.Fprintf(a.Out, "%s UTC: %.6g machine-hours, $%.2f estimated ($%.2f/hr burn), %d active\n",
-			report.Day, report.MachineHours, report.EstimatedUSD, report.BurnRateUSDPerHour, report.Active); err != nil {
-			return err
+	hours := func(v float64) string {
+		if v > 0 && v < 0.01 {
+			return "<0.01"
 		}
-	} else {
-		if _, err = fmt.Fprintf(a.Out, "%s UTC: %.6g machine-hours, %d active\n",
-			report.Day, report.MachineHours, report.Active); err != nil {
-			return err
-		}
+		return strconv.FormatFloat(math.Round(v*100)/100, 'f', -1, 64)
 	}
-	if _, err = fmt.Fprintf(a.Out, "Limits (0 = disabled): %g daily machine-hours, $%.2f daily USD, %d active\n",
-		report.DailyHours, report.DailyUSD, report.MaxActive); err != nil {
+	usd := func(v float64) string { return fmt.Sprintf("$%.2f", v) }
+	limit := func(v float64, text string) string {
+		if v == 0 {
+			return "none"
+		}
+		return text
+	}
+	if _, err = fmt.Fprintf(a.Out, "Budget for %s (UTC)\n\n", report.Day); err != nil {
 		return err
 	}
-	for _, be := range report.ByBackend {
-		if be.EstimatedUSD > 0 {
-			if _, err = fmt.Fprintf(a.Out, "  %s: %.6g machine-hours, $%.2f estimated, %d active\n",
-				be.Backend, be.MachineHours, be.EstimatedUSD, be.Active); err != nil {
-				return err
-			}
-		} else {
-			if _, err = fmt.Fprintf(a.Out, "  %s: %.6g machine-hours, %d active\n",
-				be.Backend, be.MachineHours, be.Active); err != nil {
-				return err
-			}
-		}
+	t := table{head: []string{"RESOURCE", "USED", "LIMIT"}, right: []int{1, 2}}
+	t.add("machine-hours", hours(report.MachineHours), limit(report.DailyHours, strconv.FormatFloat(report.DailyHours, 'f', -1, 64)))
+	t.add("estimated cost", usd(report.EstimatedUSD), limit(report.DailyUSD, usd(report.DailyUSD)))
+	t.add("active sessions", strconv.Itoa(report.Active), limit(float64(report.MaxActive), strconv.Itoa(report.MaxActive)))
+	if report.BurnRateUSDPerHour > 0 {
+		t.add("cost per hour", usd(report.BurnRateUSDPerHour), "")
 	}
-	return nil
+	if err = a.printTable(&t); err != nil || len(report.ByBackend) == 0 {
+		return err
+	}
+	fmt.Fprintln(a.Out)
+	t = table{head: []string{"BACKEND", "MACHINE-HOURS", "COST", "ACTIVE"}, right: []int{1, 2, 3}}
+	for _, be := range report.ByBackend {
+		t.add(be.Backend, hours(be.MachineHours), usd(be.EstimatedUSD), strconv.Itoa(be.Active))
+	}
+	return a.printTable(&t)
 }
 
 func validBudgetAmount(v float64) bool {

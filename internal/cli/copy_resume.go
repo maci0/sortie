@@ -88,9 +88,9 @@ func copyCheckpoint(key string) string {
 func newCopyDestination(p string) error {
 	if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
 		if err != nil {
-			return err
+			return localErr(p, err)
 		}
-		return errors.New("copy destination must be new")
+		return fmt.Errorf("%s already exists; the destination must be new", displayLocal(p))
 	}
 	return nil
 }
@@ -105,9 +105,10 @@ func resumeDownload(ctx context.Context, v *vm.VM, local, p, id string) error {
 	}
 	source := remote.Path(p)
 	regular := "test -f " + source + " && test ! -L " + source + " && "
-	out, err := v.LongOutputCtx(ctx, regular+"wc -c < "+source+" && "+copySHA+" < "+source+" && if test -x "+source+"; then echo executable; fi")
+	check := checkSource(source) + fmt.Sprintf("; { %strue || exit %d; } && ", regular, exitNotRegular)
+	out, err := v.LongOutputCtx(ctx, check+"wc -c < "+source+" && "+copySHA+" < "+source+" && if test -x "+source+"; then echo executable; fi")
 	if err != nil {
-		return fmt.Errorf("fingerprint remote regular file: %w", err)
+		return copyErr(fmt.Errorf("read the remote file: %w", err), p)
 	}
 	want, err := parseCopyFingerprint(out)
 	if err != nil {
@@ -240,7 +241,7 @@ func resumeUpload(ctx context.Context, v *vm.VM, local, p string) error {
 	// replaces the umask, so mkdir gets the mode.
 	setup := `umask 077
 dst=` + dst + "\nstage=" + stage + `
-new() { test ! -e "$dst" && test ! -L "$dst" || { echo "the destination already exists" >&2; exit 1; }; }
+new() ` + checkDest(`"$dst"`) + `
 new
 mkdir -p ` + remote.Path(parent) + ` || exit
 test -d "$stage" || mkdir -m 700 "$stage" || test -d "$stage" || exit
@@ -277,7 +278,7 @@ fingerprint() { wc -c < "$part" && ` + copySHA + ` < "$part"; }
 	}
 	out, err := v.LongOutputCtx(ctx, command("fingerprint"))
 	if err != nil {
-		return fmt.Errorf("inspect upload checkpoint (requires flock and GNU stat): %w", err)
+		return copyErr(fmt.Errorf("inspect upload checkpoint (requires flock and GNU stat): %w", err), p)
 	}
 	partial, err := parseCopyFingerprint(out)
 	if err != nil {
@@ -316,7 +317,7 @@ test "${digest%%%% *}" = %s || exit 1
 chmod %s "$part" && mv -nT "$part" "$dst" && test ! -e "$part" && rmdir "$stage"
 `, size-offset, size, copySHA, sum, mode)
 	if err := runTransfer(ctx, v, command(body), io.NewSectionReader(f, offset, size-offset), nil); err != nil {
-		return fmt.Errorf("resume upload (destination must be new and checksum must match): %w", err)
+		return copyErr(fmt.Errorf("resume upload (destination must be new and checksum must match): %w", err), p)
 	}
 	return nil
 }

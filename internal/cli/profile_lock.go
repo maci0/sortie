@@ -21,7 +21,7 @@ func init() {
 
 func (a *App) lockProfile(_ context.Context, args []string) error {
 	if len(args) != 1 {
-		return usageErrf("lock expects one script profile or path")
+		return usageErrf("lock needs one script profile or path")
 	}
 	name, file := args[0], ""
 	switch {
@@ -36,7 +36,7 @@ func (a *App) lockProfile(_ context.Context, args []string) error {
 		if near := closest(name, scriptProfiles); near != "" {
 			return usageErrf("unknown script profile; did you mean %q?", near)
 		}
-		return usageErrf("lock expects a script profile or a path to a script (containing /)")
+		return usageErrf("lock needs a script profile or a path to a script (containing /)")
 	}
 	script, err := loadProfileScript(name, file)
 	if err != nil {

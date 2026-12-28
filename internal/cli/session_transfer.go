@@ -137,7 +137,7 @@ func importSession(ctx context.Context, path string) (*session.Session, error) {
 		return nil, errors.New("session export exceeds 16 KiB or contains invalid UTF-8")
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read session export: %w", textbound.RedactFSErr(err))
+		return nil, fmt.Errorf("read session export %s: %w", textbound.DisplayPath(path), textbound.RedactFSErr(err))
 	}
 	var input sessionTransferResult
 	dec := json.NewDecoder(bytes.NewReader(data))

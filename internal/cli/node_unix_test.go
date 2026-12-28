@@ -3,8 +3,10 @@
 package cli
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -61,5 +63,20 @@ func TestNodeNomadOperations(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNodeStatsFields(t *testing.T) {
+	stats := nomadNodeStats{
+		Host:    json.RawMessage(`{"CPU":[{"TotalPercent":10},{"TotalPercent":30}],"Memory":{"Total":4294967296,"Available":1073741824},"AllocDirStats":{"Size":2199023255552,"Used":1099511627776},"Uptime":7200}`),
+		Devices: json.RawMessage(`[{"Vendor":"nvidia","Type":"gpu","Name":"RTX 4090","Instances":[{"Healthy":true},{"Healthy":false}]}]`),
+	}
+	want := []field{{"node", "n1"}, {"cpu", "20% of 2 cores"}, {"memory", "3.0/4.0 GiB"}, {"disk", "1.0/2.0 TiB"}, {"up", "2h0m"}, {"devices", "nvidia/gpu/RTX 4090 (1 of 2 healthy)"}}
+	if got := nodeStatsFields("n1", stats); !slices.Equal(got, want) {
+		t.Errorf("fields %q, want %q", got, want)
+	}
+	want = []field{{"node", "n1"}, {"devices", "none"}}
+	if got := nodeStatsFields("n1", nomadNodeStats{Host: json.RawMessage(`{}`), Devices: json.RawMessage(`null`)}); !slices.Equal(got, want) {
+		t.Errorf("fields without metrics %q, want %q", got, want)
 	}
 }

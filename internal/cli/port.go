@@ -37,7 +37,7 @@ func (a *App) port(ctx context.Context, args []string) error {
 	switch len(args) {
 	case 1:
 		if !strings.Contains(args[0], ":") {
-			return usageErrf("port requires [ID] LOCAL:REMOTE")
+			return usageErrf("port needs [ID] LOCAL:REMOTE")
 		}
 		spec = args[0]
 	case 2:
@@ -46,7 +46,7 @@ func (a *App) port(ctx context.Context, args []string) error {
 		}
 		id, spec = args[0], args[1]
 	default:
-		return usageErrf("port requires [ID] LOCAL:REMOTE")
+		return usageErrf("port needs [ID] LOCAL:REMOTE")
 	}
 	l, r, err := ports(spec)
 	if err != nil {

@@ -92,12 +92,10 @@ func (a *App) nomad(ctx context.Context, args []string) error {
 	}
 	if result.Logs != nil {
 		_, err = io.WriteString(a.Out, *result.Logs)
-	} else if args[0] == "start" {
-		_, err = fmt.Fprintf(a.Out, "HTTP %s  RPC %s\n", result.HTTP, result.RPC)
 	} else if result.HTTP != "" {
-		_, err = fmt.Fprintf(a.Out, "%s  HTTP %s  RPC %s\n", result.Status, result.HTTP, result.RPC)
+		err = a.printFields([]field{{"status", result.Status}, {"http", result.HTTP}, {"rpc", result.RPC}})
 	} else {
-		_, err = fmt.Fprintln(a.Out, result.Status)
+		_, err = fmt.Fprintln(a.Out, "nomad", result.Status)
 	}
 	return err
 }

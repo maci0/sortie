@@ -152,7 +152,7 @@ func TestGPUsFiltersSortsWorkloadsAndTextTable(t *testing.T) {
 	if err != nil || stderr != "" {
 		t.Fatalf("text gpus: err=%v stderr=%q", err, stderr)
 	}
-	for _, want := range []string{"GPU", "CLOUD", "AVAIL", "VRAM", "$/HR", "TFLOPS", "TFLOPS/$", "BLND/$", "GB/S/$", "SCORE", "RTX 4090", "Mystery 32G", "Source: runpod-graphql | Workload: llm | Sort: price"} {
+	for _, want := range []string{"GPU", "CLOUD", "STOCK", "VRAM", "$/HR", "TFLOPS", "TFLOPS/$", "BLENDER/$", "GB/S/$", "SCORE", "RTX 4090", "Mystery 32G", "Source: runpod-graphql  |  Workload: llm  |  Sort: price"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("text output missing %q:\n%s", want, stdout)
 		}

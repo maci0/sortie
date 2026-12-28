@@ -22,7 +22,7 @@ sortie node stats UUID
 sortie node drain UUID
 ```
 
-Use the full node `UUID` from `node ls`. `node stats` shows host metrics and Nomad's device inventory. `node drain` marks ineligible and migrates allocations without a forced deadline (verify before shutdown); target by Sortie session ID/name with `sortie drain ID`.
+Use the full node `UUID` from `node ls`. `node stats` shows host metrics and Nomad's device inventory: a summary on a terminal, all of it as JSON when redirected or with `-o json`. `node drain` marks ineligible and migrates allocations without a forced deadline (verify before shutdown); target by Sortie session ID/name with `sortie drain ID`.
 
 ## GPU batch example
 

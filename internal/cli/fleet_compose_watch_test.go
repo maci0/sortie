@@ -114,7 +114,7 @@ func TestComposeWatchIncremental(t *testing.T) {
 		t.Errorf("watch used %d connections across 3 passes, want 1", conns)
 	}
 	if passes != 3 || strings.Count(out.String(), "uploaded") != 2 ||
-		!strings.Contains(out.String(), "uploaded 2 files") || !strings.Contains(out.String(), "uploaded 1 files") {
+		!strings.Contains(out.String(), "uploaded 2 files") || !strings.Contains(out.String(), "uploaded 1 file\n") {
 		t.Fatalf("watch after %d passes = %q", passes, out)
 	}
 	v, err := vm.Dial(t.Context(), connOf(s))

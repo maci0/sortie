@@ -419,7 +419,7 @@ func TestAgentDaemonAutoStartRecoversStaleSocket(t *testing.T) {
 func TestStatsFrameTruncatesUTF8Safely(t *testing.T) {
 	row := "warning: café 日本語テスト"
 	for width := 2; width < len(row)+4; width++ {
-		frame := statsFrame([]string{row}, width, 4)
+		frame := statsFrame("", "", []string{row}, width, 4, false)
 		if !utf8.ValidString(frame) {
 			t.Fatalf("width %d produced invalid UTF-8: %q", width, frame)
 		}

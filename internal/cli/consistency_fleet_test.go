@@ -43,7 +43,7 @@ func TestBatchLabelsAllMatch(t *testing.T) {
 	}
 	for _, args := range []string{"batch --label a=1 --label b=2 --dry-run rm", "batch --label a=1 -y --dry-run rm --label b=2"} {
 		out.Reset()
-		if err := a.dispatch(t.Context(), strings.Fields(args)); err != nil || out.String() != "1207-150000\twould rm\n" {
+		if err := a.dispatch(t.Context(), strings.Fields(args)); err != nil || out.String() != "1207-150000  would rm\n" {
 			t.Errorf("%s: %q, %v", args, out, err)
 		}
 	}
@@ -86,7 +86,7 @@ func TestRunDryRunLocalChecks(t *testing.T) {
 	if out.Len() != 0 {
 		t.Errorf("refused previews printed %q", out)
 	}
-	if err := a.dispatch(t.Context(), strings.Fields(ssh+"--name other bench")); err != nil || out.String() != "other\twould run ssh bench\n" {
+	if err := a.dispatch(t.Context(), strings.Fields(ssh+"--name other bench")); err != nil || out.String() != "other  would run ssh bench\n" {
 		t.Errorf("preview: %q, %v", out, err)
 	}
 	t.Setenv("SORTIE_SSH_KEY", filepath.Join(t.TempDir(), "missing"))
@@ -203,7 +203,7 @@ func TestComposeWatchOptionOrder(t *testing.T) {
 
 func TestComposeDetachAndFollow(t *testing.T) {
 	a, out, _ := fleetCLI(t, previewManifest)
-	if err := a.dispatch(t.Context(), strings.Fields("compose -d --dry-run up")); err != nil || out.String() != "web\twould run ssh bench\n" {
+	if err := a.dispatch(t.Context(), strings.Fields("compose -d --dry-run up")); err != nil || out.String() != "web  would run ssh bench\n" {
 		t.Errorf("compose -d up: %q, %v", out, err)
 	}
 	wantUsage(t, a, "compose -d ps", "-d belongs to compose up")
@@ -318,9 +318,9 @@ func TestRunBesideUnreadableRecord(t *testing.T) {
 	const ssh = "run --backend ssh --host 127.0.0.1:1 "
 	for _, tc := range []struct{ args, out string }{
 		{"--dry-run bench", "would run ssh bench\n"},
-		{"--dry-run -d --replicas 2 bench", "replica-1\twould run ssh bench\nreplica-2\twould run ssh bench\n"},
-		{"--dry-run --name worker bench", "worker\twould run ssh bench\n"},
-		{"--dry-run -d --name worker --replicas 2 bench", "worker-1\twould run ssh bench\nworker-2\twould run ssh bench\n"},
+		{"--dry-run -d --replicas 2 bench", "replica-1  would run ssh bench\nreplica-2  would run ssh bench\n"},
+		{"--dry-run --name worker bench", "worker  would run ssh bench\n"},
+		{"--dry-run -d --name worker --replicas 2 bench", "worker-1  would run ssh bench\nworker-2  would run ssh bench\n"},
 	} {
 		out.Reset()
 		stderr.Reset()

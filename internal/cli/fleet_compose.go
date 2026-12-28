@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 var templateArg = schemaArg{Name: "--template", Type: "string", Value: "NAME", Description: "use a saved manifest instead of --file"}
@@ -233,7 +234,36 @@ func (a *App) compose(ctx context.Context, args []string) error {
 		}
 		op = "rm"
 	}
+	if op == "ps" && !a.json && !*dry {
+		return a.composeStates(ctx, selected, *parallel)
+	}
 	return a.fleet(ctx, selected, op, nil, *parallel, *dry)
+}
+
+// composeStates is the text form of compose ps: one row per session with its machine and run state.
+func (a *App) composeStates(ctx context.Context, jobs []job, limit int) error {
+	if len(jobs) == 0 {
+		a.note("no matching sessions")
+		return ctx.Err()
+	}
+	results := a.runFleet(ctx, jobs, "state", nil, limit, false, nil)
+	t := table{head: []string{"TARGET", "ID", "MACHINE", "RUN"}, state: []int{2, 3}}
+	failed := 0
+	for _, r := range results {
+		machine, run, _ := strings.Cut(r.Output, "\t")
+		if r.Code != 0 {
+			failed++
+			machine, run = "unknown", r.Output
+		}
+		t.add(r.Target, r.ID, machine, textbound.SingleLine(run))
+	}
+	if err := errors.Join(a.printTable(&t), ctx.Err()); err != nil {
+		return err
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d of %d operations failed", failed, len(results))
+	}
+	return nil
 }
 
 // badFollowShort reports a -f in rest (before "--") that looks like --follow instead of --file.
@@ -342,7 +372,7 @@ func (a *App) composeApply(ctx context.Context, cfg composeSpec, st fleetState, 
 	n := cfg.launchBudget(all)
 	results := make([]outcome, 0, len(start)+len(remove))
 	if scaled != "" {
-		results = append(results, outcome{Target: scaled, Output: fmt.Sprintf("desired replicas=%d", st.Desired[scaled])})
+		results = append(results, outcome{Target: scaled, Output: fmt.Sprintf("desired replicas: %d", st.Desired[scaled])})
 	}
 	for _, j := range start[min(len(start), n):] {
 		results = append(results, outcome{Target: j.run.name, Output: "held: provisioning limit"})

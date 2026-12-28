@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 
 	"github.com/maci0/sortie/internal/session"
 )
@@ -55,7 +56,7 @@ func (a *App) contextCommand(_ context.Context, args []string) error {
 		}
 	case "use":
 		if len(args) != 2 {
-			return usageErrf("context use requires a context NAME")
+			return usageErrf("context use needs a context NAME")
 		}
 		name = args[1]
 		if !session.ValidName(name) {
@@ -75,7 +76,7 @@ func (a *App) contextCommand(_ context.Context, args []string) error {
 	}
 	if name != "" {
 		if _, found := cfg.Contexts[name]; !found {
-			return withKind(kindNotFound, fmt.Errorf("unknown context %q", name))
+			return withKind(kindNotFound, fmt.Errorf("unknown context %q (see sortie context ls)", name))
 		}
 	}
 	if action == "use" && cfg.CurrentContext != name {
@@ -137,28 +138,17 @@ func (a *App) contextCommand(_ context.Context, args []string) error {
 			}
 		}
 	case "show":
-		_, err = fmt.Fprintf(a.Out, "Context: %s\nBackend: %s\n", cmp.Or(out.Name, "(defaults)"), out.Backend)
-		if err == nil && out.Host != "" {
-			_, err = fmt.Fprintf(a.Out, "Host: %s\n", out.Host)
+		fields := []field{
+			{"context", cmp.Or(out.Name, "(defaults)")}, {"backend", out.Backend}, {"host", out.Host}, {"provider", out.Provider},
+			{"gpu", out.GPU}, {"runpod cloud", out.RunPodCloud}, {"runpod image", out.RunPodImage},
 		}
-		if err == nil && out.Provider != "" {
-			_, err = fmt.Fprintf(a.Out, "Provider: %s\n", out.Provider)
+		if out.NoHold != nil {
+			fields = append(fields, field{"no-hold", strconv.FormatBool(*out.NoHold)})
 		}
-		if err == nil && out.NoHold != nil {
-			_, err = fmt.Fprintf(a.Out, "No-hold: %t\n", *out.NoHold)
+		if out.GPUCount > 0 {
+			fields = append(fields, field{"gpu count", strconv.Itoa(out.GPUCount)})
 		}
-		if err == nil && out.GPU != "" {
-			_, err = fmt.Fprintf(a.Out, "GPU: %s\n", out.GPU)
-		}
-		if err == nil && out.GPUCount > 0 {
-			_, err = fmt.Fprintf(a.Out, "GPU count: %d\n", out.GPUCount)
-		}
-		if err == nil && out.RunPodCloud != "" {
-			_, err = fmt.Fprintf(a.Out, "RunPod cloud: %s\n", out.RunPodCloud)
-		}
-		if err == nil && out.RunPodImage != "" {
-			_, err = fmt.Fprintf(a.Out, "RunPod image: %s\n", out.RunPodImage)
-		}
+		err = a.printFields(fields)
 	case "use":
 		_, err = fmt.Fprintln(a.Out, name)
 	}

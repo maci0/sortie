@@ -160,9 +160,14 @@ func TestLaunchErrorKeepsEndOfProfileLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer v.Close()
-	msg := launchError(launchLog(v, f.s, errors.New("worker exited")), f.s, &launch{}).Error()
-	if !strings.HasPrefix(msg, "worker exited (recent profile log: [INFO]") || !strings.Contains(msg, "Error starting agent: no key") {
+	failure := launchError(launchLog(v, f.s, errors.New("worker exited")), f.s, &launch{})
+	msg := failure.Error()
+	if !strings.HasPrefix(msg, "worker exited; recent profile log: [INFO]") || !strings.Contains(msg, "Error starting agent: no key") {
 		t.Errorf("launch error = %q, want the end of the log", msg)
+	}
+	text := errorText(fmt.Errorf("web: %w", failure))
+	if !strings.HasPrefix(text, "web: worker exited; recent profile log:\n[INFO]") || !strings.HasSuffix(text, "\nError starting agent: no key") || strings.Contains(msg, "\n") {
+		t.Errorf("error text = %q, want the lines of the log", text)
 	}
 }
 

@@ -172,7 +172,7 @@ func TestEmptyListingsUseStderr(t *testing.T) {
 	prunable = func(context.Context, backend.Backend, *session.Session) (bool, error) { return false, nil }
 	for args, want := range map[string]string{
 		"ls -f status=running": "no matching sessions\n",
-		"prune --dry-run":      "1 other session(s) kept",
+		"prune --dry-run":      "1 other session kept",
 	} {
 		out.Reset()
 		stderr.Reset()
@@ -249,6 +249,11 @@ func TestCopyOptionsAfterPaths(t *testing.T) {
 	if err := a.dispatch(t.Context(), []string{"cp", "--recursive", src, "worker:~/two"}); err != nil {
 		t.Fatal(err)
 	}
+	for _, args := range [][]string{{"export", "worker", filepath.Join(t.TempDir(), "none")}, {"archive", "save", "worker"}} {
+		if err := a.dispatch(t.Context(), args); err == nil || err.Error() != "session "+s.ID+" has no artifacts" {
+			t.Errorf("%q without artifacts: %v", args, err)
+		}
+	}
 	if err := a.streamCmd(t.Context(), s, "test -f one/f && test -f two/f && mkdir -p "+qSessionDir(s)+" && cp -R one "+qSessionDir(s)+"/artifacts"); err != nil {
 		t.Fatal(err)
 	}
@@ -263,13 +268,13 @@ func TestCopyOptionsAfterPaths(t *testing.T) {
 }
 
 func TestStatusWithoutRepo(t *testing.T) {
-	for repo, want := range map[string]string{"": "repo     -\n", "o/r": "repo     o/r@main\n"} {
+	for repo, want := range map[string]string{"": "backend  ssh\nmachine  running\n", "o/r": "backend  ssh\nrepo     o/r@main\nmachine  running\n"} {
 		out := &bytes.Buffer{}
 		s := &session.Session{ID: "1207-150000", Backend: "ssh", Repo: repo}
 		if repo != "" {
 			s.Branch = "main"
 		}
-		if err := (&App{Out: out}).printStatus(s, statusOutput{}); err != nil || !strings.Contains(out.String(), want) {
+		if err := (&App{Out: out}).printStatus(s, statusOutput{Machine: "running"}); err != nil || !strings.Contains(out.String(), want) {
 			t.Errorf("status %q: %v, want %q", out, err, want)
 		}
 	}

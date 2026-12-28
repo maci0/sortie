@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -110,5 +111,17 @@ func TestKnownHostsCertAuthorityAlgos(t *testing.T) {
 	}
 	if len(algos) != 2*len(certAlgos) {
 		t.Fatalf("algos len = %d, want %d (%v)", len(algos), 2*len(certAlgos), algos)
+	}
+}
+
+func TestHostKeyErrorNamesTheCheckOnce(t *testing.T) {
+	inner := fmt.Errorf("%w: box:22 is not in ~/.ssh/known_hosts", errHostKey)
+	for _, err := range []error{
+		hostKeyError{fmt.Errorf("ssh: handshake failed: %w", inner)},
+		hostKeyError{errors.New("ssh: handshake failed: " + inner.Error())}, // as text, from the mux
+	} {
+		if err.Error() != inner.Error() || !errors.Is(err, errHostKey) {
+			t.Errorf("error %q, want %q", err, inner)
+		}
 	}
 }

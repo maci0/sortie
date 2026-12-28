@@ -59,13 +59,35 @@ func TestCopyReportsRemoteError(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "source")
 	copyTestWrite(t, src, "contents", 0600)
-	for name, args := range map[string][]string{
-		"absent-file": {s.ID + ":" + filepath.Join(dir, "absent-file"), filepath.Join(dir, "download")},
-		"source":      {src, s.ID + ":" + filepath.Join(src, "below-a-file")},
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(src, link); err != nil {
+		t.Fatal(err)
+	}
+	absent, download := filepath.Join(dir, "absent-file"), filepath.Join(dir, "download")
+	missing, used := absent+": no such file on the machine", src+" already exists on the machine; the destination must be new"
+	for _, tc := range []struct{ source, dest, want string }{
+		{s.ID + ":" + absent, download, missing},
+		{s.ID + ":" + filepath.Join(absent, "below"), download, filepath.Join(absent, "below") + ": no such file on the machine"},
+		{src, s.ID + ":" + src, used},
+		{src, s.ID + ":" + link, link + " already exists on the machine; the destination must be new"},
+		{src, s.ID + ":" + filepath.Join(src, "below-a-file"), src},
+		{absent, s.ID + ":" + download, textbound.DisplayPath(absent) + ": no such file"},
+		{dir, s.ID + ":" + download, "use cp -r for a directory (see sortie cp --help)"},
+		{link, s.ID + ":" + download, textbound.DisplayPath(link) + ": only regular files and directories can be copied"},
+		{s.ID + ":" + src, src, textbound.DisplayPath(src) + " already exists; the destination must be new"},
 	} {
-		err := a.dispatch(t.Context(), append([]string{"cp"}, args...))
-		if err == nil || !strings.Contains(err.Error(), name) {
-			t.Errorf("cp %s: %v, want the remote command's error", name, err)
+		err := a.dispatch(t.Context(), []string{"cp", tc.source, tc.dest})
+		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "Process exited") {
+			t.Errorf("cp %s %s: %v, want %q", tc.source, tc.dest, err, tc.want)
+		}
+	}
+	for _, tc := range []struct{ source, dest, want string }{
+		{s.ID + ":" + absent, download, missing},
+		{s.ID + ":" + dir, download, dir + " is not a regular file on the machine"},
+		{absent, s.ID + ":" + download, textbound.DisplayPath(absent) + ": no such file"},
+	} {
+		if err := a.dispatch(t.Context(), []string{"cp", "--resume", tc.source, tc.dest}); err == nil || err.Error() != tc.want {
+			t.Errorf("cp --resume %s %s: %v, want %q", tc.source, tc.dest, err, tc.want)
 		}
 	}
 }
@@ -94,6 +116,19 @@ cd "$4" && if test -e "._$6"; then exec `+tarTool+` -cf - "._$6" "$6"; else exec
 	}
 	if got, err := os.ReadFile(dst); err != nil || string(got) != "contents" {
 		t.Fatalf("download = %q, %v", got, err)
+	}
+}
+
+func TestJoinStderr(t *testing.T) {
+	const denied = "tar: /root: Cannot open: Permission denied"
+	for in, want := range map[string]string{
+		denied + "\ntar: Error is not recoverable: exiting now\n":                         denied,
+		"tar: a: x\n\ntar: b: y\ntar: Exiting with failure status due to previous errors": "tar: a: x; tar: b: y",
+		"": "",
+	} {
+		if got := joinStderr(in); got != want {
+			t.Errorf("joinStderr(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 

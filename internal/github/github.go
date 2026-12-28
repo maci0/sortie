@@ -15,6 +15,7 @@ import (
 	"net/http"
 	neturl "net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -84,6 +85,9 @@ func TokenCtx(ctx context.Context) (string, error) {
 	out := outBuf.Bytes()
 	if err == nil {
 		err = tokenW.Err()
+	}
+	if errors.Is(err, exec.ErrNotFound) {
+		return "", errors.New("no GitHub token: set GH_TOKEN, or install gh and run gh auth login")
 	}
 	if err != nil {
 		return "", fmt.Errorf("no GitHub token: set GH_TOKEN or run gh auth login (gh auth token: %w)", err)

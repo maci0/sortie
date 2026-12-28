@@ -31,7 +31,7 @@ func init() {
 
 func (a *App) sync(ctx context.Context, args []string) error {
 	if len(args) != 3 {
-		return usageErrf("sync expects ID LOCAL REMOTE with a remote file or subdirectory")
+		return usageErrf("sync needs ID LOCAL REMOTE with a remote file or subdirectory")
 	}
 	if args[0] == "" {
 		return errEmptyID
@@ -63,7 +63,7 @@ func (a *App) sync(ctx context.Context, args []string) error {
 	if a.json {
 		return a.emit(map[string]any{"id": s.ID, "uploaded": uploaded})
 	}
-	fmt.Fprintf(a.Out, "%s: uploaded %d files\n", s.ID, uploaded)
+	fmt.Fprintf(a.Out, "%s  uploaded %s\n", s.ID, plural(uploaded, "file"))
 	return nil
 }
 

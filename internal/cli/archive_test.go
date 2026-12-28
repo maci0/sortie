@@ -152,7 +152,7 @@ func TestArchivePruneReportsRemovalsBeforeFailure(t *testing.T) {
 	if _, err := os.Lstat(paths[0]); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("readable snapshot after prune: %v", err)
 	}
-	if !strings.HasPrefix(out.String(), "removed ") || !strings.Contains(out.String(), filepath.Base(paths[0])) || strings.Contains(out.String(), filepath.Base(paths[1])) {
+	if !strings.HasPrefix(out.String(), "Removed from "+filepath.Dir(paths[0])+"\n\n") || !strings.Contains(out.String(), filepath.Base(paths[0])) || strings.Contains(out.String(), filepath.Base(paths[1])) {
 		t.Fatalf("prune removed %s and printed %q", filepath.Base(paths[0]), out)
 	}
 }

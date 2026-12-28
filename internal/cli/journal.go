@@ -376,7 +376,7 @@ func (a *App) journal(ctx context.Context, args []string) error {
 		return usageErrf("journal takes at most one ID or name")
 	}
 	if *noResource && len(args) == 0 {
-		return usageErrf("journal --no-resource requires an ID or name")
+		return usageErrf("journal --no-resource needs an ID or name")
 	}
 	var ids []string
 	if len(args) == 1 {
@@ -445,8 +445,12 @@ func (a *App) journal(ctx context.Context, args []string) error {
 	if len(items) == 0 {
 		a.note("no pending operations")
 	}
-	for _, item := range items {
-		if _, err := fmt.Fprintln(a.Out, item.ID, item.Phase, item.Next); err != nil {
+	if len(items) > 0 {
+		t := table{head: []string{"ID", "PHASE", "NEXT"}}
+		for _, item := range items {
+			t.add(item.ID, string(item.Phase), item.Next)
+		}
+		if err := a.printTable(&t); err != nil {
 			return err
 		}
 	}

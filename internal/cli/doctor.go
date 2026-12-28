@@ -205,7 +205,13 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	if herr != nil {
 		homeErr = fmt.Errorf("home directory: %w", herr)
 	}
-	onPath := func(bin string) error { _, err := exec.LookPath(bin); return err }
+	onPath := func(bin string) error {
+		_, err := exec.LookPath(bin)
+		if errors.Is(err, exec.ErrNotFound) {
+			return errors.New("not found")
+		}
+		return err
+	}
 	exists := func(p string) error {
 		_, err := os.Stat(p)
 		if err != nil {
@@ -267,7 +273,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	if f.backend == "runpod" {
 		runpodKeySet = backend.HasRunPodAPIKey()
 		if !runpodKeySet {
-			runpodBalanceErr = errors.New("RUNPOD_API_KEY is not set (set RUNPOD_API_KEY or configure ~/.runpod/config.toml)")
+			runpodBalanceErr = errNoRunPodKey
 		} else {
 			wg.Go(func() {
 				pctx, cancel := context.WithTimeout(ctx, probeTimeout)
@@ -327,7 +333,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	}
 	checks := []check{
 		{name: "git on PATH", err: onPath("git")},
-		{name: "SSH key " + textbound.DisplayPath(keyPath), err: keyErr},
+		{name: "SSH key " + textbound.DisplayPath(keyPath), err: keyCheckErr(keyErr, keyPath)},
 	}
 	if gauntlet {
 		// A default microagent config with no home names no operator file: report
@@ -335,7 +341,11 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		// would pass while a launch refuses).
 		microCfg, microErr := microagentConfig()
 		if microErr == nil {
-			microErr = checkMicroagentConfig(microCfg)
+			if microErr = checkMicroagentConfig(microCfg); microErr != nil { // the check's name has the path
+				if text, ok := strings.CutPrefix(microErr.Error(), "microagent config at "+textbound.DisplayPath(microCfg)+": "); ok {
+					microErr = errors.New(text)
+				}
+			}
 		}
 		checks = append(checks, check{name: "microagent config " + textbound.DisplayPath(microCfg), err: microErr})
 	}
@@ -372,7 +382,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	}
 	wg.Wait()
 	if gauntlet {
-		checks = append(checks, check{name: "GitHub token", err: terr})
+		checks = append(checks, check{name: "GitHub token", err: tokenCheckErr(terr)})
 	}
 	if needRepo {
 		// Kept out of rerr: the identity and gitref checks do not depend on the name.
@@ -401,7 +411,11 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		}
 	}
 
-	checks = append(checks, check{name: "backend", err: berr})
+	backendName := "backend"
+	if berr == nil {
+		backendName += " " + f.backend
+	}
+	checks = append(checks, check{name: backendName, err: berr})
 	if cloud {
 		// Derive the public half from the private key, as prepare does, so a bad
 		// key FAILs here instead of yielding an undialable VM. The check is named
@@ -413,7 +427,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		} else {
 			derived, pubErr = backend.ValidatePubKey(derivedPub, keyPath)
 		}
-		checks = append(checks, check{name: "public key (derived from " + textbound.DisplayPath(keyPath) + ")", err: pubErr})
+		checks = append(checks, check{name: "public key (derived from " + textbound.DisplayPath(keyPath) + ")", err: keyCheckErr(pubErr, keyPath)})
 		// A mismatched sibling .pub warns, never fails: prepare ignores it, but
 		// other tools (ssh-agent, installers) read it and a stale one misleads
 		// hand checks. Open without following symlinks or blocking on a FIFO.
@@ -425,7 +439,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	}
 	switch f.backend {
 	case "grok":
-		checks = append(checks, check{name: "grok login", err: grokLoginErr})
+		checks = append(checks, check{name: "grok login ~/.grok/auth.json", err: grokLoginErr})
 		if grokLoginErr == nil {
 			checks = append(checks, grokChecks...)
 		}
@@ -434,7 +448,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		checks = append(checks,
 			check{name: "agy on PATH", err: onPath("agy")},
 			check{name: "tmux on PATH", err: onPath("tmux")},
-			check{name: "agy settings", err: settingsErr})
+			check{name: "agy settings ~/.gemini/antigravity-cli/settings.json", err: settingsErr})
 	case "provider":
 		if berr == nil {
 			bin := backend.ProviderBinary(f.provider)
@@ -487,14 +501,15 @@ func (a *App) reportDoctor(ctx context.Context, name string, checks []check) err
 		Message *string `json:"message"`
 	}
 	results := make([]checkResult, len(checks))
-	failed := false
+	failed := 0
 	for i, c := range checks {
 		status := "ok"
 		switch {
 		case c.err != nil && c.warn:
 			status = "warn"
 		case c.err != nil:
-			status, failed = "fail", true
+			status = "fail"
+			failed++
 		}
 		// One shareable line: c.err may carry raw key/config paths, and
 		// terminal escapes must not reach pasted output.
@@ -508,17 +523,26 @@ func (a *App) reportDoctor(ctx context.Context, name string, checks []check) err
 			Backend string        `json:"backend"`
 			OK      bool          `json:"ok"`
 			Checks  []checkResult `json:"checks"`
-		}{name, !failed, results}); err != nil {
+		}{name, failed == 0, results}); err != nil {
 			return err
 		}
 	} else {
-		marks := map[string]string{"ok": "ok  ", "warn": "warn", "fail": "FAIL"}
+		const markCol = len("FAIL  ")
+		marks := map[string]string{"ok": "ok", "warn": "warn", "fail": "FAIL"}
+		width, styled := a.outWidth(), a.styled() // redirected output keeps one line per check
 		for _, r := range results {
-			fmt.Fprintf(a.Out, "%s  %s", marks[r.Status], r.Name)
+			mark, text := marks[r.Status], r.Name
 			if r.Message != nil {
-				fmt.Fprintf(a.Out, ": %s", *r.Message)
+				text += ": " + *r.Message
 			}
-			fmt.Fprintln(a.Out)
+			if width > 2*markCol {
+				text = wrapTextAt(text, markCol, markCol, width-1)
+			}
+			pad := strings.Repeat(" ", markCol-len(mark))
+			if styled {
+				mark = paint(stateStyle(mark), mark)
+			}
+			fmt.Fprintln(a.Out, mark+pad+text)
 		}
 	}
 	// An interrupt during a probe (token, git, server) is not a failed check:
@@ -526,11 +550,13 @@ func (a *App) reportDoctor(ctx context.Context, name string, checks []check) err
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if failed {
-		return withKind(kindCheckFailed, errors.New("a doctor check failed"))
+	if failed > 0 {
+		return withKind(kindCheckFailed, errors.New(plural(failed, "doctor check")+" failed"))
 	}
 	return nil
 }
+
+var errNoRunPodKey = errors.New("RUNPOD_API_KEY is not set, and ~/.runpod/config.toml has no key")
 
 // doctorAll checks optional paths without provisioning or contacting cloud APIs.
 func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(string) error, repoErr, tokenErr error) []check {
@@ -539,16 +565,16 @@ func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(s
 		checks = append(checks, check{name: name, err: err, warn: true})
 	}
 	if f.backend != "grok" {
-		warning("Grok login file", homeFile(".grok/auth.json"))
+		warning("grok login ~/.grok/auth.json", homeFile(".grok/auth.json"))
 	}
 	if agyOn, _ := experimentalAgyEnabled(); agyOn && f.backend != "agy" {
-		warning("Antigravity CLI (agy)", onPath("agy"))
-		warning("Antigravity local tmux", onPath("tmux"))
-		warning("Antigravity settings", homeFile(".gemini/antigravity-cli/settings.json"))
+		warning("agy on PATH", onPath("agy"))
+		warning("tmux on PATH, for agy", onPath("tmux"))
+		warning("agy settings ~/.gemini/antigravity-cli/settings.json", homeFile(".gemini/antigravity-cli/settings.json"))
 	}
 	if f.backend != "agy" && f.backend != "grok" {
 		_, err := vm.FileKeyPubAndErr()
-		warning("Cloud SSH private key", err)
+		warning("SSH key for cloud VMs "+textbound.DisplayPath(vm.KeyPath()), keyCheckErr(err, vm.KeyPath()))
 	}
 	var defaults backendDefaults
 	if cfgPath, err := configPath(); err == nil {
@@ -560,19 +586,22 @@ func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(s
 		f.provider = cmp.Or(f.provider, foldBackendName(textbound.TrimEnvToken(os.Getenv("SORTIE_PROVIDER"))), defaults.Provider)
 		_, err := backend.New("provider", f.options())
 		if err == nil {
-			err = onPath(backend.ProviderBinary(f.provider))
+			bin := backend.ProviderBinary(f.provider)
+			if err = onPath(bin); err != nil {
+				err = fmt.Errorf("%s: %w", bin, err)
+			}
 		}
-		warning("External provider executable", err)
+		warning("external provider on PATH", err)
 	}
 	if f.backend != "runpod" {
 		if !backend.HasRunPodAPIKey() {
-			warning("RunPod API key (RUNPOD_API_KEY)", errors.New("RUNPOD_API_KEY is not set"))
+			warning("RunPod API key", errNoRunPodKey)
 		} else {
 			pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 			bal, mode, err := runPodAccountBalance(pctx)
 			cancel()
 			if err != nil {
-				warning("RunPod API key (RUNPOD_API_KEY)", err)
+				warning("RunPod API key", err)
 			} else {
 				label := fmt.Sprintf("RunPod API key ($%.2f", bal)
 				if mode != "" {
@@ -587,14 +616,14 @@ func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(s
 		f.host = cmp.Or(f.host, textbound.TrimEnvToken(os.Getenv("SORTIE_HOST")), defaults.Host)
 		ssh, err := backend.New("ssh", f.options())
 		if err != nil {
-			warning("Direct SSH server", err)
+			warning("SSH server", err)
 		} else {
 			for _, c := range a.probeServer(ctx, ssh, true) {
 				warning(c.name, c.err)
 			}
 		}
 	}
-	warning("Direct SSH known_hosts", homeFile(".ssh/known_hosts"))
+	warning("SSH known hosts ~/.ssh/known_hosts", homeFile(".ssh/known_hosts"))
 	warning("tailcat rendezvous", errors.New("boot and tailcat, the default channels, need the Tailscale relays; reachability from this machine and the VM is unverified"))
 	warning("ntfy rendezvous", errors.New("--rendezvous=ntfy depends on ntfy.sh, which limits and bans busy IP addresses; reachability and VM publishing are unverified"))
 	if f.profile != "" {
@@ -603,12 +632,12 @@ func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(s
 		}
 		_, tokenErr = github.TokenCtx(ctx)
 	}
-	warning("gitref local GitHub repo", repoErr)
-	warning("gitref local GitHub token", tokenErr)
+	warning("gitref rendezvous, GitHub repo", repoErr)
+	warning("gitref rendezvous, GitHub token", tokenCheckErr(tokenErr))
 	warning("gitref rendezvous", errors.New("requires a private GitHub repo and VM push access; both are unverified"))
 	warning("boot rendezvous", errors.New("the default on Grok changes the repository's Grok environment; the snapshot build and VM boot step are unverified"))
-	warning("Tailnet rendezvous local Tailscale and MagicDNS", doctorTailnet(ctx))
-	warning("Tailnet rendezvous VM setup", errors.New("requires a Grok TS_AUTHKEY provider secret and access to the VM; both are unverified"))
+	warning("tailnet rendezvous, this machine", doctorTailnet(ctx))
+	warning("tailnet rendezvous, VM", errors.New("requires a Grok TS_AUTHKEY provider secret and access to the VM; both are unverified"))
 	for _, profile := range []string{remote.ProfileK0s, remote.ProfileGHRunner} {
 		env := profileEnvs[profile]
 		values := make(map[string]string, len(env.required))
@@ -620,41 +649,41 @@ func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(s
 		}
 	}
 	if f.host == "" {
-		warning("Worker host prerequisites", errors.New("pass --host to check Linux x86_64, tools and noninteractive sudo on an SSH worker"))
+		warning("worker host prerequisites", errors.New("pass --host to check Linux x86_64, tools and noninteractive sudo on an SSH worker"))
 	}
 	if strings.ToLower(strings.TrimSpace(os.Getenv("SORTIE_NOMAD_MODE"))) != "external" {
 		_, err := nomadIP("")
 		if err == nil && ((runtime.GOOS != "linux" && runtime.GOOS != "darwin") || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64")) {
 			err = errors.New("managed Nomad requires Linux or macOS on amd64 or arm64")
 		}
-		warning("Managed Nomad bind address", err)
+		warning("managed Nomad bind address", err)
 		_, err = nomadIdle()
-		warning("Managed Nomad idle timeout", err)
+		warning("managed Nomad idle timeout", err)
 	} else {
-		warning("External Nomad worker configuration", checkEnvKey("NOMAD_SERVERS"))
+		warning("external Nomad worker configuration", checkEnvKey("NOMAD_SERVERS"))
 	}
-	warning("Optional local kubectl", onPath("kubectl"))
-	warning("Optional local Nomad CLI", onPath("nomad"))
-	warning("Optional local Paseo CLI", onPath("paseo"))
+	warning("kubectl on PATH (optional)", onPath("kubectl"))
+	warning("nomad on PATH (optional)", onPath("nomad"))
+	warning("paseo on PATH (optional)", onPath("paseo"))
 	if vm.MuxSocketErr(os.Getenv("SORTIE_MUX")) == nil {
 		if raw := strings.Trim(os.Getenv("SORTIE_MUX"), " \t\r\n"); raw == "off" || raw == "0" {
-			warning("Optional SSH connection mux (SORTIE_MUX)", errors.New("disabled via SORTIE_MUX"))
+			warning("optional SSH connection mux (SORTIE_MUX)", errors.New("disabled via SORTIE_MUX"))
 		} else if sock, merr := vm.MuxSocket(os.Getenv("XDG_RUNTIME_DIR"), a.Store.Dir); merr == nil && sock != "" {
 			mctx, mcancel := context.WithTimeout(ctx, 2*time.Second)
 			conns, serr := vm.MuxStatus(mctx, sock)
 			mcancel()
 			switch {
 			case serr == nil:
-				checks = append(checks, check{name: fmt.Sprintf("Optional SSH connection mux %s (%d pooled)", textbound.DisplayPath(sock), len(conns))})
+				checks = append(checks, check{name: fmt.Sprintf("optional SSH connection mux %s (%d pooled)", textbound.DisplayPath(sock), len(conns))})
 			case errors.Is(serr, vm.ErrMuxNotRunning):
-				warning("Optional SSH connection mux "+textbound.DisplayPath(sock), errors.New("stopped; start with sortie mux start"))
+				warning("optional SSH connection mux "+textbound.DisplayPath(sock), errors.New("stopped; start with sortie mux start"))
 			default:
-				warning("Optional SSH connection mux", serr)
+				warning("optional SSH connection mux", serr)
 			}
 		}
 	}
 	if !agentEnabled() {
-		warning("Optional guest helper (SORTIE_AGENT)", errors.New("disabled by default; set SORTIE_AGENT=1 or an absolute binary path to opt in"))
+		warning("optional guest helper (SORTIE_AGENT)", errors.New("disabled by default; set SORTIE_AGENT=1 or an absolute binary path to opt in"))
 	}
 	return checks
 }
@@ -670,7 +699,9 @@ func doctorTailnet(ctx context.Context) error {
 	cmd := execctx.Command(ctx, "tailscale", "status", "--json", "--peers=false")
 	bounded := textbound.NewBoundedWriter(&output, 1<<20)
 	cmd.Stdout = bounded
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Run(); errors.Is(err, exec.ErrNotFound) {
+		return errors.New("tailscale is not on PATH")
+	} else if err != nil {
 		return fmt.Errorf("read local tailscale status: %w", err)
 	}
 	if bounded.Err() != nil || json.Unmarshal([]byte(output.String()), &status) != nil {
@@ -697,7 +728,7 @@ func (a *App) probeServer(ctx context.Context, b backend.Backend, workers bool) 
 	if err := b.Provision(ctx, s, backend.Env{}); err != nil {
 		return []check{{name: "server", err: err}}
 	}
-	c := check{name: "server " + s.Addr + " reachable, with bash git tmux curl and a SHA-256 tool (sha256sum or shasum)"}
+	c := check{name: "server " + s.Addr + " reachable, with bash, git, tmux, curl and a SHA-256 tool (sha256sum or shasum)"}
 	v, err := vm.Probe(ctx, connOf(s)) // one attempt: doctor reports reachability, no retry backoff
 	if err != nil {
 		c.err = err
@@ -709,7 +740,7 @@ func (a *App) probeServer(ctx context.Context, b backend.Backend, workers bool) 
 		return []check{c}
 	}
 	const workerProbe = `[ "$(uname -sm)" = "Linux x86_64" ] || printf 'Linux-x86_64 '; for t in sha256sum flock tar; do command -v "$t" >/dev/null || printf '%s ' "$t"; done; [ "$(id -u)" = 0 ] || sudo -n true 2>/dev/null || printf 'root-or-passwordless-sudo '`
-	return []check{c, {name: "SSH host worker prerequisites (k0s, Nomad, Paseo)", err: doctorRemotePrerequisites(ctx, v, workerProbe), warn: true}}
+	return []check{c, {name: "SSH worker prerequisites (k0s, Nomad, Paseo)", err: doctorRemotePrerequisites(ctx, v, workerProbe), warn: true}}
 }
 
 func doctorRemotePrerequisites(ctx context.Context, v *vm.VM, probe string) error {
@@ -721,4 +752,23 @@ func doctorRemotePrerequisites(ctx context.Context, v *vm.VM, probe string) erro
 		return errors.New("missing: " + strings.TrimSpace(missing))
 	}
 	return nil
+}
+
+// tokenCheckErr drops what the name of a token check already says.
+func tokenCheckErr(err error) error { return dropFromErr(err, "no GitHub token: ") }
+
+// keyCheckErr drops what the name of a key check already says.
+func keyCheckErr(err error, path string) error {
+	return dropFromErr(err, "no usable SSH key file for a cloud VM: ", textbound.DisplayPath(path)+": ")
+}
+
+func dropFromErr(err error, said ...string) error {
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	for _, s := range said {
+		msg = strings.Replace(msg, s, "", 1)
+	}
+	return errors.New(msg)
 }

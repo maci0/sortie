@@ -50,7 +50,7 @@ func TestExecFirstWord(t *testing.T) {
 	refuse(2, errEmptyID.Error()+" (see sortie exec --help)", "exec", "-i", "", "echo", "ran")
 	refuse(2, "unknown flag --ttyy; did you mean --tty? (see sortie exec --help)", "exec", "--ttyy", "web", "ls")
 	for _, args := range [][]string{{"exec"}, {"exec", "--"}, {"exec", "worker"}, {"exec", "-it", "worker"}, {"exec", "-it"}} {
-		refuse(2, "exec: COMMAND required (see sortie exec --help)", args...)
+		refuse(2, "exec needs a COMMAND (see sortie exec --help)", args...)
 	}
 	for _, args := range [][]string{{"ssh"}, {"ssh", "--"}, {"ssh", "worker"}} {
 		refuse(1, "ssh with no command needs a terminal; give a COMMAND (sortie ssh "+s.ID+" COMMAND)", args...)
@@ -82,7 +82,7 @@ func TestExecFirstWord(t *testing.T) {
 	for _, cmd := range []string{"exec", "ssh"} {
 		refuse(2, errEmptyID.Error()+" (see sortie "+cmd+" --help)", cmd, "", "echo", "ran")
 		refuseUnmatched(cmd)
-		refuse(1, "2 sessions and no repo to pick by; give an ID (sortie ls)", cmd, "--", "echo", "ran")
+		refuse(1, "2 sessions and no repo to pick by; give an ID (see sortie ls)", cmd, "--", "echo", "ran")
 		out.Reset()
 		if err := a.dispatch(t.Context(), []string{cmd, "other", "echo", "ran"}); err != nil || out.String() != "ran\n" {
 			t.Errorf("%s other: %q, %v", cmd, out, err)
@@ -147,10 +147,10 @@ func TestManifestDurationUnits(t *testing.T) {
 		if strings.Contains(line, ",") {
 			noun = "lines "
 		}
-		wantUsage(t, a, "compose config", "invalid compose file: bad duration, "+durationUnits+" ("+noun+line+")")
+		wantUsage(t, a, "compose config", "invalid compose file: bad duration, "+durationUnits+" ("+noun+line+";")
 	}
 	a, _, _ := fleetCLI(t, web+"    replicas: many\n")
-	wantUsage(t, a, "compose config", "known fields (line 6)")
+	wantUsage(t, a, "compose config", "known fields (line 6; see")
 	a, _, _ = fleetCLI(t, "services:\n  w: {backend: ssh, host: box, profile: nosuch}\n")
 	wantUsage(t, a, "compose config", "w: unknown profile")
 }

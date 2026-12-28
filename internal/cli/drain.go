@@ -12,7 +12,7 @@ func init() {
 
 func (a *App) drainWorker(ctx context.Context, args []string) error {
 	if len(args) != 1 {
-		return usageErrf("drain requires a managed Nomad session ID or name")
+		return usageErrf("drain needs a managed Nomad session ID or name")
 	}
 	if args[0] == "" {
 		return errEmptyID

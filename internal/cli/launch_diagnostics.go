@@ -37,12 +37,22 @@ const launchDiagnosticBytes = 4096
 var launchCredentials = regexp.MustCompile(`(?s:-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$))|tc[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|rpa_[A-Za-z0-9_-]+|(?i:bearer|basic)[ \t]+[^ \t\r\n]+|[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s@]+@`)
 
 type launchDiagnostic struct {
-	message string
+	message string // one line
+	text    string // message with the line breaks of remote output
 	cause   error
 }
 
 func (e launchDiagnostic) Error() string { return e.message }
 func (e launchDiagnostic) Unwrap() error { return e.cause }
+
+// errorText is err's message with the line breaks of remote output.
+func errorText(err error) string {
+	msg := err.Error()
+	if d, ok := errors.AsType[launchDiagnostic](err); ok {
+		msg = strings.Replace(msg, d.message, d.text, 1)
+	}
+	return msg
+}
 
 func launchError(err error, s *session.Session, l *launch) error {
 	secrets := []string{s.Topic, os.Getenv("GH_TOKEN"), os.Getenv("GITHUB_TOKEN"), os.Getenv("CURSOR_API_KEY"), os.Getenv("RUNPOD_API_KEY")}
@@ -64,8 +74,17 @@ func launchError(err error, s *session.Session, l *launch) error {
 	}
 	msg := strings.NewReplacer(replacements...).Replace(err.Error())
 	msg = launchCredentials.ReplaceAllString(msg, "[redacted]")
-	msg = textbound.SingleLine(textbound.RedactHome(msg))
-	return launchDiagnostic{textbound.TruncateBytes([]byte(msg), launchDiagnosticBytes), err}
+	var text strings.Builder
+	for line := range strings.SplitSeq(textbound.Snippet(textbound.RedactHome(msg)), "\n") {
+		if text.Len() > 0 {
+			text.WriteByte('\n')
+		}
+		text.WriteString(textbound.TruncateBytes([]byte(line), launchDiagnosticBytes-text.Len())) // drops line breaks
+		if text.Len() >= launchDiagnosticBytes {
+			break
+		}
+	}
+	return launchDiagnostic{textbound.SingleLine(text.String()), textbound.Snippet(text.String()), err}
 }
 
 func runLaunchCommand(ctx context.Context, v *vm.VM, cmd string, stdin io.Reader) error {
@@ -79,7 +98,7 @@ func runLaunchCommand(ctx context.Context, v *vm.VM, cmd string, stdin io.Reader
 			snippet = snippet[:strings.LastIndex(snippet, "\n")+1]
 		}
 		if snippet != "" {
-			return fmt.Errorf("%w (remote output: %s)", err, snippet)
+			return fmt.Errorf("%w; remote output:\n%s", err, strings.TrimSpace(snippet))
 		}
 	}
 	return err
@@ -108,7 +127,7 @@ func launchLog(v *vm.VM, s *session.Session, err error) error {
 			}
 			log = rest
 		}
-		return fmt.Errorf("%w (recent profile log: %s)", err, log)
+		return fmt.Errorf("%w; recent profile log:\n%s", err, strings.TrimSpace(log))
 	}
 	return err
 }

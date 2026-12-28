@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="920" height="442" viewBox="0 0 920 442" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="417" viewBox="0 0 920 417" role="img" aria-labelledby="title desc">
   <title id="title">Sortie SSH preflight</title>
   <desc id="desc">Local terminal output. Configuration validation uses built-in defaults. The SSH preflight fails because it has no usable key and no host.</desc>
   <defs>
@@ -7,24 +7,28 @@
       <stop offset="1" stop-color="#1c213f"/>
     </linearGradient>
   </defs>
-  <rect width="920" height="442" rx="22" fill="url(#background)"/>
-  <rect x="24" y="24" width="872" height="394" rx="14" fill="#111827" stroke="#64748b" stroke-opacity=".55"/>
+  <rect width="920" height="417" rx="22" fill="url(#background)"/>
+  <rect x="24" y="24" width="872" height="369" rx="14" fill="#111827" stroke="#64748b" stroke-opacity=".55"/>
   <path d="M25 75H895" stroke="#334155"/>
   <circle cx="50" cy="50" r="5" fill="#ffaaa4"/>
   <circle cx="68" cy="50" r="5" fill="#f8d693"/>
   <circle cx="86" cy="50" r="5" fill="#88ead5"/>
   <text x="460" y="55" text-anchor="middle" fill="#d5dfef" font-family="system-ui, sans-serif" font-size="14" font-weight="600">Sortie · SSH preflight</text>
-  <g font-family="DejaVu Sans Mono, monospace" font-size="15" xml:space="preserve">
+  <g font-family="DejaVu Sans Mono, monospace" font-size="15">
     <text x="50" y="116" fill="#88ead5">$ sortie config validate</text>
-    <text x="50" y="141" fill="#d5dfef">No configuration file at ~/config/sortie/config.yaml. Built-in defaults apply.</text>
+    <text x="50" y="141" fill="#d5dfef">No configuration file at ~/.config/sortie/config.yaml. Built-in defaults apply.</text>
     <text x="50" y="191" fill="#88ead5">$ sortie doctor --backend=ssh --profile=shell</text>
-    <text x="50" y="216" fill="#d5dfef">ok    git on PATH</text>
-    <text x="50" y="241" fill="#ffaaa4">FAIL  SSH key ~/.ssh/id_ed25519: no usable SSH key at ~/.ssh/id_ed25519 and no</text>
-    <text x="50" y="266" fill="#ffaaa4">      answering ssh-agent (set SORTIE_SSH_KEY, or start ssh-agent with a key): no</text>
-    <text x="50" y="291" fill="#ffaaa4">      usable SSH key (~/.ssh/id_ed25519: no such file)</text>
-    <text x="50" y="316" fill="#d5dfef">ok    release cache dir ~/cache/sortie</text>
-    <text x="50" y="341" fill="#d5dfef">ok    session state dir ~/state/sortie</text>
-    <text x="50" y="366" fill="#ffaaa4">FAIL  backend: the ssh backend needs --host=[user@]host[:port]</text>
-    <text x="50" y="391" fill="#ffaaa4">sortie: a doctor check failed</text>
+    <text x="50" y="216" fill="#88ead5">ok</text>
+    <text x="104" y="216" fill="#d5dfef">git on PATH</text>
+    <text x="50" y="241" fill="#ffaaa4">FAIL</text>
+    <text x="104" y="241" fill="#d5dfef">SSH key ~/.ssh/id_ed25519: no usable SSH key (no such file); set</text>
+    <text x="104" y="266" fill="#d5dfef">SORTIE_SSH_KEY, or start ssh-agent with a key</text>
+    <text x="50" y="291" fill="#88ead5">ok</text>
+    <text x="104" y="291" fill="#d5dfef">release cache dir ~/.cache/sortie</text>
+    <text x="50" y="316" fill="#88ead5">ok</text>
+    <text x="104" y="316" fill="#d5dfef">session state dir ~/.local/state/sortie</text>
+    <text x="50" y="341" fill="#ffaaa4">FAIL</text>
+    <text x="104" y="341" fill="#d5dfef">backend: the ssh backend needs --host=[user@]host[:port]</text>
+    <text x="50" y="366" fill="#d5dfef">sortie: 2 doctor checks failed</text>
   </g>
 </svg>

@@ -204,15 +204,15 @@ JSON fields · `id`
 
 ## sortie gpus
 
-List RunPod GPUs ranked by performance per dollar (FP16/FP32 TFLOPS/$, Blender OpenData Cycles score/$, memory bandwidth/$, VRAM/$). Uses the public catalog without RUNPOD_API_KEY, or REST v2 when set.
+List RunPod GPUs ranked by performance per dollar (FP16/FP32 TFLOPS/$, Blender OpenData Cycles score/$, memory bandwidth/$, VRAM/$). Uses REST v2 with RUNPOD_API_KEY, else the public catalog.
 
-- `--cloud` (string) cloud tier: all, secure, or community · default `all` · `all`, `secure`, `community`
+- `--cloud` (string) cloud tier: all, secure or community · default `all` · `all`, `secure`, `community`
 - `--count` (integer) GPU count per pod, 1-8 · default `1`
 - `--min-vram` (integer) minimum per-GPU VRAM in GB · default `0`
-- `--max-price` (number) maximum hourly USD for count GPUs, 0 disables · default `0`
-- `--available` (boolean) only GPUs with non-NONE availability
-- `--workload` (string) ranking preset: tflops, blender, fp32, llm, training, balanced, or vram · default `tflops` · `tflops`, `blender`, `fp32`, `llm`, `training`, `balanced`, `vram`
-- `--sort` (string) sort key: value, price, vram, vram-per-dollar, tflops-per-dollar, fp32-per-dollar, bw-per-dollar, or blender-per-dollar · default `value` · `value`, `price`, `vram`, `vram-per-dollar`, `tflops-per-dollar`, `fp32-per-dollar`, `bw-per-dollar`, `blender-per-dollar`
+- `--max-price` (number) maximum hourly USD for all --count GPUs, 0 disables it · default `0`
+- `--available` (boolean) only GPUs in stock
+- `--workload` (string) ranking preset: tflops, blender, fp32, llm, training, balanced or vram · default `tflops` · `tflops`, `blender`, `fp32`, `llm`, `training`, `balanced`, `vram`
+- `--sort` (string) sort key: value, price, vram, vram-per-dollar, tflops-per-dollar, fp32-per-dollar, bw-per-dollar or blender-per-dollar · default `value` · `value`, `price`, `vram`, `vram-per-dollar`, `tflops-per-dollar`, `fp32-per-dollar`, `bw-per-dollar`, `blender-per-dollar`
 - `--limit` (integer) maximum rows to return, 0 shows all · default `0`
 
 JSON fields · `source`, `workload`, `sort`, `count`, `spec_note`, `items`
@@ -234,7 +234,7 @@ Show help for the whole CLI or one command.
 
 ## sortie history
 
-Read local lifecycle records, optionally for one session ID or name. After removal use the numeric ID.
+Read local lifecycle records, optionally for one session ID or name. After removal, use the numeric ID.
 
 - `--since` (duration) include records from the last DUR
 - `ID` (string) optional session ID or name; after removal, only the numeric ID
@@ -338,7 +338,7 @@ JSON fields · `running`, `socket`, `connections`
 
 ## sortie node
 
-List managed Nomad nodes, request a graceful drain, or read a node's host metrics and device inventory.
+List managed Nomad nodes, request a graceful drain, or read a node's host metrics and device inventory. On a terminal, stats is a summary; redirected, it is all of Nomad's metrics as JSON.
 
 - `ACTION` (string, required) node operation · `ls`, `drain`, `stats`
 - `UUID` (string) full Nomad node UUID for drain or stats
@@ -425,7 +425,7 @@ JSON fields · `id`, `name`
 
 ## sortie restart
 
-Stop then rerun a script on its existing machine.
+Stop, then rerun a script on its existing machine.
 
 - `ID` (string[]) session IDs or names; without one, the newest session for this repo, or the only session
 
@@ -478,7 +478,7 @@ Start a machine, run a launch profile on it, and attach; with --detach, print th
 - `--gpu` (string) RunPod GPU type, short alias like RTX 4090, or auto for best value (default: $SORTIE_RUNPOD_GPU, else the config.yaml context, else auto)
 - `--gpu-count` (integer) GPUs per RunPod pod, 1-8 (default: $SORTIE_RUNPOD_GPU_COUNT, else the config.yaml context, else 1)
 - `--runpod-cloud` (string) RunPod cloud tier (default: $SORTIE_RUNPOD_CLOUD, else the config.yaml context, else secure) · `secure`, `community`
-- `--runpod-image` (string) container image for RunPod pod (default: $SORTIE_RUNPOD_IMAGE, else the config.yaml context, else RunPod PyTorch image)
+- `--runpod-image` (string) container image for the RunPod pod (default: $SORTIE_RUNPOD_IMAGE, else the config.yaml context, else RunPod PyTorch image)
 - `--runpod-opt` (string[]) KEY=VALUE option for the runpod backend (repeatable: disk, volume, datacenter, min-vram, min-vcpu, min-ram, max-price, workload, sort, cuda, template, network-volume)
 - `--env-file` (path) NAME=VALUE lines exported to gauntlet or a script profile, uploaded over SSH; required keys are checked before the machine starts
 - `-e, --env` (string[]) NAME whose value, from sortie's environment, joins the env file (repeatable; wins over --env-file); NAME=VALUE is a usage error
@@ -602,7 +602,7 @@ JSON fields · `id`, `uploaded`
 
 ## sortie system
 
-Measure local Sortie storage, find artifacts without a session, or preview and remove (with --yes) cached release binaries. prune-boot previews or removes (with --yes) the boot rendezvous of the current repo from its Grok environment, for all your keys and computers.
+Measure local Sortie storage, find artifacts without a session, or preview and remove (with --yes) cached release binaries. Prune-boot previews or removes (with --yes) the boot rendezvous of the current repo from its Grok environment, for all your keys and computers.
 
 - `ACTION` (string, required) show disk usage, find local orphans, prune disposable cache, or remove the boot rendezvous · `df`, `orphans`, `prune`, `prune-boot`
 - `--dry-run` (boolean) preview targets without changing them; the default without --yes
@@ -626,7 +626,7 @@ JSON fields · `current`, `latest`, `update_available`, `changed`, `previous`
 
 ## sortie usage
 
-Show Grok agent token, cache, and overhead counters or RunPod pod cost and billing. --watch prints deltas.
+Show Grok agent token, cache, and overhead counters or RunPod pod cost and billing. Use --watch to print changes.
 
 - `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
 - `-a, --all` (boolean) read all saved sessions

@@ -136,7 +136,7 @@ func TestProfileArgsOfRunningFleet(t *testing.T) {
 		wantUsage(t, a, line, "the redis profile takes no arguments")
 	}
 	out.Reset()
-	if err := a.dispatch(t.Context(), strings.Fields("compose --dry-run scale web=1")); err != nil || !strings.Contains(out.String(), "web-2\twould rm") {
+	if err := a.dispatch(t.Context(), strings.Fields("compose --dry-run scale web=1")); err != nil || !strings.Contains(out.String(), "web-2  would rm") {
 		t.Errorf("scale down preview: %q, %v", out, err)
 	}
 	if err := a.dispatch(t.Context(), strings.Fields("compose up")); err != nil || !strings.Contains(stderr.String(), "every service already has a session") {
@@ -305,10 +305,10 @@ func TestSingleLaunchHasNoReplicaName(t *testing.T) {
 	const ssh = "run --dry-run --backend ssh --host box "
 	for line, want := range map[string]string{
 		ssh + "bench":                     "would run ssh bench\n",
-		ssh + "--name web bench":          "web\twould run ssh bench\n",
-		ssh + "--replicas 1 bench":        "replica-1\twould run ssh bench\n",
-		ssh + "-d --replicas 2 bench":     "replica-1\twould run ssh bench\nreplica-2\twould run ssh bench\n",
-		ssh + "-d --replicas 1 -dt bench": "replica-1\twould run ssh bench\n",
+		ssh + "--name web bench":          "web  would run ssh bench\n",
+		ssh + "--replicas 1 bench":        "replica-1  would run ssh bench\n",
+		ssh + "-d --replicas 2 bench":     "replica-1  would run ssh bench\nreplica-2  would run ssh bench\n",
+		ssh + "-d --replicas 1 -dt bench": "replica-1  would run ssh bench\n",
 	} {
 		out.Reset()
 		if err := a.dispatch(t.Context(), strings.Fields(line)); err != nil || out.String() != want {

@@ -18,7 +18,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"text/tabwriter"
 	"text/template"
 	"time"
 
@@ -144,7 +143,7 @@ func (a *App) streamInput(ctx context.Context, s *session.Session, cmd string, s
 
 func (a *App) logs(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("logs", flag.ContinueOnError)
-	a.setUsage(fs, "sortie logs [OPTIONS] [ID]", "Show or follow the run log (follows by default; pass --follow=false for a snapshot).\nPress Ctrl-C to stop following.\n\nExample: sortie logs --tail 1 --follow=false 1207-150000")
+	a.setUsage(fs, "sortie logs [OPTIONS] [ID]", "Show or follow the run log (follows by default; pass --follow=false for a snapshot).\nPress Ctrl-C to stop following.\n\nExample: sortie logs --tail 1 --follow=false 20261207-150000")
 	saved := fs.Bool("saved", false, "read the saved local log, also after removal by numeric ID (no following)")
 	follow := fs.Bool("follow", true, "follow new lines (default true, --follow=false for a snapshot)")
 	fs.BoolVar(follow, "f", true, "short for --follow")
@@ -176,7 +175,7 @@ func (a *App) logs(ctx context.Context, args []string) error {
 			return usageErrf("--saved cannot follow a file")
 		}
 		if len(ids) == 0 {
-			return usageErrf("logs --saved requires an ID or name")
+			return usageErrf("logs --saved needs an ID or name")
 		}
 		id, err := a.localID(ctx, ids[0])
 		if err != nil {
@@ -243,7 +242,7 @@ func (a *App) ssh(ctx context.Context, args []string, requireCommand bool) error
 		args = stripDoubleDash(args[1:])
 	}
 	if requireCommand && strings.TrimSpace(strings.Join(args, " ")) == "" {
-		return usageErrf("exec: COMMAND required (see sortie exec --help)")
+		return usageErrf("exec needs a COMMAND")
 	}
 	if tty && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
 		return withKind(kindTTYRequired, errors.New("exec -t needs a terminal"))
@@ -502,12 +501,6 @@ func (a *App) printStatus(s *session.Session, result statusOutput) error {
 	if a.json {
 		return a.emit(result)
 	}
-	if s.Name != "" {
-		fmt.Fprintln(a.Out, "name    ", s.Name)
-	}
-	if len(s.Labels) > 0 {
-		fmt.Fprintln(a.Out, "labels  ", strings.Join(s.Labels, ", "))
-	}
 	shown := result.Machine
 	if result.MachineError != nil {
 		shown += " (" + *result.MachineError + ")"
@@ -515,12 +508,14 @@ func (a *App) printStatus(s *session.Session, result statusOutput) error {
 	if result.Resumed {
 		shown += " (agent resumed)"
 	}
-	repo := "-"
+	repo := ""
 	if s.Repo != "" {
 		repo = s.Repo + "@" + s.Branch
 	}
-	fmt.Fprintf(a.Out, "session  %s\nbackend  %s\nrepo     %s\nmachine  %s\nrun      %s\n",
-		s.ID, s.Backend, repo, shown, result.Run)
+	fields := []field{
+		{"session", s.ID}, {"name", s.Name}, {"labels", strings.Join(s.Labels, ", ")}, {"profile", s.ProfileName()},
+		{"backend", s.Backend}, {"repo", repo}, {"machine", shown}, {"run", result.Run},
+	}
 	if s.GPU != "" || s.CostPerHour > 0 {
 		var meta []string
 		if s.GPUCount > 0 {
@@ -533,18 +528,18 @@ func (a *App) printStatus(s *session.Session, result statusOutput) error {
 		if len(meta) > 0 {
 			gpuLine += " (" + strings.Join(meta, ", ") + ")"
 		}
-		fmt.Fprintf(a.Out, "GPU:      %s\n", textbound.SingleLine(gpuLine))
+		fields = append(fields, field{"gpu", textbound.SingleLine(gpuLine)})
 	}
 	if result.Inventory != nil {
-		result.Inventory.print(a.Out)
+		fields = append(fields, result.Inventory.fields()...)
 	}
-	return nil
+	return a.printFields(fields)
 }
 
 // wait polls until the profile exits and returns its exit status as this process's.
 func (a *App) wait(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("wait", flag.ContinueOnError)
-	a.setUsage(fs, "sortie wait [OPTIONS] [ID]", "Block until the profile exits; exit with its status.\n\nExample: sortie wait --interval 5s 1207-150000")
+	a.setUsage(fs, "sortie wait [OPTIONS] [ID]", "Block until the profile exits; exit with its status.\n\nExample: sortie wait --interval 5s 20261207-150000")
 	every := durationFlag(fs, "interval", waitInterval, "poll period")
 	timeout := durationFlag(fs, "timeout", 0, "give up waiting after this duration with exit status 124 (leaves the workload running)")
 	ids, help, err := a.parseMixed(fs, args)
@@ -1260,7 +1255,10 @@ func (a *App) list(ctx context.Context, name string, args ...string) error {
 	sshPool := newSSHWatchPool()
 	sshPool.openAgent = a.openAgent
 	defer sshPool.closeAll()
-	for {
+	for round := 0; ; round++ {
+		if round > 0 && !a.json && !*quiet && tmpl == nil {
+			fmt.Fprintln(a.Out) // between tables
+		}
 		if err := a.listOnce(ctx, filters, *quiet, *sort, tmpl, feed, sshPool); err != nil {
 			return err
 		}
@@ -1299,7 +1297,7 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 	all, err := a.Store.List()
 	if err != nil {
 		// List skips corrupt files (named here); the rest still list.
-		fmt.Fprintf(a.Err, "warning: %s\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
+		a.writeErrLocked(fmt.Sprintf("warning: %s\n", textbound.SingleLine(textbound.RedactHome(err.Error()))))
 	}
 	stored := len(all) // before the filters
 	noteEmpty := func() {
@@ -1469,15 +1467,15 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 		states[i] = displayMachineState(s, states[i])
 	}
 	if grokErr != nil && grokCount > listProbes {
-		fmt.Fprintln(a.Err, "warning: Grok fleet status unavailable; reporting unknown")
+		a.writeErrLocked("warning: Grok fleet status unavailable; reporting unknown\n")
 	}
 	// One warning per failed probe, after the join so lines do not interleave.
 	// A cancelled ctx explains Unknown rows itself.
 	if ctx.Err() == nil {
 		for i, perr := range probeErrs {
 			if perr != nil {
-				fmt.Fprintf(a.Err, "warning: %s: machine status unknown: %s\n", all[i].ID,
-					textbound.SingleLine(textbound.RedactHome(perr.Error())))
+				a.writeErrLocked(fmt.Sprintf("warning: %s: machine status unknown: %s\n", all[i].ID,
+					textbound.SingleLine(textbound.RedactHome(perr.Error()))))
 			}
 		}
 	}
@@ -1529,26 +1527,33 @@ func (a *App) listOnce(ctx context.Context, filters []string, quiet bool, sort s
 			Items []lsItem `json:"items"`
 		}{items})
 	}
-	w := tabwriter.NewWriter(a.Out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tPROFILE\tBACKEND\tMACHINE\tREPO\tAGE\tKEY\tNAME\tSORTIE\tGAUNTLET\tMICROAGENT")
+	t := table{
+		head:     []string{"ID", "PROFILE", "BACKEND", "MACHINE", "REPO", "AGE", "KEY", "NAME", "SORTIE", "GAUNTLET", "MICROAGENT"},
+		right:    []int{5},
+		state:    []int{3},
+		optional: []int{4, 6, 7, 8, 9, 10},
+		spare:    []int{10, 9, 6, 8, 4, 5},
+	}
 	// One clock read, so ages in the table are comparable.
 	now := a.now()
 	for i, s := range all {
-		key := "-"
+		var key, repo, age string
+		if !s.Created.IsZero() {
+			age = ageText(sessionAgeAt(now, s.Created))
+		}
 		if s.DeployKeyID != 0 {
 			key = "yes"
 		}
-		repo := "-"
 		if s.Repo != "" {
 			repo = s.Repo + "@" + s.Branch
 		}
 		// No ARGS column: s.Args are free-form and may carry paths, prompts or
 		// personal data; ID/REPO/AGE tell sessions apart. The args stay in the
 		// operator's 0600/0700 session file.
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.ProfileName(), s.Backend, states[i], repo,
-			ageText(sessionAgeAt(now, s.Created)), key, cmp.Or(s.Name, "-"), cmp.Or(s.SortieVersion, "n/a"), cmp.Or(s.GauntletVersion, "n/a"), cmp.Or(s.MicroagentVersion, "n/a"))
+		t.add(s.ID, s.ProfileName(), s.Backend, string(states[i]), repo,
+			age, key, s.Name, s.SortieVersion, s.GauntletVersion, s.MicroagentVersion)
 	}
-	return w.Flush()
+	return a.printTable(&t)
 }
 
 // refreshVersionsOn reads installed gauntlet/microagent versions over an
@@ -1605,13 +1610,19 @@ func releaseTag(out string, lineIndex int, name string) (string, bool) {
 	return "v" + strings.TrimPrefix(f[1], "v"), true
 }
 
-// ageText shows ages of a day or more as days and hours: 227h55m0s is 9d11h.
+// ageText shows an age in its two largest units, down to minutes: 227h55m is 9d11h.
 func ageText(age time.Duration) string {
-	if age < 24*time.Hour {
-		return age.String()
+	minutes := int(age / time.Minute)
+	switch hours := minutes / 60; {
+	case minutes < 1:
+		return "<1m"
+	case hours < 1:
+		return fmt.Sprintf("%dm", minutes)
+	case hours < 24:
+		return fmt.Sprintf("%dh%dm", hours, minutes%60)
+	default:
+		return fmt.Sprintf("%dd%dh", hours/24, hours%24)
 	}
-	hours := int(age / time.Hour)
-	return fmt.Sprintf("%dd%dh", hours/24, hours%24)
 }
 
 // sessionAgeAt returns display wall-clock age clamped at 0 (zero Created or
@@ -1649,7 +1660,7 @@ func (g *ghLazy) forSession(ctx context.Context, s *session.Session) *github.Cli
 func (a *App) remove(ctx context.Context, args []string) error {
 	defer outliveReader()()
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
-	a.setUsage(fs, "sortie rm [-f] [--dry-run] [ID... | AGENT... | --all]", "Remove sessions and permanently delete their Grok conversations. Print each removed ID.\nWithout an ID, remove the newest session for this repo, or the only session.\nOne that fails or does not exist does not stop the rest.\nAGENT is an untracked Grok agent ID (bc-...) listed by doctor --backend=grok. Use rm --force AGENT.\n\nExample: sortie rm 1207-150000 worker")
+	a.setUsage(fs, "sortie rm [-f] [--dry-run] [ID... | AGENT... | --all]", "Remove sessions and permanently delete their Grok conversations. Print each removed ID.\nWithout an ID, remove the newest session for this repo, or the only session.\nOne that fails or does not exist does not stop the rest.\nAGENT is an untracked Grok agent ID (bc-...) listed by doctor --backend=grok. Use rm --force AGENT.\n\nExample: sortie rm 20261207-150000 worker")
 	dry := fs.Bool("dry-run", false, previewHelp)
 	all := fs.Bool("all", false, "remove every session")
 	force := fs.Bool("force", false, "allow removal of a cloud shell session or a machine with unpushed work or no connection")
@@ -1699,6 +1710,9 @@ func (a *App) remove(ctx context.Context, args []string) error {
 		plan := []string{}
 		for _, s := range targets {
 			plan = append(plan, s.ID)
+		}
+		if len(plan)+len(agents) > 0 {
+			a.note("Dry run. Without --dry-run, this removes:") // stdout stays a list of IDs
 		}
 		return errors.Join(append(errs, a.removalPlan(append(plan, agents...)))...)
 	}
@@ -1795,7 +1809,7 @@ func (a *App) prune(ctx context.Context, dry bool) error {
 	noteEmpty := func() {
 		a.note("no archived, cancelled or expired Grok sessions to prune")
 		if len(sessions) > 0 {
-			a.note(fmt.Sprintf("%d other session(s) kept; list them with sortie ls, remove one with sortie rm ID", len(sessions)))
+			a.note(plural(len(sessions), "other session") + " kept; list them with sortie ls, remove one with sortie rm ID")
 		}
 	}
 	if dry {
@@ -2218,7 +2232,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 			if strings.Contains("\n"+unsaved, "\n"+lfsPrefix) {
 				hint += ", but not the content of Git LFS files: push or copy it from the machine"
 			}
-			return fmt.Errorf("the machine has %d line(s) of work that is neither on GitHub nor pulled (%s; --force drops it)", n, hint)
+			return fmt.Errorf("the machine has %s of work that is neither on GitHub nor pulled (%s; --force drops it)", plural(n, "line"), hint)
 		}
 		// --force drops the work, never silently: fsynced evidence (SHAs + subjects)
 		// outlives the session file in the state dir. A failed evidence write fails

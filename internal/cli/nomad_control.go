@@ -23,7 +23,7 @@ import (
 const nomadStopRequest = "stop-request"
 const nomadStopTimeout = 45 * time.Second
 
-var errNomadBusy = errors.New("managed Nomad has workers or unfinished jobs, or their state could not be verified")
+var errNomadBusy = errors.New("managed Nomad has workers or unfinished jobs, or their state could not be verified (see sortie node ls and sortie job ls)")
 
 // openNomadLease returns the lease while a server or its supervisor holds it, nil if none runs.
 func openNomadLease(dir string) (*os.File, error) {

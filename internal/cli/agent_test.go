@@ -174,7 +174,7 @@ func TestDoctorMuxAndAgentChecks(t *testing.T) {
 	if !strings.Contains(got, "ok    opt-in guest helper ") {
 		t.Fatalf("expected SORTIE_AGENT ok in doctor:\n%s", got)
 	}
-	if !strings.Contains(got, "warn  Optional SSH connection mux (SORTIE_MUX)") {
+	if !strings.Contains(got, "warn  optional SSH connection mux (SORTIE_MUX)") {
 		t.Fatalf("expected SORTIE_MUX disabled warn in doctor --all:\n%s", got)
 	}
 
@@ -182,7 +182,7 @@ func TestDoctorMuxAndAgentChecks(t *testing.T) {
 	t.Setenv("SORTIE_AGENT", "")
 	out.Reset()
 	_ = app.doctor(t.Context(), []string{"--all", "--backend=ssh", "--host=127.0.0.1:1", "--profile=shell"})
-	if !strings.Contains(out.String(), "warn  Optional guest helper (SORTIE_AGENT)") {
+	if !strings.Contains(out.String(), "warn  optional guest helper (SORTIE_AGENT)") {
 		t.Fatalf("expected optional SORTIE_AGENT warn in doctor --all:\n%s", out.String())
 	}
 
@@ -236,7 +236,7 @@ func TestAgentDaemonCLIAndSupervision(t *testing.T) {
 	// Register supervision plan via daemon and inspect status/events/metrics.
 	f.app.registerGuestSupervision(t.Context(), f.s, runFlags{timeout: 5 * time.Minute})
 	out.Reset()
-	if err := f.app.agentCmd(t.Context(), []string{"status", f.s.ID}); err != nil || !strings.Contains(out.String(), "supervised=1") {
+	if err := f.app.agentCmd(t.Context(), []string{"status", f.s.ID}); err != nil || !strings.Contains(out.String(), "supervised  1\n") {
 		t.Fatalf("agent status = %q, %v", out, err)
 	}
 	out.Reset()
@@ -250,7 +250,7 @@ func TestAgentDaemonCLIAndSupervision(t *testing.T) {
 		if err != nil {
 			t.Fatalf("agent metrics = %q, %v", out, err)
 		}
-		if strings.Contains(out.String(), "cpu=") {
+		if strings.Contains(out.String(), "%  ") {
 			break
 		}
 		if time.Now().After(deadline) {

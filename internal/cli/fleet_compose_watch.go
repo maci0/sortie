@@ -109,7 +109,7 @@ func (a *App) composeWatch(ctx context.Context, args []string) error {
 					continue
 				}
 			}
-			r := outcome{Target: s.Name, ID: s.ID}
+			r := outcome{Target: s.Name, ID: s.ID, stream: !*once}
 			n, err := a.syncWatchSession(ctx, conns, s, dstClean, dirs, files)
 			if err != nil {
 				delete(synced, s.ID)
@@ -118,7 +118,7 @@ func (a *App) composeWatch(ctx context.Context, args []string) error {
 			} else {
 				synced[s.ID] = watchSyncedState{conn: conn, at: now, dirs: dirs, files: files}
 				if *once || n > 0 {
-					r.Output = fmt.Sprintf("uploaded %d files", n)
+					r.Output = "uploaded " + plural(n, "file")
 				}
 			}
 			if r.Output != "" {

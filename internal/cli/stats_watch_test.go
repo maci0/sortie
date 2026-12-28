@@ -81,11 +81,11 @@ func TestStatsWatchRefresh(t *testing.T) {
 		}
 		return []*session.Session{{ID: "1207-150000", Addr: "invalid address", Transport: session.TransportSSH}}, nil
 	}
-	err := a.watchStats(ctx, targets, func() (int, int, error) { return 60, 3, nil })
+	err := a.watchStats(ctx, targets, func() (int, int, error) { return 100, 5, nil })
 	output := out.String()
 	if !errors.Is(err, context.Canceled) || !strings.HasPrefix(output, statsEnterScreen) ||
-		!strings.HasSuffix(output, statsLeaveScreen) || strings.Count(output, statsClearFrame) != 3 ||
-		!strings.Contains(output, "No saved sessions") || !strings.Contains(output, "1207-150000  stats unavailable") {
+		!strings.HasSuffix(output, statsLeaveScreen) || strings.Count(output, statsHome) != 3 ||
+		!strings.Contains(output, "No saved sessions") || !strings.Contains(output, "1207-150000") || !strings.Contains(output, "no data") {
 		t.Fatalf("watch refresh: %q, %v", output, err)
 	}
 }
@@ -139,9 +139,22 @@ func TestStatsWatchCancelDuringProbe(t *testing.T) {
 }
 
 func TestStatsFrameBounds(t *testing.T) {
-	frame := statsFrame([]string{"1207-150000  CPU 20%", "1207-150001  CPU 50%"}, 15, 2)
-	if frame != statsClearFrame+"Sortie stats  "+"\r\n"+"1207-150000  C" {
-		t.Fatalf("clipped frame: %q", frame)
+	rows := []string{"ID           CPU", "1207-150000  20%", "1207-150001  50%"}
+	for _, tc := range []struct {
+		width, height int
+		want          []string
+	}{
+		{15, 2, []string{"Sortie stats  ", "ID           C"}},
+		{80, 3, []string{"Sortie stats  |  2 sessions  |  1 more  |  Ctrl-C to stop", rows[0], rows[1]}},
+		{80, 5, append([]string{"Sortie stats  |  2 sessions  |  Ctrl-C to stop", ""}, rows...)},
+	} {
+		want := statsHome + strings.Join(tc.want, statsClearLine+"\r\n") + statsClearLine + statsClearRest
+		if frame := statsFrame("2 sessions", "", rows, tc.width, tc.height, false); frame != want {
+			t.Errorf("%dx%d frame: %q, want %q", tc.width, tc.height, frame, want)
+		}
+	}
+	if frame := statsFrame("2 sessions", "", rows, 15, 2, true); !strings.Contains(frame, styleBold+"Sortie stats  "+styleReset) {
+		t.Errorf("styled frame cuts an escape sequence: %q", frame)
 	}
 }
 
@@ -165,7 +178,7 @@ func TestStatsWatchReusesConnectionAndChannel(t *testing.T) {
 	beforeConns := f.srv.Conns()
 	beforeCmds := len(f.srv.Commands())
 	err := f.app.watchStats(ctx, f.app.Store.List, func() (int, int, error) { return 120, 5, nil })
-	if !errors.Is(err, context.Canceled) || strings.Count(out.String(), "CPU ") != 2 {
+	if !errors.Is(err, context.Canceled) || strings.Count(out.String(), "% ") != 2 {
 		t.Fatalf("watchStats: %q, %v", out, err)
 	}
 	if got := f.srv.Conns() - beforeConns; got != 1 {

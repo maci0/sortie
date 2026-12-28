@@ -57,7 +57,7 @@ func TestScaleRemovesSlotsAboveLoweredMaximum(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, slot := range []string{"worker-3", "worker-4"} {
-		if !strings.Contains(out.String(), slot+"\twould rm") {
+		if !strings.Contains(out.String(), slot+"  would rm") {
 			t.Errorf("%s keeps running above the desired count:\n%s", slot, out)
 		}
 	}
@@ -92,7 +92,7 @@ func TestRunningServicesIgnoreLocalLaunchFiles(t *testing.T) {
 			a, out, file := slotFixture(t, "services:\n  worker:\n    backend: ssh\n    host: localhost\n    profile: bench\n"+extra, "worker")
 			for _, op := range []string{"down", "logs", "wait", "ps", "restart"} {
 				out.Reset()
-				if err := a.dispatch(t.Context(), []string{"compose", "--file", file, "--dry-run", op}); err != nil || !strings.Contains(out.String(), "worker\twould") {
+				if err := a.dispatch(t.Context(), []string{"compose", "--file", file, "--dry-run", op}); err != nil || !strings.Contains(out.String(), "worker  would") {
 					t.Errorf("%s: %q, %v", op, out, err)
 				}
 			}
@@ -161,7 +161,7 @@ func TestScaleRemovesWorkerLaunchedAfterRetirement(t *testing.T) {
 	if err := a.dispatch(t.Context(), []string{"compose", "--file", file, "--dry-run", "scale", "worker=1"}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "worker-2\twould rm") {
+	if !strings.Contains(out.String(), "worker-2  would rm") {
 		t.Errorf("worker-2 keeps running above the desired count:\n%s", out)
 	}
 }

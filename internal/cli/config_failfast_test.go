@@ -218,7 +218,7 @@ func TestDoctorNomadMode(t *testing.T) {
 		out := &bytes.Buffer{}
 		app := &App{Out: out, Err: &bytes.Buffer{}, Store: session.Store{Dir: filepath.Join(home, "state")}}
 		_ = app.doctor(t.Context(), []string{"--all", "--backend=provider", "--provider=x", "--profile=shell"})
-		if !strings.Contains(out.String(), "ok    External Nomad worker configuration") || strings.Contains(out.String(), "Managed Nomad") {
+		if !strings.Contains(out.String(), "ok    external Nomad worker configuration") || strings.Contains(out.String(), "managed Nomad") {
 			t.Errorf("doctor with SORTIE_NOMAD_MODE=%q:\n%s", mode, out)
 		}
 	}

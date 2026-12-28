@@ -22,7 +22,7 @@ var usageOf = backend.UsageOf
 func init() {
 	addCommand((*App).usage,
 		"usage [--watch] [ID | --all]",
-		"Show Grok agent token, cache, and overhead counters or RunPod pod cost and billing. --watch prints deltas.",
+		"Show Grok agent token, cache, and overhead counters or RunPod pod cost and billing. Use --watch to print changes.",
 		"usage --watch worker", "read_only", []schemaArg{
 			idArg,
 			{Name: "--all", Short: "-a", Type: "boolean", Description: "read all saved sessions"},
@@ -74,7 +74,7 @@ func (a *App) usage(ctx context.Context, args []string) error {
 				return fmt.Errorf("session %s is removed; there is no live agent to watch", id)
 			}
 			if u, ok := a.lastUsage(id); ok {
-				return a.emitUsage(id, false, u)
+				return a.emitUsage(id, false, u, true)
 			}
 			return err
 		}
@@ -92,6 +92,10 @@ func (a *App) usage(ctx context.Context, args []string) error {
 
 func (a *App) usageOne(ctx context.Context, s *session.Session, watch bool) error {
 	previous, havePrevious := backend.Usage{}, false
+	stream := newUsageTables()
+	name := max(len("NAME"), len(s.Name))
+	stream.tokens.min = []int{15, name, 8, 11, 11, 7, 11, 4} // 79 columns without the name
+	stream.costs.min = []int{15, name, 8, 9, 8, 9, 14}
 	for {
 		u, err := a.readUsage(ctx, s)
 		if err != nil {
@@ -103,7 +107,13 @@ func (a *App) usageOne(ctx context.Context, s *session.Session, watch bool) erro
 		if havePrevious {
 			out, delta = usageDiff(u, previous), true
 		}
-		if err := a.emitUsage(s.ID, delta, out); err != nil {
+		if watch && a.outWidth() > 0 {
+			t, cells := stream.row(s, delta, out)
+			err = a.printRow(t, cells...)
+		} else {
+			err = a.emitUsage(s.ID, delta, out, !watch)
+		}
+		if err != nil {
 			return err
 		}
 		if !watch {
@@ -118,8 +128,10 @@ func (a *App) usageOne(ctx context.Context, s *session.Session, watch bool) erro
 
 func (a *App) usageAll(ctx context.Context, watch bool) error {
 	previous := map[string]backend.Usage{}
+	printed := false
 	return a.watchReadableSessions(ctx, !watch, usageWatchInterval, func(sessions []*session.Session) (bool, error) {
 		failed := false
+		tables := newUsageTables()
 		for _, s := range sessions {
 			u, err := a.readUsage(ctx, s)
 			if err != nil {
@@ -133,10 +145,25 @@ func (a *App) usageAll(ctx context.Context, watch bool) error {
 			if ok {
 				out = usageDiff(u, prev)
 			}
-			if err := a.emitUsage(s.ID, ok, out); err != nil {
+			if a.outWidth() > 0 {
+				t, cells := tables.row(s, ok, out)
+				t.add(cells...)
+			} else if err := a.emitUsage(s.ID, ok, out, false); err != nil {
 				return failed, err
 			}
 			previous[s.ID] = u
+		}
+		for _, t := range []*table{&tables.tokens, &tables.costs} {
+			if len(t.rows) == 0 {
+				continue
+			}
+			if printed {
+				fmt.Fprintln(a.Out)
+			}
+			printed = true
+			if err := a.printTable(t); err != nil {
+				return failed, err
+			}
 		}
 		return failed, nil
 	}, "usage unavailable for one or more sessions")
@@ -174,7 +201,67 @@ type usageOutput struct {
 	AccountBalanceUSD *float64 `json:"account_balance_usd"`
 }
 
-func (a *App) emitUsage(id string, delta bool, u backend.Usage) error {
+// usageTables list readings on a terminal, counters and costs apart.
+type usageTables struct{ tokens, costs table }
+
+func newUsageTables() *usageTables {
+	return &usageTables{
+		tokens: table{
+			head:  []string{"ID", "NAME", "INPUT", "CACHE WRITE", "CACHE READ", "OUTPUT", "TOTAL", "HIT"},
+			right: []int{2, 3, 4, 5, 6, 7}, optional: []int{1}, spare: []int{1},
+		},
+		costs: table{
+			head:  []string{"ID", "NAME", "COST", "RATE", "BILLED", "BALANCE", "GPU"},
+			right: []int{2, 3, 4, 5}, optional: []int{1}, spare: []int{5, 1},
+		},
+	}
+}
+
+// row returns the table for u and its cells. A plus marks what was added since the previous reading.
+func (t *usageTables) row(s *session.Session, delta bool, u backend.Usage) (*table, []string) {
+	plus := ""
+	if delta {
+		plus = "+"
+	}
+	if isCostUsage(u) {
+		rate, balance, gpu := "", "", textbound.SingleLine(u.GPU)
+		if u.CostPerHour > 0 {
+			rate = fmt.Sprintf("$%.2f/hr", u.CostPerHour)
+		}
+		if u.AccountBalanceUSD != nil {
+			balance = fmt.Sprintf("$%.2f", *u.AccountBalanceUSD)
+		}
+		gpu = strings.TrimPrefix(strings.TrimPrefix(gpu, "NVIDIA "), "GeForce ")
+		if gpu != "" && u.GPUCount > 1 {
+			gpu += fmt.Sprintf(" (x%d)", u.GPUCount)
+		}
+		return &t.costs, []string{s.ID, s.Name, fmt.Sprintf("%s$%.2f", plus, u.CostUSD), rate, plus + formatBilledDuration(u.BilledSeconds), balance, gpu}
+	}
+	cells := []string{s.ID, s.Name}
+	for _, n := range []uint64{u.InputTokens, u.CacheWriteTokens, u.CacheReadTokens, u.OutputTokens, u.TotalTokens} {
+		cells = append(cells, plus+groupDigits(n))
+	}
+	hit := ""
+	if p := usageHitPercent(u); p != nil {
+		hit = fmt.Sprintf("%.0f%%", *p)
+	}
+	return &t.tokens, append(cells, hit)
+}
+
+// usageSummary is a reading in a few words.
+func usageSummary(u backend.Usage) string {
+	if !isCostUsage(u) {
+		return groupDigits(u.TotalTokens) + " tokens"
+	}
+	s := fmt.Sprintf("$%.2f", u.CostUSD)
+	if u.CostPerHour > 0 {
+		s += fmt.Sprintf(" ($%.2f/hr)", u.CostPerHour)
+	}
+	return s
+}
+
+// emitUsage prints one reading: as details, one counter to a line, or as one line of a stream or sweep.
+func (a *App) emitUsage(id string, delta bool, u backend.Usage, details bool) error {
 	hit := usageHitPercent(u)
 	out := usageOutput{
 		ID: id, Delta: delta, Source: u.Source,
@@ -189,6 +276,9 @@ func (a *App) emitUsage(id string, delta bool, u backend.Usage) error {
 	}
 	if a.json {
 		return a.emit(out)
+	}
+	if details {
+		return a.printFields(append([]field{{"session", id}}, usageFields(u)...))
 	}
 	marker := ""
 	if delta {
@@ -260,13 +350,13 @@ func isCostUsage(u backend.Usage) bool {
 }
 
 func formatBilledDuration(secs uint64) string {
-	d := time.Duration(secs) * time.Second
-	s := d.String()
-	if secs >= 3600 && strings.HasSuffix(s, "0m0s") {
-		return strings.TrimSuffix(s, "0m0s")
-	}
-	if secs >= 60 && strings.HasSuffix(s, "0s") {
-		return strings.TrimSuffix(s, "0s")
+	s := (time.Duration(secs) * time.Second).String()
+	switch {
+	case secs == 0:
+	case secs%3600 == 0:
+		s = strings.TrimSuffix(s, "0m0s")
+	case secs%60 == 0:
+		s = strings.TrimSuffix(s, "0s")
 	}
 	return s
 }
@@ -299,6 +389,61 @@ func formatCostUsage(u backend.Usage) string {
 		parts = append(parts, fmt.Sprintf("balance=$%.2f", *u.AccountBalanceUSD))
 	}
 	return strings.Join(parts, " ")
+}
+
+func usageFields(u backend.Usage) []field {
+	usd := func(v float64, suffix string) string {
+		if v <= 0 {
+			return ""
+		}
+		return fmt.Sprintf("$%.2f%s", v, suffix)
+	}
+	source := field{"source", textbound.SingleLine(u.Source)}
+	if isCostUsage(u) {
+		gpu, billed, balance := textbound.SingleLine(u.GPU), "", ""
+		if gpu != "" && u.GPUCount > 0 {
+			gpu += fmt.Sprintf(" (x%d)", u.GPUCount)
+		}
+		if u.BilledSeconds > 0 {
+			billed = formatBilledDuration(u.BilledSeconds)
+		}
+		if u.AccountBalanceUSD != nil {
+			balance = fmt.Sprintf("$%.2f", *u.AccountBalanceUSD)
+		}
+		return []field{
+			{"cost", fmt.Sprintf("$%.2f", u.CostUSD)}, {"rate", usd(u.CostPerHour, "/hr")}, {"billed", billed}, {"gpu", gpu},
+			{"gpu cost", usd(u.GPUCostUSD, "")}, {"disk cost", usd(u.DiskCostUSD, "")}, {"balance", balance}, source,
+		}
+	}
+	counts := []struct {
+		name string
+		n    uint64
+		zero bool // shown at 0
+	}{
+		{"input", u.InputTokens, true}, {"cache write", u.CacheWriteTokens, true}, {"cache read", u.CacheReadTokens, true},
+		{"output", u.OutputTokens, true}, {"total", u.TotalTokens, true},
+		{"launch", u.LaunchTokens, false}, {"followups", u.FollowupTokens, false},
+	}
+	width := 0
+	for _, c := range counts {
+		width = max(width, len(groupDigits(c.n)))
+	}
+	var fields []field
+	for _, c := range counts {
+		if c.n > 0 || c.zero {
+			fields = append(fields, field{c.name, fmt.Sprintf("%*s tokens", width, groupDigits(c.n))})
+		}
+	}
+	if p := usageHitPercent(u); p != nil {
+		fields = append(fields, field{"cache hit", fmt.Sprintf("%.1f%%", *p)})
+	}
+	if u.ModelSteps > 0 {
+		fields = append(fields, field{"model steps", groupDigits(u.ModelSteps)})
+	}
+	if u.Followups > 0 {
+		fields = append(fields, field{"turns", groupDigits(u.Followups) + " after launch"})
+	}
+	return append(fields, source)
 }
 
 func formatUsage(u backend.Usage) string {

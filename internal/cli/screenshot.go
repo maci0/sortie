@@ -37,7 +37,7 @@ const (
 
 func (a *App) screenshot(ctx context.Context, args []string) error {
 	if len(args) != 1 && len(args) != 2 {
-		return usageErrf("screenshot requires [ID] FILE")
+		return usageErrf("screenshot needs [ID] FILE")
 	}
 	path := args[len(args)-1]
 	if !strings.EqualFold(filepath.Ext(path), ".png") {

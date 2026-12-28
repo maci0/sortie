@@ -80,7 +80,7 @@ func TestUnreadableRecordKeepsTheRest(t *testing.T) {
 	if err := store.Save(&session.Session{ID: "1207-155553", Name: "worker", Backend: "ssh", Created: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	for i, want := range []string{"1207-155553\nworker\n", "1207-155553\nworker\n", "1207-155553:\nworker:\n", "\nSessions: 1\n", `"sessions":1,`} {
+	for i, want := range []string{"1207-155553\nworker\n", "1207-155553\nworker\n", "1207-155553:\nworker:\n", "\nsessions  1\n", `"sessions":1,`} {
 		out, stderr, code := runJSON(t, store, commands[i]...)
 		if code != 0 || !strings.Contains(out, want) || !strings.HasPrefix(stderr, "warning: session "+newer) || strings.Count(stderr, "\n") != 1 {
 			t.Errorf("%q: exit %d, stdout %q, stderr %q, want %q and one warning", commands[i], code, out, stderr, want)

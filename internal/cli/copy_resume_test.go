@@ -260,7 +260,7 @@ func TestCopyResumeUpload(t *testing.T) {
 	if _, err := os.Lstat(stage); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("stage after success: %v", err)
 	}
-	if err := a.dispatch(t.Context(), args); err == nil || !strings.Contains(err.Error(), "destination already exists") {
+	if err := a.dispatch(t.Context(), args); err == nil || err.Error() != dst+" already exists on the machine; the destination must be new" {
 		t.Fatalf("resume onto an existing destination: %v", err)
 	}
 	if err := os.Remove(dst); err != nil {
@@ -321,7 +321,9 @@ func TestCopyInterruptedDownloadUnlinksArchive(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- a.dispatch(ctx, []string{"cp", s.ID + ":~/source", filepath.Join(dir, "dest")}) }()
+	go func() {
+		done <- a.dispatch(ctx, []string{"cp", s.ID + ":" + filepath.Join(bin, "tar"), filepath.Join(dir, "dest")})
+	}()
 	waitCopySignal(t, signal, done)
 	entries, err := os.ReadDir(dir)
 	if err != nil {

@@ -280,7 +280,7 @@ sortie logs --saved 20261212-120000
 
 ### Scripting
 
-With `-o json` before the command, data commands emit one JSON document (JSON Lines for `events`, streaming `stats`, `usage`, `ps --watch`); errors print `{"error":{"kind":...,"message":...}}` as stderr's last line. In text mode, empty listings print to stderr and nothing to stdout. `sortie schema` emits [clispec](https://clispec.dev) 0.3 specs (commands, args, output fields, error kinds, exit codes) offline without credentials.
+With `-o json` before the command, data commands emit one JSON document (JSON Lines for `events`, streaming `stats`, `usage`, `ps --watch`); errors print `{"error":{"kind":...,"message":...}}` as stderr's last line. In text mode, empty listings print to stderr and nothing to stdout. Color and bold appear only on a terminal; set `NO_COLOR` to turn them off. `sortie schema` emits [clispec](https://clispec.dev) 0.3 specs (commands, args, output fields, error kinds, exit codes) offline without credentials.
 
 ```sh
 sortie -o json run -d shell   # prints {"id":…,"backend":…,"profile":…}

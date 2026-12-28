@@ -39,7 +39,7 @@ func TestNamedFleet(t *testing.T) {
 		want string
 	}{
 		{"ps -q -f label=role=render", s.ID + "\n"}, {"ps -q -f name=missing", ""}, {"exec worker -- echo yes", "yes\n"}, {"batch --label role=render --dry-run rm", s.ID},
-		{"completion sessions", "worker"}, {"info", "Sessions: 2"}, {"run --dry-run -d --backend ssh --host box --name build --replicas 2 bench", "build-2"},
+		{"completion sessions", "worker"}, {"info", "sessions  2\n"}, {"run --dry-run -d --backend ssh --host box --name build --replicas 2 bench", "build-2"},
 	} {
 		out.Reset()
 		err := a.dispatch(t.Context(), strings.Fields(tc.args))
@@ -73,7 +73,7 @@ func TestSavedLogAndHistory(t *testing.T) {
 	code := 7
 	a.record(s, "exited", &code)
 	out.Reset()
-	if err := a.dispatch(t.Context(), []string{"history", s.ID}); err != nil || !strings.Contains(out.String(), "exit=7") {
+	if err := a.dispatch(t.Context(), []string{"history", s.ID}); err != nil || !strings.HasPrefix(out.String(), "TIME  ") || strings.Count(out.String(), "TIME") != 1 || !strings.Contains(out.String(), "exit=7") {
 		t.Fatalf("history: %v %s", err, out)
 	}
 }

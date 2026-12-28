@@ -9,8 +9,8 @@ import (
 )
 
 func init() {
-	addCommand((*App).node, "node ls | drain UUID | stats UUID",
-		"List managed Nomad nodes, request a graceful drain, or read a node's host metrics and device inventory.",
+	addCommand((*App).node, "node ls | node drain UUID | node stats UUID",
+		"List managed Nomad nodes, request a graceful drain, or read a node's host metrics and device inventory. On a terminal, stats is a summary; redirected, it is all of Nomad's metrics as JSON.",
 		"node ls", "idempotent", []schemaArg{
 			{Name: "ACTION", Type: "string", Required: true, Enum: []string{"ls", "drain", "stats"}, Description: "node operation"},
 			{Name: "UUID", Type: "string", Description: "full Nomad node UUID for drain or stats"},
@@ -50,14 +50,14 @@ func (a *App) node(ctx context.Context, args []string) error {
 		}
 	case "drain", "stats":
 		if len(args) != 2 {
-			return usageErrf("node %s requires a full Nomad node UUID", args[0])
+			return usageErrf("node %s needs a full Nomad node UUID", args[0])
 		}
 		uuid := strings.ToLower(args[1])
 		if !nomadUUID.MatchString(uuid) {
 			if args[0] == "drain" && (session.ValidID(args[1]) || session.ValidName(args[1])) {
-				return usageErrf("node drain requires a full Nomad node UUID; use sortie drain ID for a session ID or name")
+				return usageErrf("node drain needs a full Nomad node UUID; use sortie drain ID for a session ID or name")
 			}
-			return usageErrf("node %s requires a full Nomad node UUID", args[0])
+			return usageErrf("node %s needs a full Nomad node UUID", args[0])
 		}
 		return a.managedNode(ctx, args[0], []string{uuid})
 	default:

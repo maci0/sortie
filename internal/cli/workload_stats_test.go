@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -167,4 +168,40 @@ func TestStatsAllBesideUnreadableRecord(t *testing.T) {
 	if got := errOut.String(); !strings.HasPrefix(got, "warning: session "+newer) || strings.Count(got, "\n") != 1 {
 		t.Errorf("stats warned %q, want one line that names %s", got, newer)
 	}
+}
+
+func TestStatsStreamWarnsOnce(t *testing.T) {
+	a, s, _ := streamCmdFixture(t)
+	errOut := &bytes.Buffer{}
+	a.Err = errOut
+	s.Addr = closedAddr(t)
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	rounds := 0
+	a.Sleep = func(ctx context.Context, _ time.Duration) error {
+		if rounds++; rounds == 3 {
+			cancel()
+		}
+		return ctx.Err()
+	}
+	if err := a.stats(ctx, []string{"--all"}); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if want := "warning: " + s.ID + ": stats unavailable\n"; rounds != 3 || errOut.String() != want {
+		t.Errorf("after %d rounds stderr is %q, want %q", rounds, errOut, want)
+	}
+}
+
+// closedAddr is a loopback address that refuses connections.
+func closedAddr(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().String()
 }

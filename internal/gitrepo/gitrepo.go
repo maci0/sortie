@@ -3,11 +3,13 @@ package gitrepo
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strconv"
@@ -332,6 +334,8 @@ func GitStdinCtx(ctx context.Context, r io.Reader, args ...string) (string, erro
 	return gitCmd(ctx, gitTimeout, r, args...)
 }
 
+var errNoGit = errors.New("git is not on PATH")
+
 func gitCmd(ctx context.Context, limit time.Duration, stdin io.Reader, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -364,10 +368,14 @@ func gitCmd(ctx context.Context, limit time.Duration, stdin io.Reader, args ...s
 	// the subcommand; the stderr snippet has $HOME redacted.
 	label := textbound.SingleLine(sub)
 	if err := c.Run(); err != nil {
-		if oerr := outW.Err(); oerr != nil {
-			return "", fmt.Errorf("git %s: %w: %s", label, oerr, textbound.RedactHome(textbound.Snippet(errb.String())))
+		if errors.Is(err, exec.ErrNotFound) {
+			return "", errNoGit
 		}
-		return "", fmt.Errorf("git %s: %w: %s", label, err, textbound.RedactHome(textbound.Snippet(errb.String())))
+		err = cmp.Or(outW.Err(), err)
+		if msg := textbound.RedactHome(textbound.Snippet(errb.String())); msg != "" {
+			return "", fmt.Errorf("git %s: %w: %s", label, err, msg)
+		}
+		return "", fmt.Errorf("git %s: %w", label, err)
 	}
 	if oerr := outW.Err(); oerr != nil {
 		return "", fmt.Errorf("git %s: %w", label, oerr)
@@ -584,6 +592,12 @@ func CheckCtx(ctx context.Context) (Info, error) {
 	defer cancel()
 	top, err := TopCtx(ctx)
 	if err != nil {
+		if strings.Contains(err.Error(), "not a git repository") { // git's own text adds only its search rules
+			return r, errors.New("not in a git repo")
+		}
+		if errors.Is(err, errNoGit) {
+			return r, err
+		}
 		return r, fmt.Errorf("not in a git repo: %w", err)
 	}
 	r.Top = top

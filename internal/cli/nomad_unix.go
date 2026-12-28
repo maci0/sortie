@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 const supervisor = "sortie-nomad-supervisor"
@@ -46,6 +47,33 @@ func nomadReadAPI(ctx context.Context, client *http.Client, path string, v any) 
 	return nomadAPI(ctx, client, http.MethodGet, path, nil, v)
 }
 
+// nomadHTTPError is an answer other than 200. reason is Nomad's own text, sanitized.
+type nomadHTTPError struct {
+	path   string
+	status int
+	reason string
+}
+
+func (e nomadHTTPError) Error() string {
+	if e.reason == "" {
+		return fmt.Sprintf("Nomad API %s: HTTP %d", e.path, e.status)
+	}
+	return fmt.Sprintf("%s (HTTP %d)", e.reason, e.status)
+}
+
+func nomadReason(body io.Reader) string {
+	b, _ := io.ReadAll(io.LimitReader(body, textbound.ErrorSnippetBytes))
+	return textbound.SingleLine(string(b))
+}
+
+// nomadMissing replaces a 404 with a message that names what Nomad does not have.
+func nomadMissing(err error, format string, args ...any) error {
+	if e, ok := errors.AsType[nomadHTTPError](err); ok && e.status == http.StatusNotFound {
+		return fmt.Errorf(format, args...)
+	}
+	return err
+}
+
 func nomadAPI(ctx context.Context, client *http.Client, method, path string, body io.Reader, v any) error {
 	address := nomadHTTP
 	if _, secure := client.Transport.(*secureNomadTransport); secure {
@@ -64,7 +92,7 @@ func nomadAPI(ctx context.Context, client *http.Client, method, path string, bod
 	}
 	defer r.Body.Close()
 	if r.StatusCode != http.StatusOK {
-		err := fmt.Errorf("Nomad API %s: HTTP %d", path, r.StatusCode)
+		var err error = nomadHTTPError{path, r.StatusCode, nomadReason(r.Body)}
 		if r.StatusCode == http.StatusTooManyRequests || r.StatusCode >= 500 {
 			return nomadUnavailable{err}
 		}
@@ -98,6 +126,26 @@ func nomadLeader(name string, read func(string, any) bool) string {
 		return ""
 	}
 	return leader
+}
+
+// Nomad takes its leader address from the advertised Serf address, so that must
+// be ip too: startup waits for a leader at ip:4647. Serf still listens on
+// loopback only.
+func nomadServerConfig(ip string) string {
+	return fmt.Sprintf(`bind_addr = "127.0.0.1"
+addresses {
+  rpc = %q
+}
+advertise {
+  http = "127.0.0.1"
+  rpc = %q
+  serf = %q
+}
+server {
+  enabled = true
+  bootstrap_expect = 1
+}
+`, ip, ip, ip)
 }
 
 // The directory lock serializes starts with the final idle check. The supervisor
@@ -179,26 +227,12 @@ func (a *App) ensureNomad(ctx context.Context, ip string) error {
 			return err
 		}
 	}
-	config := fmt.Sprintf(`bind_addr = "127.0.0.1"
-addresses {
-  rpc = %q
-}
-advertise {
-  http = "127.0.0.1"
-  rpc = %q
-  serf = "127.0.0.1"
-}
-server {
-  enabled = true
-  bootstrap_expect = 1
-}
-`, ip, ip)
 	if security.TLSDir != "" {
 		if err := security.save(dir); err != nil {
 			return err
 		}
 	}
-	if err = os.WriteFile(filepath.Join(dir, "server.hcl"), []byte(config+security.hcl()), 0600); err != nil {
+	if err = os.WriteFile(filepath.Join(dir, "server.hcl"), []byte(nomadServerConfig(ip)+security.hcl()), 0600); err != nil {
 		return err
 	}
 	log, err := os.OpenFile(filepath.Join(dir, "server.log"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
@@ -247,7 +281,7 @@ server {
 			return fmt.Errorf("Nomad failed to start; check %s/server.log", dir)
 		case <-deadline.C:
 			stopChild()
-			return fmt.Errorf("Nomad leader timeout; check %s/server.log", dir)
+			return fmt.Errorf("Nomad was not ready after 30 seconds; check %s/server.log", dir)
 		case <-poll.C:
 			if nomadLeader(name, read) == ip+":4647" {
 				return os.Chtimes(lease, time.Now(), time.Now())

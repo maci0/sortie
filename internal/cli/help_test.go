@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/maci0/sortie/internal/session"
 )
@@ -142,7 +143,7 @@ func TestFlagParseErrorPrintedOnce(t *testing.T) {
 	}
 }
 
-// Every per-command help path prints the same header and a Usage line on stdout.
+// Every per-command help path opens with its Usage line and prints on stdout, no line past textWidth.
 func TestPerCommandHelpConsistent(t *testing.T) {
 	for _, cmd := range commandNames {
 		if cmd == "help" {
@@ -155,13 +156,45 @@ func TestPerCommandHelpConsistent(t *testing.T) {
 				continue
 			}
 			out := app.Out.(*bytes.Buffer).String()
-			if !strings.HasPrefix(out, usageHeader) || !strings.Contains(out, "Usage: sortie ") {
+			if !strings.HasPrefix(out, "Usage: sortie "+cmd) {
 				t.Errorf("%v: help prefix wrong", args)
 			}
+			checkTextWidth(t, strings.Join(args, " "), out)
 			if app.Err.(*bytes.Buffer).Len() != 0 {
 				t.Errorf("%v: stderr not empty", args)
 			}
 		}
+	}
+}
+
+func checkTextWidth(t *testing.T, what, text string) {
+	t.Helper()
+	for line := range strings.Lines(text) {
+		line = strings.TrimSuffix(line, "\n")
+		if n := utf8.RuneCountInString(line); n > textWidth {
+			t.Errorf("%s: %d columns, want at most %d: %q", what, n, textWidth, line)
+		}
+		if line != strings.TrimRight(line, " ") {
+			t.Errorf("%s: trailing space: %q", what, line)
+		}
+	}
+}
+
+// The global help and every topic keep to textWidth too.
+func TestTopicHelpWidth(t *testing.T) {
+	args := [][]string{{"help"}}
+	for _, kind := range []string{"profile", "backend", "rendezvous"} {
+		for _, name := range topicNames(kind) {
+			args = append(args, []string{"help", kind, name})
+		}
+	}
+	for _, args := range args {
+		var out bytes.Buffer
+		app := &App{Version: "test", Out: &out, Err: &out, Store: session.Store{Dir: t.TempDir()}}
+		if err := app.dispatch(t.Context(), args); err != nil {
+			t.Errorf("%v: %v", args, err)
+		}
+		checkTextWidth(t, strings.Join(args, " "), out.String())
 	}
 }
 

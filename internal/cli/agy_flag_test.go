@@ -63,7 +63,7 @@ func TestExperimentalAgyFeatureFlag(t *testing.T) {
 	noGhStub(t)
 	out.Reset()
 	_ = app.doctor(t.Context(), []string{"--all", "--backend=grok", "--profile=shell"})
-	if strings.Contains(out.String(), "Antigravity CLI (agy)") {
+	if strings.Contains(out.String(), "agy on PATH") {
 		t.Errorf("doctor --all included agy checks without flag:\n%s", out.String())
 	}
 
@@ -86,7 +86,7 @@ func TestExperimentalAgyFeatureFlag(t *testing.T) {
 	}
 	out.Reset()
 	_ = app.doctor(t.Context(), []string{"--all", "--backend=grok", "--profile=shell"})
-	if !strings.Contains(out.String(), "Antigravity CLI (agy)") {
+	if !strings.Contains(out.String(), "agy on PATH") {
 		t.Errorf("doctor --all missed agy checks with flag enabled:\n%s", out.String())
 	}
 }

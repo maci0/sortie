@@ -117,7 +117,7 @@ func TestDoctorAllReportsOptionalPrerequisitesWithoutCloud(t *testing.T) {
 	var out bytes.Buffer
 	app := &App{Out: &out, Store: session.Store{Dir: dir}}
 	_ = app.dispatch(context.Background(), []string{"doctor", "--all", "--backend=agy", "--provider=demo", "--profile=shell"})
-	for _, name := range []string{"Grok login file", "External provider executable", "Direct SSH server", "ntfy rendezvous", "boot rendezvous", "gitref local GitHub repo", "Tailnet rendezvous local Tailscale and MagicDNS", "k0s worker environment", "Worker host prerequisites", "External Nomad worker configuration", "Optional local Paseo CLI"} {
+	for _, name := range []string{"grok login ~/.grok/auth.json: no such file", "external provider on PATH: sortie-provider-demo: not found", "SSH server", "ntfy rendezvous", "boot rendezvous", "gitref rendezvous, GitHub repo", "tailnet rendezvous, this machine: tailscale is not on PATH", "k0s worker environment", "worker host prerequisites", "external Nomad worker configuration", "paseo on PATH (optional): not found"} {
 		if !strings.Contains(out.String(), "warn  "+name) {
 			t.Errorf("missing warning for %s in:\n%s", name, &out)
 		}

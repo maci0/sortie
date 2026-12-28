@@ -8,7 +8,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"text/tabwriter"
 
 	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/textbound"
@@ -51,18 +50,18 @@ func init() {
 		integer("max_count"),
 	}
 	addCommand((*App).gpus,
-		"gpus [--cloud TIER] [--count N] [--min-vram GB] [--max-price USD] [--available] [--workload MODE] [--sort KEY] [--limit N]",
-		"List RunPod GPUs ranked by performance per dollar (FP16/FP32 TFLOPS/$, Blender OpenData Cycles score/$, memory bandwidth/$, VRAM/$). Uses the public catalog without RUNPOD_API_KEY, or REST v2 when set.",
+		"gpus [OPTIONS]",
+		"List RunPod GPUs ranked by performance per dollar (FP16/FP32 TFLOPS/$, Blender OpenData Cycles score/$, memory bandwidth/$, VRAM/$). Uses REST v2 with RUNPOD_API_KEY, else the public catalog.",
 		"gpus --workload blender --available",
 		"read_only",
 		[]schemaArg{
-			{Name: "--cloud", Type: "string", Value: "TIER", Default: "all", Enum: gpuClouds, Description: "cloud tier: all, secure, or community"},
+			{Name: "--cloud", Type: "string", Value: "TIER", Default: "all", Enum: gpuClouds, Description: "cloud tier: all, secure or community"},
 			{Name: "--count", Type: "integer", Value: "N", Default: 1, Description: "GPU count per pod, 1-8"},
 			{Name: "--min-vram", Type: "integer", Value: "GB", Default: 0, Description: "minimum per-GPU VRAM in GB"},
-			{Name: "--max-price", Type: "number", Value: "USD", Default: 0, Description: "maximum hourly USD for count GPUs, 0 disables"},
-			{Name: "--available", Type: "boolean", Description: "only GPUs with non-NONE availability"},
-			{Name: "--workload", Type: "string", Value: "MODE", Default: "tflops", Enum: gpuWorkloads, Description: "ranking preset: tflops, blender, fp32, llm, training, balanced, or vram"},
-			{Name: "--sort", Type: "string", Value: "KEY", Default: "value", Enum: gpuSorts, Description: "sort key: value, price, vram, vram-per-dollar, tflops-per-dollar, fp32-per-dollar, bw-per-dollar, or blender-per-dollar"},
+			{Name: "--max-price", Type: "number", Value: "USD", Default: 0, Description: "maximum hourly USD for all --count GPUs, 0 disables it"},
+			{Name: "--available", Type: "boolean", Description: "only GPUs in stock"},
+			{Name: "--workload", Type: "string", Value: "MODE", Default: "tflops", Enum: gpuWorkloads, Description: "ranking preset: tflops, blender, fp32, llm, training, balanced or vram"},
+			{Name: "--sort", Type: "string", Value: "KEY", Default: "value", Enum: gpuSorts, Description: "sort key: value, price, vram, vram-per-dollar, tflops-per-dollar, fp32-per-dollar, bw-per-dollar or blender-per-dollar"},
 			{Name: "--limit", Type: "integer", Value: "N", Default: 0, Description: "maximum rows to return, 0 shows all"},
 		},
 		str("source"),
@@ -221,51 +220,42 @@ func (a *App) gpus(ctx context.Context, args []string) error {
 		return nil
 	}
 
-	tw := tabwriter.NewWriter(a.Out, 0, 0, 2, ' ', 0)
-	if _, err := fmt.Fprintln(tw, "GPU\tCLOUD\tAVAIL\tVRAM\t$/HR\tTFLOPS\tTFLOPS/$\tBLND/$\tGB/S/$\tSCORE"); err != nil {
-		return err
+	number := func(format string, v float64) string {
+		if v <= 0 {
+			return ""
+		}
+		return fmt.Sprintf(format, v)
+	}
+	whole := func(v float64) string {
+		if v <= 0 {
+			return ""
+		}
+		return groupDigits(uint64(math.Round(v)))
+	}
+	t := table{
+		head:  []string{"GPU", "CLOUD", "STOCK", "VRAM", "$/HR", "TFLOPS", "TFLOPS/$", "BLENDER/$", "GB/S/$", "SCORE"},
+		right: []int{3, 4, 5, 6, 7, 8, 9},
+		spare: []int{8, 5, 2, 7},
 	}
 	for _, item := range items {
-		avail := cmp.Or(textbound.SingleLine(item.Availability), "-")
-		vram := fmt.Sprintf("%dGB", item.VRAMGB)
+		vram := fmt.Sprintf("%d GB", item.VRAMGB)
 		if item.Count > 1 {
-			vram = fmt.Sprintf("%dx%dGB", item.Count, item.VRAMGB)
+			vram = fmt.Sprintf("%d x %d GB", item.Count, item.VRAMGB)
 		}
-		tflopsRaw := "-"
-		tflops := "-"
-		blnd := "-"
-		bw := "-"
+		var tflops, perDollar, blender, bandwidth string
 		if item.SpecKnown {
 			if item.FP16TFLOPS > 0 {
-				tflopsRaw = fmt.Sprintf("%.0f", item.FP16TFLOPS)
-				tflops = fmt.Sprintf("%.1f", item.TFLOPSPerDollar)
+				tflops, perDollar = whole(item.FP16TFLOPS), number("%.1f", item.TFLOPSPerDollar)
 			}
-			if item.BlenderPerDollar > 0 {
-				blnd = fmt.Sprintf("%.0f", item.BlenderPerDollar)
-			}
-			if item.BandwidthPerDollar > 0 {
-				bw = fmt.Sprintf("%.0f", item.BandwidthPerDollar)
-			}
+			blender, bandwidth = whole(item.BlenderPerDollar), whole(item.BandwidthPerDollar)
 		}
-		if _, err := fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t$%.2f\t%s\t%s\t%s\t%s\t%.1f\n",
-			textbound.SingleLine(item.Name),
-			textbound.SingleLine(item.Cloud),
-			avail,
-			vram,
-			item.TotalPricePerHour,
-			tflopsRaw,
-			tflops,
-			blnd,
-			bw,
-			item.ValueScore,
-		); err != nil {
-			return err
-		}
+		t.add(textbound.SingleLine(item.Name), textbound.SingleLine(item.Cloud), strings.ToLower(textbound.SingleLine(item.Availability)),
+			vram, fmt.Sprintf("%.2f", item.TotalPricePerHour), tflops, perDollar, blender, bandwidth, number("%.1f", item.ValueScore))
 	}
-	if err := tw.Flush(); err != nil {
+	if err := a.printTable(&t); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(a.Out, "\nSource: %s | Workload: %s | Sort: %s\n", textbound.SingleLine(source), workloadVal, sortVal)
+	_, err = fmt.Fprintf(a.Out, "\nSource: %s  |  Workload: %s  |  Sort: %s\n", textbound.SingleLine(source), workloadVal, sortVal)
 	return err
 }
 

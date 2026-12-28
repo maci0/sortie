@@ -119,6 +119,7 @@ func (a *App) composeTemplate(ctx context.Context, args []string) error {
 func (a *App) composeEvents(ctx context.Context, cfg composeSpec, follow, dry bool) error {
 	watcher := eventsDirWatcher{dir: filepath.Join(a.Store.Dir, "events")}
 	seen := map[string]bool{}
+	headed := false
 	for {
 		if follow && !watcher.changed(a.now()) {
 			if err := a.sleep(ctx, 2*time.Second); err != nil {
@@ -138,7 +139,23 @@ func (a *App) composeEvents(ctx context.Context, cfg composeSpec, follow, dry bo
 		if err != nil {
 			return err
 		}
-		if !follow || len(results) > 0 {
+		if !a.json && len(results) > 0 {
+			t := table{head: []string{"TIME", "ID", "TARGET", "EVENT"}, bare: headed}
+			if !follow {
+				t.optional = []int{2}
+			}
+			headed = true
+			for _, r := range results {
+				at, action, _ := strings.Cut(r.Output, " ")
+				if when, err := time.Parse(time.RFC3339Nano, at); err == nil {
+					at = when.UTC().Format(time.RFC3339)
+				}
+				t.add(at, r.ID, r.Target, action)
+			}
+			if err := a.printTable(&t); err != nil || !follow {
+				return errors.Join(err, ctx.Err())
+			}
+		} else if !follow || len(results) > 0 {
 			if err := a.fleetResults(ctx, results, dry, "no recorded events"); err != nil || !follow {
 				return err
 			}

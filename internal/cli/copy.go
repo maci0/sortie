@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -16,6 +17,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/session"
@@ -56,11 +59,22 @@ func transferSpec(spec string, down bool) (transfer, error) {
 
 // uploadErr names the local path of an upload that cannot be read.
 func uploadErr(t transfer, err error) error {
-	p := t.local
-	if abs, absErr := filepath.Abs(p); absErr == nil {
+	return fmt.Errorf("upload: %w", localErr(t.local, err))
+}
+
+// localErr names the local file that err is about, p unless err knows better, without the system call.
+func localErr(p string, err error) error {
+	if pe, ok := errors.AsType[*fs.PathError](err); ok {
+		p = pe.Path
+	}
+	return fmt.Errorf("%s: %w", displayLocal(p), textbound.RedactFSErr(err))
+}
+
+func displayLocal(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
 		p = abs
 	}
-	return fmt.Errorf("upload: %s: %w", textbound.DisplayPath(p), textbound.RedactFSErr(err))
+	return textbound.DisplayPath(p)
 }
 
 func (a *App) cp(ctx context.Context, args []string) error {
@@ -137,12 +151,15 @@ func (a *App) cp(ctx context.Context, args []string) error {
 		if resume {
 			info, err := os.Lstat(local)
 			if err != nil {
-				return textbound.RedactFSErr(err)
+				return localErr(local, err)
 			}
 			if !info.Mode().IsRegular() {
 				return usageErrf("cp --resume requires a regular file")
 			}
 		} else if err := pack(ctx, nil, local, recursive); err != nil {
+			if _, ok := errors.AsType[*os.PathError](err); ok {
+				return localErr(local, err)
+			}
 			return err
 		}
 	}
@@ -209,7 +226,7 @@ func packTree(ctx context.Context, w io.Writer, src string, recursive, dated boo
 			return usageErrf("use cp -r for a directory")
 		}
 		if !e.IsDir() && !info.Mode().IsRegular() {
-			return errors.New("only regular files and directories can be copied")
+			return &fs.PathError{Op: "copy", Path: p, Err: errors.New("only regular files and directories can be copied")}
 		}
 		if check {
 			if e.IsDir() {
@@ -253,7 +270,7 @@ func packTree(ctx context.Context, w io.Writer, src string, recursive, dated boo
 		_, err = io.Copy(tw, io.LimitReader(ctxReader{ctx, f}, st.Size()))
 		return errors.Join(err, f.Close())
 	})
-	return errors.Join(err, tw.Close())
+	return cmp.Or(err, tw.Close())
 }
 
 func unpack(ctx context.Context, r io.Reader, dir, base string, recursive, syncFiles bool) error {
@@ -326,8 +343,54 @@ func (w *errorHead) Write(p []byte) (int, error) {
 func runTransfer(ctx context.Context, v *vm.VM, cmd string, stdin io.Reader, stdout io.Writer) error {
 	var stderr errorHead
 	err := v.RunCtx(ctx, cmd, stdin, stdout, &stderr)
-	if msg := textbound.SingleLine(textbound.RedactHome(stderr.buf.String())); err != nil && msg != "" {
-		return fmt.Errorf("%w: %s", err, msg)
+	if err == nil {
+		return nil
+	}
+	return vm.CommandError(err, textbound.SingleLine(textbound.RedactHome(joinStderr(stderr.buf.String()))))
+}
+
+// joinStderr puts lines of stderr on one line, without the last words of a tar that gives up.
+func joinStderr(s string) string {
+	var lines []string
+	for line := range strings.Lines(s) {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasSuffix(line, ": Exiting with failure status due to previous errors") && !strings.HasSuffix(line, ": Error is not recoverable: exiting now") {
+			lines = append(lines, line)
+		}
+	}
+	return strings.Join(lines, "; ")
+}
+
+// Exit statuses of the remote copy commands, as in sysexits.h.
+const (
+	exitNotRegular = 65 // EX_DATAERR
+	exitNoSource   = 66 // EX_NOINPUT
+	exitDestUsed   = 73 // EX_CANTCREAT
+)
+
+// checkSource ends the remote shell if source, a quoted path, does not exist. It asks ls for the reason, because
+// test also fails for a path it may not look up.
+func checkSource(source string) string {
+	return fmt.Sprintf(`case $(LC_ALL=C ls -d %s 2>&1 >/dev/null) in *": No such file or directory") exit %d ;; esac`, source, exitNoSource)
+}
+
+// checkDest ends the remote shell if dst, a quoted path, exists.
+func checkDest(dst string) string {
+	return fmt.Sprintf("{ test ! -e %[1]s && test ! -L %[1]s || exit %[2]d; }", dst, exitDestUsed)
+}
+
+// copyErr explains the exit statuses above. p is the remote path.
+func copyErr(err error, p string) error {
+	p = textbound.RedactHome(strings.TrimPrefix(p, "./"))
+	if exit, ok := errors.AsType[*ssh.ExitError](err); ok {
+		switch exit.ExitStatus() {
+		case exitNotRegular:
+			return fmt.Errorf("%s is not a regular file on the machine", p)
+		case exitNoSource:
+			return fmt.Errorf("%s: no such file on the machine", p)
+		case exitDestUsed:
+			return fmt.Errorf("%s already exists on the machine; the destination must be new", p)
+		}
 	}
 	return err
 }
@@ -385,8 +448,9 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 		// refuses a directory that another user made, where archive could be a link.
 		markClean, rollback := stageRollback(v, "mv -T "+q+" "+gone+" && cp /dev/null "+gone+"/archive; for i in 1 2 3 4 5 6 7 8 9 10; do rm -rf "+q+" "+gone+" && break; sleep 1; done")
 		defer rollback()
-		if err = runTransfer(ctx, v, "umask 077; mkdir -p "+remote.Path(parent)+" && mkdir "+q, nil, nil); err != nil {
-			return fmt.Errorf("create transfer directory: %w", err)
+		dst := remote.Path(p)
+		if err = runTransfer(ctx, v, checkDest(dst)+"; umask 077; mkdir -p "+remote.Path(parent)+" && mkdir "+q, nil, nil); err != nil {
+			return copyErr(fmt.Errorf("create transfer directory: %w", err), t.remote)
 		}
 		if err = packTree(ctx, w, t.local, recursive, true); err != nil {
 			return err
@@ -397,10 +461,9 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 		if err = v.UploadVerifiedCtx(ctx, f.Name(), stage+"/archive", 0600, arc.sum()); err != nil {
 			return err
 		}
-		dst := remote.Path(p)
-		cmd := "tar -xf " + q + "/archive -C " + q + " && test ! -e " + dst + " && test ! -L " + dst + " && mv -nT " + q + "/data " + dst + " && test ! -e " + q + "/data && { rm -rf " + q + " || true; }"
+		cmd := "tar -xf " + q + "/archive -C " + q + " && " + checkDest(dst) + " && mv -nT " + q + "/data " + dst + " && " + checkDest(q+"/data") + " && { rm -rf " + q + " || true; }"
 		if err = runTransfer(ctx, v, cmd, nil, nil); err != nil {
-			return fmt.Errorf("publish upload (destination must be new, requires mv -nT): %w", err)
+			return copyErr(fmt.Errorf("publish upload (requires mv -nT): %w", err), t.remote)
 		}
 		markClean()
 		return nil
@@ -417,7 +480,8 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 	// Unlink the archive before tar runs so cancellation needs no follow-up SSH command.
 	// GNU tar stores a second hard link as a link member, which unpack refuses.
 	// macOS tar adds "._" members for extended attributes unless COPYFILE_DISABLE is set.
-	cmd := `(umask 077; stage=$(mktemp -d /tmp/.sortie-XXXXXXXXXX) || exit
+	cmd := "(" + checkSource(remote.Path(p)) + `
+umask 077; stage=$(mktemp -d /tmp/.sortie-XXXXXXXXXX) || exit
 trap 'rm -rf "$stage"' EXIT
 exec 3>"$stage/archive" 4<"$stage/archive" 5<"$stage/archive" || exit
 rm "$stage/archive" && rmdir "$stage" || exit
@@ -427,7 +491,7 @@ if tar --hard-dereference --version >/dev/null 2>&1; then h=--hard-dereference; 
 COPYFILE_DISABLE=1 tar $h -cf - -C ` + remote.Path(parent) + " -- " + remote.Quote(path.Base(p)) + " >&3 && " + copySHA + " <&4 && cat <&5)"
 	digest := &copyDigestWriter{body: w}
 	if err = runTransfer(ctx, v, cmd, nil, digest); err != nil {
-		return err
+		return copyErr(err, t.remote)
 	}
 	if err = bw.Flush(); err != nil {
 		return err

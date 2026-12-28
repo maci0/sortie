@@ -42,7 +42,7 @@ func TestSessionAgeClampsFuture(t *testing.T) {
 	if err := zeroApp.list(context.Background(), "ls"); err != nil {
 		t.Fatal(err)
 	}
-	if out := zeroApp.Out.(*bytes.Buffer).String(); !strings.Contains(out, "1207-150000") || !strings.Contains(out, " 0s") {
-		t.Errorf("list with zero Created = %q, want the row with a 0s age", out)
+	if out := zeroApp.Out.(*bytes.Buffer).String(); !strings.Contains(out, "1207-150000") || !strings.HasSuffix(out, "  -\n") {
+		t.Errorf("list with zero Created = %q, want the row without an age", out)
 	}
 }

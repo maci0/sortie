@@ -223,7 +223,7 @@ contexts:
 	if err := a.dispatch(t.Context(), []string{"context", "show", "gpu-lab"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"GPU: RTX 4090\n", "GPU count: 2\n", "RunPod cloud: community\n", "RunPod image: runpod/pytorch:custom\n"} {
+	for _, want := range []string{"gpu           RTX 4090\n", "gpu count     2\n", "runpod cloud  community\n", "runpod image  runpod/pytorch:custom\n"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("context show text missing %q:\n%s", want, out.String())
 		}
@@ -429,7 +429,7 @@ func TestRunPodInspectStatusAndLSJSON(t *testing.T) {
 	if err := a.dispatch(t.Context(), []string{"status", s.ID}); err != nil {
 		t.Fatalf("status text: %v", err)
 	}
-	if !strings.Contains(out.String(), "GPU:      NVIDIA GeForce RTX 4090 (x1, $0.44/hr)\n") {
+	if !strings.Contains(out.String(), "gpu      NVIDIA GeForce RTX 4090 (x1, $0.44/hr)\n") {
 		t.Errorf("status text missing GPU line:\n%s", out.String())
 	}
 }

@@ -48,8 +48,10 @@ func TestRemoveSeveral(t *testing.T) {
 	if err := a.dispatch(t.Context(), []string{"rm", one.ID, ""}); !errors.As(err, new(usageError)) || !a.Store.Exists(one.ID) {
 		t.Fatalf("rm with an empty ID = %v", err)
 	}
-	if err := a.dispatch(t.Context(), []string{"rm", one.Name, two.ID, "--dry-run"}); err != nil || out.String() != one.ID+"\n"+two.ID+"\n" || !a.Store.Exists(one.ID) {
-		t.Fatalf("dry run %q: %v", out, err)
+	note := &bytes.Buffer{}
+	a.Err = note
+	if err := a.dispatch(t.Context(), []string{"rm", one.Name, two.ID, "--dry-run"}); err != nil || out.String() != one.ID+"\n"+two.ID+"\n" || !strings.HasPrefix(note.String(), "Dry run.") || !a.Store.Exists(one.ID) {
+		t.Fatalf("dry run %q, %q: %v", out, note, err)
 	}
 	out.Reset()
 	// The name and the ID of one session are one target, and a missing name does not stop the rest.
@@ -205,7 +207,7 @@ func TestReportSeparatesJoinedErrors(t *testing.T) {
 
 func TestAgeText(t *testing.T) {
 	for in, want := range map[time.Duration]string{
-		0: "0s", 3 * time.Hour: "3h0m0s", 24 * time.Hour: "1d0h", 227*time.Hour + 55*time.Minute: "9d11h",
+		0: "<1m", 12 * time.Minute: "12m", 3 * time.Hour: "3h0m", 24 * time.Hour: "1d0h", 227*time.Hour + 55*time.Minute: "9d11h",
 	} {
 		if got := ageText(in); got != want {
 			t.Errorf("ageText(%s) = %q, want %q", in, got, want)

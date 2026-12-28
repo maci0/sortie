@@ -222,14 +222,14 @@ contexts:
 	if string(doc["no_hold"]) != "null" {
 		t.Errorf("ssh context no_hold = %s, want null", doc["no_hold"])
 	}
-	// Text mode prints No-hold when set on a Grok context.
+	// Text mode prints no-hold when set on a Grok context.
 	out.Reset()
 	a.json = false
 	if err := a.dispatch(t.Context(), []string{"context", "show", "fast"}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "No-hold: true\n") {
-		t.Errorf("context show fast text = %q, want No-hold: true", out.String())
+	if !strings.Contains(out.String(), "no-hold  true\n") {
+		t.Errorf("context show fast text = %q, want no-hold  true", out.String())
 	}
 	// SORTIE_NO_HOLD=off disables config no_hold.
 	t.Setenv("SORTIE_NO_HOLD", "off")

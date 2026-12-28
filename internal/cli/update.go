@@ -54,7 +54,7 @@ func (a *App) update(ctx context.Context, name string, args []string) error {
 	// anonymous fallback is rate-limited, so warn with the cause.
 	token, terr := github.TokenCtx(ctx)
 	if terr != nil && ctx.Err() == nil && !a.json {
-		fmt.Fprintf(a.errWriter(), "warning: GitHub token unavailable (%s); checking for a release anonymously\n", textbound.SingleLine(textbound.RedactHome(terr.Error())))
+		a.writeErrLocked(fmt.Sprintf("warning: %s; checking for a release without a token\n", textbound.SingleLine(textbound.RedactHome(terr.Error()))))
 	}
 	gh := github.New(token).WithNow(a.Now).WithSleep(a.Sleep)
 	rel, err := gh.LatestRelease(ctx, github.Self.Repo)

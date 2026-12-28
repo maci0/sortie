@@ -36,11 +36,15 @@ func (a *App) health(ctx context.Context, args []string) error {
 		if a.json {
 			return a.emit(result)
 		}
-		if result.ExitCode != nil {
-			_, err = fmt.Fprintf(a.Out, "%s  %s  %s  %s (exit %d)\n", result.ID, result.Profile, result.Status, result.Check, *result.ExitCode)
-		} else {
-			_, err = fmt.Fprintf(a.Out, "%s  %s  %s  %s\n", result.ID, result.Profile, result.Status, result.Check)
+		status := result.Status
+		if a.styled() {
+			status = paint(stateStyle(status), status)
 		}
+		check := result.Check
+		if result.ExitCode != nil {
+			check = fmt.Sprintf("exit %d", *result.ExitCode)
+		}
+		_, err = fmt.Fprintf(a.Out, "%s  %s  %s  %s\n", result.ID, result.Profile, status, check)
 		return err
 	})
 }

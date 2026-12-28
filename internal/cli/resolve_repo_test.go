@@ -21,6 +21,9 @@ func TestDefaultSessionStaysInRepoWithoutGit(t *testing.T) {
 		t.Fatal(err)
 	}
 	git(t, here, "init", "-q")
+	if err := os.Mkdir(filepath.Join(work, ".git"), 0700); err != nil { // not a repository
+		t.Fatal(err)
+	}
 	old := resolveCtxTop
 	t.Cleanup(func() { resolveCtxTop = old })
 	stopped, cancel := context.WithCancel(t.Context())

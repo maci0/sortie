@@ -53,7 +53,7 @@ func init() {
 			fields = []schemaField{{Name: "items", Type: "array", Items: &schemaItems{Type: "object", Fields: fields}}}
 		}
 		args := []schemaArg{{Name: "--since", Type: "duration", Description: "include records from the last DUR"}, {Name: "ID", Type: "string", Description: "optional session ID or name; after removal, only the numeric ID"}}
-		usage, summary := cmd+" [--since DUR] [ID]", "Read local lifecycle records, optionally for one session ID or name. After removal use the numeric ID."
+		usage, summary := cmd+" [--since DUR] [ID]", "Read local lifecycle records, optionally for one session ID or name. After removal, use the numeric ID."
 		if cmd == "events" {
 			usage = "events [--follow=false] [--since DUR] [ID]"
 			summary = "Print lifecycle records and follow new ones. Use --follow=false for one pass. With -o json, print JSON Lines."
@@ -231,6 +231,7 @@ func (a *App) history(ctx context.Context, args []string, follow bool) error {
 	seen := map[string]bool{}
 	items := []event{}
 	shown := 0
+	rows := table{head: []string{"TIME", "ID", "BACKEND", "PROFILE", "EVENT"}, spare: []int{2, 3}, min: []int{20, 15, 8, 12, len("journal_provision_requested")}}
 	for {
 		if follow && !watcher.changed(a.now()) {
 			if err := a.sleep(ctx, 2*time.Second); err != nil {
@@ -275,16 +276,20 @@ func (a *App) history(ctx context.Context, args []string, follow bool) error {
 					items = append(items, e)
 				}
 			} else {
-				if _, err = fmt.Fprint(a.Out, e.Time, " ", e.ID, " ", e.Backend, " ", e.Profile, " ", e.Action); err != nil {
-					return err
-				}
+				action := e.Action
 				if e.Code != nil {
-					fmt.Fprintf(a.Out, " exit=%d", *e.Code)
+					action += fmt.Sprintf("  exit=%d", *e.Code)
 				}
 				if e.Usage != nil {
-					fmt.Fprint(a.Out, " ", formatUsage(*e.Usage))
+					reading := formatUsage(*e.Usage)
+					if a.outWidth() > 0 { // usage ID shows the rest
+						reading = usageSummary(*e.Usage)
+					}
+					action += "  " + reading
 				}
-				fmt.Fprintln(a.Out)
+				if err = a.printRow(&rows, t.UTC().Format(time.RFC3339), e.ID, e.Backend, e.Profile, action); err != nil {
+					return err
+				}
 			}
 		}
 		if !follow {
@@ -313,7 +318,7 @@ func (a *App) recoverRun(ctx context.Context, args []string) error {
 		return errEmptyID
 	}
 	if *scan != (len(ids) == 0) || len(ids) > 1 {
-		return usageErrf("recover expects --scan or ID")
+		return usageErrf("recover needs --scan or ID")
 	}
 	agents := []string{}
 	saved := ""

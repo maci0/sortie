@@ -100,7 +100,7 @@ func TestParameterMessages(t *testing.T) {
 		"reconcile x":                    "reconcile takes no arguments; name the manifest with --file",
 		"keepalive":                      "keepalive needs at least one session ID or name",
 		"keepalive --interval -1s a":     "--interval expects a positive duration",
-		"rename a":                       "rename expects ID NAME",
+		"rename a":                       "rename needs ID NAME",
 		"rename a 9x":                    "invalid NAME (" + nameRules + ")",
 		"wait --timeout -5s":             "--timeout expects a nonnegative duration",
 		"wait --interval 0s":             "--interval expects a positive duration",
@@ -129,8 +129,8 @@ func TestParameterMessages(t *testing.T) {
 		"ls --format=":                           "--format needs a value",
 		"inspect --format= x":                    "--format needs a value",
 		"inspect -f= x":                          "-f needs a value",
-		"node drain 9bad":                        "node drain requires a full Nomad node UUID",
-		"node stats x":                           "node stats requires a full Nomad node UUID",
+		"node drain 9bad":                        "node drain needs a full Nomad node UUID",
+		"node stats x":                           "node stats needs a full Nomad node UUID",
 
 		"nomad x":    "expected nomad start, status, logs or stop",
 		"cache":      "expected cache ls or prune",
@@ -148,13 +148,13 @@ func TestParameterMessages(t *testing.T) {
 		if len(words) > 1 && command == "compose" && slices.Contains([]string{"init", "watch", "rolling-update", "template"}, words[1]) {
 			command += " " + words[1]
 		}
-		want += " (see sortie " + command + " --help)"
+		want = hintError{errors.New(want), "(see sortie " + command + " --help)"}.Error()
 		if !errors.As(err, new(usageError)) || err.Error() != want {
 			t.Errorf("%s = %v, want %q", line, err, want)
 		}
 	}
 	for manifest, want := range map[string]string{
-		"services:\n  9x: {profile: bench}\n":                                                                            "invalid service name (" + nameRules + ")",
+		"services:\n  9x: {profile: bench}\n":                                                                            "invalid service name (" + nameRules,
 		"services:\n  web: {profile: bench, timeout: -5m}\n":                                                             "web: timeout expects a nonnegative duration",
 		"services:\n  web: {profile: bench, replicas: 257}\n":                                                            "web: replicas expects 0-256",
 		"services:\n  a: {backend: ssh, host: b, profile: bench, replicas: 200}\n  b: {profile: bench, replicas: 200}\n": "more than 256 replicas in total",
@@ -243,12 +243,12 @@ func TestShortOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	for line, want := range map[string]string{
-		"batch -l a=1 --dry-run stop":   "1207-150000\twould stop\n",
-		"batch -la=1 --dry-run stop":    "1207-150000\twould stop\n",
-		"compose up --detach --dry-run": "web\twould run ssh bench\n",
-		"compose -d --dry-run up":       "web\twould run ssh bench\n",
+		"batch -l a=1 --dry-run stop":   "1207-150000  would stop\n",
+		"batch -la=1 --dry-run stop":    "1207-150000  would stop\n",
+		"compose up --detach --dry-run": "web  would run ssh bench\n",
+		"compose -d --dry-run up":       "web  would run ssh bench\n",
 		"compose --yes --dry-run down":  "",
-		"batch -l a=1 -y --dry-run rm":  "1207-150000\twould rm\n",
+		"batch -l a=1 -y --dry-run rm":  "1207-150000  would rm\n",
 	} {
 		out.Reset()
 		if err := a.dispatch(t.Context(), strings.Fields(line)); err != nil || out.String() != want {
@@ -358,7 +358,7 @@ func TestScalePoolBounds(t *testing.T) {
 	a, out, _ := fleetCLI(t, previewManifest+"pools:\n  web: {min: 1, max: 3}\n")
 	wantUsage(t, a, "compose scale web=4", "web: scale expects N within 1-3")
 	wantUsage(t, a, "compose scale web=0", "web: scale expects N within 1-3")
-	if err := a.dispatch(t.Context(), strings.Fields("compose --dry-run scale web=3")); err != nil || !strings.Contains(out.String(), "desired replicas=3") {
+	if err := a.dispatch(t.Context(), strings.Fields("compose --dry-run scale web=3")); err != nil || !strings.Contains(out.String(), "desired replicas: 3") {
 		t.Errorf("scale web=3: %q, %v", out, err)
 	}
 }

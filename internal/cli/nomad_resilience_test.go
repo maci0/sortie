@@ -296,3 +296,25 @@ echo '{"ID":"node","Status":"ready","Meta":{"sortie_session_id":"`+s.ID+`"}}'
 		})
 	}
 }
+
+func TestNomadErrorsSayWhatIsWrong(t *testing.T) {
+	answer := func(status int, body string) *http.Client {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(body))
+		}))
+		t.Cleanup(srv.Close)
+		return &http.Client{Transport: rebase{srv.Listener.Addr().String(), http.DefaultTransport}}
+	}
+	_, _, err := registerNomadJobBytes(t.Context(), answer(http.StatusBadRequest, "Failed to parse job:\ninput.hcl:3\x1b[31m\n"), nil)
+	if want := "parse Nomad HCL jobspec: Failed to parse job: input.hcl:3\ufffd[31m (HTTP 400)"; err == nil || err.Error() != want {
+		t.Errorf("bad jobspec: %v, want %s", err, want)
+	}
+	_, err = readNomadJob(t.Context(), answer(http.StatusNotFound, "job not found"), "gpu-test")
+	if want := `no Nomad job named "gpu-test" (see sortie job ls)`; err == nil || err.Error() != want {
+		t.Errorf("missing job: %v, want %s", err, want)
+	}
+	if _, err := readNomadJobspec("missing.hcl"); err == nil || err.Error() != "missing.hcl: no such file" {
+		t.Errorf("missing jobspec: %v", err)
+	}
+}

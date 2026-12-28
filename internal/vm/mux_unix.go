@@ -695,12 +695,12 @@ func dialMux(ctx context.Context, sock string, s Conn, authFP string, policy ret
 			return nil, false, false, nil
 		}
 		if strings.Contains(resp.Error, errHostKey.Error()) {
-			return nil, true, true, fmt.Errorf("%w: %s", errHostKey, resp.Error)
+			return nil, true, true, hostKeyError{errors.New(resp.Error)}
 		}
 		if resp.Permanent {
 			return nil, true, true, errors.New(resp.Error)
 		}
-		return nil, true, false, fmt.Errorf("machine unreachable (stopped, or not up yet): %s", resp.Error)
+		return nil, true, false, fmt.Errorf("machine unreachable, stopped or not up yet: %s", resp.Error)
 	}
 	hk, algos, err := pinnedHostKey(resp.HostKey)
 	if err != nil {

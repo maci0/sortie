@@ -9,7 +9,6 @@ import (
 	"os"
 	"path"
 	"strings"
-	"text/tabwriter"
 
 	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/gitrepo"
@@ -18,7 +17,7 @@ import (
 
 func init() {
 	addCommand((*App).system, "system df | system orphans | system prune|prune-boot [--dry-run | --yes]",
-		"Measure local Sortie storage, find artifacts without a session, or preview and remove (with --yes) cached release binaries. prune-boot previews or removes (with --yes) the boot rendezvous of the current repo from its Grok environment, for all your keys and computers.",
+		"Measure local Sortie storage, find artifacts without a session, or preview and remove (with --yes) cached release binaries. Prune-boot previews or removes (with --yes) the boot rendezvous of the current repo from its Grok environment, for all your keys and computers.",
 		"system prune", "idempotent", []schemaArg{
 			{Name: "ACTION", Type: "string", Required: true, Enum: []string{"df", "orphans", "prune", "prune-boot"}, Description: "show disk usage, find local orphans, prune disposable cache, or remove the boot rendezvous"},
 			previewArg, applyArg,
@@ -95,7 +94,7 @@ func (a *App) system(ctx context.Context, args []string) error {
 	if action == "prune-boot" && len(result.Entries) == 0 && err == nil {
 		a.note("no boot rendezvous in this repo's Grok environment")
 	}
-	return errors.Join(err, result.print(a.Out))
+	return errors.Join(err, result.print(a.Out, a.styled()))
 }
 
 var pruneBootTerminals = backend.PruneBootTerminals
@@ -307,15 +306,14 @@ func scanSystemDir(ctx context.Context, root *os.Root, name string, recurse bool
 	})
 }
 
-func (r *systemResult) print(out io.Writer) error {
+func (r *systemResult) print(out io.Writer, styled bool) error {
 	switch r.Action {
 	case "df":
-		w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "CATEGORY\tFILES\tBYTES\tRECLAIMABLE_BYTES")
+		t := table{head: []string{"CATEGORY", "FILES", "SIZE", "RECLAIMABLE"}, right: []int{1, 2, 3}}
 		for _, u := range r.Usage {
-			fmt.Fprintf(w, "%s\t%d\t%d\t%d\n", u.Category, u.Files, u.Bytes, u.Reclaimable)
+			t.add(strings.ReplaceAll(u.Category, "_", " "), groupDigits(uint64(u.Files)), byteSize(uint64(u.Bytes)), byteSize(uint64(u.Reclaimable)))
 		}
-		return w.Flush()
+		return t.write(out, styled, 0)
 	case "orphans":
 		_, err := fmt.Fprint(out, systemListing(r.Orphans))
 		return err

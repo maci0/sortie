@@ -101,7 +101,7 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 		}
 		r, ok := b.(resumer)
 		if !ok {
-			return errors.New("this backend cannot resume an agent")
+			return fmt.Errorf("the %s backend cannot resume a session", s.Backend)
 		}
 		resumed, err := r.Resume(ctx, s)
 		if err == nil && resumed {
@@ -142,7 +142,7 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 		}
 		p, ok := b.(pauser)
 		if !ok {
-			return errors.New("this backend cannot pause an agent")
+			return fmt.Errorf("the %s backend cannot pause a session", s.Backend)
 		}
 		if err := p.Pause(ctx, s); err != nil {
 			return err
@@ -319,7 +319,7 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 		*every = 5 * time.Minute
 	}
 	if *noTurn || len(wakeOnly) > 0 {
-		fmt.Fprintf(a.errWriter(), "warning: --no-turn only keeps VMs awake while this sortie process stays running on an online host; if it stops, Grok suspends idle VMs after ~10-15m\n")
+		a.writeErrLocked("warning: --no-turn only keeps VMs awake while this sortie process stays running on an online host; if it stops, Grok suspends idle VMs after ~10-15m\n")
 	}
 	if *pause {
 		errs := a.pollKeepalive(ctx, targets, func(ctx context.Context, s *session.Session, _ string) error {
@@ -330,7 +330,7 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 		}
 		for i, target := range targets {
 			if errs[i] != nil {
-				fmt.Fprintf(a.errWriter(), "warning: %s: pause failed: %s\n", target.ID, textbound.SingleLine(textbound.RedactHome(errs[i].Error())))
+				a.writeErrLocked(fmt.Sprintf("warning: %s: pause failed: %s\n", target.ID, textbound.SingleLine(textbound.RedactHome(errs[i].Error()))))
 			}
 		}
 	}
@@ -348,7 +348,7 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 		if !intervalSet && *every > 5*time.Minute {
 			*every = 5 * time.Minute
 		}
-		fmt.Fprintf(a.errWriter(), "warning: %s: %s; switching keepalive to zero-token machine reads (host must stay online)\n", target.ID, reason)
+		a.writeErrLocked(fmt.Sprintf("warning: %s: %s; switching keepalive to zero-token machine reads (host must stay online)\n", target.ID, reason))
 		a.wakeOnce(ctx, target)
 	}
 	due := slices.Clone(targets)
@@ -367,13 +367,13 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 		for i, target := range due {
 			err := errs[i]
 			if _, removed := errors.AsType[session.NotFoundError](err); removed {
-				fmt.Fprintf(a.errWriter(), "warning: %s: session removed, stopping its keepalive\n", target.ID)
+				a.writeErrLocked(fmt.Sprintf("warning: %s: session removed, stopping its keepalive\n", target.ID))
 				targets = slices.DeleteFunc(targets, func(s *session.Session) bool { return s.ID == target.ID })
 				delete(wakeOnly, target.ID)
 			} else if errors.Is(err, backend.ErrDeclined) && !wakeOnly[target.ID] && canWake(target) {
 				switchToWake(target, "agent declined to hold")
 			} else if err != nil {
-				fmt.Fprintf(a.errWriter(), "warning: %s: keepalive failed: %s\n", target.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))
+				a.writeErrLocked(fmt.Sprintf("warning: %s: keepalive failed: %s\n", target.ID, textbound.SingleLine(textbound.RedactHome(err.Error()))))
 			}
 		}
 		if len(targets) == 0 {
@@ -719,7 +719,7 @@ func (a *App) workFiles(ctx context.Context, op string, args []string) error {
 			return err
 		}
 		defer v.Close()
-		if err := copyPath(ctx, v, transfer{local: dest, remote: sessionDirPath(s) + "/artifacts"}, true, true); err != nil {
+		if err := copyArtifacts(ctx, v, s, dest); err != nil {
 			return err
 		}
 		if a.json {
@@ -738,7 +738,7 @@ func (a *App) workFiles(ctx context.Context, op string, args []string) error {
 			if !s.Runs() {
 				return errors.New("shell sessions have no artifacts")
 			}
-			cmd = "cd " + qSessionDir(s) + "/artifacts && find . -type f -print"
+			cmd = "cd " + qSessionDir(s) + " && { [ -d artifacts ] || { echo 'no artifacts' >&2; exit 0; }; } && cd artifacts && find . -type f -print"
 		case "diff":
 			if !s.Gauntlet() || !isObjectID(s.Base) {
 				return usageErrf("diff needs a Gauntlet checkout with a base revision")

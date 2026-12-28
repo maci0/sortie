@@ -322,7 +322,7 @@ func TestParallelRemovalsListKeysOnce(t *testing.T) {
 					t.Errorf("%d keys deleted, error %v", n, err)
 				}
 				for _, id := range slow {
-					cause := id + "\texit=1\tsession " + id + ": deploy key sweep: GitHub GET /repos/o/repo/keys?per_page=100&page=1: 503 "
+					cause := id + "     1  session " + id + ": deploy key sweep: GitHub GET /repos/o/repo/keys?per_page=100&page=1: 503 "
 					if a.Store.Exists(id) != failed || strings.Contains(out.String(), cause) != failed {
 						t.Errorf("session %s kept %t, output %q", id, a.Store.Exists(id), &out)
 					}

@@ -125,8 +125,8 @@ func TestNomadStatusStopAndLogsDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ action, want string }{
-		{"status", "stopped\n"},
-		{"stop", "stopped\n"},
+		{"status", "nomad stopped\n"},
+		{"stop", "nomad stopped\n"},
 		{"logs", "server log\n"},
 	} {
 		var out strings.Builder
@@ -197,7 +197,7 @@ func TestNomadStopEndsServerWithoutSupervisor(t *testing.T) {
 	default:
 	}
 	jobs = "[]"
-	if err := a.dispatch(t.Context(), []string{"nomad", "stop"}); err != nil || out.String() != "stopped\n" {
+	if err := a.dispatch(t.Context(), []string{"nomad", "stop"}); err != nil || out.String() != "nomad stopped\n" {
 		t.Fatalf("stop: %q, %v", out.String(), err)
 	}
 	exit, ok := errors.AsType[*exec.ExitError](<-done)
@@ -220,6 +220,17 @@ func TestOrphanedNomad(t *testing.T) {
 	} {
 		if got := orphanedNomad(tc.processes, "sortie-A"); got != tc.want {
 			t.Errorf("%s: process %d, want %d", name, got, tc.want)
+		}
+	}
+}
+
+// Startup waits for a leader at ip:4647, and Nomad reports the leader at its
+// advertised Serf address.
+func TestNomadServerConfigAdvertisesOneAddress(t *testing.T) {
+	config := nomadServerConfig("10.1.1.2")
+	for _, want := range []string{`bind_addr = "127.0.0.1"`, `http = "127.0.0.1"`, `rpc = "10.1.1.2"`, `serf = "10.1.1.2"`} {
+		if !strings.Contains(config, want) {
+			t.Errorf("config has no %s:\n%s", want, config)
 		}
 	}
 }

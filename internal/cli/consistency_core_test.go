@@ -167,7 +167,7 @@ func TestDestructiveSuggestionsNeedOneEdit(t *testing.T) {
 
 // The numeric ID helps only when the name is gone.
 func TestLocalIDHint(t *testing.T) {
-	const hint = "after removal use the numeric ID"
+	const hint = "after removal, use the numeric ID"
 	if _, _, err := tryCLI(t, "journal gone"); err == nil || !strings.Contains(err.Error(), hint) {
 		t.Errorf("journal gone = %v", err)
 	}

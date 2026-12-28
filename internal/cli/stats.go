@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -97,20 +98,21 @@ func (a *App) stats(ctx context.Context, args []string) error {
 	if help || err != nil {
 		return err
 	}
+	rows := statsStream()
 	if *watch && *once {
 		return usageErrf("stats --watch cannot be combined with --no-stream")
 	}
 	if *all && len(ids) != 0 {
 		return usageErrf("stats --all cannot take an ID")
 	}
-	if *watch && a.statsTerminal() {
+	if *watch && a.outTerminal() {
 		if *all {
-			return a.watchStats(ctx, a.Store.List, statsTerminalSize)
+			return a.watchStats(ctx, a.Store.List, outTerminalSize)
 		}
 		return a.withTarget(ctx, ids, func(s *session.Session) error {
 			return a.watchStats(ctx, func() ([]*session.Session, error) {
 				return []*session.Session{s}, nil
-			}, statsTerminalSize)
+			}, outTerminalSize)
 		})
 	}
 	if !*all {
@@ -132,7 +134,7 @@ func (a *App) stats(ctx context.Context, args []string) error {
 						if err := ag.Call(ctx, "stats", nil, &res); err != nil {
 							return err
 						}
-						sampleErr, writeErr := a.writeSample(s.ID, statsAgentLine(res))
+						sampleErr, writeErr := a.writeSample(&rows, s.ID, statsAgentLine(res))
 						if err = errors.Join(sampleErr, writeErr); err != nil || *once {
 							return err
 						}
@@ -147,7 +149,7 @@ func (a *App) stats(ctx context.Context, args []string) error {
 				if err != nil {
 					return err
 				}
-				sampleErr, writeErr := a.writeSample(s.ID, raw)
+				sampleErr, writeErr := a.writeSample(&rows, s.ID, raw)
 				return errors.Join(sampleErr, writeErr)
 			}
 			st, err := v.OpenStream(ctx, statsStreamSetup, statsStreamBody)
@@ -160,7 +162,7 @@ func (a *App) stats(ctx context.Context, args []string) error {
 				if err != nil {
 					return err
 				}
-				sampleErr, writeErr := a.writeSample(s.ID, raw)
+				sampleErr, writeErr := a.writeSample(&rows, s.ID, raw)
 				if err = errors.Join(sampleErr, writeErr); err != nil {
 					return err
 				}
@@ -176,17 +178,21 @@ func (a *App) stats(ctx context.Context, args []string) error {
 		pool.openAgent = a.openAgent
 		defer pool.closeAll()
 	}
+	warned := map[string]bool{} // sessions without readings, named once until they recover
 	return a.watchReadableSessions(ctx, *once, time.Second, func(sessions []*session.Session) (bool, error) {
 		failed := false
 		err := statsRound(ctx, pool, sessions, func(id, raw string, sampleErr error) error {
 			var writeErr error
 			if sampleErr == nil {
-				sampleErr, writeErr = a.writeSample(id, raw)
+				sampleErr, writeErr = a.writeSample(&rows, id, raw)
 			}
 			if sampleErr != nil {
-				a.writeErrLocked(fmt.Sprintf("warning: %s: stats unavailable\n", id))
+				if !warned[id] {
+					a.writeErrLocked(fmt.Sprintf("warning: %s: stats unavailable\n", id))
+				}
 				failed = true
 			}
+			warned[id] = sampleErr != nil
 			return writeErr
 		})
 		return failed, err
@@ -326,7 +332,7 @@ func statsRound(ctx context.Context, pool *statsPool, sessions []*session.Sessio
 
 var statKeys = [...]string{"cpu_percent", "memory_used_kib", "memory_total_kib", "disk_used_kib", "disk_total_kib", "rx_bytes", "tx_bytes"}
 
-func (a *App) writeSample(id, raw string) (sampleErr, writeErr error) {
+func (a *App) writeSample(rows *table, id, raw string) (sampleErr, writeErr error) {
 	fields, err := parseStats(raw)
 	if err != nil {
 		return err, nil
@@ -337,6 +343,9 @@ func (a *App) writeSample(id, raw string) (sampleErr, writeErr error) {
 			sample[statKeys[i]] = n
 		}
 		return nil, a.emit(sample)
+	}
+	if a.outWidth() > 0 {
+		return nil, a.printRow(rows, append([]string{id}, statsCells(fields)...)...)
 	}
 	_, err = fmt.Fprintln(a.Out, statsLine(id, fields))
 	return nil, err
@@ -358,7 +367,24 @@ func parseStats(raw string) ([len(statKeys)]uint64, error) {
 	return sample, nil
 }
 
+// statsStream is the table that a terminal shows while samples arrive.
+func statsStream() table {
+	return table{head: []string{"ID", "CPU", "RAM", "DISK", "RX", "TX"}, right: []int{1, 2, 3, 4, 5}, spare: []int{5, 4, 3, 2}, min: []int{15, 4, 15, 15, 10, 10}}
+}
+
+func statsCells(f [len(statKeys)]uint64) []string {
+	return []string{fmt.Sprintf("%d%%", f[0]), usedOf(f[1], f[2]), usedOf(f[3], f[4]), byteSize(f[5]), byteSize(f[6])}
+}
+
+// statsLine is one sample in redirected output, labeled and padded so that the lines of a stream align.
 func statsLine(id string, fields [len(statKeys)]uint64) string {
-	return fmt.Sprintf("%s  CPU %d%%  RAM %d/%d KiB  disk %d/%d KiB  RX/TX %d/%d B",
-		id, fields[0], fields[1], fields[2], fields[3], fields[4], fields[5], fields[6])
+	return fmt.Sprintf("%s  CPU %3d%%  RAM %-14s  disk %-14s  RX %-9s  TX %s",
+		id, fields[0], usedOf(fields[1], fields[2]), usedOf(fields[3], fields[4]), byteSize(fields[5]), byteSize(fields[6]))
+}
+
+var statsGap = regexp.MustCompile(` {2,}(RAM|disk|RX|TX) `)
+
+// statsText is a statsLine for a table cell: commas instead of padding.
+func statsText(line string) string {
+	return strings.Join(strings.Fields(statsGap.ReplaceAllString(line, ", $1 ")), " ")
 }

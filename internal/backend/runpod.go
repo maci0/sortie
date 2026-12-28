@@ -340,7 +340,7 @@ func readRunPodConfigKey() string {
 func requireRunPodAPIKey() (string, error) {
 	key := runpodAPIKey()
 	if key == "" {
-		return "", errors.New("RUNPOD_API_KEY is not set (set RUNPOD_API_KEY or configure ~/.runpod/config.toml)")
+		return "", errors.New("RUNPOD_API_KEY is not set, and ~/.runpod/config.toml has no key")
 	}
 	return key, nil
 }

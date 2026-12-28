@@ -189,7 +189,7 @@ func (a *App) supervision(ctx context.Context, args []string) error {
 			result.Startup = &state
 			return a.emit(result)
 		}
-		fmt.Fprintln(a.Out, "Supervisor startup", state)
+		fmt.Fprintln(a.Out, "supervisor startup", state)
 		return nil
 	}
 	dir := filepath.Join(a.Store.Dir, "supervisor")
@@ -197,6 +197,7 @@ func (a *App) supervision(ctx context.Context, args []string) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	t := table{head: []string{"ID", "MONITOR"}, state: []int{1}}
 	for _, e := range entries {
 		if !session.ValidID(e.Name()) {
 			continue
@@ -215,15 +216,14 @@ func (a *App) supervision(ctx context.Context, args []string) error {
 		} else {
 			result.Pending = append(result.Pending, e.Name())
 		}
-		if !a.json {
-			fmt.Fprintln(a.Out, e.Name(), state)
-		}
+		t.add(e.Name(), state)
 	}
 	if a.json {
 		return a.emit(result)
 	}
-	if len(result.Pending)+len(result.Running) == 0 {
+	if len(t.rows) == 0 {
 		a.note("no monitored workloads")
+		return nil
 	}
-	return nil
+	return a.printTable(&t)
 }

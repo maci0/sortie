@@ -2,6 +2,39 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Changed
+
+- Text output only; `-o json` fields are unchanged. Listings share one table style: right-aligned numbers with commas in thousands, sizes such as `1.5 GiB`, ages such as `4h54m`, times to the second, and no columns without values. On a terminal, headings are bold, states are colored, and `ls`, `gpus`, `history`, `events` and `stats` drop columns that do not fit. `NO_COLOR` turns color and bold off. Scripts that parse text output need `-o json`.
+- `history`, `events` and `compose events` print a header row, and so does `stats` on a terminal. `compose events` starts with the time.
+- `stats --watch` redraws on the alternate screen without flicker, and restores the terminal on exit.
+- Help fits in 100 columns and wraps in its columns on a narrower terminal. Its examples use session IDs in the current format, such as `20261207-150000`. Messages longer than the terminal is wide break between words.
+- `archive save` and `archive ls` print the directory once and list file names, instead of repeating the full path; `-o json` keeps `path`.
+- Progress lines of `run --replicas` and `compose` name the machine they are about.
+- `nomad status` and `nomad stop` print `nomad stopped`, like `mux`. `rm --dry-run` labels its preview on stderr.
+- Missing-argument errors use one wording, such as `exec needs a COMMAND`.
+- `usage --all` and `usage --watch` print tables on a terminal, token counters and costs apart, with `+` on what was added since the previous reading. `history` shows a reading there as its token total or its cost and rate. Redirected, both still print `key=value` lines.
+- `doctor` rows name the selected backend and the files they check, start in lower case except for names, and say `not found` instead of quoting Go's `executable file not found in $PATH`. The `name` and `message` values of `doctor -o json` change with them.
+- `rename` and `job run|stop` separate their columns by two spaces. `drain` and `supervisor enable|disable` print lower case, like `mux` and `nomad`.
+- `node stats` prints a summary on a terminal. Redirected, it still prints all metrics as JSON.
+- An error that quotes remote output, such as a failed launch, keeps its line breaks on a terminal, indented. Redirected, it stays on one line. A failed replica's log goes under its row in the same way.
+
+### Fixed
+
+- `export`, `artifacts pull` and `archive save` say `session ID has no artifacts` instead of showing the remote `tar` error, and `artifacts ls` prints `no artifacts`.
+- `stats --all` names a session without readings once, not every second.
+- Managed Nomad starts on a private address. Nomad reported its leader at `127.0.0.1`, which Sortie did not accept, so every `nomad start` and every managed `run nomad` ended in `Nomad leader timeout`.
+- `job run` shows Nomad's reason for refusing a jobspec, with its line, instead of `HTTP 400`, and names a missing file. `job` and `node` commands say that a job or node does not exist instead of `HTTP 404`.
+- A failed host key check is named once, not three times. `doctor` and `update` do not repeat `GitHub token`. A missing SSH key for a cloud VM and an unreachable machine are described without nested parentheses. Hints such as `(see sortie rename --help)` join the parentheses that end a message.
+- `cp` names the path that is missing or already exists, and checks a remote destination before it sends the data. It used to show `Process exited with status 1` or the remote `tar` output. Other errors from a machine end in `(exit N)` instead of starting with that text.
+- Long results of `batch`, `compose` and `run --replicas` wrap in their column on a terminal, and `batch stats` separates its readings with commas there. A wrapped `Usage:` line breaks between its alternatives, and a launch message keeps each command on one line.
+- `usage` and `history` cut the billed time of RunPod pods: 1h10m showed as `1h1`, and 70 seconds as `1m1`.
+- A missing `git` or `gh` is reported as such instead of `not in a git repo: git rev-parse: exec: ...`. `session import` names the file it cannot read, `pause` and `resume` name the backend that cannot do it, and unknown sessions and contexts point to `sortie ls` and `sortie context ls`.
+- `node ls` fits in 80 columns: it leaves out what does not fit, and `DRAINING` when no node is draining.
+- An empty `.git` directory in a parent directory, such as a sandbox leaves in `/tmp`, no longer counts as a repository. Commands without an ID answered `no session for /tmp` below it.
+- `budget` rounds machine-hours to two decimals instead of printing values such as `2.58472e-05`.
+
 ## 0.46.0
 
 ### Added

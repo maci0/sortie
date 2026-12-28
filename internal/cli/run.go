@@ -492,8 +492,12 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		}
 	}
 	var keyPEM []byte
+	machine := "starting a machine on " + s.Backend
+	if s.Backend == "ssh" { // the server is already up
+		machine = "using the server over ssh"
+	}
 	if !s.Gauntlet() {
-		a.step("starting a machine on %s for profile %s (session %s)", s.Backend, s.ProfileName(), s.ID)
+		a.step("%s for profile %s (session %s)", machine, s.ProfileName(), s.ID)
 	} else {
 		var keyPub string
 		keyPEM, keyPub, err = newDeployKey(s.ID)
@@ -521,7 +525,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 			}
 		}
 
-		a.step("starting a machine on %s for %s@%s (session %s)", s.Backend, s.Repo, s.Branch, s.ID)
+		a.step("%s for %s@%s (session %s)", machine, s.Repo, s.Branch, s.ID)
 	}
 	if err := ctx.Err(); err != nil {
 		return s, err

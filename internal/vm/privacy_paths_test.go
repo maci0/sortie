@@ -31,8 +31,8 @@ func TestKeyErrorsCollapseHome(t *testing.T) {
 		// typed errno: pin that exact text, so unredacted (raw ".../no
 		// such file" path text) or over-redacted (bare "key unusable")
 		// output fails here instead of passing the no-leak checks.
-		if !strings.HasSuffix(err.Error(), "no such file") {
-			t.Errorf("%s(missing key) = %v, want redacted suffix %q", name, err, "no such file")
+		if want := "a cloud VM: ~/.ssh/id_ed25519: no such file; "; !strings.Contains(err.Error(), want) {
+			t.Errorf("%s(missing key) = %v, want redacted reason %q", name, err, want)
 		}
 	}
 	// auth() reasons must collapse too.

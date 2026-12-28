@@ -150,6 +150,7 @@ var profileHelp = map[string]string{
 	"ghrunner":     "Register and run an ephemeral GitHub Actions self-hosted runner.",
 	"paseo":        "Install and run a Paseo agent daemon.",
 	"buildkit":     "Build container images with BuildKit (buildctl).",
+	"docker":       "Install and start Docker Engine on the worker. Use --keep to retain a cloud VM after readiness.",
 	"devcontainer": "Open a devcontainer workspace on the machine.",
 	"redis":        "Run an installed redis-server on loopback. Set REDIS_PORT to override 6379.",
 	"postgres":     "Run PostgreSQL on loopback. Put postgres and initdb on PATH. Set POSTGRES_PORT to override 5432.",
@@ -389,19 +390,29 @@ func (a *App) profiles() error {
 		Paired   []string `json:"paired"`
 	}
 	var items []profile
+	const textCol = len("devcontainer  ")
+	head := fmt.Sprintf("%-*s%s\n", textCol, "PROFILE", "DESCRIPTION")
+	if a.styled() {
+		head = paint(styleBold, strings.TrimSuffix(head, "\n")) + "\n"
+	}
+	width := textWidth
+	if columns := a.outWidth(); columns >= textCol+minTextCol {
+		width = min(width, columns)
+	}
+	var text strings.Builder
+	text.WriteString(head)
 	for _, name := range launchProfiles() {
 		env := profileEnvs[name]
 		if a.json {
 			items = append(items, profile{name, append([]string{}, env.required...), append([]string{}, env.paired...)})
 			continue
 		}
-		switch {
+		fmt.Fprintf(&text, "%-*s%s\n", textCol, name, wrapTextAt(profileHelp[name], textCol, textCol, width))
+		switch indent := strings.Repeat(" ", textCol); {
 		case len(env.required) > 0:
-			fmt.Fprintf(a.Out, "%-12s requires %s\n", name, strings.Join(env.required, ", "))
+			text.WriteString(indent + "needs " + strings.Join(env.required, " and ") + "\n")
 		case len(env.paired) > 0:
-			fmt.Fprintf(a.Out, "%-12s optional together: %s\n", name, strings.Join(env.paired, ", "))
-		default:
-			fmt.Fprintln(a.Out, name)
+			text.WriteString(indent + "optional: " + strings.Join(env.paired, " with ") + "\n")
 		}
 	}
 	if a.json {
@@ -409,5 +420,6 @@ func (a *App) profiles() error {
 			Items []profile `json:"items"`
 		}{items})
 	}
-	return nil
+	_, err := io.WriteString(a.Out, text.String())
+	return err
 }

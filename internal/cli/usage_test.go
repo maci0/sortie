@@ -366,3 +366,55 @@ func TestUsageDiffClampsNegativeCost(t *testing.T) {
 		t.Fatalf("clamped diff = %+v", diff)
 	}
 }
+
+func TestUsageTables(t *testing.T) {
+	balance := 41.96
+	tokens := &session.Session{ID: "20261228-101500", Name: "review-auth"}
+	pod := &session.Session{ID: "20261227-091500", Name: "gpu"}
+	tables := newUsageTables()
+	for _, r := range []struct {
+		s     *session.Session
+		delta bool
+		u     backend.Usage
+	}{
+		{tokens, false, backend.Usage{InputTokens: 18746, CacheWriteTokens: 40211, CacheReadTokens: 1203344, OutputTokens: 9120, TotalTokens: 1271421}},
+		{pod, false, backend.Usage{Source: "runpod-billing", CostUSD: 1.47, CostPerHour: 0.44, BilledSeconds: 11880, GPU: "NVIDIA GeForce RTX 4090", GPUCount: 2, AccountBalanceUSD: &balance}},
+		{tokens, true, backend.Usage{InputTokens: 512, TotalTokens: 512}},
+		{pod, true, backend.Usage{Source: "runpod-billing", CostUSD: 0.01, CostPerHour: 0.44, BilledSeconds: 60}},
+	} {
+		table, cells := tables.row(r.s, r.delta, r.u)
+		table.add(cells...)
+	}
+	var out bytes.Buffer
+	if err := errors.Join(tables.tokens.write(&out, false, 80), tables.costs.write(&out, false, 80)); err != nil {
+		t.Fatal(err)
+	}
+	const want = `ID                INPUT  CACHE WRITE  CACHE READ  OUTPUT      TOTAL  HIT
+20261228-101500  18,746       40,211   1,203,344   9,120  1,271,421  95%
+20261228-101500    +512           +0          +0      +0       +512   0%
+ID               NAME    COST      RATE  BILLED  BALANCE  GPU
+20261227-091500  gpu    $1.47  $0.44/hr   3h18m   $41.96  RTX 4090 (x2)
+20261227-091500  gpu   +$0.01  $0.44/hr     +1m        -  -
+`
+	if out.String() != want {
+		t.Errorf("tables:\n%s\nwant\n%s", &out, want)
+	}
+	for want, u := range map[string]backend.Usage{
+		"1,271,421 tokens": {TotalTokens: 1271421},
+		"$1.47 ($0.44/hr)": {Source: "runpod-billing", CostUSD: 1.47, CostPerHour: 0.44},
+	} {
+		if got := usageSummary(u); got != want {
+			t.Errorf("usageSummary = %q, want %q", got, want)
+		}
+	}
+}
+
+func TestFormatBilledDuration(t *testing.T) {
+	for secs, want := range map[uint64]string{
+		0: "0s", 10: "10s", 60: "1m", 70: "1m10s", 600: "10m", 3600: "1h", 4200: "1h10m", 4210: "1h10m10s", 36000: "10h", 3610: "1h0m10s",
+	} {
+		if got := formatBilledDuration(secs); got != want {
+			t.Errorf("formatBilledDuration(%d) = %q, want %q", secs, got, want)
+		}
+	}
+}

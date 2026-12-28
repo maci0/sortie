@@ -10,7 +10,7 @@ import (
 )
 
 func init() {
-	addCommand((*App).job, "job run FILE | ls | logs [-f] [--stderr] [--alloc UUID] [--task NAME] ID | wait ID | stop ID",
+	addCommand((*App).job, "job run FILE | job ls | job logs [OPTIONS] ID | job wait ID | job stop ID",
 		"Manage jobs in the managed Nomad server's default namespace. Run submits an HCL jobspec. Logs selects one allocation and task (text output only). Wait succeeds when a batch job completes. Stop deregisters a job and retains its history.",
 		"job run render.nomad.hcl", "non_idempotent", []schemaArg{
 			{Name: "ACTION", Type: "string", Required: true, Enum: []string{"run", "ls", "logs", "wait", "stop"}, Description: "job operation"},
@@ -83,7 +83,7 @@ func (a *App) parseNomadLogArgs(args []string) (nomadLogOptions, error) {
 		return opts, err
 	}
 	if len(operands) != 1 || !nomadJobID.MatchString(operands[0]) {
-		return opts, usageErrf("job logs requires an exact Nomad job ID")
+		return opts, usageErrf("job logs needs an exact Nomad job ID")
 	}
 	opts.job = operands[0]
 	if opts.alloc != "" {
@@ -122,11 +122,11 @@ func (a *App) job(ctx context.Context, args []string) error {
 		}
 	case "run":
 		if len(operands) != 1 || operands[0] == "" {
-			return usageErrf("job run requires one HCL jobspec file")
+			return usageErrf("job run needs one HCL jobspec file")
 		}
 	case "wait", "stop":
 		if len(operands) != 1 || !nomadJobID.MatchString(operands[0]) {
-			return usageErrf("job %s requires an exact Nomad job ID", action)
+			return usageErrf("job %s needs an exact Nomad job ID", action)
 		}
 	default:
 		return a.badAction("job", "run, ls, logs, wait or stop", args)

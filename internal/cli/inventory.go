@@ -2,8 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
-	"io"
 	"strconv"
 	"strings"
 
@@ -65,19 +63,23 @@ func parseInventory(raw string) inventory {
 	return inventory{label(fields[0]), label(fields[1]), number(fields[2]), number(fields[3]), number(fields[4])}
 }
 
-func (i inventory) print(out io.Writer) {
+func (i inventory) fields() []field {
 	label := func(p *string) string {
 		if p == nil {
 			return "unknown"
 		}
 		return *p
 	}
-	number := func(p *uint64, unit string) string {
+	number := func(p *uint64, format func(uint64) string) string {
 		if p == nil {
 			return "unknown"
 		}
-		return strconv.FormatUint(*p, 10) + unit
+		return format(*p)
 	}
-	fmt.Fprintf(out, "os       %s\narch     %s\ncpus     %s\nmemory   %s\ndisk     %s\n",
-		label(i.OS), label(i.Arch), number(i.LogicalCPUs, ""), number(i.MemoryTotalKiB, " KiB"), number(i.DiskTotalKiB, " KiB"))
+	count := func(n uint64) string { return strconv.FormatUint(n, 10) }
+	size := func(n uint64) string { return kibSize(float64(n)) }
+	return []field{
+		{"os", label(i.OS)}, {"arch", label(i.Arch)}, {"cpus", number(i.LogicalCPUs, count)},
+		{"memory", number(i.MemoryTotalKiB, size)}, {"disk", number(i.DiskTotalKiB, size)},
+	}
 }

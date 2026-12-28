@@ -132,7 +132,7 @@ func HasUsableKey(ctx context.Context) error {
 func usableSigners(ctx context.Context) ([]ssh.Signer, func(), error) {
 	signers, done, err := sshSigners(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("no usable SSH key at %s and no answering ssh-agent (set SORTIE_SSH_KEY, or start ssh-agent with a key): %w", textbound.DisplayPath(KeyPath()), err)
+		return nil, nil, fmt.Errorf("%w; set SORTIE_SSH_KEY, or start ssh-agent with a key", err)
 	}
 	return signers, done, nil
 }
@@ -145,7 +145,7 @@ func FileKeyPubAndErr() (pub string, err error) {
 	s, serr := fileKeySigner()
 	if serr != nil {
 		disp := textbound.DisplayPath(KeyPath())
-		return "", fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set SORTIE_SSH_KEY to an unencrypted key): %w", disp, redactedFS(serr, disp))
+		return "", cloudKeyError(serr, disp)
 	}
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey()))), nil
 }
@@ -216,6 +216,11 @@ func readCappedKey(path string) ([]byte, error) {
 	return b, nil
 }
 
+// cloudKeyError says why the key file at disp does not work for a cloud VM.
+func cloudKeyError(err error, disp string) error {
+	return fmt.Errorf("no usable SSH key file for a cloud VM: %w; an ssh-agent is not enough, set SORTIE_SSH_KEY to an unencrypted key", redactedFS(err, disp))
+}
+
 // authFor returns the auth method for a transport and a closer for the
 // ssh-agent connection (see auth): file-key-only for tailcat, file key plus
 // ssh-agent keys for the operator's own ssh server.
@@ -230,7 +235,7 @@ func signersFor(ctx context.Context, transport string) ([]ssh.Signer, ssh.AuthMe
 		s, err := fileKeySigner()
 		if err != nil {
 			disp := textbound.DisplayPath(KeyPath())
-			return nil, nil, nil, fmt.Errorf("no usable SSH key at %s for the cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set SORTIE_SSH_KEY to an unencrypted key): %w", disp, redactedFS(err, disp))
+			return nil, nil, nil, cloudKeyError(err, disp)
 		}
 		return []ssh.Signer{s}, ssh.PublicKeys(s), func() {}, nil
 	case transportSSH:
@@ -340,6 +345,20 @@ func (c agentConn) Read(p []byte) (int, error) {
 
 // errHostKey marks a host key that is unknown, revoked or does not match known_hosts; never retried.
 var errHostKey = errors.New("SSH host key check failed")
+
+// hostKeyError marks err as errHostKey. Its text names the failed check once, without the layers
+// that the handshake or the mux put around it.
+type hostKeyError struct{ err error }
+
+func (e hostKeyError) Error() string {
+	msg, mark := e.err.Error(), errHostKey.Error()+": "
+	if i := strings.LastIndex(msg, mark); i >= 0 {
+		msg = msg[i+len(mark):]
+	}
+	return mark + msg
+}
+
+func (e hostKeyError) Unwrap() []error { return []error{errHostKey, e.err} }
 
 // pinnedHostKey verifies the server against one per-session SSH public key
 // ("<type> <base64>"), for ephemeral machines whose key an external provider
@@ -474,7 +493,7 @@ func sshHostKey(s Conn) (ssh.HostKeyCallback, []string, []byte, error) {
 		if errors.Is(herr, errHostKey) {
 			return nil, nil, nil, herr
 		}
-		return nil, nil, nil, fmt.Errorf("machine unreachable (stopped, or not up yet): %w", herr)
+		return nil, nil, nil, fmt.Errorf("machine unreachable, stopped or not up yet: %w", herr)
 	}
 	return hk, algos, khBytes, nil
 }
@@ -682,9 +701,9 @@ func dialNoMuxWith(ctx context.Context, s Conn, policy retry.Policy, am ssh.Auth
 	})
 	if err != nil {
 		if errors.Is(err, errHostKey) || strings.Contains(err.Error(), errHostKey.Error()) {
-			return nil, true, fmt.Errorf("%w: %w", errHostKey, err)
+			return nil, true, hostKeyError{err}
 		}
-		return nil, perm, fmt.Errorf("machine unreachable (stopped, or not up yet): %w", err)
+		return nil, perm, fmt.Errorf("machine unreachable, stopped or not up yet: %w", err)
 	}
 	v.conn = s
 	return v, false, nil
@@ -1226,14 +1245,37 @@ func (v *VM) LongOutputCtx(ctx context.Context, cmd string) (string, error) {
 		// Remote stderr gets $HOME collapsed (as in gitrepo.GitCtx).
 		snip := textbound.RedactHome(textbound.Snippet(errb.String()))
 		if overflow.Load() {
-			return "", fmt.Errorf("output exceeds %d byte limit: %w: %s", boundedRunBytes, err, snip)
+			return "", fmt.Errorf("output exceeds %d byte limit: %w", boundedRunBytes, CommandError(err, snip))
 		}
-		return "", fmt.Errorf("%w: %s", err, snip)
+		return "", CommandError(err, snip)
 	}
 	// Trim one trailing LF or CRLF (a Windows-backed host's shell): values
 	// callers compare ("present"/"gone", "exited N") must not keep the CR.
 	s := strings.TrimSuffix(out.String(), "\n")
 	return strings.TrimSuffix(s, "\r"), nil
+}
+
+// exitError is a command that ran and failed: its stderr, then its exit status.
+type exitError struct {
+	msg string
+	err error
+}
+
+func (e exitError) Error() string { return e.msg }
+func (e exitError) Unwrap() error { return e.err }
+
+// CommandError adds the stderr of a remote command, bounded and on one line, to its error.
+func CommandError(err error, stderr string) error {
+	exit, ok := errors.AsType[*ssh.ExitError](err)
+	switch {
+	case ok && exit.Signal() == "" && stderr == "":
+		return exitError{fmt.Sprintf("the remote command exited with status %d", exit.ExitStatus()), err}
+	case ok && exit.Signal() == "":
+		return exitError{fmt.Sprintf("%s (exit %d)", stderr, exit.ExitStatus()), err}
+	case stderr == "":
+		return err
+	}
+	return fmt.Errorf("%w: %s", err, stderr)
 }
 
 // UploadCtx writes r to path on the machine with the given mode, creating parent directories,

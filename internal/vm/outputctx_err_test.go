@@ -2,8 +2,11 @@ package vm
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
+
+	"golang.org/x/crypto/ssh"
 )
 
 // An OutputCtx error must not echo the command text: callers embed remote
@@ -26,5 +29,14 @@ func TestOutputCtxErrorOmitsCommand(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), marker) {
 		t.Errorf("error lost the stderr snippet: %v", err)
+	}
+	for cmd, want := range map[string]string{
+		"echo no space >&2; exit 3": "no space (exit 3)",
+		"exit 3":                    "the remote command exited with status 3",
+	} {
+		_, err := v.OutputCtx(context.Background(), cmd)
+		if exit, ok := errors.AsType[*ssh.ExitError](err); !ok || exit.ExitStatus() != 3 || err.Error() != want {
+			t.Errorf("OutputCtx(%q) = %v, want %q", cmd, err, want)
+		}
 	}
 }

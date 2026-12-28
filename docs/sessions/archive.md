@@ -7,7 +7,7 @@ sortie archive prune --older-than 7d
 sortie archive prune --older-than 7d --yes
 ```
 
-`archive save ID` copies a reachable session’s `artifacts/` over SSH into a separate private tar under `<state>/archive/` (files under `data/artifacts/` plus a retention record) and prints its path. Failed transfers publish nothing; save artifacts before releasing the machine.
+`archive save ID` copies a reachable session’s `artifacts/` over SSH into a separate private tar under `<state>/archive/` (files under `data/artifacts/` plus a retention record) and prints its directory and file name; `-o json` has the full `path`. Failed transfers publish nothing; save artifacts before releasing the machine.
 
 `archive ls` includes removed sessions, showing local UTC save time (independent of remote timestamps).
 

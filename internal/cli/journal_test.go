@@ -172,7 +172,7 @@ func TestJournalNoResourceUnblocksRemoval(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if !strings.Contains(out.String(), s.ID+" claimed ") {
+			if !strings.Contains(out.String(), s.ID+"  claimed  ") {
 				t.Fatalf("journal output = %q", out.String())
 			}
 			if err := a.dispatch(t.Context(), []string{"rm", s.ID}); err != nil || a.Store.Exists(s.ID) {

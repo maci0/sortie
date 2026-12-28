@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/remote"
@@ -39,8 +40,10 @@ type outcome struct {
 	ID     string `json:"id"`
 	Code   int    `json:"exit_code"`
 	Output string `json:"output"`
+	text   string // Output as a terminal shows it
 	dry    bool
 	bare   bool // the text preview omits the target
+	stream bool // one of a stream of rows, printed without a header
 }
 
 var resultsField = schemaField{Name: "results", Type: "array", Items: &schemaItems{Type: "object", Fields: []schemaField{str("target"), str("id"), integer("exit_code"), str("output")}}}
@@ -419,6 +422,9 @@ func (a *App) runFleet(ctx context.Context, jobs []job, op string, argv []string
 				var buf bytes.Buffer
 				writer := textbound.NewBoundedWriter(&buf, 256<<10)
 				sub := &App{Store: a.Store, Version: a.Version, Err: a.errWriter(), Out: writer, Now: a.Now, Sleep: a.Sleep, TopicReader: a.TopicReader, keys: keys}
+				if len(jobs) > 1 {
+					sub.target = r.Target
+				}
 				err := ctx.Err()
 				if err == nil {
 					if op == "run" {
@@ -456,9 +462,13 @@ func (a *App) runFleet(ctx context.Context, jobs []job, op string, argv []string
 				} else if err != nil {
 					r.Code = 1
 					r.Output = textbound.SingleLine(textbound.RedactHome(err.Error()))
+					r.text = textbound.Snippet(textbound.RedactHome(errorText(err)))
 				}
 				if r.Output == "" && op != "run" {
 					r.Output = strings.TrimSpace(buf.String())
+				}
+				if op == "stats" && r.text == "" {
+					r.text = statsText(strings.TrimPrefix(r.Output, r.ID))
 				}
 			}
 		})
@@ -478,7 +488,87 @@ func fleetTarget(j job, i int) string {
 	return cmp.Or(j.run.name, j.id, fmt.Sprintf("replica-%d", i+1))
 }
 
-// fleetResults prints one row per target, or the note empty when there are none.
+// printOutcomes prints a preview as one line per target, and results as a table. A result of several
+// lines, such as a log, goes under its target instead.
+func (a *App) printOutcomes(results []outcome) error {
+	if len(results) == 0 {
+		return nil
+	}
+	if slices.ContainsFunc(results, func(r outcome) bool { return r.dry }) {
+		width := 0
+		for _, r := range results {
+			width = max(width, utf8.RuneCountInString(cmp.Or(r.Target, r.ID)))
+		}
+		for _, r := range results {
+			text := textbound.SingleLine(r.Output)
+			if r.dry {
+				text = "would " + text
+			}
+			if !r.bare {
+				text = fmt.Sprintf("%-*s  %s", width, cmp.Or(r.Target, r.ID), text)
+			}
+			if _, err := fmt.Fprintln(a.Out, text); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if text := outcomeBlocks(results, a.styled(), a.outWidth()); text != "" {
+		_, err := io.WriteString(a.Out, text)
+		return err
+	}
+	t := table{head: []string{"TARGET", "ID", "EXIT", "RESULT"}, right: []int{2}, optional: []int{0, 1, 3}, bare: results[0].stream}
+	for _, r := range results {
+		if r.Target == r.ID { // an unnamed session
+			r.Target = ""
+		}
+		text := strings.TrimPrefix(r.Output, r.ID)
+		if a.outWidth() > 0 {
+			text = cmp.Or(r.text, text)
+		}
+		t.add(r.Target, r.ID, strconv.Itoa(r.Code), textbound.SingleLine(strings.TrimSpace(text)))
+	}
+	return a.printTable(&t)
+}
+
+// outcomeBlocks puts each result under its target, or returns "" when every result is one line. Off a
+// terminal, where width is 0, an error stays one line.
+func outcomeBlocks(results []outcome, styled bool, width int) string {
+	text := func(r outcome) string {
+		if width > 0 && r.text != "" {
+			return r.text
+		}
+		return r.Output
+	}
+	if !slices.ContainsFunc(results, func(r outcome) bool { return strings.Contains(text(r), "\n") }) {
+		return ""
+	}
+	var b strings.Builder
+	for i, r := range results {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		head := r.ID
+		if r.Target != r.ID {
+			head = strings.TrimSpace(r.Target + "  " + r.ID)
+		}
+		head += "  exit " + strconv.Itoa(r.Code)
+		if styled {
+			head = paint(styleBold, head)
+		}
+		b.WriteString(head + "\n")
+		for line := range strings.SplitSeq(text(r), "\n") {
+			line = strings.TrimRight("  "+textbound.SingleLine(line), " ")
+			if r.text != "" {
+				line = wrapLines(line, width)
+			}
+			b.WriteString(line + "\n")
+		}
+	}
+	return b.String()
+}
+
+// fleetResults prints the outcome of each target, or the note empty when there are none.
 func (a *App) fleetResults(ctx context.Context, results []outcome, dry bool, empty string) error {
 	failed := 0
 	if len(results) == 0 {
@@ -488,15 +578,12 @@ func (a *App) fleetResults(ctx context.Context, results []outcome, dry bool, emp
 		if r.Code != 0 {
 			failed++
 		}
-		if r.bare && !a.json {
-			fmt.Fprintf(a.Out, "would %s\n", r.Output)
-		} else if r.dry && !a.json {
-			fmt.Fprintf(a.Out, "%s\twould %s\n", cmp.Or(r.Target, r.ID), r.Output)
-		} else if !a.json {
-			fmt.Fprintf(a.Out, "%s\t%s\texit=%d\t%s\n", r.Target, r.ID, r.Code, textbound.SingleLine(r.Output))
-		}
 	}
-	if a.json {
+	if !a.json {
+		if err := a.printOutcomes(results); err != nil {
+			return err
+		}
+	} else {
 		if err := a.emit(map[string]any{"results": results, "dry_run": dry}); err != nil {
 			return err
 		}
@@ -518,6 +605,13 @@ func (a *App) executeJob(ctx context.Context, j job, op string, args []string) e
 	switch op {
 	case "ps":
 		return a.status(ctx, s, false)
+	case "state":
+		st, err := a.readStatus(ctx, s, false)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(a.Out, "%s\t%s\n", st.Machine, st.Run)
+		return err
 	case "logs":
 		return a.logs(ctx, []string{"--follow=false", s.ID})
 	case "stats":

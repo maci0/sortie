@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/maci0/sortie/internal/agent"
@@ -196,37 +197,51 @@ func (a *App) printAgentCmdOutput(out agentCmdOutput) error {
 		if out.EventCount != nil {
 			ec = *out.EventCount
 		}
-		fmt.Fprintf(a.Out, "%s  agent daemon %s (pid=%d)  supervised=%d  metrics=%d  events=%d\n", out.ID, textbound.SingleLine(ver), pid, len(out.Supervised), ms, ec)
-		for _, sup := range out.Supervised {
-			fmt.Fprintf(a.Out, "  %s  state=%s  retries=%d  timed_out=%t  released=%t  done=%t\n", textbound.SingleLine(sup.Spec.ID), textbound.SingleLine(sup.State), sup.Retries, sup.TimedOut, sup.Released, sup.Done)
+		if err := a.printFields([]field{
+			{"session", out.ID}, {"daemon", textbound.SingleLine(ver)}, {"pid", strconv.Itoa(pid)},
+			{"supervised", strconv.Itoa(len(out.Supervised))}, {"metrics", strconv.Itoa(ms)}, {"events", strconv.Itoa(ec)},
+		}); err != nil || len(out.Supervised) == 0 {
+			return err
 		}
+		yes := func(b bool) string {
+			if b {
+				return "yes"
+			}
+			return "no"
+		}
+		fmt.Fprintln(a.Out)
+		t := table{head: []string{"ID", "STATE", "RETRIES", "TIMED OUT", "RELEASED", "DONE"}, right: []int{2}, state: []int{1}}
+		for _, sup := range out.Supervised {
+			t.add(textbound.SingleLine(sup.Spec.ID), textbound.SingleLine(sup.State), strconv.Itoa(sup.Retries), yes(sup.TimedOut), yes(sup.Released), yes(sup.Done))
+		}
+		return a.printTable(&t)
 	case "events":
 		if len(out.Events) == 0 {
 			a.note("no daemon events")
 			return nil
 		}
+		t := table{head: []string{"SEQ", "TIME", "EVENT", "ID", "EXIT", "DETAIL"}, right: []int{0, 4}, optional: []int{4, 5}}
 		for _, ev := range out.Events {
-			ts := time.Unix(ev.Timestamp, 0).UTC().Format(time.RFC3339)
-			fmt.Fprintf(a.Out, "#%d  %s  %s  %s", ev.Seq, ts, textbound.SingleLine(ev.Kind), textbound.SingleLine(ev.SessionID))
+			exit := ""
 			if ev.ExitCode != nil {
-				fmt.Fprintf(a.Out, "  exit=%d", *ev.ExitCode)
+				exit = strconv.Itoa(*ev.ExitCode)
 			}
-			if ev.Detail != "" {
-				fmt.Fprintf(a.Out, "  %s", textbound.SingleLine(ev.Detail))
-			}
-			fmt.Fprintln(a.Out)
+			t.add(fmt.Sprint(ev.Seq), time.Unix(ev.Timestamp, 0).UTC().Format(time.RFC3339), textbound.SingleLine(ev.Kind),
+				textbound.SingleLine(ev.SessionID), exit, textbound.SingleLine(ev.Detail))
 		}
+		return a.printTable(&t)
 	case "metrics":
 		if len(out.Samples) == 0 {
 			a.note("no metric samples")
 			return nil
 		}
+		t := table{head: []string{"TIME", "CPU", "RAM", "DISK", "RX", "TX"}, right: []int{1, 2, 3, 4, 5}}
 		for _, s := range out.Samples {
-			ts := time.Unix(s.Timestamp, 0).UTC().Format(time.RFC3339)
-			fmt.Fprintf(a.Out, "%s  cpu=%d%%  mem=%d/%dKiB  disk=%d/%dKiB  rx=%d  tx=%d\n",
-				ts, s.Stats.CPUPercent, s.Stats.MemoryUsedKiB, s.Stats.MemoryTotalKiB,
-				s.Stats.DiskUsedKiB, s.Stats.DiskTotalKiB, s.Stats.RxBytes, s.Stats.TxBytes)
+			t.add(time.Unix(s.Timestamp, 0).UTC().Format(time.RFC3339), fmt.Sprintf("%d%%", s.Stats.CPUPercent),
+				usedOf(s.Stats.MemoryUsedKiB, s.Stats.MemoryTotalKiB), usedOf(s.Stats.DiskUsedKiB, s.Stats.DiskTotalKiB),
+				byteSize(s.Stats.RxBytes), byteSize(s.Stats.TxBytes))
 		}
+		return a.printTable(&t)
 	case "stop":
 		fmt.Fprintf(a.Out, "%s  agent daemon stopped\n", out.ID)
 	}

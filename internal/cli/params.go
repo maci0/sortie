@@ -4,10 +4,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 )
@@ -70,7 +72,13 @@ type hintError struct {
 	hint string
 }
 
-func (e hintError) Error() string { return e.error.Error() + " " + e.hint }
+// Error puts the hint in the parentheses that end the message, if any.
+func (e hintError) Error() string {
+	if msg, ok := strings.CutSuffix(e.error.Error(), ")"); ok {
+		return msg + "; " + strings.TrimPrefix(e.hint, "(")
+	}
+	return e.error.Error() + " " + e.hint
+}
 func (e hintError) Unwrap() error { return e.error }
 
 // withHelpHint points a usage error of cmd, which may include an action, to its help, unless it
@@ -182,14 +190,30 @@ func valueRule(f *flag.Flag) string {
 	return ""
 }
 
-// wrapText breaks text at spaces into lines of at most 100 columns, the later ones indented.
-func wrapText(text string, indent int) string {
+// textWidth is the most columns a line of help takes.
+const textWidth = 100
+
+// wrapText breaks text at spaces into lines of at most textWidth columns, the later ones indented.
+func wrapText(text string, indent int) string { return wrapTextAt(text, indent, indent, textWidth) }
+
+// wholePhrase is text that wrapping keeps on one line: a command with the words that point to it, a session
+// with its ID, a quoted name of two words, or a reading with its label and unit.
+var wholePhrase = regexp.MustCompile(`(\(?see )?sortie ([a-z-]+ ){0,2}--help|\(see sortie [a-z -]+\)|[a-z]+: sortie [a-z]+ [\w.-]+|sortie [a-z-]+|gh auth login|\(session [\w-]+\)|"[^" ]+ [^" ]+"|(CPU|RAM|disk|RX|TX) \d\S*( [KMGTPEZ]?i?B\b)?`)
+
+// keepTogether marks the spaces of s, at which wrapTextAt then does not break.
+func keepTogether(s string) string { return strings.ReplaceAll(s, " ", "\x00") }
+
+// wrapTextAt breaks text that starts at column start into lines of at most width columns.
+func wrapTextAt(text string, start, indent, width int) string {
 	var b strings.Builder
-	col := indent
+	col := start
+	text = wholePhrase.ReplaceAllStringFunc(text, keepTogether)
 	for i, word := range strings.Fields(text) {
+		word = strings.ReplaceAll(word, "\x00", " ")
+		n := utf8.RuneCountInString(word)
 		switch {
 		case i == 0:
-		case col+1+len(word) > 100:
+		case col+1+n > width:
 			b.WriteString("\n" + strings.Repeat(" ", indent))
 			col = indent
 		default:
@@ -197,7 +221,7 @@ func wrapText(text string, indent int) string {
 			col++
 		}
 		b.WriteString(word)
-		col += len(word)
+		col += n
 	}
 	return b.String()
 }

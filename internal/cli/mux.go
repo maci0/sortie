@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/maci0/sortie/internal/vm"
@@ -71,12 +72,16 @@ func (a *App) printMuxOutput(out muxOutput) error {
 		return a.emit(out)
 	}
 	if !out.Running {
-		fmt.Fprintf(a.Out, "mux stopped (%s)\n", out.Socket)
+		fmt.Fprintln(a.Out, "mux stopped")
 		return nil
 	}
-	fmt.Fprintf(a.Out, "mux running (%s): %d pooled\n", out.Socket, len(out.Connections))
-	for _, c := range out.Connections {
-		fmt.Fprintf(a.Out, "  %s  %s  %s  users=%d  idle=%ds\n", c.ID, c.Transport, c.Addr, c.Users, c.IdleSeconds)
+	fmt.Fprintf(a.Out, "mux running: %s\n", plural(len(out.Connections), "pooled connection"))
+	if len(out.Connections) == 0 {
+		return nil
 	}
-	return nil
+	t := table{head: []string{"ID", "TRANSPORT", "ADDRESS", "USERS", "IDLE"}, right: []int{3, 4}}
+	for _, c := range out.Connections {
+		t.add(c.ID, c.Transport, c.Addr, strconv.Itoa(c.Users), (time.Duration(c.IdleSeconds) * time.Second).String())
+	}
+	return a.printTable(&t)
 }

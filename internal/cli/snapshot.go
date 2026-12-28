@@ -2,7 +2,7 @@ package cli
 
 import (
 	"context"
-	"fmt"
+	"strings"
 
 	"github.com/maci0/sortie/internal/session"
 )
@@ -17,11 +17,10 @@ func (a *App) snapshot(ctx context.Context, args []string) error {
 		if a.json {
 			return a.emit(data)
 		}
+		var fields []field
 		for _, key := range []string{"id", "backend", "profile", "base", "sortie", "gauntlet", "microagent"} {
-			if data[key] != "" {
-				fmt.Fprintln(a.Out, key, data[key])
-			}
+			fields = append(fields, field{strings.Replace(key, "id", "session", 1), data[key]})
 		}
-		return nil
+		return a.printFields(fields)
 	})
 }

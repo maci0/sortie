@@ -152,7 +152,7 @@ func TestListShowsVersions(t *testing.T) {
 				t.Errorf("versions = %q, line %q", got, l)
 			}
 		case strings.HasPrefix(l, "1207-155554"):
-			if got := strings.Join(f[len(f)-3:], " "); got != "n/a n/a n/a" {
+			if got := strings.Join(f[len(f)-3:], " "); got != "- - -" {
 				t.Errorf("legacy versions = %q, line %q", got, l)
 			}
 		}

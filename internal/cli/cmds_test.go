@@ -168,8 +168,8 @@ func TestExec(t *testing.T) {
 		t.Errorf("exec echo = %v, %q", err, f.out)
 	}
 	for _, args := range [][]string{{"exec"}, {"exec", f.s.ID}, {"exec", f.s.ID, "--"}, {"exec", f.s.ID, ""}, {"exec", f.s.ID, "--", " ", ""}} {
-		if err := f.run(args...); err == nil || !strings.Contains(err.Error(), "COMMAND required") {
-			t.Errorf("%q = %v, want COMMAND required", args, err)
+		if err := f.run(args...); err == nil || !strings.Contains(err.Error(), "needs a COMMAND") {
+			t.Errorf("%q = %v, want needs a COMMAND", args, err)
 		}
 	}
 }

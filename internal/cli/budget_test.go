@@ -186,7 +186,7 @@ func TestBudgetUSDCostLifecycleAndLegacyLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := out.String()
-	for _, want := range []string{"$2.00 estimated ($0.00/hr burn)", "$2.00 daily USD", "runpod:"} {
+	for _, want := range []string{"estimated cost   $2.00  $2.00\n", "\nrunpod   "} {
 		if !strings.Contains(text, want) {
 			t.Errorf("budget text missing %q:\n%s", want, text)
 		}

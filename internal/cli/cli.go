@@ -36,9 +36,6 @@ import (
 // defaultBackend is used when --backend, SORTIE_BACKEND and config.yaml name none.
 const defaultBackend = "grok"
 
-// usageHeader opens both usage and per-command help.
-const usageHeader = "sortie: start a remote machine and run a launch profile on it over SSH\n"
-
 const usage = `sortie: start a remote machine and run a launch profile on it over SSH
 
 EXAMPLES
@@ -56,8 +53,7 @@ RUN AND FOLLOW
   sortie attach [ID]                   reattach to the run (detach: Ctrl-b d)
   sortie logs [OPTIONS] [ID]           show or follow the run log
   sortie wait [OPTIONS] [ID]           block until the profile exits; exit with its status
-  sortie exec [-it] ID|-- COMMAND...
-                                       run one command on the machine, exit with its status
+  sortie exec [-it] ID|-- COMMAND...   run one command on the machine, exit with its status
   sortie ssh [ID|--] [COMMAND...]      shell, or one command, on the machine
   sortie start|stop|restart [ID...]    control workloads on their existing machines
   sortie rm [-f] [--dry-run] [ID... | AGENT... | --all]
@@ -86,7 +82,8 @@ FILES AND GIT
   sortie export ID DEST                download the artifacts directory
   sortie archive save|ls|prune         save, list or prune local artifacts
   sortie cache-save ID [REMOTE...]     save build caches for another run
-  sortie pull [ID]                     fetch a gauntlet run's commits and uncommitted work (sortie-ID/wip)
+  sortie pull [ID]                     fetch a gauntlet run's commits and uncommitted work
+                                       (sortie-ID/wip)
   sortie diff [ID]                     show tracked changes since Gauntlet launched
 
 MACHINES
@@ -98,8 +95,10 @@ MACHINES
   sortie resume [ID...]                resume cloud agents or start stopped RunPod pods
   sortie pause [ID...]                 pause Grok agent turns or stop RunPod pods
   sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
-  sortie prune [--dry-run | --yes]     preview or forget archived, cancelled or expired Grok sessions, delete their deploy keys
-  sortie recover --scan | ID           find untracked Grok agents, finish an interrupted launch or save a run log
+  sortie prune [--dry-run | --yes]     preview or forget archived, cancelled or expired Grok
+                                       sessions and delete their deploy keys
+  sortie recover --scan | ID           find untracked Grok agents, finish an interrupted launch or
+                                       save a run log
   sortie session export|import|recover
                                        export, import or recover sessions
 
@@ -139,7 +138,8 @@ SETUP AND LOCAL STATE
   sortie help [COMMAND]                show help for the whole CLI or one command
   sortie help TYPE NAME                describe a profile, backend or rendezvous
 
-Use an ID or a session name. ID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one.
+Use an ID or a session name. ID defaults to the newest session for the current repo; outside a repo,
+to the only session if there is just one.
 
 GLOBAL FLAGS (before the command)
   -h, --help           show help (try sortie COMMAND --help)
@@ -147,10 +147,13 @@ GLOBAL FLAGS (before the command)
                        document for data commands and errors as JSON on stderr. Logs and remote
                        command output stay raw.
 
-For scripts and agents: put -o json before the command, pass -d (or --rm/--timeout) to run without a TTY,
-use exec ID -- CMD for one command, logs/events --follow=false and stats --no-stream for snapshots,
-inspect for read-only state (status may resume an idle Grok agent), and sortie schema [COMMAND] for the
-machine-readable specification.
+Listings leave out columns without a value and, on a narrow terminal, columns that do not fit.
+Use -o json for every field.
+
+For scripts and agents: put -o json before the command, pass -d (or --rm/--timeout) to run without a
+TTY, use exec ID -- CMD for one command, logs/events --follow=false and stats --no-stream for
+snapshots, inspect for read-only state (status may resume an idle Grok agent), and sortie schema
+[COMMAND] for the machine-readable specification.
 
 ENVIRONMENT
   SORTIE_BACKEND       default backend (grok, provider, runpod, ssh, or experimental agy;
@@ -158,14 +161,14 @@ ENVIRONMENT
   SORTIE_EXPERIMENTAL_AGY
                        set 1/true to opt in to the experimental agy backend (Antigravity enforces
                        agent-environment quotas and its remote agent declines SSH setup)
-  SORTIE_NO_HOLD       set 1/true to default Grok launches to --no-hold (zero hold tokens; overridden
-                       by --hold or --no-hold; default from config.yaml no_hold)
+  SORTIE_NO_HOLD       set 1/true to default Grok launches to --no-hold (zero hold tokens;
+                       overridden by --hold or --no-hold; default from config.yaml no_hold)
   SORTIE_HOST          default server for the ssh backend, [USER@]HOST[:PORT]; when unset, the
                        config.yaml context
   SORTIE_RESTART_RETRIES
                        on-failure retry budget, 1-20 (default 3)
-  SORTIE_PROVIDER      default external provider name for --backend=provider (runs sortie-provider-<NAME>);
-                       when unset, the config.yaml context
+  SORTIE_PROVIDER      default external provider name for --backend=provider (runs
+                       sortie-provider-<NAME>); when unset, the config.yaml context
   SORTIE_RUNPOD_GPU    default GPU spec or alias for --backend=runpod (e.g. "RTX 4090" or auto);
                        when unset, the config.yaml context, else auto
   SORTIE_RUNPOD_GPU_COUNT
@@ -178,32 +181,33 @@ ENVIRONMENT
   SORTIE_SSH_KEY       SSH private key (default ~/.ssh/id_ed25519); cloud backends need it
                        unencrypted (its public half is derived from it); ssh and provider also
                        accept an ssh-agent key (SSH_AUTH_SOCK)
-  SORTIE_MUX           local SSH mux socket path, absolute only (default under $XDG_RUNTIME_DIR
-                       or session store); set off or 0 to bypass
-  SORTIE_AGENT         opt-in guest helper (disabled by default): set 1/true to locate
-                       sortie-agent for the remote OS/arch, or an absolute binary path;
-                       0/false/off disables
-  SORTIE_AGENT_DAEMON  with SORTIE_AGENT enabled, set 1/true to run the resident sortie-agent
-                       daemon (offline supervision, metric/event ring buffers); disabled by default
+  SORTIE_MUX           local SSH mux socket path, absolute only (default under $XDG_RUNTIME_DIR or
+                       session store); set off or 0 to bypass
+  SORTIE_AGENT         opt-in guest helper (disabled by default): set 1/true to locate sortie-agent
+                       for the remote OS/arch, or an absolute binary path; 0/false/off disables
+  SORTIE_AGENT_DAEMON  with SORTIE_AGENT enabled, set 1/true to run the resident sortie-agent daemon
+                       (offline supervision, metric/event ring buffers); disabled by default
   SSH_AUTH_SOCK        ssh-agent socket for the ssh and provider backends; ignored for cloud
                        backends (a relative value is an error: absolute path only)
   MICROAGENT_CONFIG    microagent config to copy to the machine (default ~/.microagent/config.toml)
   GH_TOKEN, GITHUB_TOKEN
                        GitHub token, else the gh CLI's
-  CURSOR_API_KEY       Grok user API key for sortie usage (create one under grok.com/dashboard/api-keys)
+  CURSOR_API_KEY       Grok user API key for sortie usage (create one under
+                       grok.com/dashboard/api-keys)
   RUNPOD_API_KEY       RunPod API key for --backend=runpod (falls back to ~/.runpod/config.toml)
   XDG_CONFIG_HOME      backend defaults and contexts live in $XDG_CONFIG_HOME/sortie/config.yaml
                        (default ~/.config/sortie/config.yaml; a relative value is an error)
-  XDG_STATE_HOME       sessions live in $XDG_STATE_HOME/sortie (default
-                       ~/.local/state/sortie; a relative value is an error)
-  XDG_CACHE_HOME       cache of release downloads and tailcat relays (default: os.UserCacheDir + /sortie,
-                       i.e. ~/.cache/sortie on Linux, ~/Library/Caches/sortie on macOS;
-                       on Windows, $LocalAppData/sortie when XDG_CACHE_HOME is blank;
-                       a relative XDG_CACHE_HOME is an error, a relative LocalAppData is ignored)
-  TMUX_TMPDIR          directory of the local tmux server for agy launches (default /tmp when unset or
-                       missing); the session records it
-  TERM                 terminal type sent to the machine (default xterm-256color when unset
-                       or containing whitespace/controls)
+  XDG_STATE_HOME       sessions live in $XDG_STATE_HOME/sortie (default ~/.local/state/sortie; a
+                       relative value is an error)
+  XDG_CACHE_HOME       release downloads and tailcat relays live in $XDG_CACHE_HOME/sortie (default
+                       ~/.cache/sortie on Linux, ~/Library/Caches/sortie on macOS and
+                       $LocalAppData/sortie on Windows, where a relative LocalAppData is ignored; a
+                       relative XDG_CACHE_HOME is an error)
+  TMUX_TMPDIR          directory of the local tmux server for agy launches (default /tmp when unset
+                       or missing); the session records it
+  NO_COLOR             any value turns off color and bold text on a terminal
+  TERM                 terminal type sent to the machine (default xterm-256color when unset or
+                       containing whitespace/controls)
 
 EXIT STATUS
   0    success; wait, exec and ssh also exit 0 when the remote command exits 0
@@ -221,14 +225,12 @@ Docs and issues: https://github.com/maci0/sortie
 const runUsage = `Usage: sortie run [OPTIONS] PROFILE [ARGS...]
 
 Start a machine, run PROFILE on it, and attach. OPTIONS go before PROFILE; ARGS after it go to the
-profile verbatim: gauntlet's flags, or a script profile's own arguments.
-Without -d or a managed wait flag (--rm, --timeout, --ttl, --download), run requires a TTY and attaches.
-Startup allows 15 minutes for shell and 1 hour for other profiles. Rollback has 2 minutes more.
-These limits end at readiness and do not limit the workload or attached session.
+profile verbatim: gauntlet's flags, or a script profile's own arguments. Without -d or a managed
+wait flag (--rm, --timeout, --ttl, --download), run requires a TTY and attaches. Startup allows 15
+minutes for shell and 1 hour for other profiles. Rollback has 2 minutes more. These limits end at
+readiness and do not limit the workload or attached session.
 
-  PROFILE              %[3]s;
-                       shell opens a shell, the rest run a script. Or a path containing / to
-                       your own script (needs a #! line), like cloud-init user data
+  PROFILE              %[3]s
 
   --upload=LOCAL:REMOTE
                        stage a file or directory before launch (repeatable, new paths only)
@@ -256,8 +258,9 @@ These limits end at readiness and do not limit the workload or attached session.
   --name=NAME          unique session name (letter first, then letters, digits, ., _ or -)
   -l, --label=KEY=VALUE
                        searchable metadata, repeatable (no secrets)
-  --backend=NAME       %[1]s (agy is experimental: set SORTIE_EXPERIMENTAL_AGY=1)
-                       (default: $SORTIE_BACKEND, else the config.yaml context, else %[2]s)
+  --backend=NAME       %[1]s (default: $SORTIE_BACKEND, else the
+                       config.yaml context, else %[2]s); agy is experimental and needs
+                       SORTIE_EXPERIMENTAL_AGY=1
   --host=[USER@]HOST[:PORT]
                        server for the ssh backend; its host key must be in ~/.ssh/known_hosts
                        (default: $SORTIE_HOST, else the config.yaml context)
@@ -271,8 +274,8 @@ These limits end at readiness and do not limit the workload or attached session.
                        (default: $SORTIE_RUNPOD_GPU_COUNT, else the config.yaml context, else 1)
   --runpod-cloud=TIER  secure or community cloud tier for RunPod
                        (default: $SORTIE_RUNPOD_CLOUD, else the config.yaml context, else secure)
-  --runpod-image=REF   container image for RunPod pod
-                       (default: $SORTIE_RUNPOD_IMAGE, else the config.yaml context, else RunPod PyTorch)
+  --runpod-image=REF   container image for the RunPod pod (default: $SORTIE_RUNPOD_IMAGE, else
+                       the config.yaml context, else RunPod PyTorch)
   --runpod-opt=KEY=VALUE
                        RunPod option (repeatable: disk, volume, datacenter, min-vram, min-vcpu,
                        min-ram, max-price, workload, sort, cuda, template, network-volume)
@@ -291,10 +294,12 @@ These limits end at readiness and do not limit the workload or attached session.
   -d, --detach         start the run, print its ID and do not attach
   -i, --interactive, -t, --tty
                        accepted for docker run compatibility; a foreground run attaches a terminal
-  --keep               keep a cloud VM alive after the profile exits; --timeout, --publish, --download and
-                       --restart=on-failure do the same, unless --ttl or --rm removes the session
+  --keep               keep a cloud VM alive after the profile exits; --timeout, --publish,
+                       --download and --restart=on-failure do the same, unless --ttl or --rm removes
+                       the session
   --no-hold            Grok only: end the agent turn once SSH is up (zero hold tokens; default from
-                       $SORTIE_NO_HOLD or config.yaml no_hold; needs running keepalive --no-turn or auto-wake)
+                       $SORTIE_NO_HOLD or config.yaml no_hold; needs running keepalive --no-turn or
+                       auto-wake)
   --hold               Grok only: keep the agent hold turn even when $SORTIE_NO_HOLD or config.yaml
                        sets no_hold (conflicts with --no-hold)
   --message=TEXT       extra instructions for a cloud agent, carried out after it installs the
@@ -318,7 +323,8 @@ Examples:
 const listUsageBody = ` [OPTIONS]
 
 List all sessions, machine state, deploy keys and installed versions.
-Cloud versions come from launch records. SSH refreshes them when reachable.
+Cloud versions come from launch records. SSH refreshes them when reachable. Columns without a value
+in any row are left out. On a narrow terminal so are versions, the key, the repository and the age.
 Use sortie -o json ps for scripts.
 
   -a, --all            include all sessions (default, --all=false for running only)
@@ -339,40 +345,40 @@ Examples:
 
 const statusUsage = `Usage: sortie status [ID]
 
-Show machine and profile state. status can resume an idle Grok agent. inspect never requests a resume.
-Use sortie ps to find session IDs.
+Show machine and profile state. This can resume an idle Grok agent; sortie inspect never does. Use
+sortie ps to find session IDs.
 
   -h, --help           show this help
 
-Example: sortie -o json status 1207-150000
+Example: sortie -o json status 20261207-150000
 `
 
 // firstWordHelp says how ssh and exec pick a session.
-const firstWordHelp = `The first word must be the ID or name of a session. Without an ID, put -- before COMMAND. The default
-session is the newest for the current repo or, outside a repo, the only one.`
+const firstWordHelp = `The first word must be the ID or name of a session. Without an ID, put -- before COMMAND. The
+default session is the newest for the current repo or, outside a repo, the only one.`
 
 // cmdUsage is per-command help for commands without a flag.FlagSet: a "Usage: ..." line and a
 // short note, printed by every help path (CMD --help, CMD -h, help CMD) instead of the global
 // text. wait, rm and update use their FlagSet usage so flag defaults cannot drift; run and doctor
 // parse flags by hand, so their entries list them.
 var cmdUsage = map[string]string{
-	"profiles": "Usage: sortie profiles\n\nList built-in profiles and their required or paired environment keys.\nSupply paired keys together or omit both. No machine is started.\n\n  -h, --help           show this help\n\nExample: sortie -o json profiles\n",
+	"profiles": "Usage: sortie profiles\n\nList built-in profiles and their required or paired environment keys. Supply paired keys\ntogether or omit both. No machine is started.\n\n  -h, --help           show this help\n\nExample: sortie -o json profiles\n",
 	"run":      runUsage,
-	"attach":   "Usage: sortie attach [ID]\n\n" + wrapText(idDefaultHelp+" Needs a terminal; detach with Ctrl-b d.", 0) + "\n\n  -h, --help           show this help\n\nExample: sortie attach 1207-150000\n",
+	"attach":   "Usage: sortie attach [ID]\n\nReattach to a run. Needs a terminal; detach with Ctrl-b d.\n\n" + wrapText(idDefaultHelp, 0) + "\n\n  -h, --help           show this help\n\nExample: sortie attach 20261207-150000\n",
 	"ps":       "Usage: sortie ps" + listUsageBody,
 	"status":   statusUsage,
-	"pull":     "Usage: sortie pull [ID]\n\nFetch a gauntlet run's commits and uncommitted work (sortie-ID/wip). ID defaults as for attach.\n\n  -h, --help           show this help\n\nExample: sortie pull 1207-150000\n",
-	"ssh":      "Usage: sortie ssh [ID|--] [COMMAND...]\n\nShell, or one command, on the machine (in the checkout for the gauntlet profile).\nA shell needs a terminal; COMMAND exits with the remote command's status.\n\n" + firstWordHelp + "\n\n  -h, --help           show this help\n\nExamples: sortie ssh 1207-150000\n          sortie ssh -- uname -a\n",
+	"pull":     "Usage: sortie pull [ID]\n\nFetch a gauntlet run's commits and uncommitted work (sortie-ID/wip).\n\n" + wrapText(idDefaultHelp, 0) + "\n\n  -h, --help           show this help\n\nExample: sortie pull 20261207-150000\n",
+	"ssh":      "Usage: sortie ssh [ID|--] [COMMAND...]\n\nShell, or one command, on the machine (in the checkout for the gauntlet profile).\nA shell needs a terminal; COMMAND exits with the remote command's status.\n\n" + firstWordHelp + "\n\n  -h, --help           show this help\n\nExamples:\n  sortie ssh 20261207-150000\n  sortie ssh -- uname -a\n",
 	"ls":       "Usage: sortie ls" + listUsageBody,
-	"exec":     "Usage: sortie exec [-it] ID|-- COMMAND...\n\nRun one command on the machine (in the checkout for the gauntlet profile) and exit with its status,\nlike docker exec. Same as sortie ssh with a COMMAND; a missing COMMAND is a usage error, never a shell.\n\n" + firstWordHelp + "\n\n  -i, --interactive    accepted for docker exec compatibility; stdin is always forwarded\n  -t, --tty            fail without a terminal (a terminal gets a TTY by default)\n  -h, --help           show this help\n\nExamples: sortie exec 1207-150000 uname -a\n          sortie exec -- uname -a\n",
+	"exec":     "Usage: sortie exec [-it] ID|-- COMMAND...\n\nRun one command on the machine (in the checkout for the gauntlet profile) and exit with its status,\nlike docker exec. Same as sortie ssh with a COMMAND; a missing COMMAND is a usage error, never a\nshell.\n\n" + firstWordHelp + "\n\n  -i, --interactive    accepted for docker exec compatibility; stdin is always forwarded\n  -t, --tty            fail without a terminal (a terminal gets a TTY by default)\n  -h, --help           show this help\n\nExamples:\n  sortie exec 20261207-150000 uname -a\n  sortie exec -- uname -a\n",
 	"list":     "Usage: sortie list" + listUsageBody,
-	"prune":    "Usage: sortie prune [--dry-run | --yes]\n\nPreview or forget archived, cancelled or expired Grok sessions and delete their deploy keys. Saved logs are\npreserved. Previews unless --yes is given.\n\n  --dry-run            " + previewArg.Description + "\n  -y, --yes            " + applyArg.Description + "\n  -h, --help           show this help\n\nExample: sortie prune --yes\n",
-	"doctor":   "Usage: sortie doctor [OPTIONS]\n\nCheck local prerequisites for a backend and profile without starting anything.\n\n  --backend=NAME       %s (agy is experimental: set SORTIE_EXPERIMENTAL_AGY=1)\n                       (default: $SORTIE_BACKEND, else the config.yaml context, else %s)\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n                       (default: $SORTIE_HOST, else the config.yaml context)\n  --provider=NAME      external provider for the provider backend\n                       (default: $SORTIE_PROVIDER, else the config.yaml context)\n  --profile=NAME       profile to check for: %s (default gauntlet)\n  -a, --all            also check other backends, rendezvous, workers and local services\n  -h, --help           show this help\n\nExample: sortie doctor --profile=bench\n",
+	"prune":    "Usage: sortie prune [--dry-run | --yes]\n\nPreview or forget archived, cancelled or expired Grok sessions and delete their deploy keys. Saved\nlogs are preserved. Previews unless --yes is given.\n\n  --dry-run            " + previewArg.Description + "\n  -y, --yes            " + applyArg.Description + "\n  -h, --help           show this help\n\nExample: sortie prune --yes\n",
+	"doctor":   "Usage: sortie doctor [OPTIONS]\n\nCheck local prerequisites for a backend and profile without starting anything.\n\n  --backend=NAME       %s (default: $SORTIE_BACKEND, else the\n                       config.yaml context, else %s); agy is experimental and needs\n                       SORTIE_EXPERIMENTAL_AGY=1\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n                       (default: $SORTIE_HOST, else the config.yaml context)\n  --provider=NAME      external provider for the provider backend\n                       (default: $SORTIE_PROVIDER, else the config.yaml context)\n  --profile=NAME       %s\n  -a, --all            also check other backends, rendezvous, workers and local services\n  -h, --help           show this help\n\nExample: sortie doctor --profile=bench\n",
 	"version":  "Usage: sortie version|--version|-v\n\nPrint the version.\n\n  -h, --help           show this help\n\nExample: sortie -o json version\n",
 	"schema":   "Usage: sortie schema [COMMAND]\n\nPrint the capability document (https://clispec.dev, version " + clispecVersion + ") as JSON: commands, arguments,\noutput fields, error kinds and exit codes. With COMMAND, only that command's entry.\nNeeds no network, credentials, or session store.\n\n  -h, --help           show this help\n\nExample: sortie schema logs\n",
 }
 
-// cmdHelp prints the global header plus cmdUsage[cmd]. run's and doctor's entries carry format
+// cmdHelp prints cmdUsage[cmd]. run's and doctor's entries carry format
 // verbs (backend names, default, profiles).
 func (a *App) cmdHelp(cmd string) {
 	text, ok := cmdUsage[cmd]
@@ -380,37 +386,16 @@ func (a *App) cmdHelp(cmd string) {
 		a.help()
 		return
 	}
-	fmt.Fprint(a.Out, usageHeader)
+	names := strings.Join(launchProfiles(), ", ")
 	switch cmd {
 	case "run":
-		fmt.Fprintf(a.Out, text, strings.Join(backend.Names(), ", "), defaultBackend, wrapNamesAt(launchProfiles(), flagDescCol, flagDescCol))
+		text = fmt.Sprintf(text, strings.Join(backend.Names(), ", "), defaultBackend, wrapText(names+
+			"; shell opens a shell, the rest run a script. Or a path containing / to your own script (needs a #! line), like cloud-init user data", flagDescCol))
 	case "doctor":
-		fmt.Fprintf(a.Out, text, strings.Join(backend.Names(), ", "), defaultBackend, wrapNamesAt(launchProfiles(), flagDescCol+len("profile to check for: "), flagDescCol))
-	default:
-		fmt.Fprint(a.Out, text)
+		text = fmt.Sprintf(text, strings.Join(backend.Names(), ", "), defaultBackend,
+			wrapText("profile to check for: "+names+" (default gauntlet)", flagDescCol))
 	}
-}
-
-// wrapNamesAt joins names with commas into lines of at most 110 columns, starting at startCol and
-// indented to indent after the first line.
-func wrapNamesAt(names []string, startCol, indent int) string {
-	var b strings.Builder
-	col := startCol
-	for i, name := range names {
-		if i > 0 {
-			b.WriteByte(',')
-			if col+len(", ")+len(name) >= 110 {
-				b.WriteString("\n" + strings.Repeat(" ", indent))
-				col = indent
-			} else {
-				b.WriteByte(' ')
-				col += len(", ")
-			}
-		}
-		b.WriteString(name)
-		col += len(name)
-	}
-	return b.String()
+	a.printHelp(text)
 }
 
 // exitCode carries a process exit status without printing an error.
@@ -455,6 +440,8 @@ type App struct {
 	// (Main wraps it in a OnceWriter, so comparing Out to os.Stdout fails).
 	// Injected writers leave it false and skip the check.
 	realOut bool
+	// target names the machine in progress lines while several launch at once.
+	target string
 	// Now supplies session timestamps and ages, defaulting to time.Now. A simulator
 	// fixes it so every persisted instant derives from one instant. Monotonic timers
 	// (retry, poll, keepalive) use real time unless their own seam is set, so this
@@ -502,7 +489,7 @@ func (a *App) writeErrLocked(s string) {
 	}
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
-	fmt.Fprint(a.Err, s)
+	fmt.Fprint(a.Err, a.errText(s))
 }
 
 // now uses the App clock or defaults to wall time.
@@ -602,7 +589,7 @@ func (a *App) exit(ctx context.Context, err, werr error) int {
 		return int(code)
 	}
 	kind, exit := errorKindOf(err)
-	msg := err.Error()
+	msg := errorText(err)
 	var warning launchDiagnostic
 	switch {
 	case kind == kindInterrupted && !errors.As(err, &warning):
@@ -614,26 +601,33 @@ func (a *App) exit(ctx context.Context, err, werr error) int {
 		// message: it may name a failure the interrupt did not cause.
 		kind, exit = kindInterrupted, 130
 	}
-	if joined, ok := err.(interface{ Unwrap() []error }); ok && msg == err.Error() {
-		var lines []string
+	if joined, ok := err.(interface{ Unwrap() []error }); ok && msg != "interrupted" {
+		var lines, texts []string
 		for _, e := range joined.Unwrap() {
 			lines = append(lines, e.Error())
+			texts = append(texts, errorText(e))
 		}
-		if strings.Join(lines, "\n") == msg { // errors.Join, not a message built from several errors
-			return a.report(kind, exit, lines...)
+		if strings.Join(lines, "\n") == err.Error() { // errors.Join, not a message built from several errors
+			return a.report(kind, exit, texts...)
 		}
 	}
 	return a.report(kind, exit, msg)
 }
 
-// report prints errors on stderr, as one sanitized line each in text mode or as one JSON error
-// envelope under -o json, and returns exit.
+// report prints errors on stderr, sanitized, and returns exit. In text mode each is one line, or on
+// a terminal keeps its line breaks and indents the lines after the first, so that remote output
+// cannot pass for a message of sortie. Under -o json they are one JSON error envelope.
 func (a *App) report(kind string, exit int, msgs ...string) int {
 	for i, msg := range msgs {
-		msgs[i] = textbound.SingleLine(textbound.RedactHome(msg))
-		if !a.json {
-			fmt.Fprintln(a.Err, "sortie:", msgs[i])
+		msg = textbound.Snippet(textbound.RedactHome(msg))
+		msgs[i] = textbound.SingleLine(msg)
+		if a.json {
+			continue
 		}
+		if a.errWidth() == 0 {
+			msg = msgs[i]
+		}
+		fmt.Fprint(a.Err, a.errText("sortie: "+strings.ReplaceAll(msg, "\n", "\n  ")+"\n"))
 	}
 	if !a.json {
 		return exit
@@ -869,7 +863,7 @@ func takesNoFlags(cmd string) bool {
 
 // setUsage gives fs a Usage printing the usage line, the note's description, the flag defaults and
 // the note's optional example, which follows a blank line. parseFlagsErr captures and prints it for
-// help, with the global header.
+// help.
 func (a *App) setUsage(fs *flag.FlagSet, line, note string) {
 	fs.Usage = func() {
 		about, example, _ := strings.Cut(note, "\n\n")
@@ -900,7 +894,7 @@ func printFlagDefaults(fs *flag.FlagSet) {
 			fmt.Fprintln(out, left)
 			left = ""
 		}
-		fmt.Fprintf(out, "%-*s%s\n", flagDescCol, left, desc)
+		fmt.Fprintf(out, "%-*s%s\n", flagDescCol, left, wrapText(desc, flagDescCol))
 	}
 	fs.VisitAll(func(f *flag.Flag) {
 		if long, ok := strings.CutPrefix(f.Usage, "short for --"); ok && shorts[long] == f.Name {
@@ -1015,8 +1009,7 @@ func (a *App) parseFlagsErrStop(fs *flag.FlagSet, args []string) (help, stoppedA
 				a.cmdHelp(fs.Name())
 				return true, false, nil
 			}
-			fmt.Fprint(a.Out, usageHeader)
-			fmt.Fprint(a.Out, buf.String())
+			a.printHelp(buf.String())
 			return true, false, nil
 		}
 		return false, false, usageErrf("%s (see sortie %s --help)", flagErrorText(fs, args, err), fs.Name())
@@ -1189,7 +1182,7 @@ func launchProfiles() []string {
 }
 
 func (a *App) help() {
-	fmt.Fprint(a.Out, usage)
+	a.printHelp(usage)
 }
 
 // withSession resolves the one optional ID argument a command takes; dispatch
@@ -1223,7 +1216,7 @@ func (a *App) resolve(ctx context.Context, id string) (*session.Session, error) 
 			}
 			s, err := a.Store.Named(id)
 			if err == nil && s == nil {
-				return nil, session.NotFoundError{Msg: "no session with that name"}
+				return nil, session.NotFoundError{Msg: "no session with that name (see sortie ls)"}
 			}
 			return s, err
 		}
@@ -1236,7 +1229,8 @@ func (a *App) resolve(ctx context.Context, id string) (*session.Session, error) 
 	return a.Store.Resolve(id, top)
 }
 
-// enclosingRepo returns the nearest directory around the working directory that holds .git, or "". It
+// enclosingRepo returns the nearest directory around the working directory that holds a .git file or a .git
+// directory with a HEAD, or "". Sandboxes leave empty .git directories, which git does not accept either. It
 // stands in for a git that is missing, was interrupted or refuses the repo: outside a repo Resolve takes
 // the only session, which in a repo may be another repo's.
 func enclosingRepo() string {
@@ -1245,8 +1239,12 @@ func enclosingRepo() string {
 		dir, err = filepath.EvalSymlinks(dir)
 	}
 	for err == nil {
-		if _, lerr := os.Lstat(filepath.Join(dir, ".git")); lerr == nil {
-			return dir
+		git := filepath.Join(dir, ".git")
+		if info, lerr := os.Lstat(git); lerr == nil {
+			_, herr := os.Lstat(filepath.Join(git, "HEAD"))
+			if !info.IsDir() || !errors.Is(herr, os.ErrNotExist) {
+				return dir
+			}
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
@@ -1949,7 +1947,11 @@ func cacheDir() (string, error) {
 }
 
 func (a *App) step(format string, args ...any) {
+	text := fmt.Sprintf(format, args...)
+	if a.target != "" {
+		text = a.target + ": " + text
+	}
 	// args carry operator/network text (tags, workdirs): an embedded newline or
 	// escape must not forge a log line or repaint the terminal.
-	a.writeErrLocked(fmt.Sprintf("%s\n", "==> "+textbound.SingleLine(textbound.RedactHome(fmt.Sprintf(format, args...)))))
+	a.writeErrLocked(fmt.Sprintf("%s\n", "==> "+textbound.SingleLine(textbound.RedactHome(text))))
 }
