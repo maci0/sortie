@@ -3,6 +3,8 @@ uniform float uTime;
 uniform float uCount;
 uniform float uFleet;
 uniform float uLead;
+uniform float uDepart;
+uniform float uScale;
 uniform vec3 uCamera;
 uniform mat4 uView;
 uniform vec2 uSize;
@@ -38,8 +40,18 @@ vec3 loopAt(float s) {
           c * (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) + d * f3) / 6.0;
 }
 
+// Down the runway, off the ground after 1.6 km and away to the right.
+vec3 departAt(float s) {
+  float along = 0.05 + 34.0 * pow(max(s, 0.0), 3.2);
+  float past = along - 1.6;
+  float height = 0.012 + 0.27 * (sqrt(past * past + 0.04) + past);
+  float turn = 0.24 * along * along / (along * along + 81.0);
+  return vec3(turn * along, height, -along);
+}
+
 // Flight 0 is the lead, posed by the page. The rest fill a sunflower disc.
 vec3 pathAt(float id, float s) {
+  if (id < 0.5 && uDepart > 0.5) return departAt(s);
   vec3 q = loopAt(s);
   float angle;
   vec3 scale;

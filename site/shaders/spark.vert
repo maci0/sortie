@@ -7,7 +7,7 @@ void main() {
   float s = headAt(id);
   vec3 p = pathAt(id, s);
   // The lead is close enough to see, so its light sits behind the tail.
-  if (id < 0.5) p -= normalize(pathAt(id, s + 0.004) - p) * 0.20 * (1.0 - uFleet);
+  if (id < 0.5) p -= normalize(pathAt(id, s + 0.004) - p) * 1.25 * uScale * (1.0 - uFleet);
   vec4 clip = uView * vec4(p, 1.0);
   gl_Position = clip.w > 0.02 ? clip : vec4(2.0, 2.0, 2.0, 1.0);
   vDistance = length(p - uCamera);

@@ -1,5 +1,5 @@
 // @ts-check
-import { blend, frame, poses, RECORD, standoff } from "./poses.js";
+import { blend, frame, LEGS, poses, RECORD, standoff } from "./poses.js";
 import { Sky } from "./sky.js";
 
 const root = document.documentElement;
@@ -48,6 +48,8 @@ const UNUSABLE = 60;
 const EARLY = 0.45;
 /** Share of a 60 Hz frame the sky may take when a quality level is first chosen. */
 const BUDGET = 11;
+/** Seconds a takeoff lasts. */
+const TAKEOFF = 5.5;
 const PROBE = { width: 640, height: 360, cloud: 0.4, steps: 44 };
 
 /** @param {number} x @param {number} low @param {number} high */
@@ -139,7 +141,10 @@ async function fly() {
     // Arrive early, so the next words come up over their own sky and not the last one.
     const span = Math.max(b.from - a.to, 1);
     const t = clamp((y - a.to) / Math.max(span - innerHeight * b.early, span * 0.4), 0, 1);
-    return { pose: blend(poses[a.name], poses[b.name], t), near: t < 0.45 ? a.name : b.name };
+    const pose = blend(poses[a.name], poses[b.name], t);
+    // The craft flies its loop as the commands scroll in, and is down when they are in place.
+    if (b.name === "flight") pose.lead = poses[a.name].lead + (poses[b.name].lead - poses[a.name].lead) * clamp((y - a.to) / span, 0, 1);
+    return { pose, near: t < 0.45 ? a.name : b.name };
   };
 
   new ResizeObserver(() => {
@@ -148,6 +153,39 @@ async function fly() {
   }).observe(document.body);
   fit();
   survey();
+
+  // Pointing at a command, focusing it or tapping it flies the craft to that leg of the loop.
+  const list = find(".steps");
+  const rows = [...list.children];
+  const home = LEGS.length - 1;
+  let leg = home;
+  let flown = 0;
+  let speed = 0;
+  let goal = 0;
+  let wake = 0;
+  /** @param {number} next */
+  const head = (next) => {
+    if (next === leg) return;
+    leg = next;
+    // Always forward: round again when that leg is already behind.
+    goal = LEGS[leg] - LEGS[home];
+    goal += Math.ceil(flown - goal - 0.02);
+  };
+  rows.forEach((row, i) => {
+    for (const type of ["pointerenter", "focusin", "click"]) row.addEventListener(type, () => head(i));
+  });
+  list.addEventListener("pointerleave", (event) => {
+    if (event.pointerType === "mouse") head(home);
+  });
+  list.addEventListener("focusout", (event) => {
+    if (!list.contains(/** @type {Node | null} */ (event.relatedTarget))) head(home);
+  });
+
+  // Copying the last command sends a craft off the runway.
+  let airborne = Infinity;
+  find("#land [data-copy]").addEventListener("click", () => {
+    if (running) airborne = 0;
+  });
 
   let y = scrollY;
   let count = 1;
@@ -199,7 +237,37 @@ async function fly() {
     const opening = 1 - Math.exp(-clock * 1.5);
     pose.lead = pose.lead * (y > 1 ? 1 : opening) + 0.05 * (1 - Math.exp(-clock / 40)) * (1 - clamp(y / innerHeight, 0, 1));
     lap = (lap + dt * 0.026 * (running ? 1 : 0)) % 1;
-    pose.lead = (pose.lead + lap * pose.fleet) % 1;
+
+    if (near !== "flight") head(home);
+    speed += (9 * (goal - flown) - 6 * speed) * dt;
+    flown += speed * dt;
+    const nose = pose.lead + flown;
+    // The contrail of a finished lap closes up behind the craft.
+    wake += (Math.floor(nose) - wake) * (1 - Math.exp(-dt * 3));
+    if (pose.fleet > 0) {
+      pose.lead = (nose + lap * pose.fleet) % 1;
+    } else {
+      pose.lead = nose;
+      pose.leadTrail = clamp(nose - wake, 0, pose.leadTrail);
+    }
+    if (flown >= 1 && wake > 0.99) {
+      flown--;
+      goal--;
+      wake--;
+    }
+    const at = nose % 1;
+    const lit = near !== "flight" ? -1 : at < 0.38 ? 0 : at < 0.6 ? 1 : at < 0.86 ? 2 : 3;
+    rows.forEach((row, i) => {
+      row.classList.toggle("lit", i === lit);
+    });
+
+    airborne = near === "runway" ? airborne + dt / TAKEOFF : Infinity;
+    if (airborne < 1.2) {
+      pose.depart = 1;
+      pose.lead = airborne;
+      pose.leadTrail = 0.5;
+      pose.trail = clamp((1.2 - airborne) * 3, 0, 1) * clamp(pose.lamps * 5 - 4, 0, 1);
+    }
 
     pose.camera = standoff(pose, count);
 

@@ -17,7 +17,7 @@ Modules and shaders do not load from `file://`.
 | `index.html` | All text and commands. `data-pose` on a section names its view |
 | `js/poses.js` | Camera, sun, cloud cover and fleet for each view |
 | `js/sky.js`, `shaders/` | The WebGL2 renderer: atmosphere, clouds, flights, runway lights and film curve |
-| `js/main.js` | Copy buttons, scrolling between views and quality tiers |
+| `js/main.js` | Copy buttons, flights that answer the commands, scrolling between views and quality tiers |
 | `img/` | A wide and a tall AVIF still for each view, and `card.jpg` for link previews |
 | `fonts/` | Subsets of Anybody and B612 with their OFL licences |
 
