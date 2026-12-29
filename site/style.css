@@ -335,7 +335,7 @@ li code {
 /* Clear of the bright horizon. */
 .flight {
   align-content: start;
-  padding-top: 11svh;
+  padding-top: clamp(4svh, 40svh - 16rem, 11svh);
 }
 
 .flight > p {
@@ -385,7 +385,8 @@ li code {
 .steps {
   display: grid;
   gap: 0.7rem;
-  width: 100%;
+  width: fit-content;
+  max-width: 100%;
   margin: 0.5rem 0;
   padding: 0;
   list-style: none;
@@ -396,6 +397,15 @@ li code {
   grid-template-columns: 10rem minmax(0, 1fr);
   align-items: center;
   gap: 0.3rem 1rem;
+}
+
+.steps .command {
+  transition: border-color 0.25s;
+}
+
+/* The leg the craft is flying. */
+.steps .lit .command {
+  border-color: var(--sun);
 }
 
 .foot {
@@ -471,7 +481,6 @@ li code {
 @media (max-height: 45rem) and (min-aspect-ratio: 1 / 1) {
   .flight {
     gap: 0.8rem;
-    padding-top: 4svh;
   }
 
   .fleet {

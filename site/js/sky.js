@@ -15,6 +15,7 @@
  * @property {number} cover     cloud cover, 0 to 1
  * @property {number} lead      position of the lead craft on its loop, 0 to 1
  * @property {number} leadTrail length of its contrail as a share of the loop
+ * @property {number} depart    1 while the lead craft takes off from the runway instead, else 0
  * @property {number} fleet     visibility of the rest of the fleet, 0 to 1
  * @property {number} zoom      how far the camera backs off as the fleet grows, 0 to 1
  * @property {number} trail     contrail opacity
@@ -530,7 +531,7 @@ export class Sky {
     /** @param {Uniforms} set */
     const flight = (set) =>
       set.m4("uView", view).v3("uCamera", c).v2("uSize", width, height).f("uFocal", focal).f("uTime", time)
-        .f("uCount", count).f("uFleet", pose.fleet).f("uLead", pose.lead)
+        .f("uCount", count).f("uFleet", pose.fleet).f("uLead", pose.lead).f("uDepart", pose.depart).f("uScale", pose.depart ? 0.026 : 0.16)
         .v3("uSun", sun).v3("uTrailSun", trailSun).v3("uTrailAir", trailAir);
     if (pose.trail > 0.001) {
       gl.bindVertexArray(this.#meshes.ribbon);
@@ -539,13 +540,13 @@ export class Sky {
         .f("uTrailAlpha", pose.trail);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (RIBBON + 1) * 2, flights);
       gl.bindVertexArray(this.#meshes.dart);
-      flight(this.#use("craft")).f("uScale", 0.16).f("uBank", 1);
+      flight(this.#use("craft")).f("uBank", 1);
       gl.enable(gl.CULL_FACE);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, this.#dartCount, flights);
       gl.disable(gl.CULL_FACE);
       gl.bindVertexArray(this.#meshes.none);
       gl.blendFunc(gl.ONE, gl.ONE);
-      flight(this.#use("spark").tex("uCloudDepth", depth).tex("uClouds", clouds)).f("uSpark", 0.55);
+      flight(this.#use("spark").tex("uCloudDepth", depth).tex("uClouds", clouds)).f("uSpark", pose.depart ? 0.08 : 0.55);
       gl.drawArraysInstanced(gl.POINTS, 0, 1, flights);
     }
     if (pose.lamps > 0.001) {
@@ -560,7 +561,7 @@ export class Sky {
     gl.bindTexture(gl.TEXTURE_2D, this.#textures.scene);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    this.#use("post").tex("uScene", this.#textures.scene).v2("uSize", width, height).f("uExposure", pose.exposure).f("uSaturation", pose.saturation).f("uSmooth", pose.trail).f("uFrame", this.#frame);
+    this.#use("post").tex("uScene", this.#textures.scene).v2("uSize", width, height).f("uExposure", pose.exposure).f("uSaturation", pose.saturation).f("uSmooth", pose.depart ? 0 : pose.trail).f("uFrame", this.#frame);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     this.#frame++;
   }

@@ -28,7 +28,7 @@ void main() {
   vec2 side = vec2(-along.y, along.x) / aspect;
 
   float age = aAlong.x;
-  float width = id < 0.5 ? mix(0.010, 0.095, pow(age, 0.7)) : mix(0.012, 0.055, age);
+  float width = id < 0.5 ? mix(0.0625, 0.594, pow(age, 0.7)) * uScale : mix(0.012, 0.055, age);
   // Keep far trails at least a pixel wide and dim them instead.
   float floorWidth = (id < 0.5 ? 1.7 : 1.15) / uSize.y * 2.0;
   float drawn = max(width * uFocal / max(clip.w, 0.01), floorWidth);

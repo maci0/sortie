@@ -2,6 +2,12 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Added
+
+- On the project page, pointing at, focusing or tapping one of the four flight commands flies the craft to that part of its loop. Copying the last install command sends a craft off the runway.
+
 ## 0.49.0
 
 ### Added

@@ -4,7 +4,6 @@ layout(location = 1) in vec3 aNormal;
 out vec3 vNormal;
 out vec3 vDir;
 out float vFade;
-uniform float uScale;
 uniform float uBank;
 
 void main() {

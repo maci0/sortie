@@ -17,6 +17,7 @@ const base = {
   cover: 0.56,
   lead: 0.22,
   leadTrail: 0.6,
+  depart: 0,
   fleet: 0,
   zoom: 0,
   trail: 1,
@@ -27,10 +28,13 @@ const base = {
 /** @type {Record<string, Pose>} */
 export const poses = {
   hero: { ...base, tall: [15, 11], pitch: 14.5, sun: 3.4, sunYaw: 24, exposure: 9.6, lead: 0.31 },
-  flight: { ...base, tall: [15, 8], camera: [-2.5, 4.8, 16], pitch: 12, sun: 17, sunYaw: 76, exposure: 9, lead: 0.965, leadTrail: 0.95, cover: 0.52 },
+  flight: { ...base, tall: [15, 14], camera: [-2.5, 4.8, 16], pitch: 12, sun: 17, sunYaw: 76, exposure: 9, lead: 0.965, leadTrail: 0.95, cover: 0.52 },
   fleet: { ...base, tall: [0, 0], camera: [0, 16.5, 32.5], pitch: -11, sun: 8, sunYaw: 32, cover: 0.27, exposure: 12, lead: 1.5, fleet: 1, zoom: 1 },
   runway: { ...base, tall: [0, 14], camera: [0, 0.13, 1.25], pitch: 12, sun: -5, sunYaw: 8, exposure: 60, saturation: 1.1, cover: 0.42, lead: 1.99, trail: 0, stars: 0.012, lamps: 1 },
 };
+
+/** Where on its loop the craft is for each command in the list. */
+export const LEGS = [0.26, 0.47, 0.72, poses.flight.lead];
 
 /**
  * @param {Pose} a
@@ -56,6 +60,7 @@ export function blend(a, b, t) {
     cover: mix(a.cover, b.cover),
     lead: mix(a.lead, b.lead),
     leadTrail: mix(a.leadTrail, b.leadTrail),
+    depart: 0,
     fleet: mix(a.fleet, b.fleet),
     zoom: mix(a.zoom, b.zoom),
     // Flights are gone before the camera descends through them.
