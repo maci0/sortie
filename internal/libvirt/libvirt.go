@@ -57,18 +57,23 @@ type DomainEdit struct {
 
 // Hardware is what a domain's XML says about the machine. A zero field is unknown.
 type Hardware struct {
-	Arch       string // uname -m
-	CPUs       uint32
-	CPUModel   string
-	MemoryKiB  uint64
-	OS         string // libosinfo ID
-	DiskKiB    uint64 // size of the root filesystem; without it the machine has no disk and its storage pool is inactive
-	DiskDevice string // what the root filesystem is mounted from, such as /dev/vda1
-	DiskFormat string
-	NIC        string // interface of the default route
-	MAC        string // lower case; without it the machine has no interface and its network is inactive
-	IPv4, IPv6 netip.Prefix
-	VNC        uint16 // port of the VNC server
+	Arch          string // uname -m
+	CPUs          uint32
+	CPUModel      string
+	Emulator      string // detected hypervisor, VMM, container runtime, or host hardware
+	Firmware      string // "efi" for UEFI, empty for BIOS
+	MemoryKiB     uint64
+	OS            string // libosinfo ID
+	DiskKiB       uint64 // size of the root filesystem; without it the machine has no disk and its storage pool is inactive
+	DiskDevice    string // what the root filesystem is mounted from, such as /dev/vda1
+	DiskFormat    string
+	NIC           string // interface of the default route
+	NICModel      string // libvirt NIC model (e.g. virtio, e1000)
+	MAC           string // lower case; without it and Tailscale the machine has no interface
+	IPv4, IPv6    netip.Prefix
+	TailscaleIPv4 netip.Prefix
+	TailscaleIPv6 netip.Prefix
+	VNC           uint16 // port of the VNC server
 }
 
 // Sample holds readings taken at one time. All but UsedKiB are cumulative.
@@ -229,7 +234,8 @@ func (s *Server) Update(domains []Domain) {
 		switch was, is := o.networkActive(), d.networkActive(); {
 		case was != is:
 			changed = append(changed, event{proc: procEventNetworkLifecycle, d: n, values: []int32{eventActive(is), 0}})
-		case is && (o.NIC != d.NIC || o.MAC != d.MAC || o.IPv4 != d.IPv4 || o.IPv6 != d.IPv6):
+		case is && (o.NIC != d.NIC || o.MAC != d.MAC || o.IPv4 != d.IPv4 || o.IPv6 != d.IPv6 ||
+			o.TailscaleIPv4 != d.TailscaleIPv4 || o.TailscaleIPv6 != d.TailscaleIPv6):
 			changed = append(changed, event{proc: procEventNetworkLifecycle, d: n, values: []int32{eventDefined, 0}})
 		}
 	}

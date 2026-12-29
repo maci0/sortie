@@ -292,6 +292,8 @@ Resume ended turns of cloud agents until interrupted: Grok agents within seconds
 
 Show and control saved sessions in virt-manager and virsh as virtual machines, with a shell as text console, VNC display, screenshots, and lifecycle actions (start, stop, restart, pause, resume, rename, delete). Prints the connection URI and serves it on a private Unix socket in $XDG_RUNTIME_DIR, or in the session store without one, until interrupted. Requires Linux or macOS.
 
+- `--ui` (boolean) launch virt-manager connected to the URI
+
 ## sortie lock
 
 Print a Compose lock for a script profile.

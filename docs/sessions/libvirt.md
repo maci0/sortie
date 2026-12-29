@@ -1,10 +1,10 @@
 # Open sessions in virt-manager
 
 ```sh
-sortie libvirt
+sortie libvirt --ui
 ```
 
-Prints a connection URI and serves until Ctrl-C. Connect via `virt-manager -c 'URI'`, `virsh -c 'URI' list --all`, or virt-manager File → Add Connection → Custom URI (no trailing space/newline). Requires Linux or macOS; installs nothing remotely.
+Prints a connection URI and serves until Ctrl-C. Pass `--ui` to launch `virt-manager` connected to it (or attach to an already-running `sortie libvirt`), or connect via `virt-manager -c 'URI'`, `virsh -c 'URI' list --all`, or virt-manager File → Add Connection → Custom URI (no trailing space/newline). Requires Linux or macOS; installs nothing remotely.
 
 Each saved session appears as a QEMU/KVM domain named by session name (or ID).
 
@@ -21,12 +21,12 @@ Startup batches all Grok agent states in one call before dialing (up to 128 conc
 
 | Machine page | Shows |
 |---|---|
-| Overview | Name, profile, arch; description lists OS/kernel, backend + SSH addr, repo@branch + checkout, session ID/created time, image, and labels |
+| Overview | Name, profile, arch, emulator, firmware; description lists OS/kernel, backend + SSH addr or non-secret tailcat ID, Tailscale IPs when present, repo@branch + checkout, session ID/created time, image, and labels |
 | OS information | Distro/version from local `libosinfo` (falls back to base rolling distro, e.g. Arch Linux for CachyOS, or Generic Linux; exact OS is in Description) |
 | Performance | CPU, memory, disk, and network graphs |
 | CPUs, Memory | CPU count/model and total RAM |
 | Disk | Root filesystem device and size |
-| NIC | MAC and IP addresses of the default IPv4 route interface (requires `ip`) |
+| NIC | MAC, driver model, and IP addresses of the default IPv4 route interface, plus `tailscale0` when present |
 
 | Edit → Connection Details | Shows |
 |---|---|

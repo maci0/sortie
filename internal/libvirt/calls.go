@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 )
@@ -336,7 +337,7 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 	case procGetCapabilities:
 		e.str(capabilities())
 	case procConnectGetDomainCapabilities:
-		d.optStr() // emulatorbin
+		emulator := d.optStr()
 		arch := d.optStr()
 		d.optStr() // machine
 		d.optStr() // virttype
@@ -344,7 +345,7 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 		if d.err != nil {
 			return d.err
 		}
-		e.str(domainCapabilities(arch))
+		e.str(domainCapabilities(emulator, arch))
 	case procDomainDefineXML, procDomainDefineXMLFlags:
 		xmlStr := d.str()
 		if proc == procDomainDefineXMLFlags {
@@ -439,7 +440,7 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 			c.described(proc, n.UUID)
 			e.str(desc)
 		case procNetworkGetBridgeName:
-			e.str(n.NIC)
+			e.str(n.bridgeDev())
 		case procNetworkIsActive:
 			e.flag(n.networkActive())
 		default:
@@ -455,38 +456,48 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 		if d.err != nil {
 			return d.err
 		}
-		if !n.networkActive() || (macFilter != "" && macFilter != n.MAC) {
+		if !n.networkActive() {
 			e.count(0)
 			e.count(0)
 			break
 		}
-		leases := 0
-		if n.IPv4.IsValid() {
-			leases++
+		type lease struct {
+			iface string
+			mac   string
+			p     netip.Prefix
 		}
-		if n.IPv6.IsValid() {
-			leases++
+		var list []lease
+		addLeases := func(iface, mac string, v4, v6 netip.Prefix) {
+			if macFilter != "" && macFilter != mac {
+				return
+			}
+			if v4.IsValid() {
+				list = append(list, lease{iface, mac, v4})
+			}
+			if v6.IsValid() {
+				list = append(list, lease{iface, mac, v6})
+			}
 		}
-		e.count(leases)
+		if n.MAC != "" {
+			addLeases(n.NIC, n.MAC, n.IPv4, n.IPv6)
+		}
+		if n.hasTailscale() {
+			addLeases("tailscale0", n.tailscaleMAC(), n.TailscaleIPv4, n.TailscaleIPv6)
+		}
+		e.count(len(list))
 		host := cmp.Or(n.GuestHostname, n.Name)
-		encodeLease := func(addr string, is6 bool, bits int) {
-			e.str(n.NIC)
+		for _, l := range list {
+			e.str(l.iface)
 			e.i64(0) // expirytime
-			e.flag(is6)
-			e.optStr(n.MAC)
+			e.flag(l.p.Addr().Is6())
+			e.optStr(l.mac)
 			e.optStr("") // iaid
-			e.str(addr)
-			e.count(bits)
+			e.str(l.p.Addr().String())
+			e.count(l.p.Bits())
 			e.optStr(host)
 			e.optStr("") // clientid
 		}
-		if n.IPv4.IsValid() {
-			encodeLease(n.IPv4.Addr().String(), false, n.IPv4.Bits())
-		}
-		if n.IPv6.IsValid() {
-			encodeLease(n.IPv6.Addr().String(), true, n.IPv6.Bits())
-		}
-		e.count(leases)
+		e.count(len(list))
 	case procStoragePoolLookupByName:
 		name := d.str()
 		return e.foundObject(s.object(errNoStoragePool, func(x *domain) bool { return x.Name == name }))
@@ -669,8 +680,29 @@ func (e *encoder) found(d *domain, err error) error {
 // which is where clients look up the size of that disk.
 func (d Domain) poolActive() bool { return d.DiskKiB > 0 }
 
-// networkActive tells whether the interface is known. Each domain is also the network it is in.
-func (d Domain) networkActive() bool { return d.MAC != "" }
+// networkActive tells whether at least one interface is known. Each domain is also the network it is in.
+func (d Domain) networkActive() bool { return d.MAC != "" || d.hasTailscale() }
+
+// hasTailscale reports whether tailscale0 should be exposed as a separate interface.
+func (d Domain) hasTailscale() bool {
+	return (d.TailscaleIPv4.IsValid() || d.TailscaleIPv6.IsValid()) && !(d.MAC != "" && d.NIC == "tailscale0")
+}
+
+// bridgeDev is the primary interface name for the domain's libvirt network.
+func (d Domain) bridgeDev() string {
+	if d.MAC != "" && d.NIC != "" {
+		return d.NIC
+	}
+	if d.hasTailscale() {
+		return "tailscale0"
+	}
+	return d.NIC
+}
+
+// tailscaleMAC derives a stable locally-administered unicast MAC for tailscale0 (a TUN device with no hardware MAC).
+func (d Domain) tailscaleMAC() string {
+	return fmt.Sprintf("02:%02x:%02x:%02x:%02x:%02x", d.UUID[0], d.UUID[1], d.UUID[2], d.UUID[3], d.UUID[4])
+}
 
 var registerEvents = map[[2]int32]int32{
 	{procDomainEventRegister, eventIDLifecycle}:  procEventLifecycle,
@@ -1107,7 +1139,9 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 		if d.err != nil {
 			return d.err
 		}
-		if !dom.networkActive() || path != dom.NIC {
+		validPrimary := dom.MAC != "" && path == dom.NIC
+		validTS := dom.hasTailscale() && path == "tailscale0"
+		if !validPrimary && !validTS {
 			return &rpcError{errInvalid, "unknown network interface"}
 		}
 		sample := dom.at(c.s.now())
@@ -1227,38 +1261,50 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 	case procDomainGetState:
 		e.i32(int32(dom.State))
 		e.i32(0) // reason
-	case procListAllSnapshots:
-		e.count(0)
-		e.count(0)
+	case procDomainGetAutostart:
+		return &rpcError{errNoSupport, "autostart is not supported"}
+	case procSnapshotNum, procListAllSnapshots:
+		return &rpcError{errNoSupport, "snapshots are not supported"}
 	case procDomainInterfaceAddresses:
 		d.u32() // source
 		d.u32() // flags
-		if dom.MAC == "" {
-			e.count(0)
-			break
+		type iface struct {
+			name string
+			mac  string
+			v4   netip.Prefix
+			v6   netip.Prefix
 		}
-		e.count(1)
-		e.str(dom.NIC)
-		e.optStr(dom.MAC)
-		addrCount := 0
-		if dom.IPv4.IsValid() {
-			addrCount++
+		var ifaces []iface
+		if dom.MAC != "" {
+			ifaces = append(ifaces, iface{dom.NIC, dom.MAC, dom.IPv4, dom.IPv6})
 		}
-		if dom.IPv6.IsValid() {
-			addrCount++
+		if dom.hasTailscale() {
+			ifaces = append(ifaces, iface{"tailscale0", dom.tailscaleMAC(), dom.TailscaleIPv4, dom.TailscaleIPv6})
 		}
-		e.count(addrCount)
-		if dom.IPv4.IsValid() {
-			e.flag(dom.IPv4.Addr().Is6()) // virIPAddrType
-			e.str(dom.IPv4.Addr().String())
-			e.count(dom.IPv4.Bits())
+		e.count(len(ifaces))
+		for _, ifc := range ifaces {
+			e.str(ifc.name)
+			e.optStr(ifc.mac)
+			addrCount := 0
+			if ifc.v4.IsValid() {
+				addrCount++
+			}
+			if ifc.v6.IsValid() {
+				addrCount++
+			}
+			e.count(addrCount)
+			if ifc.v4.IsValid() {
+				e.flag(ifc.v4.Addr().Is6()) // virIPAddrType
+				e.str(ifc.v4.Addr().String())
+				e.count(ifc.v4.Bits())
+			}
+			if ifc.v6.IsValid() {
+				e.flag(ifc.v6.Addr().Is6()) // virIPAddrType
+				e.str(ifc.v6.Addr().String())
+				e.count(ifc.v6.Bits())
+			}
 		}
-		if dom.IPv6.IsValid() {
-			e.flag(dom.IPv6.Addr().Is6()) // virIPAddrType
-			e.str(dom.IPv6.Addr().String())
-			e.count(dom.IPv6.Bits())
-		}
-	default: // autostart, managed save, snapshot count, updated
+	default: // managed save, updated
 		e.i32(0)
 	}
 	return nil
@@ -1359,30 +1405,46 @@ func (c *client) encodeGuestInfo(dom *domain, types uint32, e *encoder) {
 		addStr("disk.0.alias", dom.volume())
 	}
 	if want(guestInfoInterfaces) && dom.networkActive() {
-		addUint("if.count", 1)
-		addStr("if.0.name", dom.NIC)
-		addStr("if.0.hwaddr", dom.MAC)
-		addrIdx := 0
-		if dom.IPv4.IsValid() {
-			addrIdx++
+		type giface struct {
+			name string
+			mac  string
+			v4   netip.Prefix
+			v6   netip.Prefix
 		}
-		if dom.IPv6.IsValid() {
-			addrIdx++
+		var ifaces []giface
+		if dom.MAC != "" {
+			ifaces = append(ifaces, giface{dom.NIC, dom.MAC, dom.IPv4, dom.IPv6})
 		}
-		addUint("if.0.addr.count", uint32(addrIdx))
-		idx := 0
-		addAddr := func(kind, addr string, prefix int) {
-			pfx := fmt.Sprintf("if.0.addr.%d.", idx)
-			addStr(pfx+"type", kind)
-			addStr(pfx+"addr", addr)
-			addUint(pfx+"prefix", uint32(prefix))
-			idx++
+		if dom.hasTailscale() {
+			ifaces = append(ifaces, giface{"tailscale0", dom.tailscaleMAC(), dom.TailscaleIPv4, dom.TailscaleIPv6})
 		}
-		if dom.IPv4.IsValid() {
-			addAddr("ipv4", dom.IPv4.Addr().String(), dom.IPv4.Bits())
-		}
-		if dom.IPv6.IsValid() {
-			addAddr("ipv6", dom.IPv6.Addr().String(), dom.IPv6.Bits())
+		addUint("if.count", uint32(len(ifaces)))
+		for i, ifc := range ifaces {
+			ifPfx := fmt.Sprintf("if.%d.", i)
+			addStr(ifPfx+"name", ifc.name)
+			addStr(ifPfx+"hwaddr", ifc.mac)
+			addrCount := 0
+			if ifc.v4.IsValid() {
+				addrCount++
+			}
+			if ifc.v6.IsValid() {
+				addrCount++
+			}
+			addUint(ifPfx+"addr.count", uint32(addrCount))
+			idx := 0
+			addAddr := func(kind, addr string, prefix int) {
+				pfx := fmt.Sprintf("%saddr.%d.", ifPfx, idx)
+				addStr(pfx+"type", kind)
+				addStr(pfx+"addr", addr)
+				addUint(pfx+"prefix", uint32(prefix))
+				idx++
+			}
+			if ifc.v4.IsValid() {
+				addAddr("ipv4", ifc.v4.Addr().String(), ifc.v4.Bits())
+			}
+			if ifc.v6.IsValid() {
+				addAddr("ipv6", ifc.v6.Addr().String(), ifc.v6.Bits())
+			}
 		}
 	}
 	binary.BigEndian.PutUint32(e.b[countPos:], uint32(params))
@@ -1455,13 +1517,17 @@ func (s *Server) allStats(d *decoder, e *encoder) error {
 			add("net.count", paramUint)
 			e.u32(1)
 			add("net.0.name", paramString)
-			e.str("all")
+			e.str(cmp.Or(dom.bridgeDev(), "all"))
 			num("net.0.rx.bytes", sample.RxBytes)
 			num("net.0.tx.bytes", sample.TxBytes)
 			add("block.count", paramUint)
 			e.u32(1)
 			add("block.0.name", paramString)
-			e.str("all")
+			blockName := "all"
+			if dom.poolActive() {
+				blockName = dom.volume()
+			}
+			e.str(blockName)
 			num("block.0.rd.bytes", sample.ReadBytes)
 			num("block.0.wr.bytes", sample.WriteBytes)
 		}

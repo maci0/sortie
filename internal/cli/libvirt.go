@@ -5,8 +5,10 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"image"
 	"image/png"
@@ -15,6 +17,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -38,7 +41,9 @@ import (
 )
 
 func init() {
-	addCommand((*App).libvirt, "libvirt", "Show and control saved sessions in virt-manager and virsh as virtual machines, with a shell as text console, VNC display, screenshots, and lifecycle actions (start, stop, restart, pause, resume, rename, delete). Prints the connection URI and serves it on a private Unix socket in $XDG_RUNTIME_DIR, or in the session store without one, until interrupted. Requires Linux or macOS.", "libvirt", "non_idempotent", nil)
+	addCommand((*App).libvirt, "libvirt [--ui]", "Show and control saved sessions in virt-manager and virsh as virtual machines, with a shell as text console, VNC display, screenshots, and lifecycle actions (start, stop, restart, pause, resume, rename, delete). Prints the connection URI and serves it on a private Unix socket in $XDG_RUNTIME_DIR, or in the session store without one, until interrupted. Requires Linux or macOS.", "libvirt --ui", "non_idempotent", []schemaArg{
+		{Name: "--ui", Type: "boolean", Description: "launch virt-manager connected to the URI"},
+	})
 }
 
 const (
@@ -66,8 +71,72 @@ const (
 	maxReading = 8 << 10
 )
 
+// launchVirtManager starts virt-manager connected to uri and returns a wait function.
+var launchVirtManager = startVirtManager
+
+func startVirtManager(uri string, stderr io.Writer) (func() error, error) {
+	bin, err := exec.LookPath("virt-manager")
+	if err != nil {
+		return nil, errors.New("virt-manager not found in PATH")
+	}
+	cmd := exec.Command(bin, "-c", uri)
+	if f, ok := stderr.(*os.File); ok {
+		cmd.Stderr = f
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start virt-manager: %w", err)
+	}
+	return cmd.Wait, nil
+}
+
+// disabledVirtManagerGraphs returns performance graph kinds disabled in virt-manager's gsettings.
+var disabledVirtManagerGraphs = queryDisabledVirtManagerGraphs
+
+func queryDisabledVirtManagerGraphs(ctx context.Context) []string {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	bin, err := exec.LookPath("gsettings")
+	if err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, bin, "list-recursively", "org.virt-manager.virt-manager.stats").Output()
+	if err != nil {
+		return nil
+	}
+	var off []string
+	for line := range strings.SplitSeq(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 3 && fields[2] == "false" {
+			switch fields[1] {
+			case "enable-memory-poll":
+				off = append(off, "memory")
+			case "enable-disk-poll":
+				off = append(off, "disk")
+			case "enable-net-poll":
+				off = append(off, "net")
+			}
+		}
+	}
+	slices.Sort(off)
+	return off
+}
+
+func (a *App) hintVirtManagerPolling(ctx context.Context) {
+	if off := disabledVirtManagerGraphs(ctx); len(off) > 0 {
+		a.step("virt-manager has %s graph polling disabled (enable under Edit -> Preferences -> Polling)", strings.Join(off, "/"))
+	}
+}
+
 func (a *App) libvirt(ctx context.Context, args []string) error {
-	if len(args) != 0 {
+	fs := flag.NewFlagSet("libvirt", flag.ContinueOnError)
+	ui := fs.Bool("ui", false, "")
+	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
 		return usageErrf("libvirt takes no arguments")
 	}
 	if a.json {
@@ -77,16 +146,46 @@ func (a *App) libvirt(ctx context.Context, args []string) error {
 		return errors.New("sortie libvirt requires Linux or macOS")
 	}
 	path := libvirtSocket(os.Getenv("XDG_RUNTIME_DIR"), a.Store.Dir)
+	uri := "qemu+unix:///system?socket=" + url.QueryEscape(path)
 	l, err := listenPrivate(ctx, path)
 	if err != nil {
+		if *ui && errors.Is(err, errAlreadyRunning) {
+			waitUI, launchErr := launchVirtManager(uri, a.Err)
+			if launchErr != nil {
+				return launchErr
+			}
+			go func() { _ = waitUI() }()
+			if _, werr := fmt.Fprintf(a.Out, "%s\n", uri); werr != nil {
+				return werr
+			}
+			a.step("connected virt-manager to running sortie libvirt")
+			a.hintVirtManagerPolling(ctx)
+			return nil
+		}
 		return fmt.Errorf("listen on %s: %w", textbound.DisplayPath(path), textbound.RedactFSErr(err))
 	}
-	uri := "qemu+unix:///system?socket=" + url.QueryEscape(path)
+	if *ui {
+		waitUI, err := launchVirtManager(uri, a.Err)
+		if err != nil {
+			l.Close()
+			return err
+		}
+		go func() {
+			if err := waitUI(); err != nil && ctx.Err() == nil {
+				a.step("virt-manager exited: %v", err)
+			}
+		}()
+	}
 	if _, err := fmt.Fprintf(a.Out, "%s\n", uri); err != nil {
 		l.Close()
 		return err
 	}
-	a.step("serving sessions, connect with: virt-manager -c '%s'", uri)
+	if *ui {
+		a.step("serving sessions, launched virt-manager")
+		a.hintVirtManagerPolling(ctx)
+	} else {
+		a.step("serving sessions, connect with: virt-manager -c '%s'", uri)
+	}
 	return a.serveLibvirt(ctx, l)
 }
 
@@ -103,6 +202,8 @@ func libvirtSocket(runtimeDir, store string) string {
 func listenPrivate(ctx context.Context, path string) (net.Listener, error) {
 	return listenPrivateAs(ctx, path, "sortie libvirt")
 }
+
+var errAlreadyRunning = errors.New("already running")
 
 func listenPrivateAs(ctx context.Context, path, name string) (net.Listener, error) {
 	dir := filepath.Dir(path)
@@ -126,7 +227,7 @@ func listenPrivateAs(ctx context.Context, path, name string) (net.Listener, erro
 		var d net.Dialer
 		if c, err := d.DialContext(ctx, "unix", path); err == nil {
 			c.Close()
-			return nil, fmt.Errorf("%s is already running", name)
+			return nil, fmt.Errorf("%s is %w", name, errAlreadyRunning)
 		} else if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -1430,14 +1531,33 @@ func describe(s *session.Session, m machine) string {
 	if m.kernel != "" {
 		kernel = "kernel " + m.kernel
 	}
-	if s.Transport == session.TransportSSH {
+	switch s.Transport {
+	case session.TransportSSH:
 		address = s.Addr
+	case session.TransportTailcat:
+		if s.Addr != "" {
+			sum := sha256.Sum256([]byte(s.Addr))
+			address = "tailcat:" + hex.EncodeToString(sum[:4])
+		} else {
+			address = "tailcat"
+		}
 	}
 	if s.Repo != "" {
-		repo = s.Repo + "@" + s.Branch + " in " + s.Workdir
+		repo = s.Repo + "@" + s.Branch
+		if s.Workdir != "" {
+			repo += " in " + s.Workdir
+		}
+	}
+	var tsAddrs []string
+	if m.hardware.TailscaleIPv4.IsValid() {
+		tsAddrs = append(tsAddrs, m.hardware.TailscaleIPv4.Addr().String())
+	}
+	if m.hardware.TailscaleIPv6.IsValid() {
+		tsAddrs = append(tsAddrs, m.hardware.TailscaleIPv6.Addr().String())
 	}
 	add("System", m.system, kernel)
 	add("Backend", s.Backend, s.Provider, address)
+	add("Tailscale", tsAddrs...)
 	add("Repository", repo)
 	add("Session", s.ID, "created "+s.Created.UTC().Format(time.RFC3339))
 	add("Image", s.Image)
@@ -1466,6 +1586,16 @@ awk '$2=="/"{d=$1;f=$3} END{print "root",d,f}' /proc/mounts
 echo "kernel $(uname -r)"
 echo "host $(uname -n)"
 awk -F': *' '/^model name/{print "cpu",$2;exit}' /proc/cpuinfo
+test -d /sys/firmware/efi && echo "firmware efi"
+test -f /.dockerenv && echo "virt docker"
+test -f /run/.containerenv && echo "virt podman"
+v=$(systemd-detect-virt 2>/dev/null) && test -n "$v" && echo "virt $v"
+test -r /sys/hypervisor/type && echo "virt $(cat /sys/hypervisor/type 2>/dev/null)"
+for f in sys_vendor product_name bios_vendor; do
+test -r "/sys/class/dmi/id/$f" && printf 'dmi %s %s\n' "$f" "$(cat "/sys/class/dmi/id/$f" 2>/dev/null)"
+done
+test -r /sys/bus/pci/devices/0000:00:00.0/vendor && echo "pci0 $(cat /sys/bus/pci/devices/0000:00:00.0/vendor 2>/dev/null) $(cat /sys/bus/pci/devices/0000:00:00.0/device 2>/dev/null)"
+test ! -r /sys/class/dmi/id/sys_vendor && dmesg 2>/dev/null | awk '/ACPI: (RSDP|XSDT|FACP) /{if(match($0,/\([^)]+\)/)){print "acpi",substr($0,RSTART+1,RLENGTH-2);exit}}'
 )
 set -- /proc/stat /proc/meminfo /proc/net/dev
 test -r /proc/diskstats && set -- "$@" /proc/diskstats
@@ -1486,10 +1616,83 @@ if test "$vnc" != 0; then
 cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n' | awk 'x&&/^:[0-9]+$/{print "xvnc",5900+substr($0,2)} {x=$0~/(^|\/)(Xvnc|Xtigervnc)$/}'
 fi
 df -Pk / | awk 'NR==2{print "disk",$3,$2}'
+ip=$(PATH="$PATH:/usr/sbin:/sbin" command -v ip 2>/dev/null)
 nic=$(awk '$2=="00000000"&&$8=="00000000"{print $1;exit}' /proc/net/route)
 if test -n "$nic"; then
 echo "nic $nic $(cat "/sys/class/net/$nic/address")"
-ip -o addr show dev "$nic" scope global | awk '{print $3,$4}'
+if test -L "/sys/class/net/$nic/device/driver"; then
+drv=$(readlink "/sys/class/net/$nic/device/driver" 2>/dev/null)
+test -n "$drv" && echo "nicdrv ${drv##*/}"
+fi
+if test -n "$ip"; then
+"$ip" -o addr show dev "$nic" scope global | awk '{print $3,$4}'
+else
+(
+set -- /proc/net/route
+test -r /proc/net/fib_trie && set -- "$@" /proc/net/fib_trie
+test -r /proc/net/if_inet6 && set -- "$@" /proc/net/if_inet6
+awk -v nic="$nic" -v arch="$arch" '
+function hex2(s, h){h="0123456789ABCDEF";return (index(h,toupper(substr(s,1,1)))-1)*16+(index(h,toupper(substr(s,2,1)))-1)}
+function bits(b, c){c=0;while(b>0){if(b>=128)c++;b=(b*2)%256};return c}
+FILENAME=="/proc/net/route"{
+if($1!=nic||$3!="00000000"||$8=="00000000")next
+m0=hex2(substr($8,1,2));m1=hex2(substr($8,3,2));m2=hex2(substr($8,5,2));m3=hex2(substr($8,7,2))
+d0=hex2(substr($2,1,2));d1=hex2(substr($2,3,2));d2=hex2(substr($2,5,2));d3=hex2(substr($2,7,2))
+le=(m0<m3)||(m0==m3&&arch!~/^(s390|ppc64$|mips$|sparc|m68k|parisc)/)
+rn++
+if(le){rd0[rn]=d3;rd1[rn]=d2;rd2[rn]=d1;rd3[rn]=d0;rm0[rn]=m3;rm1[rn]=m2;rm2[rn]=m1;rm3[rn]=m0}
+else{rd0[rn]=d0;rd1[rn]=d1;rd2[rn]=d2;rd3[rn]=d3;rm0[rn]=m0;rm1[rn]=m1;rm2[rn]=m2;rm3[rn]=m3}
+rp[rn]=bits(rm0[rn])+bits(rm1[rn])+bits(rm2[rn])+bits(rm3[rn])
+next
+}
+FILENAME=="/proc/net/fib_trie"{
+if(/^[^ ]/){loc=/^Local:/;next}
+if(!loc)next
+if($1=="|--"){ip=$2;next}
+if(ip!=""&&$1=="/32"&&$2=="host"&&$3=="LOCAL"){
+split(ip,o,".")
+for(i=1;i<=rn;i++){
+if(int(o[1]/(256-rm0[i]))*(256-rm0[i])==rd0[i]&&int(o[2]/(256-rm1[i]))*(256-rm1[i])==rd1[i]&&int(o[3]/(256-rm2[i]))*(256-rm2[i])==rd2[i]&&int(o[4]/(256-rm3[i]))*(256-rm3[i])==rd3[i]){
+print "inet",ip "/" rp[i]
+break
+}
+}
+ip=""
+}
+next
+}
+FILENAME=="/proc/net/if_inet6"&&$6==nic&&$4=="00"&&length($1)==32{
+printf "inet6 %s:%s:%s:%s:%s:%s:%s:%s/%d\n",substr($1,1,4),substr($1,5,4),substr($1,9,4),substr($1,13,4),substr($1,17,4),substr($1,21,4),substr($1,25,4),substr($1,29,4),hex2($3)
+}' "$@"
+)
+fi
+fi
+if test -d /sys/class/net/tailscale0; then
+if test -n "$ip"; then
+"$ip" -o addr show dev tailscale0 scope global | awk '{print "ts"$3,$4}'
+else
+(
+set --
+test -r /proc/net/fib_trie && set -- "$@" /proc/net/fib_trie
+test -r /proc/net/if_inet6 && set -- "$@" /proc/net/if_inet6
+test $# -gt 0 && awk '
+function hex2(s, h){h="0123456789ABCDEF";return (index(h,toupper(substr(s,1,1)))-1)*16+(index(h,toupper(substr(s,2,1)))-1)}
+FILENAME=="/proc/net/fib_trie"{
+if(/^[^ ]/){loc=/^Local:/;next}
+if(!loc)next
+if($1=="|--"){ip=$2;next}
+if(ip!=""&&$1=="/32"&&$2=="host"&&$3=="LOCAL"){
+split(ip,o,".")
+if(o[1]==100&&o[2]>=64&&o[2]<=127)print "tsinet",ip "/32"
+ip=""
+}
+next
+}
+FILENAME=="/proc/net/if_inet6"&&$6=="tailscale0"&&$4=="00"&&length($1)==32{
+printf "tsinet6 %s:%s:%s:%s:%s:%s:%s:%s/%d\n",substr($1,1,4),substr($1,5,4),substr($1,9,4),substr($1,13,4),substr($1,17,4),substr($1,21,4),substr($1,25,4),substr($1,29,4),hex2($3)
+}' "$@"
+)
+fi
 fi
 test -n "$static" && printf '%s\n' "$static"
 fi
@@ -1548,11 +1751,25 @@ func parseMachine(m machine, raw string, now time.Time) (machine, error) {
 	m.hardware.Arch, m.hardware.CPUs, m.hardware.MemoryKiB = fields[0], uint32(cpus), total
 	m.sample = libvirt.Sample{At: now, UsedKiB: total - free,
 		CPUTime: time.Duration(busy) * (time.Second / time.Duration(hz)), RxBytes: n[5], TxBytes: n[6]}
+	var emu emulatorHints
 	for _, line := range lines[counters:] {
 		name, value, _ := strings.Cut(line, " ")
-		m.fact(name, clip(value))
+		m.fact(name, clip(value), &emu)
+	}
+	if emu.any {
+		m.hardware.Emulator = detectEmulator(emu)
 	}
 	return m, nil
+}
+
+type emulatorHints struct {
+	any     bool
+	virts   []string
+	vendor  string
+	product string
+	bios    string
+	pci0    string
+	acpi    string
 }
 
 // clip words a machine's text for a client's window.
@@ -1565,7 +1782,7 @@ func clip(s string) string {
 }
 
 // fact stores one of the lines a machine can leave out, unless it is invalid.
-func (m *machine) fact(name, value string) {
+func (m *machine) fact(name, value string, emu *emulatorHints) {
 	h := &m.hardware
 	first, second, _ := strings.Cut(value, " ")
 	a, errA := strconv.ParseUint(first, 10, 53) // bytes stay in range as KiB times 1024
@@ -1594,12 +1811,24 @@ func (m *machine) fact(name, value string) {
 		if mac, err := net.ParseMAC(second); err == nil && len(mac) == 6 {
 			h.NIC, h.MAC = first, mac.String()
 		}
+	case "nicdrv":
+		if model := nicModel(first); model != "" {
+			h.NICModel = model
+		}
 	case "inet", "inet6":
-		if p, err := netip.ParsePrefix(value); err == nil {
+		if p, ok := parseIPPrefix(value); ok {
 			if p.Addr().Is4() && !h.IPv4.IsValid() {
 				h.IPv4 = p
 			} else if p.Addr().Is6() && !h.IPv6.IsValid() {
 				h.IPv6 = p
+			}
+		}
+	case "tsinet", "tsinet6":
+		if p, ok := parseIPPrefix(value); ok {
+			if p.Addr().Is4() && !h.TailscaleIPv4.IsValid() {
+				h.TailscaleIPv4 = p
+			} else if p.Addr().Is6() && !h.TailscaleIPv6.IsValid() {
+				h.TailscaleIPv6 = p
 			}
 		}
 	case "os":
@@ -1612,7 +1841,174 @@ func (m *machine) fact(name, value string) {
 		m.hostname = value
 	case "cpu":
 		h.CPUModel = value
+	case "firmware":
+		if value == "efi" {
+			h.Firmware = "efi"
+		}
+	case "virt":
+		if value != "" {
+			emu.any = true
+			emu.virts = append(emu.virts, strings.ToLower(value))
+		}
+	case "dmi":
+		if second != "" {
+			emu.any = true
+			switch first {
+			case "sys_vendor":
+				emu.vendor = second
+			case "product_name":
+				emu.product = second
+			case "bios_vendor":
+				emu.bios = second
+			}
+		}
+	case "pci0":
+		if first != "" && second != "" {
+			emu.any = true
+			emu.pci0 = strings.ToLower(first + " " + second)
+		}
+	case "acpi":
+		if value != "" {
+			emu.any = true
+			emu.acpi = value
+		}
 	}
+}
+
+// detectEmulator identifies the VMM, container runtime, or host platform from unprivileged Linux hints.
+func detectEmulator(h emulatorHints) string {
+	containers := map[string]string{
+		"docker":          "Docker",
+		"podman":          "Podman",
+		"lxc":             "LXC",
+		"lxc-libvirt":     "LXC",
+		"systemd-nspawn":  "systemd-nspawn",
+		"openvz":          "OpenVZ",
+		"wsl":             "WSL",
+		"container-other": "Container",
+	}
+	for _, v := range h.virts {
+		if label, ok := containers[v]; ok {
+			return label
+		}
+	}
+	all := strings.ToLower(h.vendor + " " + h.product + " " + h.bios + " " + h.acpi)
+	for _, rule := range [...]struct {
+		sub   string
+		label string
+	}{
+		{"firecracker", "Firecracker"},
+		{"fireck", "Firecracker"},
+		{"fcvm", "Firecracker"},
+		{"cloud hypervisor", "Cloud Hypervisor"},
+		{"cloudh", "Cloud Hypervisor"},
+		{"crosvm", "crosvm"},
+		{"google compute engine", "Google Compute Engine"},
+		{"amazon ec2", "Amazon EC2"},
+		{"vmware", "VMware"},
+		{"virtualbox", "VirtualBox"},
+		{"innotek", "VirtualBox"},
+		{"vbox", "VirtualBox"},
+		{"hyper-v", "Hyper-V"},
+		{"parallels", "Parallels"},
+		{"apple virtualization", "Apple Virtualization"},
+		{"bhyve", "bhyve"},
+		{"digitalocean", "DigitalOcean"},
+		{"hetzner", "Hetzner"},
+		{"vultr", "Vultr"},
+		{"linode", "Linode"},
+		{"qemu", "QEMU"},
+		{"bochs", "QEMU"},
+		{"seabios", "QEMU"},
+		{"xen", "Xen"},
+	} {
+		if strings.Contains(all, rule.sub) {
+			return rule.label
+		}
+	}
+	if strings.Contains(strings.ToLower(h.vendor), "microsoft") && strings.Contains(strings.ToLower(h.product), "virtual machine") {
+		return "Hyper-V"
+	}
+	switch h.pci0 {
+	case "0x8086 0x0d57":
+		return "Firecracker / Cloud Hypervisor"
+	case "0x8086 0x1237", "0x8086 0x29c0", "0x1b36 0x0008":
+		return "QEMU"
+	}
+	if strings.HasPrefix(h.pci0, "0x15ad ") {
+		return "VMware"
+	}
+	if strings.HasPrefix(h.pci0, "0x80ee ") {
+		return "VirtualBox"
+	}
+	if strings.HasPrefix(h.pci0, "0x1d0f ") {
+		return "Amazon Nitro"
+	}
+	virts := map[string]string{
+		"qemu":      "QEMU",
+		"kvm":       "KVM",
+		"xen":       "Xen",
+		"vmware":    "VMware",
+		"microsoft": "Hyper-V",
+		"oracle":    "VirtualBox",
+		"amazon":    "Amazon EC2",
+		"google":    "Google Compute Engine",
+		"bochs":     "Bochs",
+		"bhyve":     "bhyve",
+		"apple":     "Apple Virtualization",
+	}
+	for _, v := range h.virts {
+		if v == "none" {
+			continue
+		}
+		if label, ok := virts[v]; ok {
+			return label
+		}
+		return v
+	}
+	if v := strings.TrimSpace(h.vendor); v != "" && !isGenericDMI(v) {
+		return "Bare metal (" + v + ")"
+	}
+	if h.pci0 != "" || slices.Contains(h.virts, "none") {
+		return "Bare metal"
+	}
+	return ""
+}
+
+func isGenericDMI(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "", "none", "unknown", "n/a", "default string", "system manufacturer", "system product name", "to be filled by o.e.m.":
+		return true
+	}
+	return false
+}
+
+func parseIPPrefix(s string) (netip.Prefix, bool) {
+	if p, err := netip.ParsePrefix(s); err == nil {
+		return p, true
+	}
+	if a, err := netip.ParseAddr(s); err == nil {
+		return netip.PrefixFrom(a, a.BitLen()), true
+	}
+	return netip.Prefix{}, false
+}
+
+func nicModel(driver string) string {
+	switch strings.ToLower(driver) {
+	case "virtio_net":
+		return "virtio"
+	case "e1000":
+		return "e1000"
+	case "e1000e":
+		return "e1000e"
+	case "8139cp", "8139too":
+		return "rtl8139"
+	case "vmxnet3":
+		return "vmxnet3"
+	case "igb":
+		return "igb"
+	}
+	return ""
 }
 
 // osinfoIDs maps ID of os-release to libosinfo IDs without "http://".

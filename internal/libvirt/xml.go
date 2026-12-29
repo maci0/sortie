@@ -2,6 +2,7 @@ package libvirt
 
 import (
 	"cmp"
+	"net/netip"
 	"path"
 	"runtime"
 	"strconv"
@@ -147,7 +148,11 @@ func domainDesc(d Domain, id int32) (string, error) {
 	writeUint(&b, d.MemoryKiB)
 	b.WriteString("</currentMemory>\n  <vcpu>")
 	writeUint(&b, uint64(max(d.CPUs, 1)))
-	b.WriteString("</vcpu>\n  <os>\n    <type arch=\"")
+	b.WriteString("</vcpu>\n  <os")
+	if d.Firmware == "efi" {
+		b.WriteString(` firmware="efi"`)
+	}
+	b.WriteString(">\n    <type arch=\"")
 	arch := d.Arch
 	if arch == "" {
 		arch = hostArch()
@@ -162,6 +167,11 @@ func domainDesc(d Domain, id int32) (string, error) {
 		b.WriteString("</model>\n  </cpu>")
 	}
 	b.WriteString("\n  <devices>")
+	if d.Emulator != "" {
+		b.WriteString("\n    <emulator>")
+		writeXMLText(&b, d.Emulator)
+		b.WriteString("</emulator>")
+	}
 	if d.poolActive() {
 		vol := d.volume()
 		bus := diskBus(vol)
@@ -177,7 +187,7 @@ func domainDesc(d Domain, id int32) (string, error) {
 		}
 		b.WriteString("></target>\n    </disk>")
 	}
-	if d.networkActive() { // virt-manager fails on an interface without one
+	if d.MAC != "" { // virt-manager fails on an interface without one
 		b.WriteString("\n    <interface type=\"network\">\n      <mac address=\"")
 		writeXMLText(&b, d.MAC)
 		b.WriteString("\"></mac>\n      <source network=\"")
@@ -186,7 +196,20 @@ func domainDesc(d Domain, id int32) (string, error) {
 		writeXMLText(&b, d.NIC)
 		b.WriteString("\"></source>\n      <target dev=\"")
 		writeXMLText(&b, d.NIC)
-		b.WriteString("\"></target>\n    </interface>")
+		b.WriteString("\"></target>")
+		if d.NICModel != "" {
+			b.WriteString("\n      <model type=\"")
+			writeXMLText(&b, d.NICModel)
+			b.WriteString("\"></model>")
+		}
+		b.WriteString("\n    </interface>")
+	}
+	if d.hasTailscale() {
+		b.WriteString("\n    <interface type=\"network\">\n      <mac address=\"")
+		b.WriteString(d.tailscaleMAC())
+		b.WriteString("\"></mac>\n      <source network=\"")
+		writeXMLText(&b, d.Name)
+		b.WriteString("\" bridge=\"tailscale0\"></source>\n      <target dev=\"tailscale0\"></target>\n    </interface>")
 	}
 	b.WriteString("\n    <console type=\"pty\">\n      <target type=\"serial\" port=\"0\"></target>\n      <alias name=\"console0\"></alias>\n    </console>")
 	if d.VNC != 0 {
@@ -207,26 +230,31 @@ func networkDesc(d Domain) (string, error) {
 	writeUUID(&b, d.UUID)
 	b.WriteString("</uuid>")
 	if d.networkActive() {
+		dev := d.bridgeDev()
 		b.WriteString("\n  <forward mode=\"route\" dev=\"")
-		writeXMLText(&b, d.NIC)
+		writeXMLText(&b, dev)
 		b.WriteString("\"></forward>\n  <bridge name=\"")
-		writeXMLText(&b, d.NIC)
+		writeXMLText(&b, dev)
 		b.WriteString("\"></bridge>")
 	}
 	var ipBuf [46]byte
-	if d.IPv4.IsValid() {
-		b.WriteString("\n  <ip family=\"ipv4\" address=\"")
-		b.Write(d.IPv4.Addr().AppendTo(ipBuf[:0]))
+	writeIP := func(family string, p netip.Prefix) {
+		if !p.IsValid() {
+			return
+		}
+		b.WriteString("\n  <ip family=\"")
+		b.WriteString(family)
+		b.WriteString("\" address=\"")
+		b.Write(p.Addr().AppendTo(ipBuf[:0]))
 		b.WriteString(`" prefix="`)
-		writeInt(&b, int64(d.IPv4.Bits()))
+		writeInt(&b, int64(p.Bits()))
 		b.WriteString("\"></ip>")
 	}
-	if d.IPv6.IsValid() {
-		b.WriteString("\n  <ip family=\"ipv6\" address=\"")
-		b.Write(d.IPv6.Addr().AppendTo(ipBuf[:0]))
-		b.WriteString(`" prefix="`)
-		writeInt(&b, int64(d.IPv6.Bits()))
-		b.WriteString("\"></ip>")
+	writeIP("ipv4", d.IPv4)
+	writeIP("ipv6", d.IPv6)
+	if d.hasTailscale() {
+		writeIP("ipv4", d.TailscaleIPv4)
+		writeIP("ipv6", d.TailscaleIPv6)
 	}
 	b.WriteString("\n</network>")
 	return b.String(), nil
@@ -310,13 +338,19 @@ var capabilitiesXML = func() string {
 
 func capabilities() string { return capabilitiesXML }
 
-func domainCapabilities(arch string) string {
+func domainCapabilities(emulator, arch string) string {
 	if arch == "" {
 		arch = hostArch()
 	}
 	var b strings.Builder
-	b.Grow(192)
-	b.WriteString("<domainCapabilities><domain>kvm</domain><arch>")
+	b.Grow(224)
+	b.WriteString("<domainCapabilities>")
+	if emulator != "" {
+		b.WriteString("<path>")
+		writeXMLText(&b, emulator)
+		b.WriteString("</path>")
+	}
+	b.WriteString("<domain>kvm</domain><arch>")
 	writeXMLText(&b, arch)
 	b.WriteString("</arch><vcpu max='65536'/><os supported='yes'/><devices><disk supported='yes'/><graphics supported='yes'/></devices></domainCapabilities>")
 	return b.String()

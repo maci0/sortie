@@ -25,17 +25,19 @@ type domainXML struct {
 	CurrentMemory memoryXML `xml:"currentMemory"`
 	VCPU          uint32    `xml:"vcpu"`
 	OS            struct {
-		Type struct {
+		Firmware string `xml:"firmware,attr,omitempty"`
+		Type     struct {
 			Arch  string `xml:"arch,attr"`
 			Value string `xml:",chardata"`
 		} `xml:"type"`
 	} `xml:"os"`
 	CPU     *cpuXML `xml:"cpu"`
 	Devices struct {
-		Disk      *diskXML      `xml:"disk"`
-		Interface *interfaceXML `xml:"interface"`
-		Console   consoleXML    `xml:"console"`
-		Graphics  *graphicsXML  `xml:"graphics"`
+		Emulator   string         `xml:"emulator,omitempty"`
+		Disk       *diskXML       `xml:"disk"`
+		Interfaces []interfaceXML `xml:"interface"`
+		Console    consoleXML     `xml:"console"`
+		Graphics   *graphicsXML   `xml:"graphics"`
 	} `xml:"devices"`
 }
 
@@ -81,6 +83,9 @@ type interfaceXML struct {
 	Target struct {
 		Dev string `xml:"dev,attr"`
 	} `xml:"target"`
+	Model *struct {
+		Type string `xml:"type,attr"`
+	} `xml:"model"`
 }
 
 type consoleXML struct {
@@ -177,10 +182,14 @@ func refDomainDesc(d Domain, id int32) string {
 	if d.State.active() {
 		x.ID = id
 	}
+	if d.Firmware == "efi" {
+		x.OS.Firmware = "efi"
+	}
 	x.OS.Type.Arch, x.OS.Type.Value = d.Arch, osType
 	if d.Arch == "" {
 		x.OS.Type.Arch = hostArch()
 	}
+	x.Devices.Emulator = d.Emulator
 	x.Devices.Console.Type, x.Devices.Console.Target.Type, x.Devices.Console.Alias.Name = "pty", "serial", "console0"
 	if d.VNC != 0 {
 		x.Devices.Graphics = &graphicsXML{"vnc", d.VNC, "no", "127.0.0.1"}
@@ -198,10 +207,20 @@ func refDomainDesc(d Domain, id int32) string {
 		k.Source.Dev, k.Target.Dev, k.Target.Bus = d.volumePath(), d.volume(), diskBus(d.volume())
 		x.Devices.Disk = k
 	}
-	if d.networkActive() {
-		n := &interfaceXML{Type: "network"}
+	if d.MAC != "" {
+		n := interfaceXML{Type: "network"}
 		n.MAC.Address, n.Source.Network, n.Source.Bridge, n.Target.Dev = d.MAC, d.Name, d.NIC, d.NIC
-		x.Devices.Interface = n
+		if d.NICModel != "" {
+			n.Model = &struct {
+				Type string `xml:"type,attr"`
+			}{d.NICModel}
+		}
+		x.Devices.Interfaces = append(x.Devices.Interfaces, n)
+	}
+	if d.hasTailscale() {
+		n := interfaceXML{Type: "network"}
+		n.MAC.Address, n.Source.Network, n.Source.Bridge, n.Target.Dev = d.tailscaleMAC(), d.Name, "tailscale0", "tailscale0"
+		x.Devices.Interfaces = append(x.Devices.Interfaces, n)
 	}
 	b, _ := xml.MarshalIndent(x, "", "  ")
 	return string(b)
@@ -210,13 +229,22 @@ func refDomainDesc(d Domain, id int32) string {
 func refNetworkDesc(d Domain) string {
 	n := networkXML{Name: d.Name, UUID: refUUIDString(d.UUID)}
 	if d.networkActive() {
-		n.Forward, n.Bridge = &forwardXML{"route", d.NIC}, &bridgeXML{d.NIC}
+		dev := d.bridgeDev()
+		n.Forward, n.Bridge = &forwardXML{"route", dev}, &bridgeXML{dev}
 	}
 	if d.IPv4.IsValid() {
 		n.IPs = append(n.IPs, ipXML{"ipv4", d.IPv4.Addr().String(), d.IPv4.Bits()})
 	}
 	if d.IPv6.IsValid() {
 		n.IPs = append(n.IPs, ipXML{"ipv6", d.IPv6.Addr().String(), d.IPv6.Bits()})
+	}
+	if d.hasTailscale() {
+		if d.TailscaleIPv4.IsValid() {
+			n.IPs = append(n.IPs, ipXML{"ipv4", d.TailscaleIPv4.Addr().String(), d.TailscaleIPv4.Bits()})
+		}
+		if d.TailscaleIPv6.IsValid() {
+			n.IPs = append(n.IPs, ipXML{"ipv6", d.TailscaleIPv6.Addr().String(), d.TailscaleIPv6.Bits()})
+		}
 	}
 	b, _ := xml.MarshalIndent(n, "", "  ")
 	return string(b)
@@ -262,25 +290,30 @@ func TestXMLByteExact(t *testing.T) {
 		{"minimal-inactive", Domain{Name: "m", UUID: UUID{0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80}, State: Shutoff}, 5},
 		{"active-id-zero", Domain{Name: "z", UUID: UUID{2}, State: Running}, 0},
 		{"full-special-chars", Domain{
-			Name:        "a<b>&\"'c\td\ne\rf",
-			UUID:        UUID{0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe, 0xba, 0xbe, 1, 2, 3, 4, 5, 6, 7, 8},
-			Title:       "caf\u00e9 & <bad>\x00\xff",
-			Description: "line1\nline2\t\"quoted\" 'single' \x07",
-			State:       Running,
-			Arch:        "aarch64",
-			CPUs:        16,
-			CPUModel:    "Neoverse-N1",
-			MemoryKiB:   32 << 20,
-			OS:          "http://example.com/os?a=1&b=2",
-			DiskKiB:     50 << 20,
-			DiskDevice:  "/dev/vda1",
-			DiskFormat:  "qcow2",
-			NIC:         "enp0s3",
-			MAC:         "52:54:00:aa:bb:cc",
-			IPv4:        v4,
-			IPv6:        v6,
-			VNC:         5902,
-			DiskUsedKiB: 60 << 20, // exceeds DiskKiB
+			Name:          "a<b>&\"'c\td\ne\rf",
+			UUID:          UUID{0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe, 0xba, 0xbe, 1, 2, 3, 4, 5, 6, 7, 8},
+			Title:         "caf\u00e9 & <bad>\x00\xff",
+			Description:   "line1\nline2\t\"quoted\" 'single' \x07",
+			State:         Running,
+			Arch:          "aarch64",
+			CPUs:          16,
+			CPUModel:      "Neoverse-N1",
+			Emulator:      "Firecracker & <vmm>",
+			Firmware:      "efi",
+			MemoryKiB:     32 << 20,
+			OS:            "http://example.com/os?a=1&b=2",
+			DiskKiB:       50 << 20,
+			DiskDevice:    "/dev/vda1",
+			DiskFormat:    "qcow2",
+			NIC:           "enp0s3",
+			NICModel:      "virtio",
+			MAC:           "52:54:00:aa:bb:cc",
+			IPv4:          v4,
+			IPv6:          v6,
+			TailscaleIPv4: netip.MustParsePrefix("100.64.1.2/32"),
+			TailscaleIPv6: netip.MustParsePrefix("fd7a:115c:a1e0::1/128"),
+			VNC:           5902,
+			DiskUsedKiB:   60 << 20, // exceeds DiskKiB
 		}, 99},
 		{"disk-no-bus", Domain{
 			Name:       "nobus",
@@ -301,6 +334,12 @@ func TestXMLByteExact(t *testing.T) {
 			State: Shutoff,
 			IPv6:  v6,
 		}, 0},
+		{"tailscale-only", Domain{
+			Name:          "ts",
+			UUID:          UUID{7, 8, 9, 10, 11},
+			State:         Running,
+			TailscaleIPv4: netip.MustParsePrefix("100.64.9.9/32"),
+		}, 4},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

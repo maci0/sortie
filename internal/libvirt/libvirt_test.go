@@ -533,8 +533,9 @@ func TestNetworks(t *testing.T) {
 
 func TestDescriptionHasTheHardware(t *testing.T) {
 	d := worker(Running)
-	d.CPUModel, d.OS = "AMD EPYC <x>", "http://ubuntu.com/ubuntu/24.04"
-	d.NIC, d.MAC, d.IPv4 = "eth0", "52:54:00:00:00:01", netip.MustParsePrefix("10.0.0.5/24")
+	d.CPUModel, d.OS, d.Emulator, d.Firmware = "AMD EPYC <x>", "http://ubuntu.com/ubuntu/24.04", "Firecracker", "efi"
+	d.NIC, d.NICModel, d.MAC, d.IPv4 = "eth0", "virtio", "52:54:00:00:00:01", netip.MustParsePrefix("10.0.0.5/24")
+	d.TailscaleIPv4 = netip.MustParsePrefix("100.64.1.2/32")
 	s := &Server{}
 	s.Update([]Domain{d})
 	c := serve(t, s)
@@ -547,8 +548,15 @@ func TestDescriptionHasTheHardware(t *testing.T) {
 	if err := xml.Unmarshal([]byte(desc), &x); err != nil {
 		t.Fatal(err)
 	}
-	if n := x.Devices.Interface; x.CPU == nil || x.CPU.Model != d.CPUModel || n == nil || n.MAC.Address != d.MAC || n.Source.Network != "worker" || n.Source.Bridge != "eth0" || x.Devices.Disk != nil {
+	if len(x.Devices.Interfaces) != 2 || x.CPU == nil || x.CPU.Model != d.CPUModel || x.Devices.Emulator != "Firecracker" || x.OS.Firmware != "efi" || x.Devices.Disk != nil {
 		t.Fatalf("%+v", x)
+	}
+	n0, n1 := x.Devices.Interfaces[0], x.Devices.Interfaces[1]
+	if n0.MAC.Address != d.MAC || n0.Source.Network != "worker" || n0.Source.Bridge != "eth0" || n0.Model == nil || n0.Model.Type != "virtio" {
+		t.Fatalf("primary nic: %+v", n0)
+	}
+	if n1.MAC.Address != d.tailscaleMAC() || n1.Target.Dev != "tailscale0" || n1.Source.Bridge != "tailscale0" {
+		t.Fatalf("tailscale nic: %+v", n1)
 	}
 	if !strings.Contains(desc, `<libosinfo:libosinfo xmlns:libosinfo="http://libosinfo.org/xmlns/libvirt/domain/1.0">`) || !strings.Contains(desc, `<libosinfo:os id="http://ubuntu.com/ubuntu/24.04">`) {
 		t.Fatal(desc)
@@ -557,9 +565,24 @@ func TestDescriptionHasTheHardware(t *testing.T) {
 	if r == nil {
 		t.Fatal(msg)
 	}
-	if n, name, _, mac, addrs, kind, addr, bits := r.u32(), r.str(), r.u32(), r.str(), r.u32(), r.i32(), r.str(), r.u32(); n != 1 || name != "eth0" ||
-		mac != d.MAC || addrs != 1 || kind != 0 || addr != "10.0.0.5" || bits != 24 || r.err != nil || len(r.b) != 0 {
-		t.Fatalf("%d interfaces, %q %q, %d addresses, %d %q/%d, %v", n, name, mac, addrs, kind, addr, bits, r.err)
+	if n := r.u32(); n != 2 {
+		t.Fatalf("interfaces = %d, want 2", n)
+	}
+	if name, _, mac, addrs, kind, addr, bits := r.str(), r.u32(), r.str(), r.u32(), r.i32(), r.str(), r.u32(); name != "eth0" ||
+		mac != d.MAC || addrs != 1 || kind != 0 || addr != "10.0.0.5" || bits != 24 {
+		t.Fatalf("iface 0: %q %q, %d addrs, %d %q/%d", name, mac, addrs, kind, addr, bits)
+	}
+	if name, _, mac, addrs, kind, addr, bits := r.str(), r.u32(), r.str(), r.u32(), r.i32(), r.str(), r.u32(); name != "tailscale0" ||
+		mac != d.tailscaleMAC() || addrs != 1 || kind != 0 || addr != "100.64.1.2" || bits != 32 || r.err != nil || len(r.b) != 0 {
+		t.Fatalf("iface 1: %q %q, %d addrs, %d %q/%d, %v", name, mac, addrs, kind, addr, bits, r.err)
+	}
+	if _, code, _ := c.call(procDomainInterfaceStats, func(e *encoder) { domainArg(d.UUID)(e); e.str("tailscale0") }); code != 0 {
+		t.Fatalf("tailscale0 interfaceStats: code=%d", code)
+	}
+	for _, proc := range []int32{procDomainGetAutostart, procSnapshotNum, procListAllSnapshots} {
+		if _, code, _ := c.call(proc, domainArg(d.UUID)); code != errNoSupport {
+			t.Errorf("proc %d: code = %d, want %d (errNoSupport)", proc, code, errNoSupport)
+		}
 	}
 }
 
@@ -1308,6 +1331,11 @@ func TestReadAndMonitorRPCs(t *testing.T) {
 	}
 	if r, code, _ := c.call(procConnectGetDomainCapabilities, func(e *encoder) { e.optStr(""); e.optStr("aarch64"); e.optStr(""); e.optStr(""); e.u32(0) }); code != 0 || !strings.Contains(r.str(), "<arch>aarch64</arch>") {
 		t.Fatalf("domcapabilities: code=%d", code)
+	}
+	if r, code, _ := c.call(procConnectGetDomainCapabilities, func(e *encoder) { e.optStr("Firecracker"); e.optStr("x86_64"); e.optStr(""); e.optStr(""); e.u32(0) }); code != 0 {
+		t.Fatalf("domcapabilities with emulator: code=%d", code)
+	} else if got := r.str(); !strings.Contains(got, "<path>Firecracker</path>") || !strings.Contains(got, "<arch>x86_64</arch>") {
+		t.Fatalf("domcapabilities with emulator: %s", got)
 	}
 }
 

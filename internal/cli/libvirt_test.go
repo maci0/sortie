@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -38,23 +39,31 @@ xvnc 5901
 disk 5000 20000
 root /dev/vda1 ext4
 nic eth0 52:54:00:AB:00:01
+nicdrv virtio_net
 inet 10.0.0.5/24
 inet 10.0.0.6/24
 inet6 2001:db8::5/64
+tsinet 100.64.1.2
+tsinet6 fd7a:115c:a1e0::1/128
 os ubuntu 24.04 debian
 system Ubuntu 24.04.1 LTS
 kernel 6.8.0-45-generic
 host worker-host
-cpu AMD EPYC 7763 64-Core Processor`
+cpu AMD EPYC 7763 64-Core Processor
+firmware efi
+virt kvm
+pci0 0x8086 0x0d57
+acpi v02 FIRECK`
 	hw := libvirt.Hardware{Arch: "x86_64", CPUs: 4, MemoryKiB: 8000}
 	m, err := parseMachine(machine{}, counters, time.Unix(1, 0))
 	if err != nil || m.state != libvirt.Running || m.hardware != hw ||
 		m.sample != (libvirt.Sample{At: time.Unix(1, 0), UsedKiB: 2000, CPUTime: 123450 * time.Millisecond, RxBytes: 10, TxBytes: 20}) {
 		t.Fatalf("%+v, %v", m, err)
 	}
-	hw.DiskKiB, hw.DiskDevice, hw.DiskFormat, hw.NIC, hw.MAC = 20000, "/dev/vda1", "ext4", "eth0", "52:54:00:ab:00:01"
+	hw.DiskKiB, hw.DiskDevice, hw.DiskFormat, hw.NIC, hw.NICModel, hw.MAC = 20000, "/dev/vda1", "ext4", "eth0", "virtio", "52:54:00:ab:00:01"
 	hw.IPv4, hw.IPv6 = netip.MustParsePrefix("10.0.0.5/24"), netip.MustParsePrefix("2001:db8::5/64")
-	hw.OS, hw.CPUModel, hw.VNC = "http://ubuntu.com/ubuntu/24.04", "AMD EPYC 7763 64-Core Processor", 5901
+	hw.TailscaleIPv4, hw.TailscaleIPv6 = netip.MustParsePrefix("100.64.1.2/32"), netip.MustParsePrefix("fd7a:115c:a1e0::1/128")
+	hw.OS, hw.CPUModel, hw.Emulator, hw.Firmware, hw.VNC = "http://ubuntu.com/ubuntu/24.04", "AMD EPYC 7763 64-Core Processor", "Firecracker", "efi", 5901
 	m, err = parseMachine(machine{}, good, time.Unix(1, 0))
 	if err != nil || m.hardware != hw || m.diskUsed != 5000 || m.system != "Ubuntu 24.04.1 LTS" || m.kernel != "6.8.0-45-generic" || m.hostname != "worker-host" || m.xvnc != 5901 ||
 		m.sample.ReadBytes != 4096 || m.sample.WriteBytes != 8192 {
@@ -78,6 +87,35 @@ cpu AMD EPYC 7763 64-Core Processor`
 	m, err = parseMachine(machine{}, counters+"\nvnc 0016\nxvnc 22\ndisk 20001 20000\nio x 1\nnic tun0 \ninet 10.0.0.300/24\ncpu a\x1b[2J"+strings.Repeat("x", 300)+"\nother 1\n", time.Unix(1, 0))
 	if h := m.hardware; err != nil || h.VNC != 0 || m.xvnc != 0 || h.DiskKiB != 0 || h.NIC != "" || h.IPv4.IsValid() || h.OS != "" || strings.Contains(h.CPUModel, "\x1b") || len([]rune(h.CPUModel)) != 200 {
 		t.Fatalf("invalid facts: %+v, %v", m, err)
+	}
+}
+
+func TestDetectEmulator(t *testing.T) {
+	cases := []struct {
+		name string
+		in   emulatorHints
+		want string
+	}{
+		{"firecracker acpi", emulatorHints{any: true, virts: []string{"kvm"}, pci0: "0x8086 0x0d57", acpi: "v02 FIRECK"}, "Firecracker"},
+		{"rust-vmm pci only", emulatorHints{any: true, virts: []string{"kvm"}, pci0: "0x8086 0x0d57"}, "Firecracker / Cloud Hypervisor"},
+		{"cloud hypervisor acpi", emulatorHints{any: true, virts: []string{"kvm"}, pci0: "0x8086 0x0d57", acpi: "v01 CLOUDH"}, "Cloud Hypervisor"},
+		{"qemu dmi", emulatorHints{any: true, vendor: "QEMU", product: "Standard PC (Q35 + ICH9, 2009)", bios: "SeaBIOS"}, "QEMU"},
+		{"qemu pci", emulatorHints{any: true, pci0: "0x8086 0x29c0"}, "QEMU"},
+		{"gce with seabios", emulatorHints{any: true, vendor: "Google", product: "Google Compute Engine", bios: "SeaBIOS"}, "Google Compute Engine"},
+		{"aws ec2", emulatorHints{any: true, vendor: "Amazon EC2", product: "c6i.xlarge"}, "Amazon EC2"},
+		{"docker inside qemu", emulatorHints{any: true, virts: []string{"docker", "kvm"}, vendor: "QEMU"}, "Docker"},
+		{"podman", emulatorHints{any: true, virts: []string{"podman"}}, "Podman"},
+		{"hyper-v", emulatorHints{any: true, vendor: "Microsoft Corporation", product: "Virtual Machine"}, "Hyper-V"},
+		{"vmware", emulatorHints{any: true, vendor: "VMware, Inc."}, "VMware"},
+		{"virtualbox", emulatorHints{any: true, vendor: "innotek GmbH", product: "VirtualBox"}, "VirtualBox"},
+		{"kvm fallback", emulatorHints{any: true, virts: []string{"kvm"}}, "KVM"},
+		{"bare metal vendor", emulatorHints{any: true, virts: []string{"none"}, vendor: "ASUS", product: "System Product Name", pci0: "0x1022 0x14d8"}, "Bare metal (ASUS)"},
+		{"bare metal generic", emulatorHints{any: true, virts: []string{"none"}, vendor: "To be filled by O.E.M.", pci0: "0x1022 0x14d8"}, "Bare metal"},
+	}
+	for _, tc := range cases {
+		if got := detectEmulator(tc.in); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }
 
@@ -161,8 +199,16 @@ func TestDescribe(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 	s = &session.Session{ID: "1207-150001", Backend: "grok", Transport: session.TransportTailcat, Addr: "secret", Created: time.Unix(0, 0)}
-	if got := describe(s, machine{}); strings.Contains(got, "secret") {
+	if got := describe(s, machine{}); strings.Contains(got, "secret") || !strings.Contains(got, "Backend: grok, tailcat:") {
 		t.Errorf("a tailcat address: %q", got)
+	}
+	tsm := machine{hardware: libvirt.Hardware{TailscaleIPv4: netip.MustParsePrefix("100.64.1.2/32")}}
+	if got := describe(s, tsm); !strings.Contains(got, "Tailscale: 100.64.1.2\n") {
+		t.Errorf("tailscale line missing: %q", got)
+	}
+	s = &session.Session{ID: "1207-150002", Backend: "grok", Repo: "o/r", Branch: "main", Created: time.Unix(0, 0)}
+	if got := describe(s, machine{}); !strings.Contains(got, "Repository: o/r@main\n") {
+		t.Errorf("empty workdir: %q", got)
 	}
 }
 
@@ -950,5 +996,136 @@ func TestLibvirtWatchWakeAndEdit(t *testing.T) {
 	}
 	if saved, err := a.Store.Load(s.ID); err != nil || saved.Name != "gpu1" {
 		t.Fatalf("failed edit mutated session: %+v, %v", saved, err)
+	}
+}
+
+func TestLibvirtSampleProcNetFallback(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux /proc/net only")
+	}
+	runOne := func(script string) machine {
+		t.Helper()
+		script = strings.Replace(script, "sleep 1 || exit 0", "exit 0", 1)
+		out, err := exec.CommandContext(t.Context(), "sh", "-c", script).Output()
+		if err != nil {
+			t.Fatalf("sample script failed: %v", err)
+		}
+		raw, _, ok := cutReading(out)
+		if !ok {
+			t.Fatalf("no reading terminator in %q", out)
+		}
+		m, err := parseMachine(machine{}, raw, time.Unix(1, 0))
+		if err != nil {
+			t.Fatalf("parseMachine: %v\n%s", err, raw)
+		}
+		return m
+	}
+	withIP := runOne(libvirtSample)
+	noIPScript := strings.Replace(libvirtSample, `ip=$(PATH="$PATH:/usr/sbin:/sbin" command -v ip 2>/dev/null)`, "ip=", 1)
+	if noIPScript == libvirtSample {
+		t.Fatal("failed to disable ip branch in libvirtSample")
+	}
+	noIP := runOne(noIPScript)
+	if withIP.hardware.IPv4.IsValid() && noIP.hardware.IPv4 != withIP.hardware.IPv4 {
+		t.Errorf("fallback IPv4 = %v, want %v", noIP.hardware.IPv4, withIP.hardware.IPv4)
+	}
+	if withIP.hardware.IPv6.IsValid() && noIP.hardware.IPv6 != withIP.hardware.IPv6 {
+		t.Errorf("fallback IPv6 = %v, want %v", noIP.hardware.IPv6, withIP.hardware.IPv6)
+	}
+	if noIP.hardware.Emulator == "" {
+		t.Errorf("expected non-empty Emulator on Linux host, got empty: %+v", noIP.hardware)
+	}
+}
+
+func TestLibvirtUI(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sortie libvirt requires Linux or macOS")
+	}
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+
+	// Unknown flags and extra arguments are usage errors.
+	for _, args := range [][]string{{"libvirt", "--bogus"}, {"libvirt", "extra"}} {
+		app := &App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+		if err := app.dispatch(t.Context(), args); !errors.As(err, new(usageError)) {
+			t.Errorf("%v: err = %v, want usageError", args, err)
+		}
+	}
+
+	// Launch failure closes the socket and prints no URI.
+	oldLaunch := launchVirtManager
+	oldPoll := disabledVirtManagerGraphs
+	t.Cleanup(func() {
+		launchVirtManager = oldLaunch
+		disabledVirtManagerGraphs = oldPoll
+	})
+	disabledVirtManagerGraphs = func(context.Context) []string { return []string{"disk", "memory", "net"} }
+	launchVirtManager = func(string, io.Writer) (func() error, error) {
+		return nil, errors.New("virt-manager not found in PATH")
+	}
+	out, errb := &bytes.Buffer{}, &bytes.Buffer{}
+	app := &App{Out: out, Err: errb, Store: session.Store{Dir: t.TempDir()}}
+	if err := app.dispatch(t.Context(), []string{"libvirt", "--ui"}); err == nil || !strings.Contains(err.Error(), "virt-manager not found") {
+		t.Fatalf("missing virt-manager: err = %v", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("printed URI on launch error: %q", out.String())
+	}
+
+	// Successful --ui passes the served URI to launchVirtManager and serves until canceled.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	gotURI := make(chan string, 1)
+	launchVirtManager = func(uri string, _ io.Writer) (func() error, error) {
+		gotURI <- uri
+		cancel()
+		return func() error { return nil }, nil
+	}
+	out, errb = &bytes.Buffer{}, &bytes.Buffer{}
+	app = &App{Out: out, Err: errb, Store: session.Store{Dir: t.TempDir()}}
+	err := app.dispatch(ctx, []string{"libvirt", "--ui"})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("libvirt --ui: err = %v, want context.Canceled", err)
+	}
+	wantURI := strings.TrimSpace(out.String())
+	select {
+	case uri := <-gotURI:
+		if uri == "" || uri != wantURI || !strings.HasPrefix(uri, "qemu+unix:///system?socket=") {
+			t.Fatalf("launched URI = %q, stdout = %q", uri, wantURI)
+		}
+	default:
+		t.Fatal("launchVirtManager was not called")
+	}
+	if !strings.Contains(errb.String(), "launched virt-manager") || !strings.Contains(errb.String(), "disk/memory/net graph polling disabled") {
+		t.Errorf("stderr = %q, want launched virt-manager and polling hint", errb.String())
+	}
+
+	// When sortie libvirt is already listening, --ui connects virt-manager to it and exits 0.
+	sockPath := libvirtSocket(os.Getenv("XDG_RUNTIME_DIR"), app.Store.Dir)
+	existing, err := listenPrivate(t.Context(), sockPath)
+	if err != nil {
+		t.Fatalf("existing listener: %v", err)
+	}
+	defer existing.Close()
+	go func() {
+		for {
+			c, err := existing.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	attachURI := make(chan string, 1)
+	launchVirtManager = func(uri string, _ io.Writer) (func() error, error) {
+		attachURI <- uri
+		return func() error { return nil }, nil
+	}
+	out, errb = &bytes.Buffer{}, &bytes.Buffer{}
+	app = &App{Out: out, Err: errb, Store: session.Store{Dir: t.TempDir()}}
+	if err := app.dispatch(t.Context(), []string{"libvirt", "--ui"}); err != nil {
+		t.Fatalf("libvirt --ui with running server: %v", err)
+	}
+	if uri := <-attachURI; uri != strings.TrimSpace(out.String()) || !strings.Contains(errb.String(), "running sortie libvirt") {
+		t.Fatalf("attached URI=%q out=%q err=%q", uri, out.String(), errb.String())
 	}
 }

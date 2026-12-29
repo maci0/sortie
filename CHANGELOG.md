@@ -2,6 +2,16 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Added
+
+- `sortie libvirt --ui` launches `virt-manager` connected to the served URI, or attaches to an already-running `sortie libvirt`.
+
+### Fixed
+
+- `sortie libvirt` reads IPv4/IPv6 addresses from `/proc/net` when `ip` is absent (such as on Grok VMs), exposes `tailscale0` as a NIC and in descriptions when present, shows a non-secret `tailcat:` endpoint ID, detects the guest emulator, UEFI firmware, and NIC driver model, reports snapshots and autostart as unsupported so `virt-manager` disables those controls, and omits the trailing `in` from descriptions with no checkout directory.
+
 ## 0.48.0
 
 ### Added
