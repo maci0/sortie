@@ -516,7 +516,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 			}
 		}
 		if kerr != nil {
-			a.writeErrLocked(fmt.Sprintf("warning: no deploy key (%s); the machine clones and pushes with whatever GitHub access it has (on Grok: a token that expires an hour after boot)\n", launchError(kerr, s, l)))
+			a.writeErrLocked(fmt.Sprintf("warning: no deploy key (%s); the machine clones and pushes with whatever GitHub access it has (on Grok: a token that expires an hour after boot, renewed by sortie git-login)\n", launchError(kerr, s, l)))
 			keyPEM = nil
 		} else {
 			s.DeployKeyID = kid

@@ -658,6 +658,48 @@ func (g grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err
 	if s.Agent == "" {
 		return false, nil
 	}
+	return whenFinished(ctx, s, func(ctx context.Context) error {
+		// A server started at boot can be in use before the agent decides. Its refusal stands,
+		// and an unreadable reply may be one.
+		msg, err := g.LastMessage(ctx, s)
+		if err != nil {
+			return fmt.Errorf("check the last message of agent %s before resume: %w", s.Agent, err)
+		}
+		if declined(msg) || refusedHold(msg) {
+			return fmt.Errorf("agent %s %w, and Grok can recycle it within minutes: copy your work off it now", s.Agent, ErrDeclined)
+		}
+		if err := g.Followup(ctx, s, grokHoldFollowup()); err != nil {
+			return fmt.Errorf("resume agent %s: %w", s.Agent, err)
+		}
+		return nil
+	})
+}
+
+// gitLoginFollowup ends the turn by itself if nobody pauses it.
+const gitLoginFollowup = "Run no commands. Reply ok and end your turn."
+
+// RenewGitLogin starts an agent turn, since Grok replaces an expired GitHub login on the VM only then, a few
+// seconds into the turn. The caller ends the turn with Pause as soon as the login works. The new token goes from
+// Grok to the VM and never passes through Sortie.
+func (g grok) RenewGitLogin(ctx context.Context, s *session.Session) error {
+	if s.Agent == "" {
+		return errors.New("session has no Grok agent ID")
+	}
+	sent, err := whenFinished(ctx, s, func(ctx context.Context) error {
+		return g.Followup(ctx, s, gitLoginFollowup)
+	})
+	if err != nil {
+		return fmt.Errorf("renew the GitHub login of agent %s: %w", s.Agent, err)
+	}
+	if !sent {
+		st, _ := g.StatusErr(ctx, s)
+		return fmt.Errorf("agent %s is %s: Grok renews the login only at the start of a turn, and a running one has to end first (sortie pause)", s.Agent, st)
+	}
+	return nil
+}
+
+// whenFinished calls send if the agent of s has ended its turn, once among concurrent callers.
+func whenFinished(ctx context.Context, s *session.Session, send func(context.Context) error) (sent bool, err error) {
 	// An unreadable status is an error (resumeAgent warns on it), not a
 	// silent "not finished" that would hide a dead-login resume loop.
 	if st, serr := (grok{}).StatusErr(ctx, s); serr != nil {
@@ -689,17 +731,8 @@ func (g grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err
 	} else if st != Finished {
 		return false, nil
 	}
-	// A server started at boot can be in use before the agent decides. Its refusal stands,
-	// and an unreadable reply may be one.
-	msg, err := g.LastMessage(ctx, s)
-	if err != nil {
-		return false, fmt.Errorf("check the last message of agent %s before resume: %w", s.Agent, err)
-	}
-	if declined(msg) || refusedHold(msg) {
-		return false, fmt.Errorf("agent %s %w, and Grok can recycle it within minutes: copy your work off it now", s.Agent, ErrDeclined)
-	}
-	if err := g.Followup(ctx, s, grokHoldFollowup()); err != nil {
-		return false, fmt.Errorf("resume agent %s: %w", s.Agent, err)
+	if err := send(ctx); err != nil {
+		return false, err
 	}
 	return true, nil
 }

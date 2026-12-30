@@ -6,6 +6,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ### Added
 
+- `sortie git-login [ID...]` renews the GitHub login of Grok VMs, which expires after an hour on a VM kept awake without agent turns. `sortie exec --git-login` does it before the command. Git on the VM is asked first, so a login that still works costs nothing. Grok replaces an expired login only when an agent turn starts, so Sortie starts one and ends it once GitHub accepts the new login. Nothing is renewed unless one of the two is used.
 - On the project page, pointing at, focusing or tapping one of the four flight commands flies the craft to that part of its loop. Copying the last install command sends a craft off the runway.
 
 ## 0.49.0

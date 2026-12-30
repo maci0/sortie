@@ -100,7 +100,7 @@ Alternating launches 2 s apart (`sortie run` ready times): SSH in launch req (7 
 - **Built (promptless agent check):** `initial_action_not_started` (def only, never seen set).
 - **Built (missing env setup warning):** `startupWarnings` in `GetBackgroundComposerInfo` (read once after address or wait fail). Live: shown without build, silent on normal VM; Grok set warning 9.1 & 9.5 s post-request.
 - **Decided against (boot SSH without editing personal env):** `environment_json_override` (field 6 in `devcontainer_starting_point`, 11): [works](#an-environment-in-the-launch-request), drops snapshot.
-- **Wake VM without turn:** `WakeBackgroundComposer` (`FOLLOWUP_COMPOSE`) returned `signaled: true`, no visible effect; unneeded since [file read](grok-sidebar-api.md#idle-vm) wakes VM.
+- **Wake VM without turn:** `WakeBackgroundComposer` (`FOLLOWUP_COMPOSE`) returned `signaled: true`, no visible effect; unneeded since [file read](grok-sidebar-api.md#idle-vm) wakes VM. Does not renew the VM's [GitHub login](grok-sidebar-api.md#github-login).
 - **Agentless VM (no declines/tokens):** `CreateBackgroundComposerPod`, `AttachBackgroundComposerPod`, or `pod_id` (35): defs only; no pod-delete method found.
 - **Multi-agent VM:** `same_vm_machine_owner_bc_id` (126): def only.
 

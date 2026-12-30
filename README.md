@@ -97,7 +97,7 @@ sortie ls|list|ps [OPTIONS]          list sessions, machine state and installed 
 sortie attach [ID]                   reattach to the run (detach: Ctrl-b d)
 sortie logs [OPTIONS] [ID]           show or follow the run log
 sortie wait [OPTIONS] [ID]           block until the profile exits; exit with its status
-sortie exec [-it] ID|-- COMMAND...
+sortie exec [OPTIONS] ID|-- COMMAND...
                                      run one command on the machine, exit with its status
 sortie ssh [ID|--] [COMMAND...]      shell, or one command, on the machine
 sortie start|stop|restart [ID...]    control workloads on their existing machines
@@ -140,6 +140,7 @@ sortie rename ID NAME                change a local session name
 sortie resume [ID...]                resume cloud agent turns or start stopped RunPod pods
 sortie pause [ID...]                 end Grok turns (zero-token keepalive) or stop RunPod pods
 sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
+sortie git-login [ID...]             renew the GitHub login of Grok VMs if it has expired
 sortie prune [--dry-run | --yes]     preview or forget archived, cancelled or expired Grok sessions, delete their deploy keys
 sortie recover --scan | ID           find untracked Grok agents, finish an interrupted launch or save a run log
 sortie session export|import|recover export, import or recover sessions
