@@ -1,6 +1,6 @@
 # Choose a profile
 
-The [backend](../backend/README.md) supplies a machine. The profile determines what starts there. Put Sortie options **before** the profile. Every later argument reaches the workload, including a literal `--`. Sortie refuses arguments that a built-in profile does not take before starting a machine.
+[Backend](../backend/README.md) = machine; profile = workload. Sortie flags **before** profile; trailing args (incl. `--`) → workload. Built-ins reject unsupported args pre-provision.
 
 ```sh
 sortie profiles
@@ -11,44 +11,46 @@ sortie run --backend=ssh --host=render-a -d --name shot blender /shared/shot.ble
 
 ## Profile reference
 
-| Task | Profile | What to prepare | Check the result |
-| --- | --- | --- | --- |
-| Review or develop | [shell](shell.md) | Interactive terminal or `-d`. Takes no arguments or env file | `sortie ssh ID` |
-| Review or develop | [devcontainer](devcontainer.md) | Dev Container CLI, Docker socket access and a configured workspace on the worker | `sortie wait ID`, then `devcontainer exec` over SSH |
-| Review or develop | [code-server](code-server.md) | code-server on PATH and `PASSWORD` in a private env file | Forward port 8080 over SSH and sign in |
-| Review or develop | [jupyter](jupyter.md) | JupyterLab on PATH, an unprivileged user and `JUPYTER_TOKEN` in a private env file | Forward port 8888 over SSH and open JupyterLab |
-| Review or develop | [gauntlet](gauntlet.md) | Clean pushed branch, Git identity, GitHub access and microagent config | `sortie wait ID`, then `sortie pull ID` |
-| Review or develop | [paseo](paseo.md) | Linux x86_64 with GitHub access. Latest stable maci0/paseo-bun, optional `PASEO_PORT` | Forward the daemon port and run `paseo-bun ls` against the tunnel |
-| Build and test | [docker](docker.md) | Root or passwordless sudo. Debian/Ubuntu package access if Docker is missing. Use `--keep` on cloud VMs | `sortie wait ID`, then `sortie ssh ID 'sudo -n docker info'` |
-| Build and test | [buildkit](buildkit.md) | Docker access and a build context on the worker | `sortie wait ID`, then copy the build output |
-| Build and test | [playwright](playwright.md) | Playwright CLI, matching browser binaries and system dependencies | Forward port 3000 over SSH and connect to the WebSocket URL from the log |
-| Serve data or models | [postgres](postgres.md) | PostgreSQL tools, an unprivileged user and `POSTGRES_PASSWORD` in a private env file | Forward port 5432 over SSH and connect with `psql` |
-| Serve data or models | [redis](redis.md) | `redis-server` on PATH | Forward port 6379 over SSH and run `redis-cli ping` |
-| Serve data or models | [ollama](ollama.md) | Ollama on PATH, models and any required accelerator drivers | Forward port 11434 over SSH and request `/api/tags` |
-| Serve data or models | [vllm](vllm.md) | vLLM on PATH, compatible hardware and `VLLM_MODEL` in an env file | Forward port 8000 over SSH and request `/v1/models` |
-| Run a job | [ray](ray.md) | Python with Ray, Linux user and network namespaces, and a script on the worker | `sortie wait ID`, then inspect the job's output |
-| Run a job | [ghrunner](ghrunner.md) | Trusted private workflows, root or passwordless sudo, `GH_RUNNER_URL` and fresh `GH_RUNNER_TOKEN` | Check runner `sortie-ID` in GitHub Actions |
-| Run a job | [blender](blender.md) | Blender on PATH, readable scene, writable output directory and inclusive frame range | Verify the numbered PNGs |
-| Run a job | [Custom script](custom.md) | Local path containing `/`, shebang and matching remote interpreter | `sortie wait ID` and `sortie artifacts ls ID` |
-| Join a cluster | [nomad](nomad.md) | Root or passwordless sudo and private RPC to a managed or external server | `nomad node status` against the server |
-| Join a cluster | [k0s](k0s.md) | Root or passwordless sudo, `K0S_TOKEN`, controller route and cluster networking | `kubectl get nodes` |
-| Measure a machine | [bench](bench.md) | Python 3.9+ and curl. Optional `BENCH_SCALE=small` | Read the final JSON report in the log |
-| Measure a machine | [geekbench](geekbench.md) | Python 3.9+. Unlicensed results are public | Check the report and upload policy |
+|Task|Profile|Prepare|Verify|
+|-|-|-|-|
+|Dev|[shell](shell.md)|TTY or `-d`; no args/env|`sortie ssh ID`|
+|Dev|[devcontainer](devcontainer.md)|Dev Container CLI, Docker sock, workspace|`sortie wait ID`, `devcontainer exec` (SSH)|
+|Dev|[code-server](code-server.md)|`code-server`, private `PASSWORD`|`:8080`, sign in|
+|Dev|[jupyter](jupyter.md)|JupyterLab, non-root, private `JUPYTER_TOKEN`|`:8888`, JupyterLab|
+|Dev|[gauntlet](gauntlet.md)|Clean pushed branch, Git ID, GitHub, microagent cfg|`sortie wait ID`, `sortie pull ID`|
+|Dev|[paseo](paseo.md)|Linux x86_64, GitHub (latest stable `maci0/paseo-bun`), opt `PASEO_PORT`|Tunnel, `paseo-bun ls`|
+|Build|[docker](docker.md)|Root/passwordless sudo; Debian/Ubuntu apt if missing; cloud `--keep`|`sortie wait ID`, `sortie ssh ID 'sudo -n docker info'`|
+|Build|[buildkit](buildkit.md)|Docker, worker context|`sortie wait ID`, copy output|
+|Build|[playwright](playwright.md)|Playwright CLI, matching browsers+sys deps|`:3000`, logged WS URL|
+|Serve|[postgres](postgres.md)|PG tools, non-root, private `POSTGRES_PASSWORD`|`:5432`, `psql`|
+|Serve|[redis](redis.md)|`redis-server`|`:6379`, `redis-cli ping`|
+|Serve|[ollama](ollama.md)|Ollama, models, accel drivers|`:11434`, `/api/tags`|
+|Serve|[vllm](vllm.md)|vLLM, HW, `VLLM_MODEL`|`:8000`, `/v1/models`|
+|Job|[ray](ray.md)|Python+Ray, Linux user/net ns, worker script|`sortie wait ID`, output|
+|Job|[ghrunner](ghrunner.md)|Trusted private workflows, root/passwordless sudo, `GH_RUNNER_URL`, fresh `GH_RUNNER_TOKEN`|`sortie-ID` in GH Actions|
+|Job|[blender](blender.md)|Blender, readable scene, writable out, inclusive frames|Numbered PNGs|
+|Job|[Custom script](custom.md)|Local path w/ `/`, shebang, remote interpreter|`sortie wait ID`, `sortie artifacts ls ID`|
+|Cluster|[nomad](nomad.md)|Root/passwordless sudo, private RPC to managed/external server|`nomad node status`|
+|Cluster|[k0s](k0s.md)|Root/passwordless sudo, `K0S_TOKEN`, controller route, cluster net|`kubectl get nodes`|
+|Bench|[bench](bench.md)|Python 3.9+, `curl`, opt `BENCH_SCALE=small`|Final JSON in log|
+|Bench|[geekbench](geekbench.md)|Python 3.9+; unlicensed=public|Report & upload policy|
 
-![Service profiles listen only on the worker's 127.0.0.1. sortie port forwards a launcher loopback port to it through SSH direct-tcpip, for example sortie port ID 5432:5432 for postgres.](../assets/diagrams/profiles-services.svg)
+Required binaries must be on `PATH`. Set listed variables in a private `--env-file`. Services bind worker `127.0.0.1`; forward `:` ports over SSH direct-tcpip (`sortie port ID LOCAL:REMOTE`, e.g. `5432:5432`).
+
+![Service profiles listen only on worker 127.0.0.1; sortie port forwards a launcher loopback port over SSH direct-tcpip (e.g. sortie port ID 5432:5432 for postgres).](../assets/diagrams/profiles-services.svg)
 
 ## Launch and collect
 
-Preview single-workload SSH [Compose examples](../../examples/README.md) with `sortie compose --file PATH config`.
+Preview single-workload SSH [Compose examples](../../examples/README.md): `sortie compose --file PATH config`.
 
-Run `sortie doctor --profile=NAME` with matching backend options (preflight cannot check every future VM prerequisite). Cloud launches perform [rendezvous](../rendezvous/README.md) before uploading profiles.
+Preflight: `sortie doctor --profile=NAME` + backend opts (cannot check all future VM prereqs). Cloud runs [rendezvous](../rendezvous/README.md) pre-upload.
 
-- **Interactive:** attaches to tmux (`Ctrl-b d` detaches; `sortie attach ID` returns).
-- **Detached (`-d`):** add `--keep` to keep a cloud VM after exit. `sortie logs --follow=false --tail 30 ID` snapshots output; `sortie wait ID` returns exit status (`shell` has neither).
-- **Managed foreground:** waits locally (`--download REMOTE:LOCAL` collects, `--rm` cleans up safely on success; keep launcher running — see [timeouts and cleanup](../fleet/README.md#transfers-and-cleanup)).
+- **Interactive:** tmux (`Ctrl-b d` detach; `sortie attach ID`).
+- **Detached (`-d`):** `--keep` retains cloud VM post-exit; `sortie logs --follow=false --tail 30 ID`; `sortie wait ID` (`shell` has neither).
+- **Managed foreground:** waits locally; `--download REMOTE:LOCAL`; `--rm` on success; keep launcher running ([timeouts/cleanup](../fleet/README.md#transfers-and-cleanup)).
 
-Script profiles default to the session dir and are the only profiles accepting `--workdir` and `--image` (runs Docker privileged with host networking; requires Docker on the worker). Keep the default workdir for stateful profiles. Before restarting a script, consider registration tokens, port collisions, and repeated side effects.
+Script profiles (all except `shell`, `gauntlet`) default to session dir and are the only profiles accepting `--workdir` and `--image` (privileged Docker, host net, worker Docker required). Keep default workdir for stateful profiles. Pre-restart: check registration tokens, port collisions, repeated side effects.
 
 ## Inputs and secrets
 
-`--env-file` parses literal `NAME=VALUE` lines without shell expansion; repeatable `-e NAME` copies launcher env vars (overriding file entries). All travel over SSH; keep secrets out of labels, args, and logs. See [transfers and artifacts](../fleet/README.md#transfers-and-cleanup), [telemetry](../fleet/README.md#telemetry), and [recovery](../recovery.md).
+`--env-file`: literal `NAME=VALUE` (no shell expansion); repeatable `-e NAME`: launcher env (overrides file). Sent via SSH; keep secrets out of labels/args/logs. See [transfers/artifacts](../fleet/README.md#transfers-and-cleanup), [telemetry](../fleet/README.md#telemetry), [recovery](../recovery.md).

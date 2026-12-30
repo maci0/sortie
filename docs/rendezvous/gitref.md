@@ -1,27 +1,20 @@
 # Git ref rendezvous
 
-![The VM pushes an address commit with its provider token. Sortie uses its GitHub token to read and delete the ref, then connects over WireGuard.](../assets/diagrams/rendezvous-gitref.svg)
+![The VM pushes an address commit with its provider token; Sortie reads and deletes the ref via GitHub token, then connects over WireGuard.](../assets/diagrams/rendezvous-gitref.svg)
 
 ```sh
 sortie doctor --all --backend=grok --profile=shell
 sortie run --backend=grok --rendezvous=gitref -d shell
 ```
 
-The bootstrap commits the empty tree with message `tailcat=<address>` in a throwaway repo and force-pushes to `refs/sortie/<topic>` using provider git credentials (Grok: GitHub App token in `url.<…>.insteadOf`), discarding stderr so failures cannot leak credentials into the transcript. Sortie polls `GET /repos/{repo}/git/ref/sortie/<topic>` with its GitHub token (5s, backing off to 30s; pausing ≤1m when GitHub asks), reads the commit message, and deletes the ref. If deletion fails, Sortie warns with the ref name and keeps the topic in the private session record; rollback, `rm`, and `prune` retry deletion.
+Bootstrap commits empty tree (`tailcat=<address>`) in throwaway repo, force-pushes `refs/sortie/<topic>` w/ provider git creds (Grok: GitHub App token in `url.<…>.insteadOf`), stderr discarded (no cred leak). Sortie polls `GET /repos/{repo}/git/ref/sortie/<topic>` via GitHub token (5s -> 30s; pauses <=1m if requested), reads msg, deletes ref. Delete failure warns w/ ref name + keeps topic in private session record; rollback/`rm`/`prune` retry.
 
-The repo must be private: the address carries tailcat's pre-shared key, and public refs are world-readable. For every cloud profile, preflight requires a GitHub origin and local token able to read repo metadata (public or unreadable repos fail before provisioning). The VM still needs push access; hidden refs are visible to repo readers.
+Repo MUST be private (addr carries tailcat PSK; public refs world-readable). Preflight on all cloud profiles requires GitHub origin + local token reading metadata (public/unreadable fails pre-provision). VM needs push access; hidden refs visible to repo readers.
 
-**Pros**
-- Only repo writers can publish; GitHub hosts the ref with no public notification service.
-- Persists until deleted, so the launcher may be offline when the VM reports.
-- Uses existing credentials (launcher GitHub token, Grok VM push credentials).
+**Pros:** repo writers only, GitHub-hosted (no public notification svc); persists for offline launcher; reuses existing creds (launcher GitHub token, Grok VM push).
 
-**Cons**
-- Requires a private repo.
-- Leaves a temporary hidden ref between post and delete (or until cleanup/manual deletion after interruption).
-- Workloads on the VM can read the push token and forge an address (as with prompt-based channels).
-- Antigravity VM push credentials are unverified; without them the post fails and launch times out.
+**Cons:** private repo required; temp hidden ref until delete/cleanup; VM workloads can read push token + forge addr (like prompt channels); Antigravity push creds unverified (fails -> timeout).
 
 ## Cleanup
 
-On deletion failure, verify the repo and exact ref from the warning before removing it manually. Never publish the commit message or address in a support report. See [the channel comparison](README.md).
+Verify repo + exact ref from warning pre-manual delete. Never publish commit msg/addr. See [channels](README.md).

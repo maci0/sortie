@@ -1,10 +1,10 @@
 # Detached workload supervision
 
-Use `sortie run -d --supervise PROFILE` to monitor one detached workload on Unix. `--ttl`, `--timeout`, `--publish` and `--restart=on-failure` also opt in. Supervisor plans live with the local session state.
+`sortie run -d --supervise PROFILE` monitors 1 detached workload on Unix (`--ttl`, `--timeout`, `--publish`, `--restart=on-failure` also opt in). Plans stored in local session state.
 
 ## Detached deadlines and ports
 
-Run a benchmark with a timeout and retain the session for inspection.
+Benchmark w/ timeout, keeping session to inspect:
 
 ```sh
 sortie run -d --timeout=30m --name trial bench
@@ -12,11 +12,11 @@ sortie supervisor status
 sortie health trial
 ```
 
-- `sortie run -d --ttl 2h ./job.sh`: safe removal on completion or expiry.
-- `--timeout 2h`: stops workload on expiry and retains session (with a later `--ttl`, removes at TTL). Monitor retries failed stops/removals for ~2 hours.
-- `--publish=LOCAL:REMOTE` (repeatable, e.g. `8080:80`): forwards local loopback while running, reconnecting after SSH drops.
+- `sortie run -d --ttl 2h ./job.sh`: safe `rm` on completion or expiry.
+- `--timeout 2h`: stops workload on expiry, keeps session (later `--ttl` removes at TTL). Monitor retries failed stops/removals ~2h.
+- `--publish=LOCAL:REMOTE` (repeatable, e.g. `8080:80`): loopback forward while running; reconnects on SSH drop.
 
-Downloads and `--rm` require foreground runs. Deadlines are absolute; stopped monitors cannot enforce them, and deadlines passing during host sleep apply on wake.
+Downloads & `--rm` require foreground. Deadlines absolute; stopped monitors cannot enforce; deadlines passed during host sleep apply on wake.
 
 ## Restore monitors after a reboot
 
@@ -26,11 +26,10 @@ sortie supervisor status
 sortie supervisor start
 ```
 
-`enable` registers the current account and state dir: on Linux, `sortie-supervisor.service` systemd user unit (starts at login; for boot without login, run `loginctl enable-linger "$USER"` per local policy); on macOS, LaunchAgent at next login. `supervisor status` lists running/pending monitors; after reboot or failed stop/removal, inspect and run `supervisor start` to retry pending plans immediately.
-
-The entry pins the absolute executable path and current `PATH` (for `gh` and providers) — disable/re-enable if moving Sortie, changing state dir, or updating `PATH`. Restored monitors do not inherit shell-only exports (`SORTIE_SSH_KEY`, `GH_TOKEN`, provider env) or interactive SSH agents; ensure the startup account can reach workers and use its SSH key. Failed cleanup leaves a pending plan for inspection and manual retry.
-
-`sortie supervisor disable` unregisters startup while keeping running monitors and saved plans.
+- `enable`: registers current account + state dir: Linux `sortie-supervisor.service` systemd user unit (login start; boot sans login needs `loginctl enable-linger "$USER"` per policy); macOS LaunchAgent at next login.
+- `status`: lists running/pending monitors; post-reboot or failed stop/rm, inspect + `supervisor start` to retry pending plans immediately.
+- Pins abs exe path + current `PATH` (`gh`/providers); disable/re-enable if moving Sortie, changing state dir, or updating `PATH`. Restored monitors lack shell-only exports (`SORTIE_SSH_KEY`, `GH_TOKEN`, provider env) & interactive SSH agents; startup account must reach workers w/ its SSH key. Failed cleanup leaves pending plan for inspection/manual retry.
+- `sortie supervisor disable`: unregisters startup; keeps running monitors + saved plans.
 
 ## Retry a failed workload
 
@@ -38,10 +37,10 @@ The entry pins the absolute executable path and current `PATH` (for `gh` and pro
 SORTIE_RESTART_RETRIES=5 sortie run -d --restart=on-failure ./job.sh
 ```
 
-Retries reuse the existing machine (kept for recovery), session, script, and env, appending to the log. Stops retrying on exit 0, 130 (interrupt), 143 (stop), `sortie stop` during wait, Compose replacement, or any started removal (even failed). Lost SSH or missing exit status does not count as workload failure; provisioning/readiness failures use launch rollback. Keep scripts with side effects idempotent.
-
-Retry cap: 1–20 attempts after initial run (default 3); backoff doubles 1s→30s. Attempts persist before restart so interrupts/reboots cannot reset the limit; original TTL/timeout apply throughout. Check `sortie logs ID` and `sortie history ID` after failures.
+- Reuses machine (kept for recovery), session, script, env; appends log. Keep side-effecting scripts idempotent.
+- Stops retrying on exit 0, 130 (SIGINT), 143 (SIGTERM), `sortie stop` during wait, Compose replace, or any started `rm` (even failed). Lost SSH / missing exit ≠ workload failure; provisioning/readiness failures use launch rollback.
+- Cap: 1–20 retries post-initial (default 3); backoff doubles 1s→30s. Count persisted pre-restart (survives interrupts/reboots); original TTL/timeout apply. Check `sortie logs ID` / `sortie history ID`.
 
 ## Reconnect a tunnel
 
-`sortie port ID LOCAL:REMOTE` and `--publish LOCAL:REMOTE` forward loopback TCP over SSH, reconnecting with 1s→30s exponential backoff (reset after ≥1m uptime). Existing streams drop on disconnect; new connections work once restored. Tunnels cap at 512 concurrent connections, refusing extras with a warning.
+`sortie port ID LOCAL:REMOTE` & `--publish LOCAL:REMOTE`: loopback TCP over SSH; reconnects 1s→30s exp backoff (resets after ≥1m uptime). Existing streams drop on disconnect; new conns work post-restore. Cap: 512 concurrent conns (extras refused w/ warning).

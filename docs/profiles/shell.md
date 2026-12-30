@@ -6,9 +6,9 @@
 sortie run shell
 ```
 
-Sortie opens an SSH shell on the selected backend’s machine. It starts no background workload and creates no run log or exit marker. Use `-d` (`--detach`) to provision without attaching, then `sortie ssh ID` to reconnect or `sortie ssh ID hostname` to run one command.
+SSH shell on backend; no workload, run log, or exit marker. `-d` (`--detach`) provisions detached; `sortie ssh ID` reconnects, `sortie ssh ID hostname` runs one cmd.
 
-Exiting the shell leaves the session available. For a detached Grok VM, use the [keepalive](../backend/grok.md). Copy out needed files before releasing a cloud shell with `sortie rm --force ID`.
+Exit keeps session. Detached Grok: [keepalive](../backend/grok.md). Copy files before `sortie rm --force ID` (cloud).
 
 ## Detached access
 
@@ -19,4 +19,4 @@ sortie ssh desk
 sortie rm desk
 ```
 
-This example uses an existing server, which removal leaves running. The shell profile takes no positional arguments, env file or container image. Use `sortie exec` for one command, `sortie cp` for files or a [custom script](custom.md) for a job with logs and an exit status.
+`rm` leaves existing SSH hosts running. No args, env file, or `--image`. Use `sortie exec` (1 cmd), `sortie cp` (files), or [custom script](custom.md) (logs + exit status).

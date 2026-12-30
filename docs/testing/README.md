@@ -1,28 +1,25 @@
 # Local SSH end-to-end tests
 
-Related checks cover [providers](provider.md), [Nomad](nomad.md), [service profiles](services.md) and [login startup](login.md).
-
-Run from the checkout.
+Also: [providers](provider.md), [Nomad](nomad.md), [service profiles](services.md), [login startup](login.md). Run from checkout:
 
 ```sh
 scripts/e2e/ssh.sh
 ```
 
-Requires Linux with cached Go toolchain/deps, Bash, tmux, GNU tar, coreutils, and procps. Builds the CLI offline (`-mod=readonly`). Filter one case with e.g. `-run '^TestLocalSSH$/^transfer_interruptions$'`.
+Prereqs: Linux, cached Go toolchain/deps, Bash, tmux, GNU tar, coreutils, procps. Offline build (`-mod=readonly`). Filter: `-run '^TestLocalSSH$/^transfer_interruptions$'`.
 
-Each case runs the repo's SSH test daemon on an ephemeral loopback port with a generated key pair, pinned host key, isolated temp homes, private tmux socket, and a TCP relay that injects transfer drops/outages — no SSH account, agent, system daemon, or firewall changes needed. Runs real SSH exec/transfers as the local user (excludes interactive PTYs and cloud providers).
+Harness: repo SSH test daemon on ephemeral loopback port, generated keypair, pinned host key, isolated temp homes, private tmux socket, TCP relay injecting drops/outages (no SSH account/agent/daemon/firewall changes). Real SSH exec/transfers as local user (no interactive PTYs/cloud providers).
 
-Cases verify:
-
-- Interrupted uploads/downloads leave destinations unpublished; retries publish exact bytes.
-- Three concurrent SSH launches + label-scoped parallel batch `rm` leave an unlabelled session reachable.
-- Interrupted provisioning rolls back local/remote state; fresh launch succeeds after recovery.
-- Interrupted log salvage during `rm` preserves prior saved logs and remote data; retry saves full log and removes session.
-- `rm` fails safely during SSH outage and succeeds once connectivity returns.
-- Compose runs Bash setup scripts in order, then retries a failing health probe until passing in guest `workdir` before `compose up` returns.
-- `SORTIE_RESTART_RETRIES=2` runs a failing detached workload once plus two retries, clears the supervisor plan, and reports final exit status via `wait`.
-- `sync` uploads a new tree, same-size change, then 0 files unchanged, preserving unchanged mtimes and guest-only files.
-- Detached runs return before 8s deadlines: TTL removes the session; timeout stops the workload and keeps it for `wait`/`rm`.
+Cases:
+- Interrupted upload/download leaves dest unpublished; retry publishes exact bytes.
+- 3 concurrent SSH launches + label-scoped parallel batch `rm` keep unlabelled session reachable.
+- Interrupted provisioning rolls back local/remote state; fresh launch succeeds post-recovery.
+- Interrupted log salvage in `rm` keeps prior saved logs + remote data; retry saves full log + removes session.
+- `rm` fails safely during SSH outage, succeeds once restored.
+- Compose runs Bash setup scripts in order, retries failing health probe until passing in guest `workdir` before `compose up` returns.
+- `SORTIE_RESTART_RETRIES=2`: failing detached workload runs 1+2 retries, clears supervisor plan, reports final exit via `wait`.
+- `sync`: new tree, same-size change, 0 files unchanged; keeps unchanged mtimes + guest-only files.
+- Detached runs return before their 8s deadlines: TTL removes session; timeout stops workload, keeps for `wait`/`rm`.
 
 ## Address report over public relays
 
@@ -30,7 +27,7 @@ Cases verify:
 scripts/e2e/rendezvous.sh
 ```
 
-Runs bootstrap and boot-terminal scripts locally on Linux as a VM would, reporting over public tailcat relays and logging in over SSH (no cloud VM; needs outbound HTTPS to `tailcat.dev`/relays and downloads pinned tailcat).
+Runs bootstrap + boot-terminal locally on Linux as a VM would; reports via public tailcat relays and SSHs in (no cloud VM; needs outbound HTTPS to `tailcat.dev`/relays; downloads pinned tailcat).
 
 ## virt-manager latency
 
@@ -39,15 +36,11 @@ go build -o .scratch/sortie-new ./cmd/sortie
 scripts/e2e/virt_manager.py .scratch/sortie-old .scratch/sortie-new
 ```
 
-Clicks through the real virt-manager on a hidden display, types into its console and changes the desktop,
-against machines simulated by a local sshd and VNC server with a delay, and compares the given binaries in
-alternating runs. `--machines`, `--rtt` and `--runs` set the scale, `--saved` starts with the readings that an
-earlier run saved, and `--shots DIR` saves each page. It needs Linux, virt-manager 5, sshd, Xvnc, Xvfb
-and `dbus-run-session`, and an otherwise idle computer. See the [results](../labs/virt-manager-latency.md).
+Drives real virt-manager on hidden display (console typing + desktop changes) vs local sshd + delayed VNC; compares binaries in alternating runs. Flags: `--machines`, `--rtt`, `--runs`, `--saved` (prior readings), `--shots DIR` (saves each page). Needs Linux, virt-manager 5, sshd, Xvnc, Xvfb, `dbus-run-session`, idle host. See [results](../labs/virt-manager-latency.md).
 
 ## Live matrix
 
-Run `scripts/e2e/live.py` on Linux (Python 3.10+, built Sortie binary) with a JSON case array. Default dry-runs the plan without running Sortie or creating state.
+`scripts/e2e/live.py` on Linux (Python 3.10+, built Sortie) + JSON case array; dry-run default (no Sortie/state).
 
 ```json
 [
@@ -68,25 +61,23 @@ scripts/e2e/live.py matrix.json --max-cases 6 --case-seconds 600 --total-seconds
   --execute --sortie ./sortie --artifacts "$audit/run"
 ```
 
-Replace targets with disposable infrastructure and run from the intended repo/workdir. Custom profiles need a shebang and local path (e.g. `./scripts/e2e/smoke.sh`). Each case specifies `backend` and `profile`, plus `host` (SSH), `provider` (on `PATH`) + optional non-secret `provider_options` (`KEY=VALUE` array). Cloud cases default to `tailcat` (check [Rendezvous](../rendezvous/README.md) for `gitref`/`tailnet` requirements and [Profiles](../profiles/README.md) for profile prerequisites).
+Use disposable targets; run from intended repo/workdir. Custom profiles need shebang + local path (`./scripts/e2e/smoke.sh`). Fields: `backend`, `profile`, `host` (SSH), `provider` (`PATH`) + optional non-secret `provider_options` (`KEY=VALUE` array). Cloud default: `tailcat` ([Rendezvous](../rendezvous/README.md) for `gitref`/`tailnet`, [Profiles](../profiles/README.md) for prereqs).
 
-Optional `args` pass to the profile; `env_file` holds secrets (args and `check` commands appear on argv). A case passes when `sortie wait` exits 0 or its `check` array succeeds via `sortie exec ID -- …` (include polling for long-lived workloads; shell cases require `check`, e.g. `["true"]`):
+Optional `args`, `env_file` (secrets; `args`/`check` on argv). Passes on `sortie wait` exit 0 or `check` via `sortie exec ID -- …` (poll long-lived workloads; shell requires `check`, e.g. `["true"]`):
 
 ```json
 {"name":"ssh-shell","backend":"ssh","host":"tester@disposable-host","profile":"shell","check":["true"]}
 ```
 
-Cloud shells also require `--allow-cloud-shell` (Sortie requires `rm --force`); other cases use ordinary `rm` (which can refuse uncollected Gauntlet changes). Use disposable repos/clusters and budget for provider charges and side effects.
+Cloud shells need `--allow-cloud-shell` (`rm --force`); others use normal `rm` (may refuse uncollected Gauntlet changes). Use disposable repos/clusters; budget for charges/side effects.
 
 ### Budgets and recovery
 
-Defaults: 1 worker, ≤4 cases, fail-fast (including failed cleanup), 900s/case + 120s cleanup, 4,200s total (`--max-cases`, `--case-seconds`, `--cleanup-seconds`, `--total-seconds` override; plans exceeding total are rejected upfront). Timeouts send SIGINT then SIGKILL after ≤5s grace within the command budget.
+- Defaults: 1 worker, ≤4 cases, fail-fast (incl. failed cleanup), 900s/case + 120s cleanup, 4,200s total (`--max-cases`, `--case-seconds`, `--cleanup-seconds`, `--total-seconds`; over-budget plans rejected upfront). Timeouts: SIGINT -> SIGKILL after ≤5s grace within budget.
+- Fresh state dir/case under `--artifacts` (private: logs + recovery state); launches `--keep`. On success/fail/SIGINT/SIGTERM, removes exact recorded IDs (incl. pre-failure), retrying once within cleanup budget.
+- Process/provider failures (pre-ID crash or lost access) may leave billed resources: inspect state, `XDG_STATE_HOME=/path/to/run/CASE/state sortie rm ID`, see [Recovery](../recovery.md) for missing IDs/unreachable resources.
 
-Each case gets a fresh Sortie state dir under `--artifacts` (keep private: holds logs and recovery state) and launches with `--keep`. On success, failure, SIGINT, or SIGTERM, the runner removes exact recorded IDs (including pre-failure records), retrying failed removal once within the cleanup budget.
-
-Process/provider failures (e.g. dying before recording an ID or losing provider access) can leave live resources incurring charges. Inspect saved state, recover known IDs with `XDG_STATE_HOME=/path/to/run/CASE/state sortie rm ID`, and follow [Recovery](../recovery.md) for missing IDs or unreachable resources.
-
-Verify the runner offline with a fake Sortie:
+Offline verification w/ fake Sortie:
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/e2e -p '*_test.py'

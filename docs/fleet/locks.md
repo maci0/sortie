@@ -1,6 +1,6 @@
 # Profile locks
 
-Run `sortie lock bench` and copy its `profile_lock` line into the service that uses `profile: bench`. Commit the manifest so other launchers can verify the same profile content.
+`sortie lock bench` outputs YAML `profile_lock` (or `-o json`: `{"profile_lock": ...}`) from local content; copy into service, commit manifest. Custom profiles: pass script path (cwd-resolved like Compose).
 
 ```sh
 sortie lock bench
@@ -8,10 +8,8 @@ sortie lock ./scripts/worker.sh
 sortie -o json lock paseo
 ```
 
-For custom profiles, pass the script path (resolved from cwd like Compose). Outputs a YAML `profile_lock` line or JSON `{"profile_lock": ...}` from local content.
+Lowercase SHA-256 of `<profile-name>\0<script-bytes>` (`custom` for custom; embedded bytes for built-ins). Verified on manifest load by `compose config`, `compose up`, `scale`, `rolling-update`, `reconcile`; launches re-verify uploaded bytes. On mismatch: restore script, match Sortie build, or review & regenerate.
 
-The lowercase SHA-256 hashes `<profile-name>\0<script-bytes>` (`custom` for custom profiles; embedded bytes for built-ins). `compose config` and launch commands (`compose up`, `scale`, `rolling-update`, `reconcile`) verify it on manifest load, and launches re-verify against uploaded bytes. On mismatch, restore the script, use a matching Sortie build, or regenerate after reviewing an intentional change.
-
-Locks cover only the profile script (`shell` has none). Use `lock` for local dependencies (e.g. setup scripts), `versions` for Gauntlet/microagent tags, and pin images/external deps separately. Paseo still resolves the latest stable fork release on the worker.
+Covers profile script only (`shell` has none). Use `lock` for local deps (e.g. setup scripts), `versions` for Gauntlet/microagent tags, pin images/external deps separately. Paseo still resolves latest stable fork release on worker.
 
 [Reproducible workers](environments.md)

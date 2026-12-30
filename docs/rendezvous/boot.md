@@ -1,30 +1,26 @@
 # boot rendezvous
 
-The repository's Grok environment starts the SSH server when the VM boots, before the agent acts. The address then arrives as with [tailcat](tailcat.md).
+Repo Grok env starts SSH at boot pre-agent; addr arrives as [tailcat](tailcat.md). Grok default (`--rendezvous=tailcat` leaves SSH to agent).
 
 ```sh
 sortie run --backend=grok -d shell
 ```
 
-This channel is the default on Grok. `--rendezvous=tailcat` leaves SSH to the agent.
-
-The first launch writes a `sortie-tailcat-HASH` terminal to your personal Grok environment for the repo. Because Grok runs terminals only beside a `start` command, Sortie adds a harmless one if absent (so any previously idle terminals of yours now run too). Grok builds a snapshot after each change (~3 minutes); until then, and whenever boot fails, SSH starts via the agent like `tailcat`. Later launches skip that wait.
+First launch adds `sortie-tailcat-HASH` terminal to personal Grok env + harmless `start` if absent (Grok runs terminals only w/ `start`, activating idle user terminals). Snapshot build ~3m; until ready or on boot failure, falls back to agent SSH (`tailcat`).
 
 ## Bootstrap
 
-The terminal command embeds your SSH public key, a random seed, a date, and the standard bootstrap — identical across launches sharing that key and bootstrap version. Each VM derives a topic from the seed and its pre-chosen agent ID, then waits ≤2 minutes for `/tmp/TOPIC.listener` (written by Sortie via [Grok's API](../labs/grok-sidebar-api.md#vm-files) until consumed) containing Sortie's listener address, before starting SSH and reporting. VMs without the file never start SSH, keeping unrelated Grok agents closed.
+Terminal embeds SSH pubkey, random seed, date, standard bootstrap (shared across same key + version). VM derives topic from seed + pre-chosen agent ID, waits <=2m for `/tmp/TOPIC.listener` (written via [Grok API](../labs/grok-sidebar-api.md#vm-files) until consumed) w/ listener addr before starting SSH/reporting; unrelated VMs stay closed.
 
-The agent gets the `tailcat` prompt plus one sentence noting boot may have started the server; the bootstrap reuses it, and the agent still holds the VM.
+Agent gets `tailcat` prompt + 1 sentence noting boot may have started SSH; bootstrap reuses it, agent holds VM.
 
-Each SSH key + bootstrap version gets its own terminal and seed, letting multiple machines share the environment. VMs run every terminal, but only the announced one starts SSH. Other rendezvous modes leave them untouched; a new key or bootstrap version uses the agent until the next build.
-
-`boot` launches renew their terminal's date after 30 days (keeping the seed); later Grok launches on the repo prune terminals unrenewed for 90 days.
+1 terminal/seed per pubkey + version (multi-machine safe). Every VM runs all terminals; only announced starts SSH. Other modes leave them intact; new key/version uses agent until next build. Renews date >30d (keeps seed); later Grok launches prune unrenewed >90d.
 
 ## If the agent declines
 
-Because SSH opens before the agent answers, launches with a profile or `--setup` script connect, upload `--upload` files, then wait up to 3 min for the agent to hold the VM (38–56 s in most trials; skipped with `--message`). If it declines, Sortie [starts another agent](../backend/grok.md#if-ssh-setup-stops) before running your workload; if still undecided at 3 min, Sortie warns and proceeds.
+Profiles/`--setup`: connect, upload `--upload`, wait <=3m for hold (38-56s typical; skipped w/ `--message`). Decline -> [retry new agent](../backend/grok.md#if-ssh-setup-stops) pre-workload; undecided at 3m -> warn + proceed.
 
-Plain `shell` launches do not wait: if the agent declines later, Sortie keeps the VM without retrying, and `status`/`wait`/`keepalive`/attached sessions warn that Grok may recycle it within minutes. Check detached shells with `sortie status ID` after ~3 min. 0/40 [trial agents](../labs/grok-sidebar-api.md#trials) declined; one instructed to decline did so at ~90 s.
+Plain `shell`: no wait; late decline keeps VM (no retry), `status`/`wait`/`keepalive`/attached warn Grok may recycle within minutes. Check detached shell via `sortie status ID` after ~3m. [Trials](../labs/grok-sidebar-api.md#trials): 0/40 declined; 1 instructed declined at ~90s.
 
 ## Remove it
 
@@ -33,16 +29,15 @@ sortie system prune-boot
 sortie system prune-boot --yes
 ```
 
-Run from a repo checkout. The first lists terminals; `--yes` removes all of them (including other keys/machines) and Sortie's `start` command. New VMs reflect the change after the next build; the next `boot` launch reinstalls its terminal.
+From repo checkout: lists terminals; `--yes` removes all (incl. other keys/machines) + Sortie's `start`. Applies next build; next `boot` reinstalls.
 
 ## Pros
 
-- SSH does not wait for the agent: [40 VMs](../labs/grok-sidebar-api.md#trials) ready in 14–21s vs 36–109s for 5 via the agent.
-- No per-launch environment edits, so concurrent launches, `--replicas`, and other rendezvous modes do not interfere.
+- Fast SSH: [40 VMs](../labs/grok-sidebar-api.md#trials) 14-21s vs 36-109s (5 via agent).
+- No per-launch env edits (safe for concurrent launches, `--replicas`, other modes).
 
 ## Cons
 
-- Grok only; relies on undocumented agent ID file, environment API, and file API (falls back to agent SSH on failure).
-- Every repo VM runs every terminal, polling 2 minutes for its file.
-- SSH opens before the agent can decline, so a `shell` whose agent declines later is not replaced, and other launches wait for the agent before their work starts.
-- Your public key and seed are stored with Grok; the listener-address file stays readable by VM processes (like the prompt).
+- Grok-only; undocumented agent ID file, env API, file API (agent fallback).
+- SSH opens pre-agent: declined `shell` not replaced; other launches wait pre-workload.
+- Pubkey + seed stored w/ Grok; listener file readable by VM procs (like prompt).

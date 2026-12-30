@@ -1,28 +1,21 @@
 # ntfy rendezvous
 
-![The VM posts its tailcat address to a random ntfy.sh topic. Sortie polls every five seconds, then connects over WireGuard.](../assets/diagrams/rendezvous-ntfy.svg)
+![The VM posts its tailcat address to a random ntfy.sh topic; Sortie polls every 5s, then connects over WireGuard.](../assets/diagrams/rendezvous-ntfy.svg)
 
 ```sh
 sortie run --backend=grok -d --rendezvous=ntfy shell
 ```
 
-This was the default before [tailcat](tailcat.md). Bootstrap POSTs `tailcat=<address>` to `https://ntfy.sh/<topic>` (8 tries with backoff, as providers share rate-limited egress IPs). Sortie polls every 5s (`internal/ntfy`) and rejects conflicting addresses.
+Former default pre-[tailcat](tailcat.md). Bootstrap POSTs `tailcat=<address>` to `https://ntfy.sh/<topic>` (8 tries, backoff; shared rate-limited provider egress). Sortie polls 5s (`internal/ntfy`), rejects conflicting addrs.
 
-**Pros**
-- No setup, account, or repo visibility requirement.
-- Plain HTTPS from the VM; no credentials needed.
-- Persists on the topic, so the launcher may be offline when the VM reports.
+**Pros:** no setup/account/repo visibility; plain HTTPS (no creds); persists for offline launcher.
 
-**Cons**
-- Topic is the sole secret: anyone seeing the prompt/topic, plus the ntfy.sh operator, can forge an address (accepted if it arrives alone).
-- Depends on a public third-party service and its [limits](#limits).
+**Cons:** topic = sole secret (prompt/topic readers + ntfy.sh operator can forge if sole report); public third-party dep + [limits](#limits).
 
 ## Limits
 
-ntfy.sh [limits each IP](https://docs.ntfy.sh/publish/#limitations) to a burst of 60 requests (refill 1/5s) and 250 messages/day. Polls count, so one waiting launch consumes the full refill and two exceed it; repeated 429s ban the IP for ≥1 hour (timing out all ntfy launches). After HTTP 429, Sortie waits 1 minute.
-
-If ntfy.sh times out while other sites respond, check <https://am-i-banned.ntfy.sh/> from the same network. Other channels still work during a ban.
+Per-IP [ntfy.sh limits](https://docs.ntfy.sh/publish/#limitations): 60-req burst (1/5s refill), 250 msgs/day. Polls count (1 waiting launch uses full refill; 2 exceed); repeated 429s ban IP >=1h (times out all ntfy launches). On 429, Sortie waits 1m. Timeouts while other sites work -> check <https://am-i-banned.ntfy.sh/> from same network; other channels unaffected.
 
 ## Troubleshooting
 
-Both sides need outbound HTTPS to ntfy.sh. Use `sortie doctor --all` for local checks; check reachability and rate limits without sharing the session topic. Conflicting reports block selection; never retry an exposed topic — review the session and [other channels](README.md) before relaunching.
+Outbound HTTPS to ntfy.sh both sides; `sortie doctor --all` local checks; never share topic. Conflicts block selection; never retry exposed topic; review session + [channels](README.md).

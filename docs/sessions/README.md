@@ -9,16 +9,16 @@ sortie diff worker
 sortie rename worker renderer
 ```
 
-Use a session ID or name. Without a target, `inspect`, `top`, `diff`, `health`, `snapshot` and `diagnose` use the current repository’s latest session. Outside a repository, they can select the sole saved session.
+Arg: ID/name. Omitted (`inspect`/`top`/`diff`/`health`/`snapshot`/`diagnose`): repo latest, else sole saved outside repo.
 
-- `inspect` reads machine and workload state and inventory without resuming the agent. Use `-o json` for structured output or `--format` for a Go text template. Sortie appends a missing newline to nonempty results.
-- `top` sorts a process snapshot by CPU use. It shows PID, user, CPU and memory percentages and command name without arguments. Where `ps` comes from BusyBox, it shows memory size, and CPU time where that `ps` has it, instead, unsorted.
-- `diff` compares the Gauntlet working tree with the launch revision, including committed, staged and unstaged changes to tracked files only.
-- `rename` assigns a unique local name without changing the session ID. Run `sortie inspect renderer` with the new name. JSON includes `id` and `name`.
+- `inspect`: machine/workload state + inventory, no agent resume; `-o json` or `--format` Go template (trailing `\n` if nonempty).
+- `top`: CPU-sorted procs (PID, user, CPU%, mem%, cmd sans args); BusyBox `ps`: unsorted mem (+ CPU time if present).
+- `diff`: Gauntlet tree vs launch rev (committed/staged/unstaged tracked files).
+- `rename`: unique local name, same ID (`sortie inspect renderer`; JSON: `id`, `name`).
 
 ## Inspect template fields
 
-The template receives `.ID`, `.Name`, `.Labels`, `.Backend`, `.Repo`, `.Branch`, `.Profile`, `.Machine`, `.MachineError`, `.Run`, `.Resumed`, and `.Inventory`. Inventory fields are `.Inventory.OS`, `.Inventory.Arch`, `.Inventory.LogicalCPUs`, `.Inventory.MemoryTotalKiB`, and `.Inventory.DiskTotalKiB`. Use `if` or `with` for fields that may be unavailable.
+`.ID`, `.Name`, `.Labels`, `.Backend`, `.Repo`, `.Branch`, `.Profile`, `.Machine`, `.MachineError`, `.Run`, `.Resumed`, `.Inventory` (`.OS`, `.Arch`, `.LogicalCPUs`, `.MemoryTotalKiB`, `.DiskTotalKiB`). Guard optionals w/ `if`/`with`.
 
 ```sh
 sortie inspect --format '{{with .Inventory.LogicalCPUs}}{{.}}{{else}}unknown{{end}}' renderer

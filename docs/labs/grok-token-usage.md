@@ -1,38 +1,28 @@
 # Token and cache use of Grok agents
 
-Studied 2026-12-25. `sortie usage` reads the counters. This page records where they are, what reading them takes and what they looked like when counted by hand.
+2026-12-25. `sortie usage` reads counters. This page records locations, requirements, and manual counts.
 
 ## Counters
 
-Grok's [Cloud Agents API](https://cursor.com/docs/cloud-agent/api/endpoints) documents one request per agent (public beta):
+Grok [Cloud Agents API](https://cursor.com/docs/cloud-agent/api/endpoints) (public beta):
 
 ```http
 GET https://api.cursor.com/v1/agents/AGENT_ID/usage
 Authorization: Bearer API_KEY
 ```
 
-`totalUsage` holds the agent's sums and `runs` one entry per prompt or follow-up.
+`totalUsage` = agent sums; `runs` = 1 entry/prompt or follow-up: `cacheReadTokens` (hit: reread from cache), `cacheWriteTokens` (miss: processed+cached), `inputTokens` (miss: processed, uncached), `outputTokens` (model output), `totalTokens` (sum of 4). Hit rate = `cacheReadTokens / (cacheReadTokens + cacheWriteTokens + inputTokens)`.
 
-| Field | Meaning |
-|---|---|
-| `cacheReadTokens` | cache hit: context read again from the cache |
-| `cacheWriteTokens` | cache miss: processed, then stored in the cache |
-| `inputTokens` | cache miss: processed, not stored |
-| `outputTokens` | written by the model |
-| `totalTokens` | sum of the four |
-
-Hit rate: `cacheReadTokens / (cacheReadTokens + cacheWriteTokens + inputTokens)`.
-
-Counters are monotonic and all wake-ups after one prompt share a run. Compare totals before and after a wake-up: growth in `cacheWriteTokens`/`inputTokens` ≈ conversation size indicates cache expiry; growth in `cacheReadTokens` indicates a cache hit.
+Monotonic; wake-ups after 1 prompt share a run. Compare pre/post wake-up: `cacheWriteTokens`/`inputTokens` growth ≈ conv size = expiry; `cacheReadTokens` growth = hit.
 
 ## What it takes
 
-- **Without a key (`source=conversation`, default fallback):** `sortie usage` and `sortie rm` automatically read `GetBackgroundComposerConversation` using Sortie's local `~/.grok/auth.json` login and report lower-bound `input_tokens`, `output_tokens`, `total_tokens`, `model_steps`, `followups`, `launch_tokens`, and `followup_tokens` (~3 bytes/token, calibrated within ~2% of `o200k_base` on real Grok conversations; excludes system prompt, tool definitions, and server cache hit/miss split).
-- **Browser-created API key (`CURSOR_API_KEY`, `source=api`):** exact server-billed token and cache counters (`cacheReadTokens`, `cacheWriteTokens`, `inputTokens`, `outputTokens`, `totalTokens`) plus per-run `launch_tokens`/`followup_tokens` from `runs`. v1 usage rejects Sortie's Grok login (`401 Invalid User API Key`), and headless minting via `DashboardService/CreateGrokApiKey` returns `401 Not authenticated` (needs browser `castle_request_token` + interactive assurance). Create a user key under [API Keys](https://grok.com/dashboard/api-keys).
-- **Agent ID:** `agent` in the [session record](../sessions/local-state.md).
-- **Pre-removal read:** `sortie rm` saves a final reading (from API or conversation fallback) to local `events/` history before deleting the conversation, so `sortie usage ID` and `sortie history ID` keep every session's launch and follow-up overhead after removal.
+- **No key (`source=conversation`, default fallback):** `sortie usage`/`rm` read `GetBackgroundComposerConversation` via `~/.grok/auth.json` → lower-bound `input_tokens`, `output_tokens`, `total_tokens`, `model_steps`, `followups`, `launch_tokens`, `followup_tokens` (~3 B/token, within ~2% of `o200k_base` on real Grok convs; excl. system prompt, tool defs, cache split).
+- **Browser API key (`CURSOR_API_KEY`, `source=api`):** exact server-billed counters + per-run `launch_tokens`/`followup_tokens` from `runs`. v1 usage rejects Sortie login (`401 Invalid User API Key`), and keys cannot be minted headlessly ([Other sources](#other-sources)). Create under [API Keys](https://grok.com/dashboard/api-keys).
+- **Agent ID:** `agent` in [session record](../sessions/local-state.md).
+- **Pre-removal read:** `sortie rm` saves final reading (API or fallback) to local `events/` pre-delete so `sortie usage ID`/`history ID` retain overhead post-removal.
 
-Not yet verified with a live key (may return zeros — account's older event list stopped on 2026-10-17). Equivalent manual check keeping the key off argv:
+Unverified w/ live key (may return 0s: account's older event list stopped 2026-10-17). Manual check (key off argv):
 
 ```sh
 printf 'Authorization: Bearer %s' "$CURSOR_API_KEY" |
@@ -41,56 +31,50 @@ printf 'Authorization: Bearer %s' "$CURSOR_API_KEY" |
 
 ## Where it goes
 
-| File | Change |
+|File|Change|
 |---|---|
-| `internal/backend/grok_usage.go` | `Usage(ctx, s)` sends the request with the retries and same-host redirect check of the other Grok calls. A missing key is an error that names `CURSOR_API_KEY` |
-| `internal/backend/backend.go` | A `Usage` type and `UsageOf`, an optional interface like `StatusErr`. Other backends report it as unavailable |
-| `internal/cli/usage.go` | `sortie usage [--watch] [ID \| --all]`, registered with `addCommand`. `--watch` prints the difference between readings |
-| `internal/cli/cmds.go` `removeOne` | A last reading before `backend.DeleteGrokAgent`. A failed reading warns and does not stop the removal |
-| `internal/cli/history.go` | Keeps readings as `usage` lifecycle events, so they outlive the session |
-| `internal/cli/launch_diagnostics.go` `launchError` | Adds the key to the values removed from error messages |
+|`internal/backend/grok_usage.go`|`Usage(ctx, s)` w/ Grok retries & same-host redirect check; missing key errors naming `CURSOR_API_KEY`|
+|`internal/backend/backend.go`|`Usage` type + optional `UsageOf` interface (like `StatusErr`); other backends report unavailable|
+|`internal/cli/usage.go`|`sortie usage [--watch] [ID \| --all]` via `addCommand`; `--watch` prints deltas|
+|`internal/cli/cmds.go` `removeOne`|Final reading before `backend.DeleteGrokAgent`; failure warns, doesn't block rm|
+|`internal/cli/history.go`|Stores readings as `usage` lifecycle events (outlives session)|
+|`internal/cli/launch_diagnostics.go` `launchError`|Redacts key from error msgs|
 
 ## Other sources
 
-| Source | Finding |
+|Source|Finding|
 |---|---|
-| Worker credentials | Agent process line holds user OIDC JWT `--trace-auth-token` (`sub: github|user_...`, `scope: openid profile email offline_access`, `aud: https://cursor.com`, issuer `authentication.cursor.sh`) plus local-daemon 64-hex `--auth-token`/`--pty-auth-token`, readable by any VM process. All returned `401` on v1 usage, `GetBackgroundComposerConversation`, and `GetFilteredUsageEvents` (website audience, not API). No Grok login/CLI on VM; `offline_access` exchange not attempted |
-| Worker hooks | `afterAgentResponse` and `stop` run in cloud agents without documented token fields; CLI 2.0.25 contains `cache_read_tokens`/`cache_write_tokens` beside `afterAgentResponse` (requires committed `.cursor/hooks.json`, untested) |
-| `DashboardService/GetFilteredUsageEvents` | Accepts Sortie login; lists per-call counters/cost/conversation ID, but newest of 67,197 events was 2026-10-17 (none current) |
-| `DashboardService/GetCurrentPeriodUsage` | Accepts Sortie login; single account/week percentage, unchanged for 15 min across ~40 running agents |
-| `GetBackgroundComposerConversation` | Messages, tool calls, and timestamps (no token counts); used for estimate below |
-| `DashboardService/CreateGrokApiKey` | `401 Not authenticated` to Sortie token (which `GetMe` accepts); needs browser `castle_request_token` + interactive assurance |
+|Worker creds|Agent argv has OIDC JWT `--trace-auth-token` (`sub: github\|user_...`, `scope: openid profile email offline_access`, `aud: https://cursor.com`, iss `authentication.cursor.sh`) + local-daemon 64-hex `--auth-token`/`--pty-auth-token` (readable by any VM proc). All `401` on v1 usage, `GetBackgroundComposerConversation`, `GetFilteredUsageEvents` (web aud, not API). No Grok login/CLI on VM; `offline_access` exchange unattempted|
+|Worker hooks|`afterAgentResponse`/`stop` run in cloud agents w/o documented token fields; CLI 2.0.25 has `cache_read_tokens`/`cache_write_tokens` beside `afterAgentResponse` (needs committed `.cursor/hooks.json`, untested)|
+|`DashboardService/GetFilteredUsageEvents`|Accepts Sortie login; per-call counters/cost/conv ID, newest of 67,197 events = 2026-10-17|
+|`DashboardService/GetCurrentPeriodUsage`|Accepts Sortie login; single account/week %, unchanged 15m across ~40 agents|
+|`GetBackgroundComposerConversation`|Msgs, tool calls, timestamps (no counts); used below|
+|`DashboardService/CreateGrokApiKey`|`401 Not authenticated` w/ Sortie token (`GetMe` accepts it); needs browser `castle_request_token` + interactive assurance|
 
 ## Estimate from conversations
 
-Counted 38 agent conversations with the [Grok-2 tokenizer](https://huggingface.co/xai-org/grok-2) (Grok reports model as `default`; OpenAI `o200k_base` medians agreed within 6%; each thinking block starts a step reading all prior context). Medians per VM:
+38 convs, [Grok-2 tokenizer](https://huggingface.co/xai-org/grok-2) (model=`default`; `o200k_base` medians within 6%; each thinking block starts a step reading all prior ctx). Medians/VM: **Setup** 5 steps, 57,000 in, 2,900 out; **Hold/h** 3.5 steps, 75,000 in, 260 out.
 
-| | Model steps | Input | Output |
-|---|---:|---:|---:|
-| Setup | 5 | 57,000 | 2,900 |
-| Hold, per hour | 3.5 | 75,000 | 260 |
-
-Lower bounds: excludes system prompt, tool list, and 123/475 file reads missing contents; hits vs misses indistinguishable (1st step after a long wait likely misses; immediate follow-up steps likely hit).
-
-- **Hold:** Grok backgrounded the 58-min wait after 20–50 min; agent answered once, read output on completion, often checked marker files, and started the next wait.
-- **Setup:** prompt was 1,500 tokens; `environment-info` returned ~9,000 (half the conversation at first wait), plus unrequested reads of account memory/preferences.
+Lower bounds: excl. system prompt, tool list, 123/475 file reads missing contents; hit/miss indistinguishable (1st step post-wait likely miss; immediate follow-up likely hit).
+- **Hold:** Grok backgrounded 58-min wait after 20–50 min; agent answered once, read output, often checked markers, restarted wait.
+- **Setup:** 1,500t prompt; `environment-info` ~9,000t (½ conv at 1st wait) + unrequested account memory/prefs reads.
 
 ## New prompt and `composer-2.5` (2026-12-26)
 
-Measured on real `sortie run --backend=grok -d shell` launches (`maci0/sortie`, `boot` rendezvous, all disposable VMs removed) using `o200k_base` over `GetBackgroundComposerConversation` (`thinking`, `text`, and `toolResults`). Lower bounds: excludes system prompt, tool definitions, and output tokens of an in-flight shell tool call not yet written to `toolResults` (~150t for hold-only, ~1,300t for combined bootstrap+hold).
+Real `sortie run --backend=grok -d shell` (`maci0/sortie`, `boot` rendezvous, disposable VMs removed), `o200k_base` on `GetBackgroundComposerConversation` (`thinking`, `text`, `toolResults`). Lower bounds: excl. system prompt, tool defs, in-flight shell tool output (~150t hold-only, ~1,300t combined bootstrap+hold). In `Ext sortie?`, `No` = held by active agent turn.
 
-| Mode | External `sortie` process needed? | Launch steps | Launch input | Launch output | Ongoing idle hold / hr | Notes |
+|Mode|Ext `sortie`?|Steps|Launch in|Launch out|Idle/hr|Notes|
 |---|---|---:|---:|---:|---|---|
-| 0.36.0 baseline (`default`, 58m sleep) | No (active agent turn) | 5 | ~57,000 | ~2,900 | 3.5 steps (~75,000 in / ~260 out) | Hourly re-run drove idle cost |
-| Two-command hold prompt, `default` (n=2) | No (active agent turn) | 4–6 | 42,942–145,109 | 2,562–2,707 | 0 steps (0 tokens) | Explored 10–15 repo files before step 1 |
-| Two-command hold prompt, `composer-2.5` (n=2) | No (active agent turn) | 3 | 10,732–11,934 | 1,507–1,565 | 0 steps (0 tokens) | Called `run-info` + 1 `grep`, then step 1 and hold separately |
-| Combined 1-command bootstrap+hold, `composer-2.5` (non-`boot` / fallback, n=8) | No (active agent turn) | 1 | 1,453–1,469 | 95–183 (+~1,300 cmd) | 0 steps (0 tokens) | 8/8 (100%) reached holding in 1 step (~2.9k total) |
-| **Compressed `boot` hold, `composer-2.5`** (current default on `boot`, n=12) | **No** (active agent turn) | **1** | **79** | **126–147 (+68 cmd)** | **0 steps (0 tokens)** | 12/12 (100%) held in 1 step (~273–294 total: ~99.5% less than 0.36.0); sortie-free bash `((n--))` loop; falls back to full bootstrap on non-zero exit |
-| `sortie resume` (`grokHoldFollowup`, `composer-2.5`) | Only if turn ends | 1 | ~500–6,600 (scales with prior ctx) | ~55–120 (+41 hold call) | 0 steps (0 tokens) | Compressed ~52-token follow-up, 11s to re-hold |
-| **`--no-hold` + `keepalive --no-turn`** (`composer-2.5`, n=2) | **Yes** (`sortie keepalive` must stay up) | **0** (1 if slow boot) | **0** (~33 if agent runs before pause) | **0** (~40 if agent runs before pause) | **0 steps (0 tokens)** | Parallel `PauseBackgroundComposer` cancels turn before step 1 completes when `boot` brings SSH up in 15–29s; `/proc/uptime` reads add +0 bubbles |
+|0.36.0 (`default`, 58m sleep)|No|5|~57,000|~2,900|3.5 (~75k in/~260 out)|Hourly re-run drove idle cost|
+|2-cmd hold, `default` (n=2)|No|4–6|42,942–145,109|2,562–2,707|0|Explored 10–15 repo files pre-step 1|
+|2-cmd hold, `composer-2.5` (n=2)|No|3|10,732–11,934|1,507–1,565|0|`run-info` + 1 `grep`, then step 1 & hold separate|
+|1-cmd bootstrap+hold, `composer-2.5` (non-`boot`/fallback, n=8)|No|1|1,453–1,469|95–183 (+~1,300 cmd)|0|8/8 held in 1 step (~2.9k total)|
+|**Compressed `boot` hold, `composer-2.5`** (default `boot`, n=12)|**No**|**1**|**79**|**126–147 (+68 cmd)**|**0**|12/12 held in 1 step (~273–294 total: ~99.5% <0.36.0); sortie-free bash `((n--))`; fallback full bootstrap on non-0|
+|`sortie resume` (`grokHoldFollowup`, `composer-2.5`)|Only if turn ends|1|~500–6,600 (scales w/ ctx)|~55–120 (+41 hold)|0|~52t follow-up, 11 s to re-hold|
+|**`--no-hold` + `keepalive --no-turn`** (`composer-2.5`, n=2)|**Yes** (`keepalive` up)|**0** (1 slow boot)|**0** (~33 if agent runs)|**0** (~40 if agent runs)|**0**|Parallel `PauseBackgroundComposer` cancels turn before step 1 completes when `boot` SSH up 15–29s; `/proc/uptime` reads +0 bubbles|
 
-- **Compression floor (inline bash vs external script):** prompts stating *"My Grok environment starts SSH at boot"* without a command triggered 49k–824k tokens of investigation (n=7). Calling an external `sh /tmp/tc-hold` (~39 input tokens) caused `composer-2.5` to `read_file` first on 1/3 runs (+1 full model step). The compressed inline bash prompt (`bootHoldPrompt`, **79 input tokens**, `((n--))` countdowns, no redundant `echo RELEASE`/`DECLINED`/`FAILED` prose) achieved **12/12 (100%) 1-step holds** in 16–21 s (~273–294 total tokens), falling back to the full SSH bootstrap if `/tmp/tc.log` misses 30 s.
-- **Default hold mode (`sortie run --backend=grok`):** ~273–294 tokens on `boot` (~2.5k–2.8k on non-`boot`/unbuilt fallback), **0 tokens/h** while holding even if your host sleeps.
-- **Zero-token `--no-hold` (`keepalive --no-turn` / `sortie pause`):** ~0 steps when `boot` beats pause (~75 tokens if agent finishes first), **0 tokens/h** via 5-min `/proc/uptime` reads; works **only while `sortie keepalive` runs on an online host** (stopping it suspends the VM after ~10–15 min even with detached `setsid nohup` processes; measured suspension at 908 s).
+- **Compression floor:** *"My Grok environment starts SSH at boot"* w/o cmd triggered 49k–824k tokens investigation (n=7). `sh /tmp/tc-hold` (~39t in) caused `composer-2.5` to `read_file` first on 1/3 (+1 step). Inline bash (`bootHoldPrompt`, **79t in**, `((n--))`, no `echo RELEASE`/`DECLINED`/`FAILED` prose) achieved **12/12 1-step holds** in 16–21 s (~273–294 total), falling back to full bootstrap if `/tmp/tc.log` misses 30 s.
+- **Default hold (`sortie run --backend=grok`):** ~273–294t on `boot` (~2.5k–2.8k non-`boot`/unbuilt), **0 t/h** holding even if host sleeps.
+- **Zero-token `--no-hold` (`keepalive --no-turn` / `sortie pause`):** ~0 steps if `boot` beats pause (~75t if agent wins), **0 t/h** via 5m `/proc/uptime` reads; requires online `sortie keepalive` (stopping suspends VM ~10–15 m even w/ detached `setsid nohup`; measured 908 s).
 
-[What a Grok launch leaves to the agent](grok-launch-determinism.md) · [Grok dashboard API](grok-dashboard-api.md) · [Grok backend](../backend/grok.md) · [Documentation](../README.md)
+[Launch determinism](grok-launch-determinism.md) · [Dashboard API](grok-dashboard-api.md) · [Grok backend](../backend/grok.md) · [Docs](../README.md)

@@ -1,18 +1,18 @@
 # Choose a backend
 
-The backend determines who supplies the machine, how Sortie connects and what `sortie rm` releases. Set `--backend=NAME` before the profile. Without it, Sortie uses `SORTIE_BACKEND`, the active [context](../setup/README.md), YAML defaults, then Grok.
+Sets machine supplier, transport, `rm` behavior. Order: `--backend=NAME` (pre-profile) > `SORTIE_BACKEND` > active [context](../setup/README.md) > YAML defaults > Grok.
 
-| Backend | Before launch | Endpoint | After removal |
-| --- | --- | --- | --- |
-| [Grok](grok.md) | Grok login, clean pushed GitHub branch, unencrypted SSH file key | [Cloud rendezvous](../rendezvous/README.md), then tailcat | VM released and conversation permanently deleted |
-| [Antigravity](agy.md) *(experimental)* | `SORTIE_EXPERIMENTAL_AGY=1`, signed-in `agy`, local tmux, unencrypted SSH file key | Strict agent-environment quotas (e.g. 15 environments) and the agent declined SSH setup in trials | Local CLI closes. Check for a held remote conversation |
-| [SSH](ssh.md) | `--host`, verified host key, SSH file key or agent | Direct TCP SSH | Host stays up. Session directory is removed |
-| [Provider](provider.md) | Trusted `sortie-provider-NAME` on PATH, `--provider=NAME`, SSH file key or agent | Provider returns a TCP SSH endpoint and optional host key | Provider receives `release HANDLE` |
-| [RunPod](runpod.md) | `RUNPOD_API_KEY`, SSH file key or agent | Direct TCP SSH with `/exec`-pinned host key | Final usage saved; pod deleted (`DELETE /v2/pods/{id}`), stopping all billing |
+|Backend|Prereqs|Endpoint|On `rm`|
+|-|-|-|-|
+|[Grok](grok.md)|Grok login, clean pushed GitHub branch, unencrypted SSH file key|[Rendezvous](../rendezvous/README.md) -> tailcat|VM released; conversation permanently deleted|
+|[Antigravity](agy.md) *(exp.)*|`SORTIE_EXPERIMENTAL_AGY=1`, signed-in `agy`, local tmux, unencrypted SSH file key|Strict quotas (e.g. 15 envs); agent declined SSH in trials|Local CLI closes; check held remote conversation|
+|[SSH](ssh.md)|`--host`, verified host key, SSH file key/agent|Direct TCP SSH|Host stays up; session dir removed|
+|[Provider](provider.md)|Trusted `sortie-provider-NAME` on PATH, `--provider=NAME`, SSH file key/agent|TCP SSH + optional host key|`release HANDLE`|
+|[RunPod](runpod.md)|`RUNPOD_API_KEY`, SSH file key/agent|Direct TCP SSH, `/exec`-pinned host key|Final usage saved; `DELETE /v2/pods/{id}` stops billing|
 
 ## Try a backend
 
-Check both the backend **and** intended profile (default doctor profile is Gauntlet, which adds GitHub and microagent prerequisites). Doctor probes existing services without provisioning a VM. `doctor --all` includes optional tools and other backend/rendezvous checks. See [diagnostics](../setup/diagnostics.md).
+Check backend + intended profile (default `doctor`: Gauntlet, adding GitHub + microagent prereqs). `doctor` never provisions; `--all` adds optional tools + other backends/rendezvous ([diagnostics](../setup/diagnostics.md)).
 
 ```sh
 sortie help backend ssh
@@ -23,13 +23,13 @@ sortie logs --follow=false trial
 sortie rm --dry-run trial
 ```
 
-After saving results, run `sortie rm trial`. See the [profile guide](../profiles/README.md) for other workloads. Launch success only confirms the profile started: use `sortie health ID` for readiness over SSH and the workload's client for application checks.
+Save outputs, then `sortie rm trial` ([profiles](../profiles/README.md)). Launch confirms start only: check SSH readiness via `sortie health ID`, app health via workload client.
 
 ## Check a session
 
-- `sortie ps -q -f backend=ssh` lists matching IDs without a fleet-wide probe.
-- `sortie inspect ID` checks state without requesting a new Grok turn. `sortie status ID` can resume a turn.
-- `sortie exec ID -- uname -a` checks SSH independently of the profile.
-- `sortie recover ID` saves a reachable log or connects to the VM of an interrupted cloud launch. See [recovery](../recovery.md) before forced removal.
+- `sortie ps -q -f backend=ssh`: list matching IDs, no fleet probe.
+- `sortie inspect ID`: state, no new Grok turn (`sortie status ID` may resume).
+- `sortie exec ID -- uname -a`: profile-independent SSH check.
+- `sortie recover ID`: save reachable log / connect interrupted cloud launch ([recovery](../recovery.md) pre-forced `rm`).
 
-Keep secrets out of command arguments, labels, provider options and cloud messages. Use a private worker env file for supported profiles. For a cloud shell, copy files out before explicitly authorizing destruction with `sortie rm --force ID`.
+No secrets in argv, labels, provider opts, cloud messages; use private worker env file. Cloud shell: copy files before `sortie rm --force ID`.

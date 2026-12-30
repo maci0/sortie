@@ -1,23 +1,21 @@
 # Distributed Blender rendering with Sortie
 
-Assign workers disjoint frame ranges so each frame renders once with the scene’s render engine. Sortie starts Blender in background mode with embedded Python auto-execution disabled.
-
-For a first run, follow the [eight-frame example](#end-to-end-example-render-eight-frames). It uses two SSH workers and requires no shared filesystem.
+Disjoint frame ranges/worker; uses scene's render engine; background mode, embedded Python auto-exec disabled. First run: [eight-frame example](#end-to-end-example-render-eight-frames) (2 SSH workers, no shared FS).
 
 ## Where the frames go
 
-![Sortie launches render-a and render-b over SSH. Both read shared scene assets, render disjoint PNG ranges, and write to the shared mount read by the launcher.](../assets/diagrams/profiles-blender.svg)
+![Sortie launches render-a and render-b over SSH; both read shared scene assets, render disjoint PNG ranges, and write to a shared mount read by the launcher.](../assets/diagrams/profiles-blender.svg)
 
-Blender writes the main render as numbered PNGs. Sortie carries only commands and logs over SSH, so choose shared storage or copy inputs and outputs with `sortie cp`, managed transfers or rsync.
+Numbered PNGs. SSH carries commands/logs only; use shared storage, `sortie cp`, managed transfers, or `rsync`.
 
-| Output location | How to collect the sequence |
-| --- | --- |
-| Directory exported by the launcher | Both workers write directly to the launcher's disk. |
-| Share mounted on the launcher and workers | Read completed frames from the launcher's mount. |
-| Share mounted only on workers | After both sessions finish, copy the complete sequence from either worker. |
-| Worker-local disks | Copy each worker's frames before releasing it. Identical paths can point to different disks. |
+|Location|Collect|
+|-|-|
+|Launcher export|Direct on launcher disk|
+|Launcher+worker share|Launcher mount|
+|Workers-only share|Copy sequence from either worker post-finish|
+|Worker-local|Copy each pre-release (same path ≠ same disk)|
 
-To copy from a worker-mounted share:
+From worker share:
 
 ```sh
 mkdir -p ./renders/shot
@@ -26,7 +24,7 @@ rsync -a render-a:/shared/renders/shot/ ./renders/shot/
 
 ## Render one scene on a RunPod GPU
 
-On Linux x86_64 workers without `blender` on `PATH` (such as fresh RunPod pods), the `blender` profile downloads SHA256-verified Blender across official mirrors (`5.3.1` on NVIDIA driver `>= 580` or non-NVIDIA hosts, `5.2.6` on older `< 580` drivers; override with `BLENDER_VERSION`), verifies CUDA `cuInit(0)` to refuse silent CPU fallback, and auto-enables Cycles GPU rendering (`OPTIX` on NVIDIA, `HIP` on AMD; override with `BLENDER_CYCLES_DEVICE=OPTIX|CUDA|HIP|CPU|NONE`). Use `--runpod-opt=min-vcpu=14` for CPU-heavy scene preparation before each frame.
+Linux x86_64 w/o `blender` on `PATH` (e.g. RunPod): fetches SHA256-verified Blender from official mirrors (`5.3.1` NVIDIA driver `>=580`/non-NVIDIA; `5.2.6` `<580`; `BLENDER_VERSION` overrides), checks CUDA `cuInit(0)` (refuses silent CPU fallback), enables Cycles GPU (`OPTIX` NVIDIA, `HIP` AMD; `BLENDER_CYCLES_DEVICE=OPTIX|CUDA|HIP|CPU|NONE`). `--runpod-opt=min-vcpu=14` for CPU-heavy prep.
 
 ```sh
 sortie gpus --workload blender --available --limit 5
@@ -38,7 +36,7 @@ sortie run --backend=runpod --gpu=auto --runpod-cloud=secure \
 
 ## Render one scene with managed transfers
 
-For a self-contained scene, choose fresh worker paths and a new local destination. This example stages a file, runs Blender, then downloads the output directory; keep the launcher running.
+Self-contained scene: fresh worker paths + new local dest; keep launcher running:
 
 ```sh
 sortie run --backend=ssh --host=render-a --name preview \
@@ -46,11 +44,11 @@ sortie run --backend=ssh --host=render-a --name preview \
   blender /tmp/preview.blend /tmp/preview-frames 1 8
 ```
 
-Verify the 8 local PNGs before `sortie rm preview`; staged `/tmp` paths survive removal on this SSH host and must be cleaned up separately. For [batches](../fleet/README.md#batches), assign distinct frame ranges explicitly (identical replicas render identical frames).
+Verify 8 PNGs before `sortie rm preview`; `/tmp` survives SSH removal (clean separately). [Batches](../fleet/README.md#batches): set distinct ranges (replicas duplicate frames).
 
 ## Render an existing scene on shared storage
 
-Each worker needs `tmux` and the same Blender version on login `PATH`, with the scene, external assets, and output share mounted at identical absolute paths. Use a separate writable output dir per job to avoid clobbering earlier frames.
+Req: `tmux` + matching Blender on login `PATH`; identical abs paths for scene/assets/share; separate writable output dir/job.
 
 ```sh
 for host in render-a render-b; do
@@ -61,9 +59,7 @@ sortie run --backend=ssh --host=render-a -d blender /shared/shot.blend /shared/r
 sortie run --backend=ssh --host=render-b -d blender /shared/shot.blend /shared/renders/shot 51 100
 ```
 
-Arguments after `blender`: absolute scene path, absolute output dir, first frame, last frame (inclusive integers 1–1048574; repeat the number for one frame).
-
-Use `sortie logs ID` and `sortie wait ID` per printed session, then check for missing/empty frames on a machine with the share mounted:
+Args: `<abs-scene> <abs-out> <first> <last>` (inclusive ints `1–1048574`; repeat for 1 frame). `sortie logs ID`, `sortie wait ID`; check missing/empty:
 
 ```sh
 for frame in $(seq 1 100); do
@@ -72,16 +68,13 @@ for frame in $(seq 1 100); do
 done
 ```
 
-After the original worker stops, rerun any missing range. Once the output is verified, run `sortie rm ID` for each session; frames on the share survive session cleanup.
+Rerun missing ranges after original worker stops; `sortie rm ID` post-verify (share persists).
 
 ## End-to-end example: render eight frames
 
-Run all three blocks in one Bash shell. Replace `render-a` and `render-b` with two distinct SSH hosts configured for key authentication with verified host keys.
+One Bash shell for all 3 blocks; replace `render-a`/`render-b` with 2 SSH hosts (key auth, verified host keys).
 
-| Machine | Requirements |
-| --- | --- |
-| Launcher | Sortie, Blender, Bash, jq, SSH, rsync, writable `/tmp` |
-| Each worker | Matching Blender version, tmux, rsync, writable `/tmp` |
+Launcher: Sortie, Blender, Bash, `jq`, SSH, `rsync`, writable `/tmp`. Workers: matching Blender, `tmux`, `rsync`, writable `/tmp`.
 
 ### Create and stage the scene
 
@@ -116,7 +109,7 @@ done
 
 ### Render and collect the frames
 
-The launcher saves each session ID, waits for both frame ranges, then checks the eight local PNGs.
+Saves IDs, waits, checks 8 PNGs:
 
 ```bash
 ids=()
@@ -142,7 +135,7 @@ done
 printf 'Eight rendered frames are in %s/frames\n' "$job"
 ```
 
-If a job fails, inspect `sortie logs ID`. After verifying the local files, remove the sessions and the staging directories created above. The local scene and frames stay in `$job`.
+Failure: `sortie logs ID`. Post-verify cleanup (`$job` stays local):
 
 ```bash
 for i in 0 1; do

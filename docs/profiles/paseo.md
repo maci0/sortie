@@ -1,6 +1,6 @@
 # Paseo Bun
 
-Run the native [maci0/paseo-bun CLI](https://github.com/maci0/paseo-bun/releases/latest) on Linux x86_64. The profile needs curl, sha256sum and tar. Every launch and restart resolves the latest stable release and reads its SHA-256 file from GitHub. A failed lookup stops the launch. It verifies each new archive and caches the distribution by version and digest under `~/.sortie/paseo-bun`. Install agent tools separately.
+Native [maci0/paseo-bun CLI](https://github.com/maci0/paseo-bun/releases/latest) on Linux x86_64. Req: `curl`, `sha256sum`, `tar`. Each launch/restart resolves latest stable + SHA-256 from GitHub (failure aborts), verifies, caches by version+digest in `~/.sortie/paseo-bun`. Install agent tools separately.
 
 ```sh
 sortie run -d --keep --name desk paseo
@@ -8,12 +8,10 @@ sortie logs desk --follow=false
 sortie port desk 7676:6767
 ```
 
-Keep the tunnel open. In another terminal, run `paseo-bun --host 127.0.0.1:7676 ls`. Treat access to either loopback port as shell access. Use a trusted machine. Relay is disabled. To run multiple instances on one host, set a distinct `PASEO_PORT` in each env file and adjust the remote port above.
+Keep tunnel open; run `paseo-bun --host 127.0.0.1:7676 ls`. Loopback access = shell access (trusted machine only). Relay disabled. Multi-instance/host: distinct `PASEO_PORT` per env (update tunnel).
 
-No positional arguments. Leave `--workdir` unset for session isolation. The foreground daemon uses a session-local `paseo-home`. Restart preserves it. Save any history you need before releasing the VM.
-
-If the CLI reports HTTP 503 through a configured proxy, retry the local command with proxy variables unset for that process.
+No args. Unset `--workdir` for isolation. Daemon uses session-local `paseo-home` (kept on restart); save history pre-release. HTTP 503 via proxy: retry CLI with proxy vars unset.
 
 ## Check and restart
 
-`sortie logs --follow=false --tail 30 desk` shows the resolved release and startup errors. Use `sortie restart desk` to resolve the latest release again on a reachable VM. Reconnect the CLI after the listener returns. The example uses `--keep` so a daemon exit leaves the cloud VM available for diagnosis. Use `sortie rm desk` to remove the session.
+`sortie logs --follow=false --tail 30 desk`: resolved release + errors. `sortie restart desk`: re-resolves latest on reachable VM (reconnect CLI after). `--keep` retains cloud VM on exit; `sortie rm desk` removes session.

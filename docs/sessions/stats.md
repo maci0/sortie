@@ -7,38 +7,16 @@ sortie stats --no-stream worker
 sortie -o json stats --watch --all
 ```
 
-Use a saved session ID or name. With neither a target nor `--all`, Sortie
-selects the current repository’s latest session or the sole saved session
-outside a repository.
-
-Sortie samples Linux CPU use, memory and root filesystem usage, and cumulative
-network byte counters excluding loopback over SSH. `stats --all` names session
-records it cannot read in a warning and samples the others.
+Arg: ID/name (omitted sans `--all`: repo latest, else sole saved outside repo). SSH-samples Linux CPU%, mem, root FS, cumulative non-loopback net bytes. `--all` warns on unreadable records, samples rest.
 
 ## Dashboard
 
-On a compatible terminal, watch mode refreshes a dashboard in place about once a
-second. Press Ctrl-C to stop and return to the previous terminal screen. With
-`--all`, each refresh checks the current list of saved sessions.
-
-- One row per session shows CPU, memory and disk use, the traffic per second
-  since the previous sample (`RX/S`, `TX/S`) and the machine's byte counters
-  (`RX`, `TX`). A session whose sample failed shows `no data`.
-- `CPU HISTORY` has one bar per sample, the newest at the right.
-- The meters beside `RAM` and `DISK` turn yellow from 85% and red from 95%.
-- With one session, charts of CPU and memory use take the place of
-  `CPU HISTORY` if the terminal has at least 13 lines, and a chart of CPU use
-  from 9 lines. A gap in a chart is a failed sample.
-
-The dashboard starts without history and keeps the last 300 samples while it
-runs. A narrow terminal leaves out the byte counters first, then the meters, the
-name of a session with charts, the traffic, `CPU HISTORY`, disk and memory.
-Meters and graphs need a UTF-8 locale and are left out on the Linux console
-(`TERM=linux`). `NO_COLOR` turns the colors off.
+Compatible TTY: watch refreshes in place ~1/s (Ctrl-C restores screen); `--all` rechecks saved list each tick.
+- Row/session: CPU, mem, disk, delta rate (`RX/S`, `TX/S`), counters (`RX`, `TX`); failed sample = `no data`.
+- `CPU HISTORY`: 1 bar/sample, newest right. `RAM`/`DISK` meters: yellow ≥85%, red ≥95%.
+- 1 session: CPU+mem charts replace `CPU HISTORY` at ≥13 lines; CPU chart at ≥9 lines (gap = failed sample).
+- Starts empty, keeps last 300 samples. Narrow TTY drops in order: counters, meters, name w/ charts, traffic, `CPU HISTORY`, disk, mem. Meters/graphs need UTF-8, omitted on `TERM=linux`. `NO_COLOR` disables color.
 
 ## Redirected output
 
-With redirected output, an unset or dumb `TERM`, or `-o json`, watch mode
-streams ordinary samples without terminal escapes. JSON emits one object per
-sample. Use `--no-stream` for one round of samples. It cannot be combined with
-`--watch`.
+Redirected, unset/dumb `TERM`, or `-o json`: plain sample stream, no escapes (JSON: 1 obj/sample). `--no-stream`: 1 round (conflicts w/ `--watch`).

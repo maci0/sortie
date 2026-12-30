@@ -1,211 +1,127 @@
 # Protobuf definitions in the Grok CLI
 
-Extracted 2026-12-25 from grok CLI 2.0.25 and 2.0.15. Records services, messages, extraction method, confidence, and [what Sortie could use](#what-sortie-could-use). Undocumented routes may change without notice.
+Extracted 2026-12-25 from grok CLI 2.0.25 & 2.0.15: services, messages, method, confidence, [Sortie uses](#what-sortie-could-use). Undocumented; may change without notice.
 
 ## Findings
 
-- **Nearly complete:** 190 `.proto` files (39 services, 2,215 methods, 8,189 messages, 1,018 enums) compile with `protoc`; 81 more messages exist only in the Rust binary ([partly typed](#rust-only-messages)).
-- **Boot events:** `AttachBackgroundComposerLogs` streams boot steps, timings, environment exit codes, and VM status/failure reasons (quoted by Sortie when a launch gets no address).
-- **Launch answer:** `StartBackgroundComposerFromSnapshotResponse.initial_action_not_started` (7), added in 2.0.25; unset in 8/8 accepted starts.
-- **Per-launch environment:** `environment_json_override` replaces the environment for one launch; started SSH at boot in a [trial](#an-environment-in-the-launch-request) without the prepared snapshot (unused by Sortie).
-- **Agentless VM:** `CreateBackgroundComposerPod` returns a pod ID with no prompt (not tried).
+- **Coverage:** 190 `.proto` files (39 services, 2,215 methods, 8,189 messages, 1,018 enums) compile with `protoc`; +81 Rust-only messages ([partly typed](#rust-only-messages)).
+- **Boot events:** `AttachBackgroundComposerLogs` streams boot steps, timings, env exit codes, VM status/failure reasons (quoted by Sortie when launch gets no address).
+- **Launch answer:** `StartBackgroundComposerFromSnapshotResponse.initial_action_not_started` (7), new in 2.0.25; unset in 8/8 accepted starts.
+- **Per-launch env:** `environment_json_override` replaces env for one launch; booted SSH in [trial](#an-environment-in-the-launch-request) without prepared snapshot (unused by Sortie).
+- **Agentless VM:** `CreateBackgroundComposerPod` returns pod ID, no prompt (untried).
 
 ## Method
 
-1. **JavaScript:** unpacked `host-dist/bin/xai-grok-agent-host.cjs` and `cursor-worker/*.index.js` under `~/.grok/runtime/HASH/`; cut generated protobuf classes (retaining names, field numbers, types, original file paths) and service defs, ran offline in Node (no network/HOME) to dump JSON.
-2. **Union:** merged 2.0.25 daemon, 2.0.15 daemon, and worker (identical in both) by field with zero contradictions.
-3. **Rust:** stripped binary (no descriptors); script followed field-number decode branches across all 3,300 decode functions using error strings for message/field names.
-4. **`.proto` files:** generated per original path (12 guessed paths for out-of-module services marked by comment).
+1. **JS:** unpacked `host-dist/bin/xai-grok-agent-host.cjs` & `cursor-worker/*.index.js` under `~/.grok/runtime/HASH/`; sliced protobuf classes (names, field numbers, types, original paths) & service defs; dumped JSON offline in Node (no network/`HOME`).
+2. **Union:** merged 2.0.25 daemon, 2.0.15 daemon, worker (identical in both) by field; 0 contradictions.
+3. **Rust:** stripped binary (no descriptors); traced field-number decode branches across all 3,300 decode fns via error strings for message/field names.
+4. **`.proto`:** emitted per original path (12 guessed paths for out-of-module services marked in comments).
 
-| Check | Result |
-|---|---|
-| Compiled descriptors against the extraction | no difference in any message, enum or service |
-| Message names and methods that a bundle mentions and the extraction lacks | none. The first pass missed 30 methods that 2.0.25 keeps as separate constants |
-| Messages found both in Rust and in JavaScript | 1,144. In 1,133, every field number and name agrees |
-| The other 11 | three share a name with an unrelated message. Eight have numbers the JavaScript lacks, not checked one by one |
-| `bc_id` (22), which Sortie sends in each launch | matches |
+Checks: compiled descriptors vs extraction = 0 diffs (messages/enums/services); 0 missing bundle-referenced messages/methods (pass 1 missed 30 methods stored as separate constants in 2.0.25); 1,144 messages in both Rust & JS (1,133 exact field-number/name matches; 3 name collisions with unrelated messages; 8 have extra Rust field numbers, unchecked individually); Sortie's `bc_id` (22) matches.
 
-The files are in [`grok-protobuf/`](grok-protobuf/README.md). The extraction scripts are not in this repository. They are in `~/.cache/grok-re/protos` on the extraction host, with a README for a rerun.
+Output: [`grok-protobuf/`](grok-protobuf/README.md). Scripts live off-repo in `~/.cache/grok-re/protos` on extraction host (with rerun README).
 
 ## Checking for changes
 
-Check after a `grok` CLI update (new directory under `~/.grok/runtime/HASH`) or periodically when working on the Grok backend. Extraction scripts live in `~/.cache/grok-re/protos` and need `bun`, `node`, `bwrap`, `protoc`, and `uv` (`bun install` once).
+Run after `grok` CLI update (new `~/.grok/runtime/HASH`) or periodically when working on the Grok backend. Scripts in `~/.cache/grok-re/protos` need `bun`, `node`, `bwrap`, `protoc`, `uv` (`bun install` once).
 
-1. **JavaScript bundles:** run `./run.sh ~/.grok/runtime/HASH out-VERSION` (slices and runs offline via `bwrap` without `HOME` or network), then `python3 merge.py out-VERSION ~/.grok/runtime/HASH`. The last line must report `0` missing names.
-2. **Union and generate:** add `out-VERSION` as the first source in `union.py`, run `python3 union.py && python3 gen.py`, and compile `proto/` with `protoc`.
-3. **Rust binary:** `push.pkl` holds `DecodeError::push`'s address for 2.0.25, and `rustonly.py` hardcodes helper addresses for 2.0.25. Re-find `DecodeError::push` by disassembling a function that uses a message name (e.g. `ForgetRequest`) with `xref.py`, then run `all.py`, `cmp.py`, `rustonly.py`, and `genrust.py` with `uv run --no-project --with numpy,capstone`.
-4. **Diff and update:** compare the regenerated `proto/` and `proto-rust/` against [`grok-protobuf/`](grok-protobuf/README.md) (especially `BackgroundComposerService`, `StartBackgroundComposerFromSnapshot*`, `GetBackgroundComposerInfo*`, and `AttachBackgroundComposerLogs*`). Copy updated files into `docs/labs/grok-protobuf/{javascript,rust}/`, recompile with the commands in `grok-protobuf/README.md`, record changes in this page, and append a `docs/provenance.md` row if Sortie changes.
+1. **JS:** `./run.sh ~/.grok/runtime/HASH out-VERSION` (slices & runs offline via `bwrap`, no `HOME`/network); `python3 merge.py out-VERSION ~/.grok/runtime/HASH` (last line must report `0` missing names).
+2. **Union/gen:** prepend `out-VERSION` in `union.py`, run `python3 union.py && python3 gen.py`, compile `proto/` with `protoc`.
+3. **Rust:** `push.pkl` stores 2.0.25 `DecodeError::push` addr; `rustonly.py` hardcodes 2.0.25 helper addrs. Re-find `DecodeError::push` by disassembling a fn using a message name (e.g. `ForgetRequest`) via `xref.py`; run `all.py`, `cmp.py`, `rustonly.py`, `genrust.py` with `uv run --no-project --with numpy,capstone`.
+4. **Diff/update:** diff `proto/` & `proto-rust/` vs [`grok-protobuf/`](grok-protobuf/README.md) (esp. `BackgroundComposerService`, `StartBackgroundComposerFromSnapshot*`, `GetBackgroundComposerInfo*`, `AttachBackgroundComposerLogs*`). Copy into `docs/labs/grok-protobuf/{javascript,rust}/`, recompile per `grok-protobuf/README.md`, update this doc, append `docs/provenance.md` row if Sortie changes.
 
-Tree-shaken absences do not imply server removal (for example, `WakeBackgroundComposer` still works).
+Tree-shaken absences ≠ server removal (e.g. `WakeBackgroundComposer` still works).
 
 ## Services
 
-| Service | Methods | Subject |
-|---|---:|---|
-| `aiserver.v1.DashboardService` | 1,278 | accounts, teams, billing, keys, plugins ([routes tried](grok-dashboard-api.md)) |
-| `aiserver.v1.BackgroundComposerService` | 314 | cloud agents and their VMs ([listed below](#cloud-agent-methods)) |
-| `aiserver.v1.AiService` | 207 | models, completion, web search |
-| `agent.v1.AgentHostService` | 86 | the local daemon behind the TUI |
-| `grok.agenthost.v1.GrokAgentHostService` | 63 | workflows and settings of that daemon |
-| `agent.v1.ControlService` | 34 | the daemon inside a VM: commands, files, artifacts, environment variables |
-| `scmapi.v0.ScmService` | 30 | repositories |
-| `aiserver.v1.AgentStoreService` | 28 | files that agents share |
-| `agent.v1.AgentService` | 20 | agent runs |
-| `aiserver.v1.RepositoryService` | 19 | code index |
-| `aiserver.v1.RemoteAgentHostPresenceService` | 17 | remote control of a local daemon |
-| `aiserver.v1.ChatService` | 14 | chat |
-| `aiserver.v1.AnalyticsService`, `McpToolService`, `FileSyncService`, `UploadService` | 9 each | |
-| `agent.v1.LifecycleService` | 9 | claim, renew and reset a worker |
-| `aiserver.v1.HealthService`, `InferenceService` | 7 each | |
-| `aiserver.v1.CmdKService`, `GitIndexService` | 6 each | |
-| `aiserver.v1.MetricsService`, `agent.v1.AgentHostSurfaceTestHooks` | 4 each | |
-| `agent.v1.AgentHostMemoryService`, `agent.v1.PrivateWorkerBridgeExternalService`, `aiserver.v1.ServerConfigService` | 3 each | |
-| `aiserver.v1.PrivateInferenceService`, `agent.v1.AgentHostNetworkService`, `PrivateWorkerApiService`, `ExecService` | 2 each | |
-| `aiserver.v1.BidiService`, `ReplayChatService`, `agent.v1.AgentHostDebugShellHooks` and six telemetry services of `aiserver.v1` | 1 each | |
+`aiserver.v1.DashboardService` (1,278: accounts/teams/billing/keys/plugins, [routes](grok-dashboard-api.md)); `aiserver.v1.BackgroundComposerService` (314: cloud agents/VMs, [below](#cloud-agent-methods)); `aiserver.v1.AiService` (207: models/completion/web search); `agent.v1.AgentHostService` (86: local TUI daemon); `grok.agenthost.v1.GrokAgentHostService` (63: daemon workflows/settings); `agent.v1.ControlService` (34: in-VM daemon: cmds/files/artifacts/env); `scmapi.v0.ScmService` (30: repos); `aiserver.v1.AgentStoreService` (28: shared agent files); `agent.v1.AgentService` (20: agent runs); `aiserver.v1.RepositoryService` (19: code index); `aiserver.v1.RemoteAgentHostPresenceService` (17: local daemon remote control); `aiserver.v1.ChatService` (14: chat); 9 each: `aiserver.v1.{AnalyticsService,McpToolService,FileSyncService,UploadService}`, `agent.v1.LifecycleService` (claim/renew/reset worker); 7 each: `aiserver.v1.{HealthService,InferenceService}`; 6 each: `aiserver.v1.{CmdKService,GitIndexService}`; 4 each: `aiserver.v1.MetricsService`, `agent.v1.AgentHostSurfaceTestHooks`; 3 each: `agent.v1.{AgentHostMemoryService,PrivateWorkerBridgeExternalService}`, `aiserver.v1.ServerConfigService`; 2 each: `aiserver.v1.PrivateInferenceService`, `agent.v1.{AgentHostNetworkService,PrivateWorkerApiService,ExecService}`; 1 each: `aiserver.v1.{BidiService,ReplayChatService}`, `agent.v1.AgentHostDebugShellHooks`, + 6 `aiserver.v1` telemetry services.
 
-2,076 methods are unary, 122 stream from the server, 1 from the client and 16 both ways.
+RPC types: 2,076 unary, 122 server-stream, 1 client-stream, 16 bidi.
 
 ### Services only in Rust
 
-| Service | Methods | Known |
-|---|---:|---|
-| `grok.memory.v1.MemoryService` | 25 | all requests, seven responses by name. The other 18 responses are not tied to a method |
-| `aiserver.v1.AutomationsService` | 9 | method names |
-| `xai.explorer.v1.Agent` | 4 | two responses |
-| `aiserver.v1.VmDaemonService` | 3 | method names. The CLI calls it on `127.0.0.1` |
-| `aiserver.v1.SCMService` | 1 | `BatchGetPullRequests`, both messages in JavaScript |
+`grok.memory.v1.MemoryService` (25: all reqs + 7 resps by name; 18 resps untied); `aiserver.v1.AutomationsService` (9: names); `xai.explorer.v1.Agent` (4: 2 resps); `aiserver.v1.VmDaemonService` (3: names; CLI calls `127.0.0.1`); `aiserver.v1.SCMService` (1: `BatchGetPullRequests`, both msgs in JS).
 
 ## Rust-only messages
 
-| Package | Messages | Subject |
-|---|---:|---|
-| `grok.memory.v1` | 47 | notes and files of the agent memory, export bundles, a token budget per 24 hours |
-| `agent.v1` | 19 | approval prompts, `KillTask*`, `ModelCallUsageUpdate` |
-| `aiserver.v1` | 7 | reasons for refused remote control, sandbox settings |
-| unknown | 6 | hook runs |
-| `xai.explorer.v1` | 2 | worktrees |
+`grok.memory.v1` (47: memory notes/files, export bundles, 24 h token budget); `agent.v1` (19: approval prompts, `KillTask*`, `ModelCallUsageUpdate`: input/output/cache read/cache write/reasoning tokens, [counters](grok-token-usage.md)); `aiserver.v1` (7: refused remote-control reasons, sandbox settings); unknown (6: hook runs); `xai.explorer.v1` (2: worktrees).
 
-Compiled code does not distinguish `int32`/`uint32`/enum or `int64`/`uint64` (marked by comment), and drops enum value names and most `oneof` variant names. 8 additional messages are public defs (OpenTelemetry, SPIFFE, `google.rpc`, `google.protobuf`).
-
-`ModelCallUsageUpdate` carries input, output, cache read, cache write, and reasoning tokens ([accessible counters](grok-token-usage.md)).
+Binary conflates `int32`/`uint32`/enum and `int64`/`uint64` (comment-marked), drops enum value names & most `oneof` variant names. +8 public defs (OpenTelemetry, SPIFFE, `google.rpc`, `google.protobuf`).
 
 ## Changes from 2.0.15 to 2.0.25
 
-Daemon gained 146 messages, 161 fields, 45 methods; 1,139 messages, 425 methods, 15 services were tree-shaken (absence does not imply server removal: `WakeBackgroundComposer` still works).
+Daemon: +146 msgs, +161 fields, +45 methods; tree-shaken: -1,139 msgs, -425 methods, -15 services.
 
-| New | Meaning for Sortie |
-|---|---|
-| `StartBackgroundComposerFromSnapshotResponse.initial_action_not_started` (7) | see [below](#what-sortie-could-use) |
-| `StartBackgroundComposerFromSnapshotRequest` 157 to 159: `promo_campaign_attribution`, `routed_project_root_ids`, `user_picked_model` | none |
-| `GetBackgroundComposerInfoRequest.adopt_watch` (7) | unknown |
-| `AgentHostMemoryService`, `AgentHostNetworkService`, `ListLlmGatewayAvailableModels`, `PushAgentHostSurfaceTeamSettings`, `ForgetCredentialHelperTokens` | none, local daemon |
-
-Most other additions concern organizations, custom roles and bots.
+- `StartBackgroundComposerFromSnapshotResponse.initial_action_not_started` (7): [below](#what-sortie-could-use).
+- `StartBackgroundComposerFromSnapshotRequest` 157–159 (`promo_campaign_attribution`, `routed_project_root_ids`, `user_picked_model`): unused by Sortie.
+- `GetBackgroundComposerInfoRequest.adopt_watch` (7): unknown.
+- `AgentHostMemoryService`, `AgentHostNetworkService`, `ListLlmGatewayAvailableModels`, `PushAgentHostSurfaceTeamSettings`, `ForgetCredentialHelperTokens`: local daemon only.
+- Other additions: mostly orgs, custom roles, bots.
 
 ## Boot events
 
-`POST /aiserver.v1.BackgroundComposerService/AttachBackgroundComposerLogs` (`{"bcId": "bc-..."}`) is a Connect server stream framed like the [update stream](grok-sidebar-api.md#update-stream). Replays all events since VM creation then stays open (~1.2 s replay; 1 s silence marks end). `lastEventId`/`lastSetupEventId` resume fields exist (untried).
+`POST /aiserver.v1.BackgroundComposerService/AttachBackgroundComposerLogs` (`{"bcId":"bc-..."}`): Connect server stream framed like [update stream](grok-sidebar-api.md#update-stream); replays all events since VM creation (~1.2 s replay, 1 s silence = end) then stays open. `lastEventId`/`lastSetupEventId` resume fields untried.
 
-| Response field | Content |
-|---|---|
-| `event.event` | `anyrun.v1.PodEvent`: step start/end, install/start output and exit codes, image pulls, snapshots, or `error` |
-| `event.waterfallUpdate` | same steps as a tree |
-| `updatedStatus` | `creating`, `running`, `failed` (reason, details, 22 codes e.g. `NO_CAPACITY`, `SNAPSHOT_RESTORE_FAILED`, `POD_HIBERNATED`), or `terminated` |
-| `startError` | error preventing start |
+Fields: `event.event` (`anyrun.v1.PodEvent`: step start/end, install/start output & exit codes, image pulls, snapshots, `error`); `event.waterfallUpdate` (same steps as tree); `updatedStatus` (`creating`, `running`, `failed` [reason, details, 22 codes e.g. `NO_CAPACITY`, `SNAPSHOT_RESTORE_FAILED`, `POD_HIBERNATED`], `terminated`); `startError` (error preventing start).
 
-Two snapshot-booted shell VMs sent 69 messages each (2nd VM):
+Two snapshot-booted shell VMs sent 69 msgs each (2nd VM `from`/`took`): `setup_network` & `materialize_drives` 0.00/0.13 s; `spawn_vm` 0.07/0.18 s; `mount_extra_drives` 0.28/0.13 s; `create_container_from_image`..`connect_pod_daemon` 0.42/0.31 s; `startupCompleted` 0.78 s; `environmentSetup` 1.10/0.24 s; `waitForVmConnectionAndMarkRunning` 1.47/1.45 s.
 
-| Step | From | Took |
-|---|---:|---:|
-| `setup_network`, `materialize_drives` | 0.00 s | 0.13 s |
-| `spawn_vm` | 0.07 s | 0.18 s |
-| `mount_extra_drives` | 0.28 s | 0.13 s |
-| `create_container_from_image` to `connect_pod_daemon` | 0.42 s | 0.31 s |
-| `startupCompleted` | 0.78 s | |
-| `environmentSetup` | 1.10 s | 0.24 s |
-| `waitForVmConnectionAndMarkRunning` | 1.47 s | 1.45 s |
-
-VM booted in 0.8 s (small fraction of [14–21 s](grok-sidebar-api.md#trials) launch). Agent recorded at 4.1 s; stream answered at 8.8 s with boot done. Stream includes command output, which may contain secrets printed by environment commands.
+VM boot: 0.8 s (fraction of [14–21 s](grok-sidebar-api.md#trials) launch); agent recorded 4.1 s; stream answered 8.8 s with boot done. Output may contain secrets printed by env cmds.
 
 ### Starts that fail
 
-10 disposable agents (2026-12-25, deleted); `environment_json_override` (field 6 in `DevcontainerStartingPoint`) modified single launches only.
+10 disposable agents (2026-12-25, deleted); `environment_json_override` (field 6 in `DevcontainerStartingPoint`) modified single launches (Cause → start answer: aftermath):
+- **No fault** → 200: `creating` → `running`.
+- **Missing GitHub branch (3 runs)** → 200: 2 streams sent only `startError` in <3 s (`The starting branch or commit "..." does not exist in ...`); `GetBackgroundComposerInfo` matched `ERROR` 2 s later; 3rd sent nothing in 12 s (`RUNNING`).
+- **Same via `sortie run`** → 404 same text; no agent.
+- **Unknown env build** → 400 (`Requested environment build is invalid.`); no agent.
+- **Missing snapshot/Dockerfile or `install` exit 3** → 200: boots default image without snapshot/`install`; `start` & `terminals` run; `installExitCode: 0`, agent finishes; `startupWarnings`: `No usable build for your environment, so this agent started on the default image without its setup.`
+- **`start` exit 4** → 200: VM stays up, agent finishes, no warning; only stream reports `startExitCode: "4"`.
 
-| Cause | Start answer | Afterwards |
-|---|---|---|
-| None | 200 | `creating` → `running` |
-| Branch missing on GitHub (3 runs) | 200 | 2 streams sent only `startError` in <3 s (`The starting branch or commit "..." does not exist in ...`); `GetBackgroundComposerInfo` matched with `ERROR` 2 s later; 3rd sent nothing in 12 s (`RUNNING`) |
-| Same via `sortie run` | 404 with same text | no agent |
-| Unknown environment build | 400 (`Requested environment build is invalid.`) | no agent |
-| Missing snapshot/Dockerfile or `install` exit 3 | 200 | boots default image without snapshot/`install`; `start` and `terminals` run; `installExitCode: 0`, agent finishes; `startupWarnings` reports `No usable build for your environment, so this agent started on the default image without its setup.` |
-| `start` exits 4 | 200 | VM stays up, agent finishes, no warning; only stream reports `startExitCode: "4"` |
-
-No VM reached `failed`/`terminated`; `PodCreatingStatus` (`QUEUED`, slow step) was never set. Connect refusals often carry `message: "Error"` with the real reason in `details[].debug.details.detail`.
+None reached `failed`/`terminated`; `PodCreatingStatus` (`QUEUED`, slow step) never set. Connect refusals often use `message: "Error"` with real reason in `details[].debug.details.detail`.
 
 ### An environment in the launch request
 
-`environment_json_override` starts SSH at boot without modifying your personal environment (2026-12-25, disposable agents deleted; personal env unchanged):
+`environment_json_override` boots SSH without modifying personal env (2026-12-25, disposable agents deleted; personal env unchanged):
+- `start` + `terminals`: terminal ran 4.9–5.6 s post-request; default image, no warning.
+- `terminals` only: never ran in 75 s.
+- `start` only: ran.
+- Personal env `install` + other `terminals`: terminal ran, `install` skipped; default image + warning.
+- `start`, `terminals`, `snapshot` = current build ID: same.
+- Any + `requested_environment_build_id` = current build: 400 (`Requested environment build is invalid.`).
 
-| Override | Result |
-|---|---|
-| `start` + `terminals` | terminal ran 4.9–5.6 s post-request; default image, no warning |
-| `terminals` only | did not run in 75 s |
-| `start` only | command ran |
-| Personal env `install` + other `terminals` | terminal ran, `install` skipped; default image + warning |
-| `start`, `terminals`, `snapshot` = current build ID | same |
-| Any with `requested_environment_build_id` = current build | 400 (`Requested environment build is invalid.`) |
+Overrides replace personal terminals and never kept prepared snapshot.
 
-Overrides replace personal terminals and never kept the prepared snapshot.
-
-Trial putting the launch SSH bootstrap in an override terminal (alternating launches 2 s apart, timed from `sortie run`):
-
-| Launch | VMs | Ready |
-|---|---:|---|
-| SSH in launch request | 7 | 13.0–18.7 s (median 15.3 s) |
-| `--rendezvous=boot` (default) | 7 | 15.3, 15.7, 16.9, 18.1, 39.3, 43.4, 48.5 s |
-
-The 3 slow runs hit [another bug](grok-sidebar-api.md#trials) (fixed: default now 15.1–24.3 s, median 16.7 s), removing any speed advantage. Overrides speed up first-ever repo launches without touching account env, at the cost of losing `install`/snapshots. Agents in both variants still held at 75 s (2 each checked).
+Alternating launches 2 s apart (`sortie run` ready times): SSH in launch req (7 VMs) = 13.0–18.7 s (median 15.3 s); `--rendezvous=boot` default (7 VMs) = 15.3, 15.7, 16.9, 18.1, 39.3, 43.4, 48.5 s. 3 slow runs hit [another bug](grok-sidebar-api.md#trials) (fixed: default now 15.1–24.3 s, median 16.7 s), removing speed advantage. Overrides help first-ever repo launches without touching account env, but lose `install`/snapshots. Both variants still held agents at 75 s (2 each checked).
 
 ## What Sortie could use
 
-| Use | Definition | Evidence |
-|---|---|---|
-| Built: say why a VM gave no address | `AttachBackgroundComposerLogs`: `updatedStatus`, exit codes. One read of up to 8 s after the wait failed. `startError` comes from `GetBackgroundComposerInfo` | live: named the failed `start` command, and nothing on a healthy VM, in 2.2 s each. `failed`, `terminated` and `QUEUED` only in tests |
-| Built: detect at once that the agent got no prompt | `initial_action_not_started` | definition only, never seen set |
-| Built: say that a VM started without the environment's setup | `startupWarnings` in `GetBackgroundComposerInfo`, read once after the address arrived or the wait failed | live: shown for a VM without a build, nothing for a normal one. Grok set the warning 9.1 and 9.5 s after the request |
-| Decided against: start SSH at boot without changing your personal Grok environment | `environment_json_override` (6 in `devcontainer_starting_point`, 11) | [works](#an-environment-in-the-launch-request), without the prepared snapshot |
-| Wake a VM without an agent turn | `WakeBackgroundComposer`, reason `FOLLOWUP_COMPOSE` | answered `signaled: true` without visible effect. Not needed, since [a file read](grok-sidebar-api.md#idle-vm) wakes the VM |
-| A VM without an agent, so nothing declines and no tokens are spent | `CreateBackgroundComposerPod`, `AttachBackgroundComposerPod`, or `pod_id` (35) in the launch request | definitions only. No method that deletes such a pod was found |
-| Several agents on one VM | `same_vm_machine_owner_bc_id` (126) | definition only |
+- **Built (why VM gave no address):** `AttachBackgroundComposerLogs` (`updatedStatus`, exit codes; one ≤8 s read after wait fails; `startError` from `GetBackgroundComposerInfo`). Live: named failed `start`, silent on healthy VM (2.2 s each); `failed`/`terminated`/`QUEUED` tests-only.
+- **Built (promptless agent check):** `initial_action_not_started` (def only, never seen set).
+- **Built (missing env setup warning):** `startupWarnings` in `GetBackgroundComposerInfo` (read once after address or wait fail). Live: shown without build, silent on normal VM; Grok set warning 9.1 & 9.5 s post-request.
+- **Decided against (boot SSH without editing personal env):** `environment_json_override` (field 6 in `devcontainer_starting_point`, 11): [works](#an-environment-in-the-launch-request), drops snapshot.
+- **Wake VM without turn:** `WakeBackgroundComposer` (`FOLLOWUP_COMPOSE`) returned `signaled: true`, no visible effect; unneeded since [file read](grok-sidebar-api.md#idle-vm) wakes VM.
+- **Agentless VM (no declines/tokens):** `CreateBackgroundComposerPod`, `AttachBackgroundComposerPod`, or `pod_id` (35): defs only; no pod-delete method found.
+- **Multi-agent VM:** `same_vm_machine_owner_bc_id` (126): def only.
 
-These calls told nothing on the second VM about 30 s after launch:
-
-| RPC | Answer |
-|---|---|
-| `AttachAgentStartupTrace` | 200, ends at once without events |
-| `GetBackgroundComposerTimings`, `ListCloudAgentRunEventsForDashboard`, `ListBackgroundComposerSnapshotsByBcId` | 200, empty |
-| `GetBackgroundComposerStatus` | `RUNNING` |
-| `GetBackgroundComposerEnvironmentVersion` | the environment's versions, with install commands |
-| `GetCloudAgentDebugDetails` | 404 |
+Unhelpful on 2nd VM ~30 s post-launch: `AttachAgentStartupTrace` (200, ends immediately without events); `GetBackgroundComposerTimings`, `ListCloudAgentRunEventsForDashboard`, `ListBackgroundComposerSnapshotsByBcId` (200, empty); `GetBackgroundComposerStatus` (`RUNNING`); `GetBackgroundComposerEnvironmentVersion` (env versions + install cmds); `GetCloudAgentDebugDetails` (404).
 
 ## Cloud agent methods
 
-All 314 methods of `aiserver.v1.BackgroundComposerService`, grouped by name. `*` marks a server stream. `Admin*` methods and those that return tokens were not called.
+All 314 `aiserver.v1.BackgroundComposerService` methods (`*` = server stream; `Admin*` & token-returning uncalled):
 
-| Subject | Count | Methods |
-|---|---:|---|
-| Agent store | 27 | `AbortAgentStoreMultipartWrites`, `AcquireAgentStoreFileLock`, `CheckAgentStoreVersions`, `CompleteAgentStoreMultipartWrites`, `DeleteAgentStoreFiles`, `DiscardSeededAgentStore`, `GetAgentStoreFileLock`, `ListAgentStoreDirectory`, `ListAgentStoreEntries`, `ListAgentStoreFiles`, `ListAgentStoreTombstones`, `ListAgentStores`, `ListSharedAgentStores`, `MintAgentStoreToken`, `PresignAgentStoreReads`, `PresignAgentStoreWrites`, `ReadAgentStoreFile`, `RecordAgentStoreListingVersionAudit`, `ReleaseAgentStoreFileLock`, `RenewAgentStoreFileLock`, `RmdirAgentStore`, `SeedAgentStoreFiles`, `SetAgentStoreDocumentVisibility`, `ShareAgentStore`, `UndeleteAgentStoreFiles`, `UnshareAgentStore`, `WriteAgentStoreDocument` |
-| Private workers and pools | 26 | `AdminListUserPrivateWorkers`, `BatchGetPrivateWorkers`, `ClaimPendingPrivateWorkerRequest`, `ClearWorkerManager`, `CreatePrivateWorkerPoolTrust`, `CreateProjectWorker`, `DeletePrivateWorkerPoolTrust`, `DeregisterPrivateWorkerPool`, `FailPrivateWorkerClaim`, `GetPrivateWorker`, `GetPrivateWorkerPoolAccess`, `GetPrivateWorkersSummary`, `ListPendingPrivateWorkerRequests`, `ListPrivateWorkerPoolTrusts`, `ListPrivateWorkerPools`, `ListPrivateWorkerSetupManifests`, `ListPrivateWorkers`, `ListWorkersForManager`, `RegisterPrivateWorkerPool`, `ReleasePrivateWorker`, `ReleasePrivateWorkerClaim`, `SetWorkerManager`, `StreamPendingPrivateWorkerRequests`\*, `UpdatePrivateWorkerPoolAccess`, `UpdatePrivateWorkerPoolTrust`, `UpdateProjectWorkerModel` |
-| Projects | 45 | `DeclineProjectInvite`, `DeleteStagedProjects`, `DeliverMainBotEvalEvent`, `DismissStagedProject`, `EnsureMainBot`, `EnsureProjectGroupChat`, `GetProjectInviteSeatChoice`, `GetProjectSections`, `GetProjectShareLink`, `GetProjectSlackInstallState`, `GetProjectTrackedTasks`, `InstallProjectSlackApp`, `InviteToProject`, `JoinProject`, `ListMyProjectInvites`, `ListNamedAgentSessions`, `ListNamedAgents`, `ListPlacementGrants`, `ListPlacementRepoCandidates`, `ListProjectClosedTrackedTasks`, `ListProjectServiceAccountChats`, `ListProjectSessions`, `ListProjectSubtrees`, `ListStagedProjects`, `MigrateProjectJoinByLink`, `MigrateProjectTrackedTasks`, `MutateProjectTrackedTasks`, `PreviewProjectTrackedTasksMigration`, `PreviewStagedProjects`, `ReinstallProjectSlackApp`, `RemoveFromProject`, `ResetProjectShareLink`, `ResolveProjectShareLink`, `SeedStagedProjects`, `SetProjectJoinByLink`, `SetProjectServiceAccounts`, `SetProjectSlackAppIcon`, `SetProjectSlackPublicJoin`, `StartProjectSlackConnect`, `SuggestProjectForChat`, `UninstallProjectSlackApp`, `UpdatePlacementGrants`, `UpdateProjectAppearance`, `UpdateProjectAvatar`, `UpdateProjectSections` |
-| Environments and builds | 42 | `AttachEnvironmentBuildLog`\*, `CancelEnvironmentBuild`, `DeletePersonalEnvironmentJson`, `DeleteTeamEnvironment`, `DuplicateEnvironment`, `GetBackgroundComposerEnvironmentVersion`, `GetEnvironment`, `GetEnvironmentActiveBuild`, `GetEnvironmentBuild`, `GetEnvironmentBuildConfig`, `GetEnvironmentBuildSettings`, `GetEnvironmentComposableLayer`, `GetEnvironmentHistory`, `GetEnvironmentJsonCandidates`, `GetEnvironmentPersistentRecurringBuildFailures`, `GetPersonalEnvironmentJson`, `ListEnvironmentBuilds`, `ListEnvironmentComposableLayerVersions`, `ListEnvironments`, `ListPersonalEnvironments`, `ListReposWithLocalEnvironment`, `ListTeamEnvironments`, `MigrateEnvironmentToOrigin`, `PublishEnvironment`, `PublishPersonalEnvironment`, `RenameEnvironment`, `ResolveOrCreateDraftEnvironment`, `ResolveOrCreateMultiRepoEnvironment`, `RestoreEnvironmentComposableLayerVersion`, `RestoreEnvironmentVersion`, `SetEnvironmentVmAccess`, `SetPersonalEnvironmentJson`, `SetTeamEnvironmentJson`, `SnapshotAndSaveEnvironment`, `StartChangeMonitorOnboarding`, `StartCloudOnboarding`, `StartCloudOnboardingHeuristicEnvSetup`, `TriggerEnvironmentBuild`, `UpdateBackgroundComposerEnvironment`, `UpdateEnvironmentBuild`, `UpdateEnvironmentBuildSettings`, `UpdateEnvironmentComposableLayer` |
-| Keyrings and secrets | 15 | `CopyTeamSecretsToKeyring`, `CreateKeyring`, `CreateKeyringFromTeamSecrets`, `CreateKeyringSecret`, `DeleteKeyring`, `GetKeyring`, `GrantKeyringPermissions`, `ListKeyringGrants`, `ListKeyringSecrets`, `ListKeyrings`, `RenameKeyring`, `RevokeKeyringPermissions`, `RevokeKeyringSecret`, `UpdateKeyringPermissions`, `UpdateKeyringSecret` |
-| Snapshots, pods and prewarming | 12 | `AttachBackgroundComposerPod`\*, `ChangeBackgroundComposerSnapshotVisibility`, `CreateBackgroundComposerPod`, `CreateBackgroundComposerPodSnapshot`, `GetBackgroundComposerSnapshotInfo`, `GetBackgroundComposerSnapshotState`, `ListBackgroundComposerSnapshotStatusesByBcIds`, `ListBackgroundComposerSnapshotsByBcId`, `PreWarmPod`, `StartBackgroundComposerFromSnapshot`, `WarmCursorServerDownload`, `WatchBackgroundComposerSnapshotState`\* |
-| Machine files and desktop | 16 | `AdminCycleBackgroundComposerMachine`, `DesktopLease`, `ExportMachineFile`\*, `GetCursorFilesUrl`, `GetCursorServerUrl`, `GetMachine`, `GetMachineResourceUsage`, `ListMachineDirectory`, `ListWorkspaceFiles`, `OpenUrlInMachineDesktopBrowser`, `ReadBinaryFile`, `ReadCanvas`, `ReadMachineBinaryFile`, `ReadMachineTextFile`, `WriteCanvas`, `WriteMachineTextFile` |
-| Pull requests and GitHub | 31 | `AddPullRequestReviewComment`, `BatchRefreshPullRequestStatus`, `CheckPullRequestMergeability`, `ConvertPullRequestFromDraft`, `DeletePullRequestReviewComment`, `DisablePullRequestAutoMerge`, `EnablePullRequestAutoMerge`, `FetchAllInstallationRepos`, `GetBackgroundComposerPullRequest`, `GetBackgroundComposerRepositoryInfo`, `GetDetailedPullRequestStatus`, `GetGithubAccessTokenForRepos`, `GetGithubInstallations`, `GetPrAgentAttribution`, `GetPullRequestCommits`, `GetPullRequestDiscussions`, `GetPullRequestMergeStatus`, `GetPullRequestTimelineEvents`, `GetRepositoryBranches`, `GetRepositoryDefaultBranch`, `ListPrBackgroundComposers`, `MakeGithubRequest`, `MakePRBackgroundComposer`, `MergePullRequest`, `OpenPRBackgroundComposer`, `RefreshGithubAccessTokenInBackgroundComposer`, `ReplyToReviewThread`, `ResolveReviewThread`, `StartGithubStreamingForFollowup`, `UnresolveReviewThread`, `UpdatePullRequestBranch` |
-| Follow-ups | 9 | `AddAsyncFollowupBackgroundComposer`, `DeletePendingFollowup`, `ListPendingFollowups`, `MarkFollowupEditing`, `ReorderPendingFollowup`, `StartLinearStreamingForFollowup`, `StartSlackStreamingForFollowup`, `SubmitPendingFollowupNow`, `UpdatePendingFollowup` |
-| Chat apps, voice and push | 11 | `CloseEventSubscription`, `CompleteSlackSignIn`, `DeleteLiveActivity`, `DeletePushNotificationToken`, `ExecuteCloudAgentVoiceTool`, `ListEventSubscriptions`, `RedeemSlackSignInLink`, `RegisterPushNotificationToken`, `SaveCloudAgentVoiceCall`, `SetMessageReaction`, `SyncLiveActivity` |
-| Sharing and artifacts | 11 | `CreateAgentShare`, `GetAgentSharePreview`, `GetBackgroundComposerArtifact`, `GetBackgroundComposerArtifactBytes`, `GetPublicBackgroundComposerArtifact`, `ListBackgroundComposerArtifacts`, `ListSharedBackgroundComposerArtifacts`, `SetBackgroundComposerVisibility`, `ShareBackgroundComposerArtifact`, `StreamBackgroundComposerArtifact`\*, `UnshareBackgroundComposerArtifact` |
-| Status, logs and history | 33 | `AbortPromptUpload`, `AdminListActiveBackgroundComposers`, `AggregateCloudAgentRunsForDashboard`, `AttachAgentStartupTrace`\*, `AttachBackgroundComposer`\*, `AttachBackgroundComposerLogs`\*, `AttachCloudAgentTurnProgress`\*, `CompletePromptUpload`, `GetBackgroundComposerChangesHash`, `GetBackgroundComposerConversation`, `GetBackgroundComposerDiffDetails`, `GetBackgroundComposerInfo`, `GetBackgroundComposerName`, `GetBackgroundComposerPrompt`, `GetBackgroundComposerStatus`, `GetBackgroundComposerTimings`, `GetBackgroundComposerVmUsage`, `GetCloudAgentDebugDetails`, `GetCloudAgentMemoryDbLogs`, `GetCloudAgentRunForDashboard`, `GetConversationPage`, `GetLatestAgentConversationState`, `GetOptimizedDiffDetails`, `GetTurnSummaryBackgroundComposer`, `ListBackgroundComposerChildren`, `ListBackgroundComposers`, `ListCloudAgentRunEventsForDashboard`, `ListCloudAgentRunsForDashboard`, `ListDetailedBackgroundComposers`, `ListPluginConsentGrants`, `PresignPromptUpload`, `StreamBackgroundComposerUpdates`\*, `StreamConversation`\* |
-| Agent lifecycle and settings | 36 | `AdminKillAllActiveBackgroundComposers`, `AdminKillBackgroundComposer`, `AdvanceBackgroundComposerReadCursor`, `ArchiveBackgroundComposer`, `ArchiveRepoBackgroundComposers`, `CancelBackgroundComposerToolCall`, `CancelModelRoutingLoadTest`, `CommitBackgroundComposer`, `DeleteBackgroundComposer`, `EnsureModelRoutingLoadTestStarted`, `FetchBackgroundComposer`, `ForkBackgroundComposer`, `GetBackgroundComposerRepoUrl`, `GetBackgroundComposerUserSettings`, `GetBlobForAgentKV`, `InjectBackgroundComposerContext`, `MarkBackgroundComposerRead`, `MarkBackgroundComposerUnread`, `MuteBackgroundComposers`, `NotifyBackgroundComposerShown`, `PauseBackgroundComposer`, `PinBackgroundComposers`, `PublishBackgroundComposerTempRepo`, `RenameBackgroundComposer`, `ReparentBackgroundComposer`, `ResolveOwningTeam`, `ResumeBackgroundComposer`, `RevokePluginConsentGrant`, `StartSideChatBackgroundComposer`, `SubmitInteractionResponseBackgroundComposer`, `UnmuteBackgroundComposers`, `UnpinBackgroundComposers`, `UpdateBackgroundComposerExperimentalModelOptOut`, `UpdateBackgroundComposerUserSettings`, `VerifyBackgroundComposerAccess`, `WakeBackgroundComposer` |
+- **Agent store (27):** AbortAgentStoreMultipartWrites, AcquireAgentStoreFileLock, CheckAgentStoreVersions, CompleteAgentStoreMultipartWrites, DeleteAgentStoreFiles, DiscardSeededAgentStore, GetAgentStoreFileLock, ListAgentStoreDirectory, ListAgentStoreEntries, ListAgentStoreFiles, ListAgentStoreTombstones, ListAgentStores, ListSharedAgentStores, MintAgentStoreToken, PresignAgentStoreReads, PresignAgentStoreWrites, ReadAgentStoreFile, RecordAgentStoreListingVersionAudit, ReleaseAgentStoreFileLock, RenewAgentStoreFileLock, RmdirAgentStore, SeedAgentStoreFiles, SetAgentStoreDocumentVisibility, ShareAgentStore, UndeleteAgentStoreFiles, UnshareAgentStore, WriteAgentStoreDocument
+- **Private workers and pools (26):** AdminListUserPrivateWorkers, BatchGetPrivateWorkers, ClaimPendingPrivateWorkerRequest, ClearWorkerManager, CreatePrivateWorkerPoolTrust, CreateProjectWorker, DeletePrivateWorkerPoolTrust, DeregisterPrivateWorkerPool, FailPrivateWorkerClaim, GetPrivateWorker, GetPrivateWorkerPoolAccess, GetPrivateWorkersSummary, ListPendingPrivateWorkerRequests, ListPrivateWorkerPoolTrusts, ListPrivateWorkerPools, ListPrivateWorkerSetupManifests, ListPrivateWorkers, ListWorkersForManager, RegisterPrivateWorkerPool, ReleasePrivateWorker, ReleasePrivateWorkerClaim, SetWorkerManager, StreamPendingPrivateWorkerRequests\*, UpdatePrivateWorkerPoolAccess, UpdatePrivateWorkerPoolTrust, UpdateProjectWorkerModel
+- **Projects (45):** DeclineProjectInvite, DeleteStagedProjects, DeliverMainBotEvalEvent, DismissStagedProject, EnsureMainBot, EnsureProjectGroupChat, GetProjectInviteSeatChoice, GetProjectSections, GetProjectShareLink, GetProjectSlackInstallState, GetProjectTrackedTasks, InstallProjectSlackApp, InviteToProject, JoinProject, ListMyProjectInvites, ListNamedAgentSessions, ListNamedAgents, ListPlacementGrants, ListPlacementRepoCandidates, ListProjectClosedTrackedTasks, ListProjectServiceAccountChats, ListProjectSessions, ListProjectSubtrees, ListStagedProjects, MigrateProjectJoinByLink, MigrateProjectTrackedTasks, MutateProjectTrackedTasks, PreviewProjectTrackedTasksMigration, PreviewStagedProjects, ReinstallProjectSlackApp, RemoveFromProject, ResetProjectShareLink, ResolveProjectShareLink, SeedStagedProjects, SetProjectJoinByLink, SetProjectServiceAccounts, SetProjectSlackAppIcon, SetProjectSlackPublicJoin, StartProjectSlackConnect, SuggestProjectForChat, UninstallProjectSlackApp, UpdatePlacementGrants, UpdateProjectAppearance, UpdateProjectAvatar, UpdateProjectSections
+- **Environments and builds (42):** AttachEnvironmentBuildLog\*, CancelEnvironmentBuild, DeletePersonalEnvironmentJson, DeleteTeamEnvironment, DuplicateEnvironment, GetBackgroundComposerEnvironmentVersion, GetEnvironment, GetEnvironmentActiveBuild, GetEnvironmentBuild, GetEnvironmentBuildConfig, GetEnvironmentBuildSettings, GetEnvironmentComposableLayer, GetEnvironmentHistory, GetEnvironmentJsonCandidates, GetEnvironmentPersistentRecurringBuildFailures, GetPersonalEnvironmentJson, ListEnvironmentBuilds, ListEnvironmentComposableLayerVersions, ListEnvironments, ListPersonalEnvironments, ListReposWithLocalEnvironment, ListTeamEnvironments, MigrateEnvironmentToOrigin, PublishEnvironment, PublishPersonalEnvironment, RenameEnvironment, ResolveOrCreateDraftEnvironment, ResolveOrCreateMultiRepoEnvironment, RestoreEnvironmentComposableLayerVersion, RestoreEnvironmentVersion, SetEnvironmentVmAccess, SetPersonalEnvironmentJson, SetTeamEnvironmentJson, SnapshotAndSaveEnvironment, StartChangeMonitorOnboarding, StartCloudOnboarding, StartCloudOnboardingHeuristicEnvSetup, TriggerEnvironmentBuild, UpdateBackgroundComposerEnvironment, UpdateEnvironmentBuild, UpdateEnvironmentBuildSettings, UpdateEnvironmentComposableLayer
+- **Keyrings and secrets (15):** CopyTeamSecretsToKeyring, CreateKeyring, CreateKeyringFromTeamSecrets, CreateKeyringSecret, DeleteKeyring, GetKeyring, GrantKeyringPermissions, ListKeyringGrants, ListKeyringSecrets, ListKeyrings, RenameKeyring, RevokeKeyringPermissions, RevokeKeyringSecret, UpdateKeyringPermissions, UpdateKeyringSecret
+- **Snapshots, pods and prewarming (12):** AttachBackgroundComposerPod\*, ChangeBackgroundComposerSnapshotVisibility, CreateBackgroundComposerPod, CreateBackgroundComposerPodSnapshot, GetBackgroundComposerSnapshotInfo, GetBackgroundComposerSnapshotState, ListBackgroundComposerSnapshotStatusesByBcIds, ListBackgroundComposerSnapshotsByBcId, PreWarmPod, StartBackgroundComposerFromSnapshot, WarmCursorServerDownload, WatchBackgroundComposerSnapshotState\*
+- **Machine files and desktop (16):** AdminCycleBackgroundComposerMachine, DesktopLease, ExportMachineFile\*, GetCursorFilesUrl, GetCursorServerUrl, GetMachine, GetMachineResourceUsage, ListMachineDirectory, ListWorkspaceFiles, OpenUrlInMachineDesktopBrowser, ReadBinaryFile, ReadCanvas, ReadMachineBinaryFile, ReadMachineTextFile, WriteCanvas, WriteMachineTextFile
+- **Pull requests and GitHub (31):** AddPullRequestReviewComment, BatchRefreshPullRequestStatus, CheckPullRequestMergeability, ConvertPullRequestFromDraft, DeletePullRequestReviewComment, DisablePullRequestAutoMerge, EnablePullRequestAutoMerge, FetchAllInstallationRepos, GetBackgroundComposerPullRequest, GetBackgroundComposerRepositoryInfo, GetDetailedPullRequestStatus, GetGithubAccessTokenForRepos, GetGithubInstallations, GetPrAgentAttribution, GetPullRequestCommits, GetPullRequestDiscussions, GetPullRequestMergeStatus, GetPullRequestTimelineEvents, GetRepositoryBranches, GetRepositoryDefaultBranch, ListPrBackgroundComposers, MakeGithubRequest, MakePRBackgroundComposer, MergePullRequest, OpenPRBackgroundComposer, RefreshGithubAccessTokenInBackgroundComposer, ReplyToReviewThread, ResolveReviewThread, StartGithubStreamingForFollowup, UnresolveReviewThread, UpdatePullRequestBranch
+- **Follow-ups (9):** AddAsyncFollowupBackgroundComposer, DeletePendingFollowup, ListPendingFollowups, MarkFollowupEditing, ReorderPendingFollowup, StartLinearStreamingForFollowup, StartSlackStreamingForFollowup, SubmitPendingFollowupNow, UpdatePendingFollowup
+- **Chat apps, voice and push (11):** CloseEventSubscription, CompleteSlackSignIn, DeleteLiveActivity, DeletePushNotificationToken, ExecuteCloudAgentVoiceTool, ListEventSubscriptions, RedeemSlackSignInLink, RegisterPushNotificationToken, SaveCloudAgentVoiceCall, SetMessageReaction, SyncLiveActivity
+- **Sharing and artifacts (11):** CreateAgentShare, GetAgentSharePreview, GetBackgroundComposerArtifact, GetBackgroundComposerArtifactBytes, GetPublicBackgroundComposerArtifact, ListBackgroundComposerArtifacts, ListSharedBackgroundComposerArtifacts, SetBackgroundComposerVisibility, ShareBackgroundComposerArtifact, StreamBackgroundComposerArtifact\*, UnshareBackgroundComposerArtifact
+- **Status, logs and history (33):** AbortPromptUpload, AdminListActiveBackgroundComposers, AggregateCloudAgentRunsForDashboard, AttachAgentStartupTrace\*, AttachBackgroundComposer\*, AttachBackgroundComposerLogs\*, AttachCloudAgentTurnProgress\*, CompletePromptUpload, GetBackgroundComposerChangesHash, GetBackgroundComposerConversation, GetBackgroundComposerDiffDetails, GetBackgroundComposerInfo, GetBackgroundComposerName, GetBackgroundComposerPrompt, GetBackgroundComposerStatus, GetBackgroundComposerTimings, GetBackgroundComposerVmUsage, GetCloudAgentDebugDetails, GetCloudAgentMemoryDbLogs, GetCloudAgentRunForDashboard, GetConversationPage, GetLatestAgentConversationState, GetOptimizedDiffDetails, GetTurnSummaryBackgroundComposer, ListBackgroundComposerChildren, ListBackgroundComposers, ListCloudAgentRunEventsForDashboard, ListCloudAgentRunsForDashboard, ListDetailedBackgroundComposers, ListPluginConsentGrants, PresignPromptUpload, StreamBackgroundComposerUpdates\*, StreamConversation\*
+- **Agent lifecycle and settings (36):** AdminKillAllActiveBackgroundComposers, AdminKillBackgroundComposer, AdvanceBackgroundComposerReadCursor, ArchiveBackgroundComposer, ArchiveRepoBackgroundComposers, CancelBackgroundComposerToolCall, CancelModelRoutingLoadTest, CommitBackgroundComposer, DeleteBackgroundComposer, EnsureModelRoutingLoadTestStarted, FetchBackgroundComposer, ForkBackgroundComposer, GetBackgroundComposerRepoUrl, GetBackgroundComposerUserSettings, GetBlobForAgentKV, InjectBackgroundComposerContext, MarkBackgroundComposerRead, MarkBackgroundComposerUnread, MuteBackgroundComposers, NotifyBackgroundComposerShown, PauseBackgroundComposer, PinBackgroundComposers, PublishBackgroundComposerTempRepo, RenameBackgroundComposer, ReparentBackgroundComposer, ResolveOwningTeam, ResumeBackgroundComposer, RevokePluginConsentGrant, StartSideChatBackgroundComposer, SubmitInteractionResponseBackgroundComposer, UnmuteBackgroundComposers, UnpinBackgroundComposers, UpdateBackgroundComposerExperimentalModelOptOut, UpdateBackgroundComposerUserSettings, VerifyBackgroundComposerAccess, WakeBackgroundComposer
 
 [Grok sidebar and machine API](grok-sidebar-api.md) · [Grok dashboard API](grok-dashboard-api.md) · [Token and cache use](grok-token-usage.md) · [Grok backend](../backend/grok.md) · [Documentation](../README.md)

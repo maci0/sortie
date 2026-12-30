@@ -1,6 +1,6 @@
 # Compose fleet management
 
-Define the fleet in `sortie.yaml`. Script services can opt into replacement. Pools bound desired size and replacement budgets.
+Define fleets in `sortie.yaml`. Script services opt into replacement (`reconcile: true`); `pools` bound size/replacements; `provisioning` caps launches.
 
 ```yaml
 services:
@@ -36,11 +36,10 @@ sortie compose events
 sortie compose --follow events
 ```
 
-`scale` records the desired replica count in local project state: scale-up launches missing slots; scale-down removes highest-numbered slots via ordinary removal (checking unpushed work and declared downloads). Partial scale-down keeps original session IDs for retry; older generations stay available. `compose up` launches missing desired slots (wake an idle pool by scaling >0). `restart` reruns current script sessions in place (or all active ones if service is omitted).
-
-Services without a pool scale 0–256 (default 1 replica unless `replicas` or pool bounds set otherwise; `replicas: 0` starts none until scaled up). Keep manifest path (the project key), service names, and original `replicas` naming convention stable while sessions exist. `--file PATH` works before or after the action.
-
-`compose events` prints a local event journal snapshot for the project (including pre-scale-down/removed sessions); `--follow` streams until interrupted. `-o json` before the command emits one structured object per batch.
+- `scale`: persists desired replicas in local project state. Up launches missing slots; down removes highest-numbered slots via ordinary removal (unpushed-work + declared-download checks). Partial scale-down keeps original session IDs for retry; older generations stay available.
+- `compose up` launches missing desired slots (wake idle pool: scale >0). `restart` reruns current script sessions in place (all active if service omitted).
+- Unpooled services scale 0–256 (default 1 unless `replicas`/pool sets otherwise; `replicas: 0` starts none until scaled up). Keep manifest path (project key), service names, original `replicas` naming convention stable while sessions exist. `--file PATH` works before/after action.
+- `compose events`: local project journal snapshot (incl. pre-scale-down/removed); `--follow` streams until interrupt; leading `-o json` emits one structured object/batch.
 
 ## Replacement and idle pools
 
@@ -50,17 +49,12 @@ sortie reconcile --file sortie.yaml --yes
 sortie reconcile --file sortie.yaml --yes --watch --interval 1m
 ```
 
-Preview is default (`--dry-run` forces it): validates local inputs and checks existing workers without provisioning or resuming. `--yes` launches missing workers and replaces terminal ones (valid exit code including 0 and `sortie stop`, provider stopped, or Grok archived/cancelled). Unreachable, uncertain, conflicting, or restart-monitored failed workers hold their slots.
-
-Replacements get new session IDs/names; predecessors remain for logs, recovery, and cleanup (keep retired workers stopped while replacements run). A project lock serializes Compose mutations and reconcile passes; if an interrupted process leaves an empty `.lock` dir under `<state>/fleets/`, confirm no active process before deleting it.
-
-Default replacement budget: 3 auto-attempts/slot (`max_replacements: 0` disables auto-replacement while allowing initial launch); failed attempts count once prepared and reserved. `max_per_pass` and `max_sessions` default to 256 (retained predecessors count toward `max_sessions` until removed). `max_parallel` defaults to 32 and caps `--parallel` (default 4). Limits are per-project; deferred launches run on later passes.
-
-`idle_after` requires `reconcile: true` and `min: 0`: finished workers wait until every desired slot exits 0 and subsequent passes observe the same completed set for `idle_after` (missing/failed/unreachable workers disqualify). Reconcile saves target 0 and performs ordinary removal after rechecking exit markers; collection/removal failures keep the session for retry. Stop the watcher before planned maintenance.
-
-`--watch` runs in foreground (default 1m interval), stopping on interrupt or error and skipping locked passes with a warning. It reloads local scale targets each pass, but manifest changes require restart; running workers keep their launch config.
-
-Compose `ps`, `logs`, `wait`, and `down` include replacements. Replacement declared downloads append `.<session-id>`; scale-out slots added to an originally single-replica service append slot names. Use unique upload destinations on persistent SSH hosts. Removal verifies collected file and nested dir contents (for older receipts, move outputs aside and rerun `compose wait`).
+- Default = preview (`--dry-run` forces): validates local inputs, checks workers without provisioning/resuming. `--yes` launches missing + replaces terminal workers (valid exit incl. 0/`sortie stop`, provider stopped, Grok archived/cancelled). Unreachable, uncertain, conflicting, or restart-monitored failed workers hold slots.
+- Replacements get new IDs/names; predecessors stay for logs/recovery/cleanup (keep retired stopped while replacements run). Project lock serializes Compose mutations + reconcile passes; empty `.lock` dir under `<state>/fleets/` after interrupt: confirm no active process before deleting.
+- Per-project caps (deferred launches run later): `max_replacements` default 3 auto-attempts/slot (`0` disables auto-replace, allows initial launch; failed attempts count once prepared+reserved); `max_per_pass` & `max_sessions` default 256 (retained predecessors count toward `max_sessions` until removed); `max_parallel` default 32, caps `--parallel` (default 4).
+- `idle_after`: needs `reconcile: true` + `min: 0`. Waits until all desired slots exit 0 and subsequent passes see the same completed set for `idle_after` (missing/failed/unreachable disqualify). Saves target 0, runs ordinary removal after rechecking exit markers; collection/removal failures keep session for retry. Stop watcher before planned maintenance.
+- `--watch`: foreground (`1m` default interval), stops on interrupt/error, skips locked passes with warning. Reloads local scale targets each pass; manifest edits need restart; running workers keep launch config.
+- Compose `ps`/`logs`/`wait`/`down` include replacements. Replacement declared downloads append `.<session-id>`; scale-out slots on originally single-replica service append slot names. Persistent SSH hosts need unique upload dests. Removal verifies collected files + nested dirs (older receipts: move outputs aside, rerun `compose wait`).
 
 ## Saved templates
 
@@ -72,4 +66,4 @@ sortie compose --template renderers up
 sortie reconcile --template renderers
 ```
 
-Saved templates store a local copy of the manifest with isolated project state (saving an existing name fails). Relative paths still resolve from cwd; setup scripts, uploads, and env files stay at their original paths.
+Stores local manifest copy with isolated project state (existing name fails). Relative paths still resolve from cwd; setup/uploads/env files stay at original paths.

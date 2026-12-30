@@ -1,6 +1,6 @@
 # Compose rolling updates
 
-Opt a long-running script service into rolling updates with the quoted label `rolling: "true"` and a healthcheck that confirms readiness of the replacement itself. The service needs at least one active replica and no TTL or idle scaling. Old and new workloads overlap, so isolate ports, writable paths and other resources as needed, especially for SSH services on a shared host.
+Opt-in for long-running script services: quoted label `rolling: "true"` + `healthcheck` verifying replacement readiness. Requires ≥1 active replica, no `ttl`, no idle scaling. Old/new overlap; isolate ports, writable paths, resources (especially shared SSH hosts).
 
 ```yaml
 services:
@@ -26,8 +26,8 @@ sortie compose rolling-update --file sortie.yaml worker
 sortie compose rolling-update --file sortie.yaml --yes worker
 ```
 
-Preview is default (reads local records; `--dry-run` forces preview); `--yes` applies. Use `--template NAME` instead of `--file`. Options go before or after the service name.
+Preview is default (local records; `--dry-run` forces); `--yes` applies. Use `--template NAME` instead of `--file`. Options before/after service name.
 
-Apply locks the project and updates one replica at a time. Every desired slot must have an unambiguous script session; replicas must fit `max_per_pass`, and `max_sessions` must allow one extra session (including retained ones). Each replacement launches from the current manifest (ordinary startup limit) and must pass its healthcheck before ordinary removal of its predecessor (same download-receipt and safety checks as scale-down).
+Apply locks project, updates 1 replica at a time. Every desired slot MUST have unambiguous script session; replicas MUST fit `max_per_pass`; `max_sessions` MUST allow +1 session (incl. retained). Each replacement launches from current manifest (ordinary startup limit), MUST pass healthcheck before ordinary removal of predecessor (same download-receipt/safety checks as scale-down).
 
-Errors stop the rollout at that slot (earlier replacements remain; failed launches roll back normally). If interruption leaves both records or removal fails, inspect with `compose ps`, verify replacement readiness, collect required downloads via `compose wait`, and resolve the pair before another rollout. Each run plans against current sessions, including prior replacements.
+Errors stop rollout at that slot (prior replacements stay; failed launches roll back). Interrupted pair or removal failure: inspect `compose ps`, verify replacement readiness, collect downloads via `compose wait`, resolve pair before next rollout. Each run plans against current sessions (incl. prior replacements).
