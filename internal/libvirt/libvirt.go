@@ -43,9 +43,17 @@ type Domain struct {
 	OSName        string // human-readable OS name for guestinfo
 	KernelRelease string // kernel release for guestinfo
 	State         State
+	Reason        int32 // virDomain*Reason for the current state
 	Hardware
+	Session     SessionInfo
 	DiskUsedKiB uint64 // used space on the root filesystem
 	Sample      Sample
+}
+
+// SessionInfo contains only fields safe to publish in domain metadata.
+type SessionInfo struct {
+	ID, Backend, Provider, Profile, Created, Cloud, GPU, Rate string
+	GPUCount                                                  int
 }
 
 // DomainEdit carries mutable fields parsed from a client's domain XML or metadata update.
@@ -57,28 +65,51 @@ type DomainEdit struct {
 
 // Hardware is what a domain's XML says about the machine. A zero field is unknown.
 type Hardware struct {
-	Arch          string // uname -m
-	CPUs          uint32
-	CPUModel      string
-	Emulator      string // detected hypervisor, VMM, container runtime, or host hardware
-	Firmware      string // "efi" for UEFI, empty for BIOS
-	MemoryKiB     uint64
-	OS            string // libosinfo ID
-	DiskKiB       uint64 // size of the root filesystem; without it the machine has no disk and its storage pool is inactive
-	DiskDevice    string // what the root filesystem is mounted from, such as /dev/vda1
-	DiskFormat    string
-	NIC           string // interface of the default route
-	NICModel      string // libvirt NIC model (e.g. virtio, e1000)
-	MAC           string // lower case; without it and Tailscale the machine has no interface
-	IPv4, IPv6    netip.Prefix
-	TailscaleIPv4 netip.Prefix
-	TailscaleIPv6 netip.Prefix
-	VNC           uint16 // port of the VNC server
+	Arch                    string // uname -m
+	OSID, VersionID         string
+	Distro, OSVersion       string
+	KernelVersion           string
+	Sockets, Cores, Threads uint32
+	BootTime                int64
+	CPUs                    uint32
+	CPUModel                string
+	Emulator                string // detected hypervisor, VMM, container runtime, or host hardware
+	Firmware                string // "efi" for UEFI, empty for BIOS
+	MemoryKiB               uint64
+	OS                      string // libosinfo ID
+	DiskKiB                 uint64 // size of the root filesystem; without it the machine has no disk and its storage pool is inactive
+	DiskDevice              string // what the root filesystem is mounted from, such as /dev/vda1
+	DiskFormat              string
+	NIC                     string // interface of the default route
+	NICLink, TailscaleLink  string
+	NICMTU, TailscaleMTU    uint32
+	NICModel                string // libvirt NIC model (e.g. virtio, e1000)
+	MAC                     string // lower case; without it and Tailscale the machine has no interface
+	IPv4, IPv6              netip.Prefix
+	TailscaleIPv4           netip.Prefix
+	TailscaleIPv6           netip.Prefix
+	VNC                     uint16 // port of the VNC server
 }
 
-// Sample holds readings taken at one time. All but UsedKiB are cumulative.
+// InterfaceSample follows the receive and transmit fields in /proc/net/dev.
+type InterfaceSample struct {
+	Name   string
+	Rx, Tx [4]uint64 // bytes, packets, errors, drops
+}
+
+// Sample holds readings taken at one time. Published slices are immutable.
 type Sample struct {
 	At         time.Time
+	GuestTime  time.Time
+	Zone       string
+	Offset     int32
+	Load       *[3]float64
+	Interfaces *[]InterfaceSample
+	VCPU       *[]uint64 // busy nanoseconds of each online CPU
+	CPU        *CPUStats
+	Paging     *PagingStats
+	Memory     *MemoryStats
+	IO         *IOStats
 	UsedKiB    uint64
 	CPUTime    time.Duration
 	RxBytes    uint64
@@ -86,6 +117,11 @@ type Sample struct {
 	ReadBytes  uint64 // from disks
 	WriteBytes uint64
 }
+
+type CPUStats struct{ User, System, Idle, IOWait uint64 } // nanoseconds
+type MemoryStats struct{ Free, Buffers, Cached uint64 }   // KiB
+type PagingStats struct{ SwapIn, SwapOut, Major, Minor uint64 }
+type IOStats struct{ Reads, Writes, ReadNS, WriteNS uint64 }
 
 type domain struct {
 	Domain
@@ -105,6 +141,22 @@ func (d *domain) at(now time.Time) Sample {
 	}
 	part := min(max(float64(now.Sub(s.At))/float64(span), 0), 1)
 	between := func(a, b uint64) uint64 { return a + uint64(float64(b-a)*part) }
+	if s.Interfaces != nil && p.Interfaces != nil {
+		nics := slices.Clone(*s.Interfaces)
+		for i, nic := range nics {
+			if prev, ok := p.nic(nic.Name); ok && nic.Rx[0] >= prev.Rx[0] && nic.Tx[0] >= prev.Tx[0] {
+				nics[i].Rx[0] = between(prev.Rx[0], nic.Rx[0])
+				nics[i].Tx[0] = between(prev.Tx[0], nic.Tx[0])
+			}
+		}
+		s.Interfaces = &nics
+	}
+	if s.CPU != nil && p.CPU != nil && s.CPU.User >= p.CPU.User && s.CPU.System >= p.CPU.System {
+		cpu := *s.CPU
+		cpu.User = between(p.CPU.User, cpu.User)
+		cpu.System = between(p.CPU.System, cpu.System)
+		s.CPU = &cpu
+	}
 	s.CPUTime = time.Duration(between(uint64(p.CPUTime), uint64(s.CPUTime)))
 	s.RxBytes = between(p.RxBytes, s.RxBytes)
 	s.TxBytes = between(p.TxBytes, s.TxBytes)
@@ -219,7 +271,7 @@ func (s *Server) Update(domains []Domain) {
 		delete(old, d.UUID)
 		if o.State != d.State { // clients read the XML again after any event
 			changed = append(changed, event{proc: procEventLifecycle, d: n, values: []int32{eventFor(o.State, d.State), 0}})
-		} else if o.Title != d.Title || o.Description != d.Description || o.Hardware != d.Hardware {
+		} else if o.Session != d.Session || o.Title != d.Title || o.Description != d.Description || o.Hardware != d.Hardware {
 			changed = append(changed, event{proc: procEventLifecycle, d: n, values: []int32{eventDefined, detailUpdated}})
 		}
 		if was, is := o.poolActive(), d.poolActive(); was != is {

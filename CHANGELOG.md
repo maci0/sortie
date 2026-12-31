@@ -6,6 +6,8 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ### Added
 
+- `sortie libvirt` shows guest CPU topology, boot time, NIC details and RunPod hardware and rates in virt-manager. `virsh` gains fleet and per-CPU statistics, session metadata, richer memory and disk counters, and guest clock, load and time zone readings. Interface statistics now distinguish Tailscale traffic and `domstats` honors group filters.
+
 - On the project page, pointing at, focusing or tapping one of the four flight commands flies the craft to that part of its loop. Copying the last install command sends a craft off the runway.
 
 ## 0.49.0

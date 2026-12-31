@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
 	"slices"
 	"strings"
@@ -51,6 +52,14 @@ const (
 
 // remote_procedure values.
 const (
+	procDomainGetVcpus               = 20
+	procNodeGetCellsFreeMemory       = 101
+	procNodeGetFreeMemory            = 102
+	procNodeGetCPUStats              = 227
+	procNodeGetMemoryStats           = 228
+	procDomainGetCPUStats            = 262
+	procNodeGetCPUMap                = 293
+	procStorageVolGetInfoFlags       = 378
 	procOpen                         = 1
 	procClose                        = 2
 	procGetType                      = 3
@@ -335,7 +344,7 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 	case procGetURI:
 		e.str("qemu:///system")
 	case procGetCapabilities:
-		e.str(capabilities())
+		e.str(s.capabilities())
 	case procConnectGetDomainCapabilities:
 		emulator := d.optStr()
 		arch := d.optStr()
@@ -360,6 +369,8 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 	case procSupportsFeature:
 		f := d.i32()
 		e.flag(f == featureFDPassing || f == featureEventCallback)
+	case procNodeGetCellsFreeMemory, procNodeGetFreeMemory, procNodeGetCPUStats, procNodeGetMemoryStats, procNodeGetCPUMap:
+		return s.nodeStats(proc, d, e)
 	case procNodeGetInfo:
 		s.nodeInfo(e)
 	case procGetMaxVcpus:
@@ -404,6 +415,12 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 			if active(dom.Domain) {
 				has = 2
 			}
+			if flags&12 == 8 || flags&48 == 16 {
+				return false
+			} // persistent, no autostart
+			if proc == procListAllPools && flags>>6 != 0 && flags&64 == 0 {
+				return false
+			} // dir pools
 			return mask == 0 || mask&has != 0
 		}, e.object)
 	case procNumOfNetworks: // virt-manager takes a failure of this and the next for a server without networks
@@ -452,6 +469,7 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 			return err
 		}
 		macFilter := d.optStr()
+		need := d.i32() != 0
 		d.u32() // flags
 		if d.err != nil {
 			return d.err
@@ -468,7 +486,7 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 		}
 		var list []lease
 		addLeases := func(iface, mac string, v4, v6 netip.Prefix) {
-			if macFilter != "" && macFilter != mac {
+			if macFilter != "" && !strings.EqualFold(macFilter, mac) {
 				return
 			}
 			if v4.IsValid() {
@@ -483,6 +501,11 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 		}
 		if n.hasTailscale() {
 			addLeases("tailscale0", n.tailscaleMAC(), n.TailscaleIPv4, n.TailscaleIPv6)
+		}
+		if !need {
+			e.count(0)
+			e.count(len(list))
+			break
 		}
 		e.count(len(list))
 		host := cmp.Or(n.GuestHostname, n.Name)
@@ -590,10 +613,13 @@ func (c *client) dispatch(h header, d *decoder, e *encoder) error {
 			return err
 		}
 		e.vol(p)
-	case procStorageVolGetInfo:
+	case procStorageVolGetInfo, procStorageVolGetInfoFlags:
 		p, err := s.volArg(d)
 		if err != nil {
 			return err
+		}
+		if proc == procStorageVolGetInfoFlags {
+			d.u32()
 		}
 		e.i32(1) // VIR_STORAGE_VOL_BLOCK
 		e.u64(p.DiskKiB * 1024)
@@ -872,7 +898,7 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 		procDomainOpenConsole, procDomainOpenGraphicsFD, procDomainInterfaceAddresses,
 		procDomainMemoryStats, procDomainSetMemoryStatsPeriod,
 		procDomainBlockStats, procDomainBlockStatsFlags, procDomainGetBlockInfo,
-		procDomainInterfaceStats, procDomainGetVcpusFlags, procDomainGetHostname,
+		procDomainInterfaceStats, procDomainGetVcpus, procDomainGetCPUStats, procDomainGetVcpusFlags, procDomainGetHostname,
 		procDomainGetFSInfo, procDomainGetGuestInfo, procDomainGetControlInfo,
 		procDomainGetJobInfo, procDomainGetJobStats, procDomainGetTime, procDomainGetMetadata:
 	default:
@@ -1036,6 +1062,10 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 			}
 			e.str(dom.Title)
 		case 2: // VIR_DOMAIN_METADATA_ELEMENT
+			if uri == sessionURI && dom.Session.ID != "" {
+				e.str(dom.Session.xml())
+				break
+			}
 			if uri == "http://libosinfo.org/xmlns/libvirt/domain/1.0" && dom.OS != "" {
 				var b strings.Builder
 				b.WriteString(`<libosinfo:libosinfo xmlns:libosinfo="http://libosinfo.org/xmlns/libvirt/domain/1.0"><libosinfo:os id="`)
@@ -1064,9 +1094,15 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 			stats = append(stats,
 				stat{4, unused},        // VIR_DOMAIN_MEMORY_STAT_UNUSED
 				stat{5, dom.MemoryKiB}, // VIR_DOMAIN_MEMORY_STAT_AVAILABLE
-				stat{7, sample.UsedKiB},
+				stat{9, uint64(sample.At.Unix())},
 				stat{8, unused}, // VIR_DOMAIN_MEMORY_STAT_USABLE
 			)
+			if v := sample.Paging; v != nil {
+				stats = append(stats, stat{0, v.SwapIn}, stat{1, v.SwapOut}, stat{2, v.Major}, stat{3, v.Minor})
+			}
+			if sample.Memory != nil {
+				stats = append(stats, stat{10, sample.Memory.Cached})
+			}
 		}
 		if uint32(len(stats)) > maxStats {
 			stats = stats[:maxStats]
@@ -1094,16 +1130,15 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 		}
 		sample := dom.at(c.s.now())
 		if proc == procDomainBlockStats {
-			e.i64(-1)
+			rd, wr := int64(-1), int64(-1)
+			if sample.IO != nil {
+				rd, wr = int64(sample.IO.Reads), int64(sample.IO.Writes)
+			}
+			e.i64(rd)
 			e.i64(int64(sample.ReadBytes))
-			e.i64(-1)
+			e.i64(wr)
 			e.i64(int64(sample.WriteBytes))
 			e.i64(-1)
-			break
-		}
-		if nparams <= 0 {
-			e.count(0)
-			e.i32(2)
 			break
 		}
 		type kv struct {
@@ -1111,6 +1146,14 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 			val  int64
 		}
 		items := []kv{{"rd_bytes", int64(sample.ReadBytes)}, {"wr_bytes", int64(sample.WriteBytes)}}
+		if io := sample.IO; io != nil {
+			items = append(items, kv{"rd_operations", int64(io.Reads)}, kv{"wr_operations", int64(io.Writes)}, kv{"rd_total_times", int64(io.ReadNS)}, kv{"wr_total_times", int64(io.WriteNS)})
+		}
+		if nparams <= 0 {
+			e.count(0)
+			e.count(len(items))
+			break
+		}
 		if int(nparams) < len(items) {
 			items = items[:nparams]
 		}
@@ -1145,14 +1188,18 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 			return &rpcError{errInvalid, "unknown network interface"}
 		}
 		sample := dom.at(c.s.now())
-		e.i64(int64(sample.RxBytes))
-		e.i64(-1)
-		e.i64(-1)
-		e.i64(-1)
-		e.i64(int64(sample.TxBytes))
-		e.i64(-1)
-		e.i64(-1)
-		e.i64(-1)
+		nic, ok := sample.nic(path)
+		for _, v := range [][4]uint64{nic.Rx, nic.Tx} {
+			for i, n := range v {
+				if !ok && (i != 0 || sample.Interfaces != nil || path != dom.bridgeDev() || sample.At.IsZero()) {
+					e.i64(-1)
+				} else {
+					e.u64(n)
+				}
+			}
+		}
+	case procDomainGetVcpus, procDomainGetCPUStats:
+		return dom.cpuStats(proc, d, e, c.s)
 	case procDomainGetVcpusFlags:
 		d.u32() // flags
 		e.i32(int32(max(dom.CPUs, 1)))
@@ -1202,7 +1249,10 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 		if !dom.State.active() {
 			return &rpcError{errInvalid, "domain is not running"}
 		}
-		now := c.s.now()
+		if dom.Sample.GuestTime.IsZero() {
+			return &rpcError{errNoSupport, "guest clock unavailable"}
+		}
+		now := dom.Sample.GuestTime.Add(c.s.now().Sub(dom.Sample.At))
 		e.i64(now.Unix())
 		e.u32(uint32(now.Nanosecond()))
 	case procDomainScreenshot:
@@ -1236,7 +1286,11 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 		}
 		return errLater
 	case procDomainGetXMLDesc:
-		desc, err := domainDesc(dom.Domain, dom.id)
+		id := dom.id
+		if d.u32()&2 != 0 { // VIR_DOMAIN_XML_INACTIVE
+			id = 0
+		}
+		desc, err := domainDesc(dom.Domain, id)
 		if err != nil {
 			return err
 		}
@@ -1260,7 +1314,7 @@ func (c *client) domainCall(h header, d *decoder, e *encoder) error {
 		e.flag(true)
 	case procDomainGetState:
 		e.i32(int32(dom.State))
-		e.i32(0) // reason
+		e.i32(dom.Reason)
 	case procDomainGetAutostart:
 		return &rpcError{errNoSupport, "autostart is not supported"}
 	case procSnapshotNum, procListAllSnapshots:
@@ -1341,11 +1395,14 @@ const (
 	paramUint   = 2
 	paramLlong  = 3
 	paramUllong = 4
+	paramDouble = 5
 	paramString = 7
 )
 
 // virDomainGuestInfoTypes bits.
 const (
+	guestInfoTimezone   = 1 << 2
+	guestInfoLoad       = 1 << 7
 	guestInfoOS         = 1 << 1
 	guestInfoHostname   = 1 << 3
 	guestInfoFilesystem = 1 << 4
@@ -1376,7 +1433,27 @@ func (c *client) encodeGuestInfo(dom *domain, types uint32, e *encoder) {
 		e.i32(paramUllong)
 		e.u64(val)
 	}
+	if want(guestInfoTimezone) && dom.Sample.Zone != "" {
+		addStr("timezone.name", dom.Sample.Zone)
+		params++
+		e.str("timezone.offset")
+		e.i32(paramInt)
+		e.i32(dom.Sample.Offset)
+	}
+	if want(guestInfoLoad) && dom.Sample.Load != nil {
+		for i, name := range []string{"load.1m", "load.5m", "load.15m"} {
+			params++
+			e.str(name)
+			e.i32(paramDouble)
+			e.u64(math.Float64bits(dom.Sample.Load[i]))
+		}
+	}
 	if want(guestInfoOS) {
+		for _, pair := range [][2]string{{"os.id", dom.OSID}, {"os.name", dom.Distro}, {"os.version", dom.OSVersion}, {"os.version-id", dom.VersionID}, {"os.kernel-version", dom.KernelVersion}} {
+			if pair[1] != "" {
+				addStr(pair[0], pair[1])
+			}
+		}
 		if dom.OSName != "" {
 			addStr("os.pretty-name", dom.OSName)
 		}
@@ -1467,10 +1544,16 @@ func (s *Server) allStats(d *decoder, e *encoder) error {
 			}
 		}
 	}
-	d.u32() // stats: which groups; the client ignores more than it asked for
+	groups := d.u32()
 	flags := d.u32()
 	if d.err != nil {
 		return d.err
+	}
+	if flags&(1<<31) != 0 && groups&^supportedStats != 0 {
+		return &rpcError{errNoSupport, "unsupported statistics group"}
+	}
+	if groups == 0 {
+		groups = supportedStats
 	}
 	now := s.now()
 	est := len(s.domains)
@@ -1492,46 +1575,7 @@ func (s *Server) allStats(d *decoder, e *encoder) error {
 		}
 		count++
 		e.domain(dom)
-		paramsPos := len(e.b)
-		e.count(0)
-		params := 0
-		add := func(name string, kind int32) {
-			params++
-			e.str(name)
-			e.i32(kind)
-		}
-		num := func(name string, v uint64) { add(name, paramUllong); e.u64(v) }
-		add("state.state", paramInt)
-		e.i32(int32(dom.State))
-		add("state.reason", paramInt)
-		e.i32(0)
-		add("vcpu.current", paramUint)
-		e.u32(max(dom.CPUs, 1))
-		add("vcpu.maximum", paramUint)
-		e.u32(max(dom.CPUs, 1))
-		if sample := dom.at(now); dom.State.active() && !sample.At.IsZero() {
-			num("cpu.time", uint64(sample.CPUTime))
-			num("balloon.current", dom.MemoryKiB)
-			num("balloon.maximum", dom.MemoryKiB)
-			num("balloon.unused", dom.MemoryKiB-min(sample.UsedKiB, dom.MemoryKiB))
-			add("net.count", paramUint)
-			e.u32(1)
-			add("net.0.name", paramString)
-			e.str(cmp.Or(dom.bridgeDev(), "all"))
-			num("net.0.rx.bytes", sample.RxBytes)
-			num("net.0.tx.bytes", sample.TxBytes)
-			add("block.count", paramUint)
-			e.u32(1)
-			add("block.0.name", paramString)
-			blockName := "all"
-			if dom.poolActive() {
-				blockName = dom.volume()
-			}
-			e.str(blockName)
-			num("block.0.rd.bytes", sample.ReadBytes)
-			num("block.0.wr.bytes", sample.WriteBytes)
-		}
-		binary.BigEndian.PutUint32(e.b[paramsPos:], uint32(params))
+		dom.stats(e, groups, dom.at(now))
 	}
 	binary.BigEndian.PutUint32(e.b[countPos:], uint32(count))
 	return nil

@@ -63,6 +63,7 @@ acpi v02 FIRECK`
 	hw.DiskKiB, hw.DiskDevice, hw.DiskFormat, hw.NIC, hw.NICModel, hw.MAC = 20000, "/dev/vda1", "ext4", "eth0", "virtio", "52:54:00:ab:00:01"
 	hw.IPv4, hw.IPv6 = netip.MustParsePrefix("10.0.0.5/24"), netip.MustParsePrefix("2001:db8::5/64")
 	hw.TailscaleIPv4, hw.TailscaleIPv6 = netip.MustParsePrefix("100.64.1.2/32"), netip.MustParsePrefix("fd7a:115c:a1e0::1/128")
+	hw.OSID, hw.VersionID = "ubuntu", "24.04"
 	hw.OS, hw.CPUModel, hw.Emulator, hw.Firmware, hw.VNC = "http://ubuntu.com/ubuntu/24.04", "AMD EPYC 7763 64-Core Processor", "Firecracker", "efi", 5901
 	m, err = parseMachine(machine{}, good, time.Unix(1, 0))
 	if err != nil || m.hardware != hw || m.diskUsed != 5000 || m.system != "Ubuntu 24.04.1 LTS" || m.kernel != "6.8.0-45-generic" || m.hostname != "worker-host" || m.xvnc != 5901 ||
@@ -1127,5 +1128,60 @@ func TestLibvirtUI(t *testing.T) {
 	}
 	if uri := <-attachURI; uri != strings.TrimSpace(out.String()) || !strings.Contains(errb.String(), "running sortie libvirt") {
 		t.Fatalf("attached URI=%q out=%q err=%q", uri, out.String(), errb.String())
+	}
+}
+
+func TestLibvirtExtendedReadings(t *testing.T) {
+	m, err := parseMachine(machine{}, testReading+`
+nic eth0 52:54:00:aa:bb:cc
+link eth0 down
+mtu eth0 1500
+link tailscale0 unknown
+mtu tailscale0 1280
+boot 1700000000
+topology 1 2
+times 300 200 123 5
+cores 100 150 125 125
+clock 1700000010 NPT +0545
+load 0.25 1 3.5
+mem 512 32 640
+paging 4 8 9 11
+ops 1 2 3 4
+net eth0 100 2 3 4 500 6 7 8
+net tailscale0 300 4 0 1 200 3 0 1`, time.Unix(42, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, s := m.hardware, m.sample
+	if h.NICLink != "down" || h.NICMTU != 1500 || h.TailscaleMTU != 1280 || h.TailscaleLink != "" || h.Sockets != 1 || h.Cores != 2 || h.Threads != 2 || h.BootTime != 1700000000 {
+		t.Fatalf("hardware %+v", h)
+	}
+	if s.CPU.User != 3000000000 || (*s.VCPU)[2] != 1250000000 || s.GuestTime.Unix() != 1700000010 || s.Zone != "NPT" || s.Offset != 20700 || s.Load[2] != 3.5 || s.Memory.Cached != 640 || s.Paging.Minor != 11 || s.IO.WriteNS != 4000000 || (*s.Interfaces)[1].Rx[0] != 300 || (*s.Interfaces)[0].Tx[3] != 8 {
+		t.Fatalf("sample %+v", s)
+	}
+	next, err := parseMachine(m, testReading+`
+times 0 0 0 9223372036854775807
+cores 1 2
+load NaN 2 3
+ops 1 2 3 -1
+net eth0 1
+mem 9000 0 0
+paging 1 x 3 4
+clock invalid`, time.Unix(43, 0))
+	if err != nil || next.sample.CPU != nil || next.sample.VCPU != nil || next.sample.Load != nil || next.sample.Memory != nil || next.sample.IO != nil || next.sample.Interfaces != nil || next.sample.Paging != nil || !next.sample.GuestTime.IsZero() {
+		t.Fatalf("malformed readings: %+v, %v", next.sample, err)
+	}
+}
+
+func TestLibvirtOverviewRunPod(t *testing.T) {
+	s := &session.Session{ID: "demo", Backend: "runpod", GPU: "A100", GPUCount: 2, CostPerHour: 1.25, Cloud: "secure", Transport: session.TransportTailcat, Addr: "private-address", HostKey: "private-key", Args: []string{"private-arg"}}
+	desc := describe(s, machine{hostname: "gpu-host"})
+	for _, part := range []string{"Hostname: gpu-host", "2 × A100", "Cloud: secure", "$1.25/hour"} {
+		if !strings.Contains(desc, part) {
+			t.Errorf("missing %s in %s", part, desc)
+		}
+	}
+	if strings.Contains(desc, "private-") {
+		t.Fatal("private session data in overview")
 	}
 }

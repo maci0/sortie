@@ -1235,7 +1235,7 @@ func TestReadAndMonitorRPCs(t *testing.T) {
 	d.OS = "http://ubuntu.com/ubuntu/24.04"
 	d.DiskKiB, d.DiskUsedKiB, d.DiskDevice, d.DiskFormat = 20000, 5000, "/dev/vda1", "ext4"
 	d.NIC, d.MAC, d.IPv4 = "eth0", "52:54:00:00:00:01", netip.MustParsePrefix("10.0.0.5/24")
-	d.Sample = Sample{At: at, UsedKiB: 1024, CPUTime: time.Second, RxBytes: 111, TxBytes: 222, ReadBytes: 333, WriteBytes: 444}
+	d.Sample = Sample{At: at, GuestTime: at, UsedKiB: 1024, CPUTime: time.Second, RxBytes: 111, TxBytes: 222, ReadBytes: 333, WriteBytes: 444}
 	s := &Server{Now: func() time.Time { return at }}
 	s.Update([]Domain{d})
 	c := serve(t, s)
@@ -1323,10 +1323,10 @@ func TestReadAndMonitorRPCs(t *testing.T) {
 	}
 
 	// NetworkGetDHCPLeases + ConnectGetDomainCapabilities.
-	if r, code, _ := c.call(procNetworkGetDHCPLeases, func(e *encoder) { poolArg(d.UUID)(e); e.optStr(""); e.u32(0) }); code != 0 || r.u32() != 1 || r.str() != "eth0" {
+	if r, code, _ := c.call(procNetworkGetDHCPLeases, func(e *encoder) { poolArg(d.UUID)(e); e.optStr(""); e.i32(1); e.u32(0) }); code != 0 || r.u32() != 1 || r.str() != "eth0" {
 		t.Fatalf("dhcpLeases: code=%d", code)
 	}
-	if r, code, _ := c.call(procNetworkGetDHCPLeases, func(e *encoder) { poolArg(d.UUID)(e); e.optStr("00:00:00:00:00:00"); e.u32(0) }); code != 0 || r.u32() != 0 {
+	if r, code, _ := c.call(procNetworkGetDHCPLeases, func(e *encoder) { poolArg(d.UUID)(e); e.optStr("00:00:00:00:00:00"); e.i32(1); e.u32(0) }); code != 0 || r.u32() != 0 {
 		t.Fatalf("dhcpLeases filtered: code=%d", code)
 	}
 	if r, code, _ := c.call(procConnectGetDomainCapabilities, func(e *encoder) { e.optStr(""); e.optStr("aarch64"); e.optStr(""); e.optStr(""); e.u32(0) }); code != 0 || !strings.Contains(r.str(), "<arch>aarch64</arch>") {
@@ -1496,5 +1496,53 @@ func TestEventCallbackLimit(t *testing.T) {
 	}
 	if _, code, msg := c.call(procDomainEventRegister, func(e *encoder) { e.i32(eventIDLifecycle); e.flag(false) }); code != 0 {
 		t.Fatalf("register after deregister: %d %q", code, msg)
+	}
+}
+
+func TestStatsGroupsAndLimits(t *testing.T) {
+	dom := worker(Running)
+	dom.Sample = Sample{At: time.Unix(123, 0), CPUTime: time.Second}
+	s := &Server{}
+	s.Update([]Domain{dom})
+	stats := func(groups, flags uint32) ([]byte, error) {
+		var args, out encoder
+		args.count(0)
+		args.u32(groups)
+		args.u32(flags)
+		err := s.allStats(&decoder{b: args.b}, &out)
+		return out.b, err
+	}
+	fields, err := stats(statsCPU, 0)
+	if err != nil || !strings.Contains(string(fields), "cpu.time") || strings.Contains(string(fields), "state.state") || strings.Contains(string(fields), "balloon") {
+		t.Fatalf("CPU group: %q %v", fields, err)
+	}
+	if _, err = stats(1<<10, 1<<31); err == nil {
+		t.Fatal("unsupported enforced group accepted")
+	}
+	if fields, err = stats(statsState, 2); err != nil || string(fields) != "\x00\x00\x00\x00" {
+		t.Fatalf("inactive filter: %q %v", fields, err)
+	}
+	var args, out encoder
+	args.i32(16384)
+	args.i32(2048)
+	if err := s.domains[0].cpuStats(procDomainGetVcpus, &decoder{b: args.b}, &out, s); err == nil || len(out.b) != 0 {
+		t.Fatal("oversized CPU map accepted")
+	}
+}
+
+func TestInterfaceInterpolation(t *testing.T) {
+	at := time.Unix(100, 0)
+	sample := func(name string, n uint64, at time.Time) Sample {
+		return Sample{At: at, Interfaces: &[]InterfaceSample{{Name: name, Rx: [4]uint64{n}}}}
+	}
+	d := domain{Sample: sample("eth0", 300, at), prev: sample("eth0", 100, at.Add(-time.Second))}
+	nic, _ := d.at(at.Add(500 * time.Millisecond)).nic("eth0")
+	if nic.Rx[0] != 200 || (*d.Sample.Interfaces)[0].Rx[0] != 300 {
+		t.Fatalf("interpolated %+v, stored %+v", nic, d.Sample)
+	}
+	d.prev = sample("other", 100, at.Add(-time.Second))
+	nic, _ = d.at(at).nic("eth0")
+	if nic.Rx[0] != 300 {
+		t.Fatalf("interpolated across interfaces: %+v", nic)
 	}
 }

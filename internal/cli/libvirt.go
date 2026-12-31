@@ -251,6 +251,7 @@ func listenPrivateAs(ctx context.Context, path, name string) (net.Listener, erro
 // machine is the last reading of one session.
 type machine struct {
 	state    libvirt.State
+	forced   bool // last local stop used Destroy
 	hardware libvirt.Hardware
 	diskUsed uint64 // KiB
 	system   string // name of the operating system
@@ -1208,6 +1209,7 @@ func (w *libvirtWatch) stop(ctx context.Context, id libvirt.UUID, force bool) er
 	delete(w.paused, s.ID)
 	w.stopped[s.ID] = true
 	m := w.seen[s.ID]
+	m.forced = force
 	m.state, m.sample, m.hardware.VNC = libvirt.Shutoff, libvirt.Sample{}, 0
 	w.seen[s.ID] = m
 	w.stopReaderLocked(s.ID)
@@ -1473,10 +1475,16 @@ func (w *libvirtWatch) domains(sessions []*session.Session) []libvirt.Domain {
 		if !ok {
 			m.state = libvirt.Paused
 		}
+		var reason int32
 		switch {
 		case w.stopped[s.ID]:
+			reason = 1 // VIR_DOMAIN_SHUTOFF_SHUTDOWN
+			if m.forced {
+				reason = 2 // VIR_DOMAIN_SHUTOFF_DESTROYED
+			}
 			m.state, m.sample, m.hardware.VNC = libvirt.Shutoff, libvirt.Sample{}, 0
 		case w.paused[s.ID]:
+			reason = 1 // VIR_DOMAIN_PAUSED_USER
 			m.state, m.sample, m.hardware.VNC = libvirt.Paused, libvirt.Sample{}, 0
 		}
 		name := cmp.Or(s.Name, s.ID)
@@ -1485,8 +1493,8 @@ func (w *libvirtWatch) domains(sessions []*session.Session) []libvirt.Domain {
 		}
 		names[name] = true
 		domains = append(domains, libvirt.Domain{Name: name, UUID: w.uuidLocked(s.ID), Title: name + " (" + s.ProfileName() + ")",
-			Description: describe(s, m), GuestHostname: m.hostname, OSName: m.system, KernelRelease: m.kernel,
-			State: m.state, Hardware: m.hardware, DiskUsedKiB: m.diskUsed, Sample: m.sample})
+			Session: sessionInfo(s), Description: describe(s, m), GuestHostname: m.hostname, OSName: m.system, KernelRelease: m.kernel,
+			State: m.state, Reason: reason, Hardware: m.hardware, DiskUsedKiB: m.diskUsed, Sample: m.sample})
 	}
 	for id := range w.seen {
 		if !live[id] {
@@ -1516,6 +1524,14 @@ func (w *libvirtWatch) domains(sessions []*session.Session) []libvirt.Domain {
 		}
 	}
 	return domains
+}
+
+func sessionInfo(s *session.Session) libvirt.SessionInfo {
+	info := libvirt.SessionInfo{ID: s.ID, Backend: s.Backend, Profile: s.ProfileName(), Provider: s.Provider, Created: s.Created.UTC().Format(time.RFC3339), Cloud: s.Cloud, GPU: s.GPU, GPUCount: s.GPUCount}
+	if s.CostPerHour > 0 {
+		info.Rate = strconv.FormatFloat(s.CostPerHour, 'f', -1, 64)
+	}
+	return info
 }
 
 // describe lists what virt-manager has no field for. Its window shows four lines without scrolling. No line
@@ -1557,6 +1573,32 @@ func describe(s *session.Session, m machine) string {
 	}
 	add("System", m.system, kernel)
 	add("Backend", s.Backend, s.Provider, address)
+	add("Hostname", m.hostname)
+	if m.hardware.BootTime > 0 {
+		add("Booted", time.Unix(m.hardware.BootTime, 0).UTC().Format(time.RFC3339))
+	}
+	if m.hardware.NICMTU > 0 {
+		add("Network", m.hardware.NIC, m.hardware.NICLink, fmt.Sprintf("MTU %d", m.hardware.NICMTU))
+	}
+	if m.hardware.IPv4.IsValid() {
+		add("IPv4", m.hardware.IPv4.String())
+	}
+	if m.hardware.IPv6.IsValid() {
+		add("IPv6", m.hardware.IPv6.String())
+	}
+	if m.hardware.DiskDevice != "" {
+		add("Root", m.hardware.DiskDevice, m.hardware.DiskFormat)
+	}
+	info := sessionInfo(s)
+	if s.GPUCount > 0 && s.GPU != "" {
+		add("GPU", fmt.Sprintf("%d × %s", s.GPUCount, s.GPU))
+	} else {
+		add("GPU", s.GPU)
+	}
+	add("Cloud", s.Cloud)
+	if info.Rate != "" {
+		add("Rate", "$"+info.Rate+"/hour")
+	}
 	add("Tailscale", tsAddrs...)
 	add("Repository", repo)
 	add("Session", s.ID, "created "+s.Created.UTC().Format(time.RFC3339))
@@ -1576,14 +1618,17 @@ func sessionUUID(id string) (u libvirt.UUID) {
 
 // libvirtSample prints a reading every second. It has the architecture, clock ticks per second, CPUs, busy ticks,
 // memory total and available in KiB, received and sent bytes, and then lines that can be missing, each with a
-// name that parseMachine knows. All but "io" come only every five seconds, after the line "all". A line with a
+// name that parseMachine knows. All but the counters come only every five seconds, after the line "all". A line with a
 // dot ends each reading.
 const libvirtSample = `arch=$(uname -m) || exit 1
 hz=$(getconf CLK_TCK 2>/dev/null || echo 100)
+page=$(getconf PAGESIZE 2>/dev/null)
 static=$(
 awk '$2=="/"{d=$1;f=$3} END{print "root",d,f}' /proc/mounts
-(. /etc/os-release; echo "os ${ID:-linux} ${VERSION_ID:--} $ID_LIKE"; echo "system $PRETTY_NAME")
+(. /etc/os-release; echo "os ${ID:-linux} ${VERSION_ID:--} $ID_LIKE"; echo "system $PRETTY_NAME"; echo "distro $NAME"; echo "version $VERSION")
 echo "kernel $(uname -r)"
+echo "build $(uname -v)"
+awk -F': *' '/^physical id/{s[$2]=1;p=$2} /^core id/{c[p,$2]=1} END{for(i in s)ns++;for(i in c)nc++;if(ns&&nc)print "topology",ns,nc}' /proc/cpuinfo
 echo "host $(uname -n)"
 awk -F': *' '/^model name/{print "cpu",$2;exit}' /proc/cpuinfo
 test -d /sys/firmware/efi && echo "firmware efi"
@@ -1598,16 +1643,45 @@ test -r /sys/bus/pci/devices/0000:00:00.0/vendor && echo "pci0 $(cat /sys/bus/pc
 test ! -r /sys/class/dmi/id/sys_vendor && dmesg 2>/dev/null | awk '/ACPI: (RSDP|XSDT|FACP) /{if(match($0,/\([^)]+\)/)){print "acpi",substr($0,RSTART+1,RLENGTH-2);exit}}'
 )
 set -- /proc/stat /proc/meminfo /proc/net/dev
+test -r /proc/vmstat && set -- "$@" /proc/vmstat
+test -r /proc/loadavg && set -- "$@" /proc/loadavg
 test -r /proc/diskstats && set -- "$@" /proc/diskstats
 round=0
-while echo "$arch" && echo "$hz" && awk '
-FILENAME=="/proc/stat"{if($1=="cpu"){b=$2+$3+$4+$7+$8}else if($1~/^cpu[0-9]/){n++};next}
-FILENAME=="/proc/meminfo"{if($1=="MemTotal:"){t=$2}else if($1=="MemAvailable:"){a=$2;ok=1};next}
-FILENAME=="/proc/net/dev"{if(FNR>2){sub(/^ */,"");i=index($0,":");if(substr($0,1,i)!="lo:"){split(substr($0,i+1),f," ");rx+=f[1];tx+=f[9]}};next}
+while echo "$arch" && echo "$hz" && {
+if test $((round%5)) = 0; then
+nic=$(awk '$2=="00000000"&&$8=="00000000"{print $1;exit}' /proc/net/route)
+fi
+awk -v primary="$nic" -v page="$page" '
+FILENAME=="/proc/stat"{
+ if($1=="cpu"){u=$2+$3;k=$4+$7+$8;idle=$5;wait=$6}
+ else if($1~/^cpu[0-9]/){n++;if(n<=256)cpu[n]=$2+$3+$4+$7+$8}
+ else if($1=="btime")boot=$2
+ next}
+FILENAME=="/proc/meminfo"{mem[$1]=$2;next}
+FILENAME=="/proc/vmstat"{vm[$1]=$2;next}
+FILENAME=="/proc/loadavg"{load=$1" "$2" "$3;next}
+FILENAME=="/proc/net/dev"{
+ if(FNR>2){sub(/^ */,"");i=index($0,":");dev=substr($0,1,i-1)
+ if(dev!="lo"){split(substr($0,i+1),f," ");rx+=f[1];tx+=f[9]
+ net[dev]=f[1]" "f[2]" "f[3]" "f[4]" "f[9]" "f[10]" "f[11]" "f[12]}}
+ next}
 $3~/^(loop|ram|zram|dm-|md|sr|fd)/{next}
-d!=""&&index($3,d)==1{next}
-{d=$3;r+=$6;w+=$10}
-END{if(!ok||!t||!n)exit 1;printf "%.0f\n%.0f\n%.0f %.0f\n%.0f %.0f\nio %.0f %.0f\n",n,b,t,a,rx,tx,r*512,w*512}' "$@"; do
+d!=""&&index($3,d)==1&&substr($3,length(d)+1)~/^p?[0-9]+$/{next}
+{d=$3;r+=$6;w+=$10;reads+=$4;writes+=$8;rt+=$7;wt+=$11}
+END{
+ if(!("MemAvailable:" in mem)||!mem["MemTotal:"]||!n)exit 1
+ printf "%.0f\n%.0f\n%.0f %.0f\n%.0f %.0f\nio %.0f %.0f\n",n,u+k,mem["MemTotal:"],mem["MemAvailable:"],rx,tx,r*512,w*512
+ printf "times %.0f %.0f %.0f %.0f\n",u,k,idle,wait
+ if(n<=256){printf "cores";for(i=1;i<=n;i++)printf " %.0f",cpu[i];print ""}
+ if(d!="")printf "ops %.0f %.0f %.0f %.0f\n",reads,writes,rt,wt
+ print "mem",mem["MemFree:"],mem["Buffers:"],mem["Cached:"]
+ if(page>0&&("pswpin" in vm)&&("pswpout" in vm)&&("pgfault" in vm)&&("pgmajfault" in vm))
+  printf "paging %.0f %.0f %.0f %.0f\n",vm["pswpin"]*page/1024,vm["pswpout"]*page/1024,vm["pgmajfault"],vm["pgfault"]-vm["pgmajfault"]
+ print "load",load
+ print "boot",boot
+ for(dev in net)if(dev==primary||dev=="tailscale0")print "net",dev,net[dev]
+}' "$@"; }; do
+date "+clock %s %Z %z"
 if test $((round%5)) = 0; then
 echo all
 vnc=$(` + vncPortScript + `)
@@ -1617,7 +1691,6 @@ cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n' | awk 'x&&/^:[0-9]+$/{print 
 fi
 df -Pk / | awk 'NR==2{print "disk",$3,$2}'
 ip=$(PATH="$PATH:/usr/sbin:/sbin" command -v ip 2>/dev/null)
-nic=$(awk '$2=="00000000"&&$8=="00000000"{print $1;exit}' /proc/net/route)
 if test -n "$nic"; then
 echo "nic $nic $(cat "/sys/class/net/$nic/address")"
 if test -L "/sys/class/net/$nic/device/driver"; then
@@ -1694,6 +1767,11 @@ printf "tsinet6 %s:%s:%s:%s:%s:%s:%s:%s/%d\n",substr($1,1,4),substr($1,5,4),subs
 )
 fi
 fi
+for dev in "$nic" tailscale0; do
+test -n "$dev" && test -d "/sys/class/net/$dev" || continue
+read -r mtu <"/sys/class/net/$dev/mtu" && echo "mtu $dev $mtu"
+read -r link <"/sys/class/net/$dev/operstate" && echo "link $dev $link"
+done
 test -n "$static" && printf '%s\n' "$static"
 fi
 echo . || exit 0
@@ -1748,13 +1826,18 @@ func parseMachine(m machine, raw string, now time.Time) (machine, error) {
 	if cpus == 0 || cpus > 1<<16 || hz == 0 || hz > 1e6 || busy/hz > 1<<33 || free > total {
 		return m, errReading
 	}
+	if m.hardware.CPUs != uint32(cpus) {
+		m.hardware.Sockets, m.hardware.Cores, m.hardware.Threads = 0, 0, 0
+	}
 	m.hardware.Arch, m.hardware.CPUs, m.hardware.MemoryKiB = fields[0], uint32(cpus), total
 	m.sample = libvirt.Sample{At: now, UsedKiB: total - free,
 		CPUTime: time.Duration(busy) * (time.Second / time.Duration(hz)), RxBytes: n[5], TxBytes: n[6]}
 	var emu emulatorHints
 	for _, line := range lines[counters:] {
 		name, value, _ := strings.Cut(line, " ")
-		m.fact(name, clip(value), &emu)
+		if !m.counter(name, value, hz) {
+			m.fact(name, clip(value), &emu)
+		}
 	}
 	if emu.any {
 		m.hardware.Emulator = detectEmulator(emu)
@@ -1811,6 +1894,19 @@ func (m *machine) fact(name, value string, emu *emulatorHints) {
 		if mac, err := net.ParseMAC(second); err == nil && len(mac) == 6 {
 			h.NIC, h.MAC = first, mac.String()
 		}
+	case "link", "mtu":
+		link, mtu := &h.NICLink, &h.NICMTU
+		if first == "tailscale0" && h.NIC != "tailscale0" {
+			link, mtu = &h.TailscaleLink, &h.TailscaleMTU
+		} else if first != h.NIC || first == "" {
+			return
+		}
+		if name == "mtu" && errB == nil && b > 0 && b <= 1<<24 {
+			*mtu = uint32(b)
+		}
+		if name == "link" && (second == "up" || second == "down") {
+			*link = second
+		}
 	case "nicdrv":
 		if model := nicModel(first); model != "" {
 			h.NICModel = model
@@ -1831,7 +1927,28 @@ func (m *machine) fact(name, value string, emu *emulatorHints) {
 				h.TailscaleIPv6 = p
 			}
 		}
+	case "distro":
+		h.Distro = value
+	case "version":
+		h.OSVersion = value
+	case "build":
+		h.KernelVersion = value
+	case "boot":
+		if errA == nil && a > 0 {
+			h.BootTime = int64(a)
+		}
+	case "topology":
+		if numbers && a > 0 && b > 0 && b%a == 0 && uint64(h.CPUs)%b == 0 {
+			h.Sockets, h.Cores, h.Threads = uint32(a), uint32(b/a), h.CPUs/uint32(b)
+		}
 	case "os":
+		fields := strings.Fields(value)
+		if len(fields) > 0 {
+			h.OSID = fields[0]
+		}
+		if len(fields) > 1 && fields[1] != "-" {
+			h.VersionID = fields[1]
+		}
 		h.OS = osinfoID(strings.Fields(value), osinfoHas)
 	case "system":
 		m.system = value

@@ -113,6 +113,33 @@ func writeVolumePath(b *strings.Builder, d Domain) {
 	writeXMLText(b, cmp.Or(d.DiskDevice, "root"))
 }
 
+const sessionURI = "urn:sortie:session:1"
+
+func (s SessionInfo) xml() string {
+	var b strings.Builder
+	b.WriteString(`<session xmlns="` + sessionURI + `"`)
+	attr := func(key, value string) {
+		if value != "" {
+			b.WriteString(" " + key + `="`)
+			writeXMLText(&b, value)
+			b.WriteByte('"')
+		}
+	}
+	attr("id", s.ID)
+	attr("backend", s.Backend)
+	attr("provider", s.Provider)
+	attr("profile", s.Profile)
+	attr("created", s.Created)
+	attr("cloud", s.Cloud)
+	attr("gpu", s.GPU)
+	if s.GPUCount > 0 {
+		attr("gpu-count", strconv.Itoa(s.GPUCount))
+	}
+	attr("usd-per-hour", s.Rate)
+	b.WriteString("/>")
+	return b.String()
+}
+
 func domainDesc(d Domain, id int32) (string, error) {
 	var b strings.Builder
 	b.Grow(1280)
@@ -137,10 +164,17 @@ func domainDesc(d Domain, id int32) (string, error) {
 		writeXMLText(&b, d.Description)
 		b.WriteString("</description>")
 	}
-	if d.OS != "" {
-		b.WriteString("\n  <metadata>\n    <libosinfo:libosinfo xmlns:libosinfo=\"http://libosinfo.org/xmlns/libvirt/domain/1.0\">\n      <libosinfo:os id=\"")
-		writeXMLText(&b, d.OS)
-		b.WriteString("\"></libosinfo:os>\n    </libosinfo:libosinfo>\n  </metadata>")
+	if d.OS != "" || d.Session.ID != "" {
+		b.WriteString("\n  <metadata>")
+		if d.OS != "" {
+			b.WriteString("\n    <libosinfo:libosinfo xmlns:libosinfo=\"http://libosinfo.org/xmlns/libvirt/domain/1.0\">\n      <libosinfo:os id=\"")
+			writeXMLText(&b, d.OS)
+			b.WriteString("\"></libosinfo:os>\n    </libosinfo:libosinfo>")
+		}
+		if d.Session.ID != "" {
+			b.WriteString("\n    " + d.Session.xml())
+		}
+		b.WriteString("\n  </metadata>")
 	}
 	b.WriteString("\n  <memory unit=\"KiB\">")
 	writeUint(&b, d.MemoryKiB)
@@ -161,10 +195,17 @@ func domainDesc(d Domain, id int32) (string, error) {
 	b.WriteString("\">")
 	b.WriteString(osType)
 	b.WriteString("</type>\n  </os>")
-	if d.CPUModel != "" {
-		b.WriteString("\n  <cpu mode=\"custom\">\n    <model>")
-		writeXMLText(&b, d.CPUModel)
-		b.WriteString("</model>\n  </cpu>")
+	if d.CPUModel != "" || d.Sockets > 0 {
+		b.WriteString("\n  <cpu mode=\"custom\">")
+		if d.CPUModel != "" {
+			b.WriteString("\n    <model>")
+			writeXMLText(&b, d.CPUModel)
+			b.WriteString("</model>")
+		}
+		if d.Sockets > 0 {
+			b.WriteString("\n    <topology sockets=\"" + strconv.Itoa(int(d.Sockets)) + "\" cores=\"" + strconv.Itoa(int(d.Cores)) + "\" threads=\"" + strconv.Itoa(int(d.Threads)) + "\"></topology>")
+		}
+		b.WriteString("\n  </cpu>")
 	}
 	b.WriteString("\n  <devices>")
 	if d.Emulator != "" {
@@ -187,6 +228,14 @@ func domainDesc(d Domain, id int32) (string, error) {
 		}
 		b.WriteString("></target>\n    </disk>")
 	}
+	link := func(state string, mtu uint32) {
+		if state == "up" || state == "down" {
+			b.WriteString("\n      <link state=\"" + state + "\"></link>")
+		}
+		if mtu > 0 {
+			b.WriteString("\n      <mtu size=\"" + strconv.Itoa(int(mtu)) + "\"></mtu>")
+		}
+	}
 	if d.MAC != "" { // virt-manager fails on an interface without one
 		b.WriteString("\n    <interface type=\"network\">\n      <mac address=\"")
 		writeXMLText(&b, d.MAC)
@@ -202,6 +251,7 @@ func domainDesc(d Domain, id int32) (string, error) {
 			writeXMLText(&b, d.NICModel)
 			b.WriteString("\"></model>")
 		}
+		link(d.NICLink, d.NICMTU)
 		b.WriteString("\n    </interface>")
 	}
 	if d.hasTailscale() {
@@ -209,7 +259,9 @@ func domainDesc(d Domain, id int32) (string, error) {
 		b.WriteString(d.tailscaleMAC())
 		b.WriteString("\"></mac>\n      <source network=\"")
 		writeXMLText(&b, d.Name)
-		b.WriteString("\" bridge=\"tailscale0\"></source>\n      <target dev=\"tailscale0\"></target>\n    </interface>")
+		b.WriteString("\" bridge=\"tailscale0\"></source>\n      <target dev=\"tailscale0\"></target>")
+		link(d.TailscaleLink, d.TailscaleMTU)
+		b.WriteString("\n    </interface>")
 	}
 	b.WriteString("\n    <console type=\"pty\">\n      <target type=\"serial\" port=\"0\"></target>\n      <alias name=\"console0\"></alias>\n    </console>")
 	if d.VNC != 0 {
@@ -330,13 +382,43 @@ func hostArch() string {
 	}
 }
 
-var capabilitiesXML = func() string {
+// capabilities describes the same single fleet node as nodeInfo and freecell.
+func (s *Server) capabilities() string {
+	cpus, memory := s.totals()
+	var b strings.Builder
 	arch := hostArch()
-	return "<capabilities><host><cpu><arch>" + arch + "</arch></cpu></host><guest><os_type>" + osType +
-		"</os_type><arch name='" + arch + "'><wordsize>64</wordsize><domain type='kvm'/></arch></guest></capabilities>"
-}()
-
-func capabilities() string { return capabilitiesXML }
+	b.WriteString("<capabilities><host><cpu><arch>" + arch + "</arch></cpu>")
+	if cpus <= 16384 { // REMOTE_CPUMAP_MAX bytes × 8
+		b.WriteString("<topology><cells num='1'><cell id='0'><memory unit='KiB'>")
+		writeUint(&b, memory)
+		b.WriteString("</memory><cpus num='" + strconv.Itoa(int(cpus)) + "'>")
+		for i := range cpus {
+			b.WriteString("<cpu id='")
+			writeInt(&b, int64(i))
+			b.WriteString("'/>")
+		}
+		b.WriteString("</cpus></cell></cells></topology>")
+	}
+	b.WriteString("</host>")
+	seen := map[string]bool{}
+	guest := func(a string) {
+		if seen[a] {
+			return
+		}
+		seen[a] = true
+		b.WriteString("<guest><os_type>" + osType + "</os_type><arch name='")
+		writeXMLText(&b, a)
+		b.WriteString("'><wordsize>64</wordsize><domain type='kvm'/></arch></guest>")
+	}
+	guest(arch)
+	for _, d := range s.domains {
+		if d.Arch != "" {
+			guest(d.Arch)
+		}
+	}
+	b.WriteString("</capabilities>")
+	return b.String()
+}
 
 func domainCapabilities(emulator, arch string) string {
 	if arch == "" {
