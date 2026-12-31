@@ -161,7 +161,7 @@ Check local prerequisites for a backend and profile without starting anything.
 - `--backend` (string) backend to check; agy is experimental and requires SORTIE_EXPERIMENTAL_AGY=1 (default: $SORTIE_BACKEND, else the config.yaml context, else grok) · `agy`, `grok`, `provider`, `runpod`, `ssh`
 - `--host` (string) [USER@]HOST[:PORT] for the ssh backend (default: $SORTIE_HOST, else the config.yaml context)
 - `--provider` (string) external provider name for the provider backend (default: $SORTIE_PROVIDER, else the config.yaml context)
-- `--profile` (string) launch profile to check for · default `gauntlet` · `bench`, `blender`, `buildkit`, `code-server`, `devcontainer`, `docker`, `gauntlet`, `geekbench`, `ghrunner`, `jupyter`, `k0s`, `nomad`, `ollama`, `paseo`, `playwright`, `postgres`, `ray`, `redis`, `shell`, `vllm`
+- `--profile` (string) launch profile to check for · default `gauntlet` · `bench`, `blender`, `buildkit`, `code-server`, `devcontainer`, `docker`, `gauntlet`, `geekbench`, `ghrunner`, `gust`, `jupyter`, `k0s`, `nomad`, `ollama`, `paseo`, `playwright`, `postgres`, `ray`, `redis`, `shell`, `vllm`
 - `-a, --all` (boolean) also check other backends, rendezvous, workers and local services
 
 JSON fields · `backend`, `ok`, `checks`
@@ -502,7 +502,7 @@ Start a machine, run a launch profile on it, and attach; with --detach, print th
 - `--hold` (boolean) Grok only: keep the agent hold turn even when $SORTIE_NO_HOLD or config.yaml sets no_hold (conflicts with --no-hold)
 - `--message` (string) extra instructions for a cloud agent (no secrets)
 - `--rendezvous` (string) how a cloud VM reports its address (boot needs Grok and starts SSH from its environment; tailcat, the default on agy, goes straight to this host; ntfy depends on ntfy.sh, which limits and bans busy IP addresses; gitref needs a private repo; tailnet needs Grok, TS_AUTHKEY on the VM and this host on the tailnet) · default `boot` · `tailcat`, `ntfy`, `gitref`, `tailnet`, `boot`
-- `PROFILE` (string, required) after the flags: a launch profile (bench, blender, buildkit, code-server, devcontainer, docker, gauntlet, geekbench, ghrunner, jupyter, k0s, nomad, ollama, paseo, playwright, postgres, ray, redis, shell, vllm), or a path containing / to your own #! script
+- `PROFILE` (string, required) after the flags: a launch profile (bench, blender, buildkit, code-server, devcontainer, docker, gauntlet, geekbench, ghrunner, gust, jupyter, k0s, nomad, ollama, paseo, playwright, postgres, ray, redis, shell, vllm), or a path containing / to your own #! script
 - `ARGS` (string[]) after PROFILE, verbatim: arguments for the profile
 
 JSON fields · `id`, `backend`, `profile`

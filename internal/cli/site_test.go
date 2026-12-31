@@ -62,7 +62,7 @@ func TestSiteCommandsParse(t *testing.T) {
 func TestSiteNumbersMatchTheCLI(t *testing.T) {
 	page := sitePage(t)
 	profiles := slices.DeleteFunc(remote.Profiles(), func(name string) bool { return name == "custom" })
-	if len(profiles) != 20 || !strings.Contains(page, "one of twenty <a") {
+	if len(profiles) != 21 || !strings.Contains(page, "one of twenty-one <a") {
 		t.Errorf("there are %d built-in profiles; update the count on the page and in this test", len(profiles))
 	}
 	_, err := parseRunFlags([]string{"-d", "--replicas=256", "shell"})

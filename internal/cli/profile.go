@@ -93,6 +93,7 @@ var profileArgs = map[string]profileArg{
 	"code-server":  noArgs,
 	"devcontainer": noArgs,
 	"docker":       noArgs,
+	"gust":         noArgs,
 	"jupyter":      noArgs,
 	"ollama":       noArgs,
 	"paseo":        noArgs,
@@ -151,6 +152,7 @@ var profileHelp = map[string]string{
 	"paseo":        "Install and run a Paseo agent daemon.",
 	"buildkit":     "Build container images with BuildKit (buildctl).",
 	"docker":       "Install and start Docker Engine on the worker. Use --keep to retain a cloud VM after readiness.",
+	"gust":         "Prepare a Linux x86-64 worker for Gust: Bubblewrap and swap. Keeps the machine for later builds. Set GUST_SWAP_GIB=0 for no swap.",
 	"devcontainer": "Open a devcontainer workspace on the machine.",
 	"redis":        "Run an installed redis-server on loopback. Set REDIS_PORT to override 6379.",
 	"postgres":     "Run PostgreSQL on loopback. Put postgres and initdb on PATH. Set POSTGRES_PORT to override 5432.",
@@ -369,6 +371,9 @@ func (a *App) launchProfile(ctx context.Context, v *vm.VM, s *session.Session, l
 		{d + "/vars", 0o600, vars.Render()},
 		{d + "/launch.sh", 0o700, remote.Launch()},
 		{d + "/profile", 0o700, l.profileScript},
+	}
+	if s.Profile == "gust" {
+		uploads = append(uploads, upload{d + "/gust-name", 0o600, []byte(s.Name + "\n")})
 	}
 	if l.envFile != nil {
 		uploads = append(uploads, upload{d + "/env", 0o600, l.envFile})

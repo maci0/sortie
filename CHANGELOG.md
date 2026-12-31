@@ -4,6 +4,10 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ## Unreleased
 
+### Added
+
+- The `gust` profile prepares Linux x86-64 workers for Gust with a Bubblewrap check and optional swap, and prints the command that adds the worker.
+
 ### Fixed
 
 - `sortie git-login` no longer ends a turn that `keepalive` or `resume` started after the renewal's own turn had ended by itself.

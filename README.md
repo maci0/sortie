@@ -291,6 +291,7 @@ See [profile guide](docs/profiles/README.md) or `sortie help profile NAME`. Cust
 | [`gauntlet`](docs/profiles/gauntlet.md) | clones branch, runs Gauntlet with args | launcher microagent config + GitHub access; optional worker env file |
 | [`shell`](docs/profiles/shell.md) | idle shell (`sortie ssh ID`) | none |
 | [`docker`](docs/profiles/docker.md) | local Docker Engine + readiness | root or passwordless sudo; `--keep` on cloud VMs |
+| [`gust`](docs/profiles/gust.md) | prepares a Gust compile worker | Linux x86-64, `gust-` session name, root or passwordless sudo to install packages |
 | [`buildkit`](docs/profiles/buildkit.md) | one BuildKit build in disposable container | Docker + build context |
 | [`devcontainer`](docs/profiles/devcontainer.md) | opens configured workspace | Dev Container CLI + Docker |
 | [`jupyter`](docs/profiles/jupyter.md) | JupyterLab on loopback | JupyterLab + `JUPYTER_TOKEN` |

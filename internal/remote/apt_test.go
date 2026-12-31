@@ -14,7 +14,7 @@ var aptHelper = regexp.MustCompile(`(?ms)^( *)apt_get\(\) \{\n.*?^ *\}\n`)
 // The scripts run alone, so each has its own copy of apt_get.
 func TestAptHelperCopiesAgree(t *testing.T) {
 	var first string
-	for _, name := range []string{"profile_docker.sh", "profile_ghrunner.sh", "profile_nomad.sh", "toolchains.sh"} {
+	for _, name := range []string{"profile_docker.sh", "profile_ghrunner.sh", "profile_gust.sh", "profile_nomad.sh", "toolchains.sh"} {
 		b, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
