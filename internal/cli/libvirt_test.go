@@ -1041,7 +1041,7 @@ func TestLibvirtUI(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("sortie libvirt requires Linux or macOS")
 	}
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", shortSocketBase(t))
 
 	// Unknown flags and extra arguments are usage errors.
 	for _, args := range [][]string{{"libvirt", "--bogus"}, {"libvirt", "extra"}} {
