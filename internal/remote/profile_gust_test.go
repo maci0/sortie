@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,9 +18,7 @@ func gustStubs(t *testing.T, more map[string]string) string {
 		"nproc": "echo 4",
 		"df":    "printf 'head\\nfs 1 1 20971520 1%% /\\n'",
 	}
-	for name, body := range more {
-		stubs[name] = body
-	}
+	maps.Copy(stubs, more)
 	return stubDir(t, stubs)
 }
 
