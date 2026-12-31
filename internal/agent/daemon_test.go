@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -157,14 +158,14 @@ func TestDaemonSupervisionRestartAndTimeout(t *testing.T) {
 	}, &sup); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "restart convergence", func() bool {
-		b, err := os.ReadFile(filepath.Join(dir, "exit-code"))
-		return err == nil && strings.TrimSpace(string(b)) == "0"
-	})
+	// The daemon records a restart after launch.sh returns, which is after the script wrote its exit code.
 	var ev EventsResult
-	if err := c.Call(t.Context(), "events", EventsParams{SessionID: "restart-1", Limit: 20}, &ev); err != nil {
-		t.Fatal(err)
-	}
+	waitUntil(t, "the exit of the third run", func() bool {
+		if err := c.Call(t.Context(), "events", EventsParams{SessionID: "restart-1", Limit: 20}, &ev); err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(ev.Events, func(e Event) bool { return e.Kind == "exited" && e.ExitCode != nil && *e.ExitCode == 0 })
+	})
 	restarts := 0
 	for _, e := range ev.Events {
 		if e.Kind == "restarting" {
