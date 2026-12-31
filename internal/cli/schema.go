@@ -182,7 +182,7 @@ var schemaCommands = []schemaCommand{
 	{
 		Name: "exec", Description: "Run one command on the machine and exit with its status.",
 		Effects: "non_idempotent", OutputKind: "opaque", MediaType: "application/octet-stream",
-		Args:       []schemaArg{{Name: "--interactive", Short: "-i", Type: "boolean", Description: "accepted for docker exec compatibility; stdin is always forwarded"}, {Name: "--tty", Short: "-t", Type: "boolean", Description: "fail without a terminal"}, firstWordIDArg, {Name: "COMMAND", Type: "string[]", Required: true, Description: "command to run"}},
+		Args:       []schemaArg{{Name: "--interactive", Short: "-i", Type: "boolean", Description: "accepted for docker exec compatibility; stdin is always forwarded"}, {Name: "--tty", Short: "-t", Type: "boolean", Description: "fail without a terminal"}, {Name: "--git-login", Type: "boolean", Description: "first renew an expired GitHub login of a Grok VM, which can start an agent turn"}, firstWordIDArg, {Name: "COMMAND", Type: "string[]", Required: true, Description: "command to run"}},
 		Errors:     errorsOf(kindTTYRequired, kindNotFound),
 		Extensions: map[string]any{"x-idempotency": "runs an arbitrary command", "x-remote-exit-status": true},
 	},

@@ -46,6 +46,20 @@ Auth: 60-day `cursor::session` JWT in `~/.grok/auth.json` read per RPC (no refre
 
 Direct follow-up: `POST https://api2.cursor.sh/aiserver.v1.BackgroundComposerService/AddAsyncFollowupBackgroundComposer`, `Authorization: Bearer <token>`, `{"bcId":AGENT,"followup":"Keepalive. Reply ok and end your turn."}` (5-10m keeps SSH up; 30m hibernated). VM proc-line tokens (`--trace-auth-token` OIDC JWT `aud: https://cursor.com`, `--auth-token`/`--pty-auth-token` local daemon) cannot call composer API, though any VM proc can read them ([lab](../labs/grok-token-usage.md)).
 
+## GitHub login
+
+Grok writes a GitHub App token for the repo to the VM's `~/.gitconfig` (`insteadOf`) and `~/.config/gh/hosts.yml`. GitHub refuses it after about an hour, and Grok replaces an expired one only when an agent turn starts. A VM kept awake without turns (`--no-hold`, `pause`, `keepalive --no-turn`) therefore loses HTTPS `git`/`gh` access. Profiles with a deploy key push without this login.
+
+```sh
+sortie git-login desk
+sortie exec --git-login desk -- git ls-remote https://github.com/OWNER/REPO HEAD
+sortie git-login $(sortie ps -q -f backend=grok)
+```
+
+`git-login` runs `git ls-remote` and a `git push --dry-run` on the VM. The push changes nothing and is there because git reads a public repo without the login. `valid`: GitHub accepted the login (one that may only read counts), no turn. If GitHub refuses it, Sortie starts a short turn, repeats the check every second for up to a minute, ends the turn, and prints `renewed` or fails. The token goes from Grok to the VM; Sortie neither reads nor prints it. `exec --git-login` does the same before the command and does not run the command without a working login. Nothing renews by itself otherwise. An agent in a turn is refused, since ending the turn could stop its work: `sortie pause` first, or `pause` then `resume` for a VM that holds.
+
+Cost: [measurements](../labs/grok-sidebar-api.md#github-login).
+
 ## Release and recovery
 
 `sortie rm` releases VM + permanently deletes conversation; cloud shells need `--force` (`sortie cp`, `rm --dry-run desk`, `rm --force desk`). Agent ID saved pre-request so `rm --force ID` cleans interrupted launches. Lost record: `sortie recover --scan` lists untracked Sortie-named agents. Expired auth: `grok login`.

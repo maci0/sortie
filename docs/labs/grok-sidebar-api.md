@@ -121,6 +121,24 @@ Reads kept VMs awake (`GetMachine` didn't) & woke both suspended VMs in 1.8–1.
 
 **In-VM:** only Grok API resets idle suspend (local work, `curl`, local `/proc/uptime` don't; `work-none` paused 14.9 m). Don't put Grok login on VMs; VM tokens [refused](grok-token-usage.md). In-VM options: agent [wait cmd](grok-hold-prompt.md#holding-the-vm) (1.6 steps/h) or agent-started bg `wait.sh` (`bg`, awake 4 h).
 
+### GitHub login
+
+2026-12-31. What replaces the hour-long GitHub token in the VM's `~/.gitconfig` and `~/.config/gh/hosts.yml`, by file time and `git ls-remote` on the VM (1 trial per row unless noted):
+
+|Trigger|Login|Result|
+|---|---|---|
+|None|58–59 min old|Refused by GitHub (2 VMs)|
+|`RefreshGithubAccessTokenInBackgroundComposer`|7 min old|400 `Not implemented` (2 calls)|
+|`WakeBackgroundComposer` (`FOLLOWUP_COMPOSE`)|expired|`signaled: true`, unchanged after 60 s|
+|`GetMachine`, `StreamConversation` (`PREWARM`, `LIVE`), as when a client opens the agent|expired|unchanged after 50 s|
+|Follow-up, turn left to answer|11 min old|unchanged|
+|Follow-up, `PauseBackgroundComposer` once the file changed|expired|replaced 3–5 s after the follow-up; accepted by GitHub|
+|`sortie exec --git-login` (another VM)|expired|renewed, then ran `git ls-remote`: 13 s with connecting; next `git-login`: `valid`, 4 s|
+
+The repo was private. On a public one, `git ls-remote` succeeds with a refused login (git 2.43.0 asks without it first), so `git-login` also tries `git push --dry-run`, which GitHub answers with `Authentication failed`. `http.proactiveAuth` would do it too, but needs git 2.46. The 13 s and 4 s were measured before that push was added.
+
+Cost of the last two: `sortie usage` (`source=conversation`) was unchanged right after and 2 min later, so neither the follow-up nor a model step entered the conversation. Whether Grok bills the cut-off model request is unknown; that needs `CURSOR_API_KEY`. A turn left to answer read the whole conversation again (47,714 tokens on a long one).
+
 ## Other calls
 
 |RPC|Result w/ Sortie login|
@@ -137,6 +155,7 @@ Reads kept VMs awake (`GetMachine` didn't) & woke both suspended VMs in 1.8–1.
 |`ListDetailedBackgroundComposers`|400 `requires a recognized client version`|
 |`GetBackgroundComposerTimings`|200 empty|
 |`AttachBackgroundComposerLogs`|[boot events](grok-protobuf-api.md#boot-events) of 1 VM|
+|`RefreshGithubAccessTokenInBackgroundComposer`|400 `Not implemented`|
 
 `StartBackgroundComposerFromSnapshot` unused fields: `name` (50), `run_env_vars` (111), `agent_env_vars` (156), `requested_environment_build_id` (116; unknown ID refused; others untried). `devcontainer_starting_point.environment_json_override` overrides env [for 1 launch](grok-protobuf-api.md#starts-that-fail). [Secrets rule](../../AGENTS.md) excludes secrets from all of these & `WriteMachineTextFile`.
 
@@ -152,6 +171,7 @@ In `internal/backend` (stream commands in `internal/cli/{cmds,workload}.go`):
 |Setup ran?|Turn ends w/o addr → check `/tmp/sortie-tailcat-TOPIC.lock` (bootstrap opens 1st); missing = [declined](../backend/grok.md#if-ssh-setup-stops)|Reply wording|`setupNeverRan`|
 |All agents|`listGrokAgents` follows `nextPageToken` ≤50×1,000|`ls` partial; `doctor`/`recover --scan` refuse|`grok_agents.go`|
 |Keep/wake VM|`keepalive --no-turn` reads `/proc/uptime` /5m; `ssh`/`exec`/explicit SSH read once on 1st conn fail|`keepalive` follow-ups|`Wake` (`grok_machine.go`)|
+|[GitHub login](#github-login)|`git-login`, `exec --git-login`: follow-up if GitHub refuses the VM's login, then `PauseBackgroundComposer`|None: error|`RenewGitLogin` (`grok.go`), `git_login.go`|
 |Announce `boot`|Write listener addr to `/tmp/TOPIC.listener` for [boot terminal](../rendezvous/boot.md#bootstrap)|Agent starts SSH|`grok_boot.go`|
 
 ### Trials
