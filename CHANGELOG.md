@@ -10,6 +10,17 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - Compose: a top-level `relay` block starts a relay first and connects every service to it, and services accept `provider_opts` ([relay](docs/profiles/relay.md#compose)).
 - `scripts/sortie-provider-ec2.sh`, an external provider that starts one tagged EC2 instance per session, limits its lifetime and deletes it with the session ([EC2](docs/backend/ec2.md)).
 
+## 0.51.0
+
+### Added
+
+- The `gust` profile prepares Linux x86-64 workers for Gust with a Bubblewrap check and optional swap, and prints the command that adds the worker.
+
+### Fixed
+
+- `sortie git-login` no longer ends a turn that `keepalive` or `resume` started after the renewal's own turn had ended by itself.
+- A second `sortie git-login` on the same VM says to try again in a minute. It used to advise `sortie pause`, which would have cut off the first.
+
 ## 0.50.0
 
 Version 0.49.0 was tagged but never published. Its changes are part of this release and listed again here.

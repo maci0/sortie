@@ -1,6 +1,6 @@
 # sortie
 
-Go CLI running profiles on Grok/Antigravity cloud VMs, `sortie-provider-<NAME>` on `PATH`, or SSH. Profiles: gauntlet, shell, k0s, nomad, bench, geekbench, blender, ghrunner, paseo, docker, buildkit, devcontainer, code-server, jupyter, ollama, playwright, postgres, ray, redis, relay, vllm, custom scripts. See [profiles](docs/profiles/README.md), [architecture](docs/project/architecture.md), [provenance](docs/provenance.md), [contributing](CONTRIBUTING.md). `CLAUDE.md` symlinks here — edit `AGENTS.md` only.
+Go CLI running profiles on Grok/Antigravity cloud VMs, `sortie-provider-<NAME>` on `PATH`, or SSH. Profiles: gauntlet, shell, k0s, nomad, bench, geekbench, blender, ghrunner, paseo, docker, gust, buildkit, devcontainer, code-server, jupyter, ollama, playwright, postgres, ray, redis, relay, vllm, custom scripts. See [profiles](docs/profiles/README.md), [architecture](docs/project/architecture.md), [provenance](docs/provenance.md), [contributing](CONTRIBUTING.md). `CLAUDE.md` symlinks here — edit `AGENTS.md` only.
 
 ## Gates
 

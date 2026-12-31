@@ -1718,6 +1718,9 @@ func parseRunOptions(args []string) (runFlags, error) {
 	if f.workdir != "" && !script {
 		return f, usageErrf("--workdir requires a script profile")
 	}
+	if f.profile == "gust" {
+		f.keep = true
+	}
 	if f.ttl > 0 && f.keep || f.keep && f.autoRemove {
 		return f, usageErrf("--keep conflicts with --ttl and --rm")
 	}
@@ -1754,8 +1757,8 @@ func parseRunOptions(args []string) (runFlags, error) {
 	if !script && f.image != "" {
 		return f, usageErrf("--image is for script profiles, not gauntlet or shell")
 	}
-	if f.profile == "docker" && f.image != "" {
-		return f, usageErrf("the docker profile runs on the host and takes no --image")
+	if (f.profile == "docker" || f.profile == "gust") && f.image != "" {
+		return f, usageErrf("the %s profile runs on the host and takes no --image", f.profile)
 	}
 	if f.profile == remote.ProfileShell && (f.envFile != "" || len(f.env) != 0) {
 		return f, usageErrf("--env-file and -e are for gauntlet and script profiles, not shell")
