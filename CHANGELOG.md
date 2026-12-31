@@ -2,6 +2,13 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Fixed
+
+- `sortie git-login` no longer ends a turn that `keepalive` or `resume` started after the renewal's own turn had ended by itself.
+- A second `sortie git-login` on the same VM says to try again in a minute. It used to advise `sortie pause`, which would have cut off the first.
+
 ## 0.50.0
 
 Version 0.49.0 was tagged but never published. Its changes are part of this release and listed again here.

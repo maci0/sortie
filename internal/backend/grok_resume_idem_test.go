@@ -6,10 +6,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/maci0/sortie/internal/session"
 )
@@ -88,13 +90,112 @@ func TestGrokRenewGitLogin(t *testing.T) {
 			}))
 			defer srv.Close()
 			stubRPC(t, srv)
-			err := (grok{}).RenewGitLogin(t.Context(), &session.Session{ID: "20261231-120000", Agent: "bc-1"})
+			_, err := (grok{}).RenewGitLogin(t.Context(), &session.Session{ID: "20261231-120000", Agent: "bc-1"})
 			if tc.err == "" && (err != nil || followups.Load() != 1) || tc.err != "" && (err == nil || !strings.Contains(err.Error(), tc.err) || followups.Load() != 0) {
 				t.Errorf("RenewGitLogin = %v after %d follow-ups, want %q", err, followups.Load(), tc.err)
 			}
 		})
 	}
-	if err := (grok{}).RenewGitLogin(t.Context(), &session.Session{Backend: "grok"}); err == nil {
+	if _, err := (grok{}).RenewGitLogin(t.Context(), &session.Session{Backend: "grok"}); err == nil {
 		t.Error("a session without an agent: no error")
 	}
+}
+
+// fakeGrokTurns is an agent whose follow-ups start a turn and whose pauses end it.
+type fakeGrokTurns struct {
+	running      atomic.Bool
+	sent, pauses atomic.Int32
+}
+
+func (f *fakeGrokTurns) start(t *testing.T) *session.Session {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "AddAsyncFollowupBackgroundComposer"):
+			f.sent.Add(1)
+			f.running.Store(true)
+		case strings.HasSuffix(r.URL.Path, "PauseBackgroundComposer"):
+			f.pauses.Add(1)
+			f.running.Store(false)
+		}
+		status := "FINISHED"
+		if f.running.Load() {
+			status = "RUNNING"
+		}
+		fmt.Fprintf(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_%s"}}}`, status)
+	}))
+	t.Cleanup(srv.Close)
+	stubRPC(t, srv)
+	return &session.Session{ID: "20261231-120000", Agent: "bc-1"}
+}
+
+// The renewal's turn can end by itself before the login works. A turn that keepalive or resume has started since
+// holds the VM, so ending the renewal must not end it.
+func TestGrokRenewGitLoginEndsOnlyItsTurn(t *testing.T) {
+	for _, resumed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("resumed=%v", resumed), func(t *testing.T) {
+			var f fakeGrokTurns
+			s := f.start(t)
+			end, err := (grok{}).RenewGitLogin(t.Context(), s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := int32(1)
+			if resumed {
+				want = 0
+				f.running.Store(false)
+				if sent, err := (grok{}).Resume(t.Context(), s); err != nil || !sent {
+					t.Fatalf("Resume = %v, %v", sent, err)
+				}
+			}
+			if err := end(t.Context()); err != nil || f.pauses.Load() != want || f.running.Load() != resumed {
+				t.Errorf("end = %v after %d pauses, turn running: %v; want %d and %v", err, f.pauses.Load(), f.running.Load(), want, resumed)
+			}
+			// Neither way leaves a marker that a later git-login could take for a renewal.
+			f.running.Store(true)
+			if _, err := (grok{}).RenewGitLogin(t.Context(), s); err == nil || !strings.Contains(err.Error(), "sortie pause") {
+				t.Errorf("RenewGitLogin during a later turn = %v, want the advice to pause", err)
+			}
+		})
+	}
+}
+
+// A second git-login must not advise sortie pause, which would cut off the renewal that is under way.
+func TestGrokRenewGitLoginOverlap(t *testing.T) {
+	var f fakeGrokTurns
+	s := f.start(t)
+	if _, err := (grok{}).RenewGitLogin(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(want string) {
+		t.Helper()
+		_, err := (grok{}).RenewGitLogin(t.Context(), s)
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "sortie pause") != (want == "sortie pause") || f.sent.Load() != 1 {
+			t.Errorf("RenewGitLogin = %v after %d follow-ups, want %q", err, f.sent.Load(), want)
+		}
+	}
+	refused("another git-login is renewing")
+
+	marker, err := resumeLockTarget(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An interrupted git-login left the marker, and the turn that runs now is somebody's work.
+	old := time.Now().Add(-gitLoginTurnMax)
+	if err := os.Chtimes(marker, old, old); err != nil {
+		t.Fatal(err)
+	}
+	refused("sortie pause")
+
+	// Another command holds the lock and has not started its turn yet.
+	f.running.Store(false)
+	oldTimeout := lockTimeout
+	lockTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { lockTimeout = oldTimeout })
+	lock, err := acquireTrustLock(t.Context(), marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.release()
+	refused("another sortie command is starting a turn")
 }
