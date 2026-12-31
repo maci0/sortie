@@ -1,0 +1,5 @@
+services:
+  gust:
+    backend: ssh
+    host: worker.example.invalid
+    profile: gust

@@ -2,6 +2,12 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Added
+
+- The `gust` profile prepares Linux x86-64 workers for Gust with a Bubblewrap check and optional swap, and prints the command that adds the worker.
+
 ## 0.50.0
 
 Version 0.49.0 was tagged but never published. Its changes are part of this release and listed again here.

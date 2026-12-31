@@ -20,6 +20,7 @@ sortie run --backend=ssh --host=render-a -d --name shot blender /shared/shot.ble
 |Dev|[gauntlet](gauntlet.md)|Clean pushed branch, Git ID, GitHub, microagent cfg|`sortie wait ID`, `sortie pull ID`|
 |Dev|[paseo](paseo.md)|Linux x86_64, GitHub (latest stable `maci0/paseo-bun`), opt `PASEO_PORT`|Tunnel, `paseo-bun ls`|
 |Build|[docker](docker.md)|Root/passwordless sudo; Debian/Ubuntu apt if missing; cloud `--keep`|`sortie wait ID`, `sortie ssh ID 'sudo -n docker info'`|
+|Build|[gust](gust.md)|Linux x86-64, Bubblewrap, `gust-` session name|`sortie wait ID`, `gust workers check`|
 |Build|[buildkit](buildkit.md)|Docker, worker context|`sortie wait ID`, copy output|
 |Build|[playwright](playwright.md)|Playwright CLI, matching browsers+sys deps|`:3000`, logged WS URL|
 |Serve|[postgres](postgres.md)|PG tools, non-root, private `POSTGRES_PASSWORD`|`:5432`, `psql`|

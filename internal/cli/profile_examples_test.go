@@ -44,7 +44,7 @@ func TestProfileExamples(t *testing.T) {
 	app := &App{Out: &out, Err: &out, Store: session.Store{Dir: t.TempDir()}}
 	ctx := context.Background()
 	for _, name := range []string{
-		"buildkit", "code-server", "devcontainer", "docker", "jupyter", "ollama",
+		"buildkit", "code-server", "devcontainer", "docker", "gust", "jupyter", "ollama",
 		"paseo", "playwright", "postgres", "ray", "redis", "vllm",
 	} {
 		t.Run(name, func(t *testing.T) {
