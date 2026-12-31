@@ -19,11 +19,12 @@ import (
 
 type fakeLoginBackend struct {
 	failingBackend
-	renew, pause func() error
+	renew, end func() error
 }
 
-func (f fakeLoginBackend) RenewGitLogin(context.Context, *session.Session) error { return f.renew() }
-func (f fakeLoginBackend) Pause(context.Context, *session.Session) error         { return f.pause() }
+func (f fakeLoginBackend) RenewGitLogin(context.Context, *session.Session) (func(context.Context) error, error) {
+	return func(context.Context) error { return f.end() }, f.renew()
+}
 
 // git-login starts a turn only if GitHub refuses the login on the machine, ends every turn it started,
 // believes git rather than the provider, and never shows the login, which stands in the URLs of git's messages.
@@ -78,13 +79,13 @@ func TestGitLogin(t *testing.T) {
 		now = now.Add(d)
 		return nil
 	}
-	renewals, pauses := 0, 0
+	renewals, ends := 0, 0
 	var renew func() error
 	old := wakeBackendFor
 	wakeBackendFor = func(*session.Session) (backend.Backend, error) {
 		return fakeLoginBackend{
 			renew: func() error { renewals++; return renew() },
-			pause: func() error { pauses++; return nil },
+			end:   func() error { ends++; return nil },
 		}, nil
 	}
 	t.Cleanup(func() { wakeBackendFor = old })
@@ -93,7 +94,7 @@ func TestGitLogin(t *testing.T) {
 		name, token, path string
 		renew             func() error
 		login, err        string
-		renewals, pauses  int
+		renewals, ends    int
 	}{
 		{"still valid", fresh, "/", nil, loginValid, "", 0, 0},
 		{"may only read", reader, "/", nil, loginValid, "", 0, 0},
@@ -106,10 +107,10 @@ func TestGitLogin(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			write(tc.token, tc.path)
-			renewals, pauses, renew = 0, 0, tc.renew
+			renewals, ends, renew = 0, 0, tc.renew
 			err := f.run("-o", "json", "git-login", f.s.ID)
-			if renewals != tc.renewals || pauses != tc.pauses {
-				t.Errorf("asked for %d turns and ended %d, want %d and %d", renewals, pauses, tc.renewals, tc.pauses)
+			if renewals != tc.renewals || ends != tc.ends {
+				t.Errorf("asked for %d turns and ended %d, want %d and %d", renewals, ends, tc.renewals, tc.ends)
 			}
 			var got gitLoginResult
 			if tc.err == "" {
