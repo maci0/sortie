@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -678,27 +679,64 @@ func (g grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err
 // gitLoginFollowup ends the turn by itself if nobody pauses it.
 const gitLoginFollowup = "Run no commands. Reply ok and end your turn."
 
+// gitLoginTurnMax is longer than any git-login keeps its turn open: it waits a minute for the login.
+const gitLoginTurnMax = 2 * time.Minute
+
 // RenewGitLogin starts an agent turn, since Grok replaces an expired GitHub login on the VM only then, a few
-// seconds into the turn. The caller ends the turn with Pause as soon as the login works. The new token goes from
-// Grok to the VM and never passes through Sortie.
-func (g grok) RenewGitLogin(ctx context.Context, s *session.Session) error {
+// seconds into the turn. The caller calls end as soon as the login works. The new token goes from Grok to the VM
+// and never passes through Sortie.
+//
+// The turn can end by itself before that. If Sortie has started another one since, end leaves it running.
+func (g grok) RenewGitLogin(ctx context.Context, s *session.Session) (end func(context.Context) error, err error) {
 	if s.Agent == "" {
-		return errors.New("session has no Grok agent ID")
+		return nil, errors.New("session has no Grok agent ID")
 	}
+	marker, err := resumeLockTarget(s)
+	if err != nil {
+		return nil, err
+	}
+	turn := rand.Text()
 	sent, err := whenFinished(ctx, s, func(ctx context.Context) error {
+		if err := os.WriteFile(marker, []byte(turn), 0o600); err != nil {
+			return textbound.RedactFSErr(err)
+		}
 		return g.Followup(ctx, s, gitLoginFollowup)
 	})
 	if err != nil {
-		return fmt.Errorf("renew the GitHub login of agent %s: %w", s.Agent, err)
+		return nil, fmt.Errorf("renew the GitHub login of agent %s: %w", s.Agent, err)
 	}
 	if !sent {
-		st, _ := g.StatusErr(ctx, s)
-		return fmt.Errorf("agent %s is %s: Grok renews the login only at the start of a turn, and a running one has to end first (sortie pause)", s.Agent, st)
+		// An interrupted git-login leaves its marker, so an old one says nothing about the turn that runs now.
+		if fi, err := os.Stat(marker); err == nil && time.Since(fi.ModTime()) < gitLoginTurnMax {
+			return nil, fmt.Errorf("another git-login is renewing the GitHub login of agent %s: try again in a minute", s.Agent)
+		}
+		st, err := g.StatusErr(ctx, s)
+		if err == nil && st == Finished {
+			return nil, fmt.Errorf("another sortie command is starting a turn of agent %s: try again in a minute", s.Agent)
+		}
+		return nil, fmt.Errorf("agent %s is %s: Grok renews the login only at the start of a turn, and a running one has to end first (sortie pause)", s.Agent, st)
 	}
-	return nil
+	return func(ctx context.Context) error {
+		lock, err := acquireTrustLock(ctx, marker)
+		if err != nil {
+			return err
+		}
+		defer lock.release()
+		ctx, cancel := lock.bound(ctx)
+		defer cancel()
+		if b, err := os.ReadFile(marker); errors.Is(err, os.ErrNotExist) || err == nil && string(b) != turn {
+			return nil
+		} else if err != nil {
+			return textbound.RedactFSErr(err)
+		}
+		err = g.Pause(ctx, s)
+		_ = os.Remove(marker) // the next turn removes it otherwise
+		return err
+	}, nil
 }
 
-// whenFinished calls send if the agent of s has ended its turn, once among concurrent callers.
+// whenFinished calls send if the agent of s has ended its turn, once among concurrent callers. It first removes
+// the marker of an earlier RenewGitLogin, whose turn is over.
 func whenFinished(ctx context.Context, s *session.Session, send func(context.Context) error) (sent bool, err error) {
 	// An unreadable status is an error (resumeAgent warns on it), not a
 	// silent "not finished" that would hide a dead-login resume loop.
@@ -731,6 +769,9 @@ func whenFinished(ctx context.Context, s *session.Session, send func(context.Con
 	} else if st != Finished {
 		return false, nil
 	}
+	if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, fmt.Errorf("resume agent %s: %w", s.Agent, textbound.RedactFSErr(err))
+	}
 	if err := send(ctx); err != nil {
 		return false, err
 	}
@@ -757,7 +798,8 @@ func (g grok) HoldDeclined(ctx context.Context, s *session.Session) error {
 
 // resumeLockTarget names the per-session trust-lock target Resume serializes
 // on, in the cache dir of the per-session log (agyLog); the lock file
-// (target plus .lock) is removed on lock release. s.ID reaches the name
+// (target plus .lock) is removed on lock release. The target itself exists
+// only during a RenewGitLogin, as its marker. s.ID reaches the name
 // only through session-load validation.
 func resumeLockTarget(s *session.Session) (string, error) {
 	logPath, err := agyLog(s)

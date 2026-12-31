@@ -27,10 +27,10 @@ const (
 // errLoginRefused marks a login that GitHub refuses, which is how an expired one looks.
 var errLoginRefused = errors.New("GitHub refuses the machine's login")
 
-// gitLoginRenewer starts an agent turn, in which the provider replaces an expired login. Pause ends the turn.
+// gitLoginRenewer starts an agent turn, in which the provider replaces an expired login. end ends that turn, but
+// not a later one that Sortie started.
 type gitLoginRenewer interface {
-	pauser
-	RenewGitLogin(context.Context, *session.Session) error
+	RenewGitLogin(context.Context, *session.Session) (end func(context.Context) error, err error)
 }
 
 type gitLoginResult struct {
@@ -115,14 +115,15 @@ func (a *App) ensureGitLogin(ctx context.Context, s *session.Session) (string, e
 	} else if !errors.Is(err, errLoginRefused) {
 		return "", err
 	}
-	if err := r.RenewGitLogin(ctx, s); err != nil {
+	end, err := r.RenewGitLogin(ctx, s)
+	if err != nil {
 		return "", err
 	}
 	defer func() {
 		// An interrupt must not leave the turn running either.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), probeTimeout)
 		defer cancel()
-		if err := r.Pause(ctx, s); err != nil {
+		if err := end(ctx); err != nil {
 			a.writeErrLocked(fmt.Sprintf("warning: %s: the agent turn that renews the login could not be ended early, so it ends after its reply: %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error()))))
 		}
 	}()
