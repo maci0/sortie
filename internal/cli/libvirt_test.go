@@ -1037,11 +1037,22 @@ func TestLibvirtSampleProcNetFallback(t *testing.T) {
 	}
 }
 
+func shortSocketBase(t *testing.T) string {
+	t.Helper()
+	// macOS caps Unix socket sun_path at 104 bytes; t.TempDir embeds the long test name.
+	base, err := os.MkdirTemp("", "lp-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	return base
+}
+
 func TestLibvirtUI(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("sortie libvirt requires Linux or macOS")
 	}
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", shortSocketBase(t))
 
 	// Unknown flags and extra arguments are usage errors.
 	for _, args := range [][]string{{"libvirt", "--bogus"}, {"libvirt", "extra"}} {
