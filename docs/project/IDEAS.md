@@ -43,3 +43,13 @@ Built: `AttachBackgroundComposerLogs` (VM status/exit codes only, never raw outp
 ## A Grok VM without an agent
 
 Unbuilt: `CreateBackgroundComposerPod` takes no prompt (no refusals/tokens), but `.proto` audit found only `CreateBackgroundComposerPod`, `AttachBackgroundComposerPod`, `CreateBackgroundComposerPodSnapshot`, `PreWarmPod` using `pod_id`—no delete/terminate RPC (would leak slots). `same_vm_machine_owner_bc_id` (field 126) still creates 2nd agent/turn; Sortie already shares VMs via SSH/tmux. [Lab](../labs/grok-protobuf-api.md#what-sortie-could-use)
+
+## Shared storage across preemptible VMs
+
+Not built or tested. Goal: one filesystem pooled from VM disks (Grok: ~246 GiB free ext4 each, [benchmarks](../labs/vm-benchmarks.md)), with node count and per-path copy count changeable at runtime. Same split as [k0s on Grok](../labs/grok-tailscale-kubernetes.md): control plane on a durable host, workers on VMs over the Headscale tailnet.
+
+- Rejected: Garage. `replication_factor` is cluster-wide; changing it needs full shutdown, layout deletion and rebalance ([configuration reference](https://garagehq.deuxfleurs.fr/documentation/reference-manual/configuration/)), and permanent node loss needs manual `garage layout` changes. Ceph: `cephadm` needs systemd (Grok PID 1 is `tini`); Rook puts Kubernetes in the storage path.
+- Candidate: MooseFS. `mfsmaster` (metadata in RAM) and `mfsmetalogger` on durable hosts; `mfschunkserver` (foreground under `tini`) and `mfsmount` (`/dev/fuse` is open) on VMs. Per-path goals or storage classes set copy counts; a class placing one copy on a durable-labelled chunkserver keeps a copy off the VMs. A lost chunkserver's chunks re-replicate without layout steps. Community edition: one master, manual metalogger promotion; automatic failover is Pro only.
+- Without a single head node: SeaweedFS, three raft masters on durable hosts, per-collection replication changeable live, S3 and FUSE. Repair runs from the master's periodic maintenance script, not on loss.
+- Costs: VMs lack direct UDP to each other, so chunk traffic between them crosses the relay; copies on a home chunkserver cap writes at the home uplink. A ~15m idle suspend triggers re-replication, then trimming on return; hold-mode keepalive avoids it. An offline master stalls the filesystem; back up its metadata.
+- Open: MooseFS ports (9420 chunkservers, 9421 clients, 9422 chunkserver data), storage-class syntax and replication-delay options come from MooseFS documentation, unverified here. Delivery: a profile script (preferred) or a k0s DaemonSet on preemptible workers.
