@@ -543,6 +543,15 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	if s.NoHold && canWake(s) {
 		defer a.resumeWhile(ctx, s)()
 	}
+	if l.flags.relay != "" {
+		phase = "joining the relay"
+		address, err := a.joinRelay(ctx, v, s, l.flags.relay)
+		if err != nil {
+			return s, fmt.Errorf("join the relay: %w", err)
+		}
+		a.step("joined the relay as %s", address)
+		l.addRelayAddress(address)
+	}
 	phase = "machine setup"
 	if err := a.setupEnvironment(ctx, v, l.flags); err != nil {
 		return s, err

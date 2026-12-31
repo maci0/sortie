@@ -122,7 +122,7 @@ Dec 2026 AWS Cost Explorer (`us-east-1`): Grok↔EC2 `DataTransfer-Regional-Byte
 
 ### Automated EC2 relay and Compose verification
 
-Unmerged branch `ec2-relay` (`sortie-provider-ec2.sh`, `relay` profile, `relay-join.sh`, top-level Compose `relay:`), live 2026-12-25 `us-east-1` (no default VPC; single pub subnet auto-discovered):
+The [relay profile](../profiles/relay.md) and [EC2 provider](../backend/ec2.md) (`sortie-provider-ec2.sh`, `relay-join.sh`, top-level Compose `relay:`), live 2026-12-25 `us-east-1` (no default VPC; single pub subnet auto-discovered):
 
 - **Compose `relay:`:** `up -d` launched `c8gn.medium` first, auto-enrolled 2 Grok workers (`SORTIE_RELAY_ADDRESS`+`sortie0` pre-workload, 1m18s total, 4.38–4.49 ms ping); `scale` +3rd worker (4.0–4.7 ms); `rolling-update` replaced both 1-by-1 preserving slot IPs + remote `sortie0` healthchecks (4.17–4.26 ms); `reconcile` replaced stopped worker (`exit 143`) same slot IP; `down` held relay on transient worker delete timeout, clean on retry.
 - **Spot (`market=spot`):** `c8gn.medium` `InstanceLifecycle=spot`, `InstanceInitiatedShutdownBehavior=terminate`, `sortie0` up, `sortie-lifetime.timer` armed, clean `sortie rm`.

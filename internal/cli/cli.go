@@ -1270,6 +1270,7 @@ func first(args []string) string {
 // runFlags are run's options, PROFILE and the arguments after it.
 type runFlags struct {
 	connectAttempts                       int
+	relay                                 string // project label of the Compose relay to join
 	versions                              map[string]string
 	setup                                 [][]byte
 	caches                                []string

@@ -204,7 +204,7 @@ func (a *App) compose(ctx context.Context, args []string) error {
 	current := st.current(sessions)
 	for _, j := range jobs {
 		if op == "restart" {
-			if !cfg.active(st, j) || len(rest) > 0 && j.service != rest[0] {
+			if !cfg.active(st, j) || len(rest) > 0 && j.service != rest[0] || len(rest) == 0 && cfg.isRelay(j) {
 				continue
 			}
 			head, ambiguous := reconcileHead(j, current)
@@ -217,6 +217,9 @@ func (a *App) compose(ctx context.Context, args []string) error {
 				}
 				selected = append(selected, composeSessionJob(j, head))
 			}
+			continue
+		}
+		if op == "wait" && cfg.isRelay(j) { // it runs until it is stopped
 			continue
 		}
 		for _, s := range sessions {
@@ -232,7 +235,15 @@ func (a *App) compose(ctx context.Context, args []string) error {
 				return err
 			}
 		}
-		op = "rm"
+		// Workers left behind by a failed removal keep their network.
+		relay, workers := cfg.splitRelay(selected)
+		results := a.runFleet(ctx, workers, "rm", nil, *parallel, *dry, nil)
+		if !anyFailed(results) {
+			results = append(results, a.runFleet(ctx, relay, "rm", nil, 1, *dry, nil)...)
+		} else if len(relay) > 0 {
+			results = append(results, outcome{Target: relayService, ID: relay[0].id, Output: "held: other removals failed"})
+		}
+		return a.fleetResults(ctx, results, *dry, "no matching sessions")
 	}
 	if op == "ps" && !a.json && !*dry {
 		return a.composeStates(ctx, selected, *parallel)
@@ -323,6 +334,9 @@ func (a *App) composeScale(ctx context.Context, cfg composeSpec, st fleetState, 
 
 func (cfg composeSpec) parseScale(spec string) (string, int, error) {
 	name, raw, _ := strings.Cut(spec, "=")
+	if cfg.Relay != nil && name == relayService {
+		return "", 0, usageErrf("the relay runs on one machine and cannot be scaled")
+	}
 	if _, ok := cfg.Services[name]; !ok {
 		return "", 0, usageErrf("unknown Compose service%s", didYouMean(name, slices.Sorted(maps.Keys(cfg.Services))))
 	}
@@ -391,9 +405,19 @@ func (a *App) composeApply(ctx context.Context, cfg composeSpec, st fleetState, 
 			return err
 		}
 	}
-	started := a.runFleet(ctx, start, "run", nil, parallel, dry, launches)
+	// The relay is first when it starts at all.
+	relay, workers := cfg.splitRelay(start)
+	n = min(len(relay), len(launches)) // a preview has no launches
+	started := a.runFleet(ctx, relay, "run", nil, parallel, dry, launches[:n])
+	if anyFailed(started) {
+		for _, j := range workers {
+			started = append(started, outcome{Target: j.run.name, Output: "held: the relay did not start"})
+		}
+	} else {
+		started = append(started, a.runFleet(ctx, workers, "run", nil, parallel, dry, launches[n:])...)
+	}
 	results = append(results, started...)
-	if !slices.ContainsFunc(started, func(r outcome) bool { return r.Code != 0 }) {
+	if !anyFailed(started) {
 		stopped := a.runFleet(ctx, remove, "rm", nil, parallel, dry, nil)
 		results = append(results, stopped...)
 	}
@@ -402,6 +426,10 @@ func (a *App) composeApply(ctx context.Context, cfg composeSpec, st fleetState, 
 		empty = noActiveReplicas
 	}
 	return a.fleetResults(ctx, results, dry, empty)
+}
+
+func anyFailed(results []outcome) bool {
+	return slices.ContainsFunc(results, func(r outcome) bool { return r.Code != 0 })
 }
 
 func restoreSlot(j job, all []*session.Session) job {

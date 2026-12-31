@@ -299,6 +299,7 @@ See [profile guide](docs/profiles/README.md) or `sortie help profile NAME`. Cust
 | [`ray`](docs/profiles/ray.md) | Python job in local netns | Ray + Linux namespaces |
 | [`redis`](docs/profiles/redis.md) | temporary Redis service | redis-server |
 | [`postgres`](docs/profiles/postgres.md) | private PostgreSQL cluster | PostgreSQL tools + `POSTGRES_PASSWORD` |
+| [`relay`](docs/profiles/relay.md) | WireGuard hub or Tailscale peer relay between machines that cannot reach each other | Linux with a public UDP port, such as an [EC2 instance](docs/backend/ec2.md) |
 | [`playwright`](docs/profiles/playwright.md) | browser server on loopback | Playwright + matching browsers |
 | [`code-server`](docs/profiles/code-server.md) | browser editor on loopback | code-server + `PASSWORD` |
 | [`k0s`](docs/profiles/k0s.md) | k0s worker joining controller | `K0S_TOKEN`; opt `NODE_IP`, `NODE_NAME`, `NODE_LABELS`, `NODE_TAINTS` |

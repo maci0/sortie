@@ -49,6 +49,7 @@ type composeSpec struct {
 	Services     map[string]service
 	Pools        map[string]poolPolicy
 	Provisioning provisionPolicy
+	Relay        *relaySpec
 	project      string
 	source       []byte
 }
@@ -73,6 +74,9 @@ func readCompose(file string) (composeSpec, error) {
 	}
 	if err != io.EOF || len(cfg.Services) == 0 {
 		return cfg, usageErrf("invalid compose file: expected one services mapping with known fields%s", yamlErrorLines(err))
+	}
+	if err := cfg.addRelay(); err != nil {
+		return cfg, err
 	}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Pools)) {
 		p := cfg.Pools[name]

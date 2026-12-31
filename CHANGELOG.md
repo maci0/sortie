@@ -2,6 +2,14 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Added
+
+- `relay` profile: a WireGuard hub, or a Tailscale peer relay, for machines that cannot reach each other directly. `scripts/relay-join.sh` connects running sessions to it ([relay](docs/profiles/relay.md)).
+- Compose: a top-level `relay` block starts a relay first and connects every service to it, and services accept `provider_opts` ([relay](docs/profiles/relay.md#compose)).
+- `scripts/sortie-provider-ec2.sh`, an external provider that starts one tagged EC2 instance per session, limits its lifetime and deletes it with the session ([EC2](docs/backend/ec2.md)).
+
 ## 0.50.0
 
 Version 0.49.0 was tagged but never published. Its changes are part of this release and listed again here.
