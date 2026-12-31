@@ -193,6 +193,25 @@ func (w *eventsDirWatcher) changed(now time.Time) bool {
 	return true
 }
 
+// readEvent reads one event record and its time. ok is false for a file that is gone or, after a warning, invalid.
+func (a *App) readEvent(path string) (e event, t time.Time, ok bool, err error) {
+	f, err := textbound.OpenNoFollowRegular(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			err = nil
+		}
+		return e, t, false, err
+	}
+	err = json.NewDecoder(io.LimitReader(f, maxEventBytes)).Decode(&e)
+	f.Close()
+	t, parseErr := time.Parse(time.RFC3339Nano, e.Time)
+	if err != nil || parseErr != nil || !session.ValidID(e.ID) || textbound.HasControl(e.Action+e.Backend+e.Profile) || (e.Usage != nil && (textbound.HasControl(e.Usage.Source) || textbound.HasControl(e.Usage.GPU))) {
+		a.writeErrLocked(fmt.Sprintf("warning: skipped invalid event record %s\n", textbound.SingleLine(filepath.Base(path))))
+		return e, t, false, nil
+	}
+	return e, t, true, nil
+}
+
 func (a *App) history(ctx context.Context, args []string, follow bool) error {
 	name := "history"
 	if follow {
@@ -248,19 +267,11 @@ func (a *App) history(ctx context.Context, args []string, follow bool) error {
 				continue
 			}
 			seen[entry.Name()] = true
-			f, err := textbound.OpenNoFollowRegular(filepath.Join(dir, entry.Name()))
+			e, t, ok, err := a.readEvent(filepath.Join(dir, entry.Name()))
 			if err != nil {
-				if errors.Is(err, os.ErrNotExist) {
-					continue
-				}
 				return err
 			}
-			var e event
-			err = json.NewDecoder(io.LimitReader(f, 4096)).Decode(&e)
-			f.Close()
-			t, parseErr := time.Parse(time.RFC3339Nano, e.Time)
-			if err != nil || parseErr != nil || !session.ValidID(e.ID) || textbound.HasControl(e.Action+e.Backend+e.Profile) || (e.Usage != nil && (textbound.HasControl(e.Usage.Source) || textbound.HasControl(e.Usage.GPU))) {
-				a.writeErrLocked(fmt.Sprintf("warning: skipped invalid event record %s\n", textbound.SingleLine(entry.Name())))
+			if !ok {
 				continue
 			}
 			if t.Before(cutoff) || id != "" && id != e.ID {

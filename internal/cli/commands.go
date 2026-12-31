@@ -81,7 +81,7 @@ func addCommand(fn handler, usage, summary, example, effects string, args []sche
 		c.OutputKind = "opaque"
 		c.Cardinality = ""
 		c.MediaType = "text/plain"
-	} else if slices.Contains([]string{"history", "journal", "archive", "gpus"}, name) {
+	} else if slices.Contains([]string{"history", "timeline", "journal", "archive", "gpus"}, name) {
 		c.Cardinality = "bounded"
 	}
 	if effects == "non_idempotent" {

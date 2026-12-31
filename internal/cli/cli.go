@@ -70,6 +70,7 @@ INSPECT
   sortie usage [--watch] [ID | --all]  show Grok token/cache use or RunPod pod cost
   sortie snapshot [ID]                 show recorded environment versions
   sortie history [--since DUR] [ID]    list recorded lifecycle events
+  sortie timeline [--since DUR] [ID]   draw when sessions launched, ran and ended
   sortie events [--follow=false] [ID]  follow local lifecycle events
   sortie journal [ID]                  inspect local operation records
   sortie diagnose [ID]                 write a private support bundle

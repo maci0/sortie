@@ -69,6 +69,8 @@ type table struct {
 	right []int // columns aligned right: numbers
 	state []int // columns colored by stateStyle
 	graph []int // columns of meters and graphs, colored by paintGraph
+	// paint colors the cells of a column that depend on the rest of their row.
+	paint map[int]func(row []string, cell string) string
 	hide  []int // columns left out
 	// optional columns are left out when no row has a value for them.
 	optional []int
@@ -169,6 +171,8 @@ func (t *table) write(out io.Writer, styled bool, width int) error {
 				return paint(stateStyle(cell), cell)
 			case slices.Contains(t.graph, col):
 				return paintGraph(cell)
+			case t.paint[col] != nil:
+				return t.paint[col](row, cell)
 			}
 			return cell
 		})

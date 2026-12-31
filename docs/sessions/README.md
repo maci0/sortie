@@ -16,6 +16,36 @@ Arg: ID/name. Omitted (`inspect`/`top`/`diff`/`health`/`snapshot`/`diagnose`): r
 - `diff`: Gauntlet tree vs launch rev (committed/staged/unstaged tracked files).
 - `rename`: unique local name, same ID (`sortie inspect renderer`; JSON: `id`, `name`).
 
+## Timeline
+
+```sh
+sortie timeline
+sortie timeline --since 6h
+sortie timeline worker
+sortie -o json timeline --since 168h
+```
+
+```text
+SESSION          TIMELINE                  LASTED  RESULT
+20261211-100000  ──━━━━━━━━━━━━━━━──        1h30m  exited 3
+20261211-103000        ───                  10m0s  failed
+trainer                      ──━━━━━━━━━━    1h0m  open
+
+        2 ready                ████
+                   ▄▄▄▄▄▄▄▄▄▄▄▄████▄▄▄▄▄▄
+                   ██████████████████████
+            UTC  ╵10:00      ╵11:00   now
+
+3 sessions, at most 2 ready at once, 1 failed to launch
+```
+
+`timeline`: local lifecycle records only, no machine contacted. Default: last 24h; w/ ID/name: whole session (numeric ID after removal).
+- `─`: launching, or after workload exit/stop/pause; `━`: between.
+- `READY`: launch start → machine connected. Graph + `max_ready` count sessions from then until their end.
+- `RESULT`: `open` (not removed; machine may be gone), `exited N`, `removed` (no exit recorded), `failed` (launch), `timed out`, `unknown` (neither saved nor removed: end unrecorded).
+- Narrow TTY drops profile, then `READY`; <24 columns left to draw in, redirected, or unset/dumb `TERM`: table w/ `START`. ASCII sans UTF-8 or on `TERM=linux`. `NO_COLOR` disables color.
+- JSON: `items` (`id`, `name`, `backend`, `profile`, `start`, `ready`, `end`, `state`, `exit_code`), `max_ready`. `end` is `null` unless recorded.
+
 ## Inspect template fields
 
 `.ID`, `.Name`, `.Labels`, `.Backend`, `.Repo`, `.Branch`, `.Profile`, `.Machine`, `.MachineError`, `.Run`, `.Resumed`, `.Inventory` (`.OS`, `.Arch`, `.LogicalCPUs`, `.MemoryTotalKiB`, `.DiskTotalKiB`). Guard optionals w/ `if`/`with`.

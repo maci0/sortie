@@ -612,6 +612,15 @@ Measure local Sortie storage, find artifacts without a session, or preview and r
 
 JSON fields · `action`, `dry_run`, `usage`, `orphans`, `entries`, `removed`
 
+## sortie timeline
+
+Draw when sessions launched, ran and ended, from local lifecycle records. On a terminal, a thin line is the launch or the time after the workload ended, and a thick line the time between. READY is how long the machine took to connect. An open session has not been removed, but its machine may be gone. Times are UTC.
+
+- `--since` (duration) show sessions of the last DUR; with ID, the whole session unless set · default `24h`
+- `ID` (string) optional session ID or name; after removal, only the numeric ID
+
+JSON fields · `items`, `max_ready`
+
 ## sortie top
 
 Show processes by CPU use without command arguments.
