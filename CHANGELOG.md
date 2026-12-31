@@ -2,7 +2,9 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
-## Unreleased
+## 0.50.0
+
+Version 0.49.0 was tagged but never published. Its changes are part of this release and listed again here.
 
 ### Added
 
@@ -10,6 +12,11 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 - `sortie timeline` draws when sessions launched, ran and ended, how long each launch took, and how many were ready at once. It covers the last 24 hours, `--since DUR`, or one session. Redirected output is a table of start times and durations.
 - `sortie git-login [ID...]` renews the GitHub login of Grok VMs, which expires after an hour on a VM kept awake without agent turns. `sortie exec --git-login` does it before the command. Git on the VM is asked first, so a login that still works costs nothing. Grok replaces an expired login only when an agent turn starts, so Sortie starts one and ends it once GitHub accepts the new login. Nothing is renewed unless one of the two is used.
 - On the project page, pointing at, focusing or tapping one of the four flight commands flies the craft to that part of its loop. Copying the last install command sends a craft off the runway.
+- `sortie libvirt --ui` launches `virt-manager` connected to the served URI, or attaches to an already-running `sortie libvirt`.
+
+### Fixed
+
+- `sortie libvirt` reads IPv4/IPv6 addresses from `/proc/net` when `ip` is absent (such as on Grok VMs), exposes `tailscale0` as a NIC and in descriptions when present, shows a non-secret `tailcat:` endpoint ID, detects the guest emulator, UEFI firmware, and NIC driver model, reports snapshots and autostart as unsupported so `virt-manager` disables those controls, and omits the trailing `in` from descriptions with no checkout directory.
 
 ## 0.49.0
 
