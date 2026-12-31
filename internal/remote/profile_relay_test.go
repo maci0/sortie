@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -37,6 +36,7 @@ func relayStubs(t *testing.T, extra map[string]string) (dir, calls string) {
 }
 
 func TestRelayProfileRefusesBadSettings(t *testing.T) {
+	machineOnly(t)
 	for _, tc := range []struct {
 		name, want string
 		env, args  []string
@@ -64,6 +64,7 @@ func TestRelayProfileRefusesBadSettings(t *testing.T) {
 }
 
 func TestRelayHub(t *testing.T) {
+	machineOnly(t)
 	stub, calls := relayStubs(t, nil)
 	home := t.TempDir()
 	r := runProfile(t, "profile_relay.sh", stub, home, []string{"CALLS=" + calls, "RELAY_MTU=1280"}, nil)
@@ -98,6 +99,7 @@ func TestRelayHub(t *testing.T) {
 
 // Another program's interface of the same name must survive the launch and its cleanup.
 func TestRelayHubKeepsForeignInterface(t *testing.T) {
+	machineOnly(t)
 	stub, calls := relayStubs(t, map[string]string{"ip": `echo "ip $*" >>"$CALLS"`})
 	r := runProfile(t, "profile_relay.sh", stub, t.TempDir(), []string{"CALLS=" + calls}, nil)
 	got, _ := os.ReadFile(calls)
@@ -107,6 +109,7 @@ func TestRelayHubKeepsForeignInterface(t *testing.T) {
 }
 
 func TestRelayEnroll(t *testing.T) {
+	machineOnly(t)
 	stub, calls := relayStubs(t, nil)
 	home := t.TempDir()
 	state := filepath.Join(home, ".sortie", "sess1", "relay")
@@ -163,6 +166,7 @@ func TestRelayEnroll(t *testing.T) {
 // The auth key must stay off every argv and out of the daemon's environment, and leave the disk
 // once the machine has joined.
 func TestRelayPeerMode(t *testing.T) {
+	machineOnly(t)
 	stub, calls := relayStubs(t, map[string]string{
 		"uname": "echo Linux x86_64", "sha256sum": "cat >/dev/null",
 		"tar": `d=$4/tailscale_` + pinnedVersion(t, "profile_relay.sh", `\s*TAILSCALE_VERSION`) + `_amd64; mkdir -p "$d"
@@ -193,9 +197,7 @@ chmod +x "$d"/*`,
 
 // relay-join.sh runs both ends through a sortie stub that executes the uploaded script here.
 func TestRelayJoin(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the joined machines run Linux")
-	}
+	machineOnly(t)
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("bash not on PATH")

@@ -4,7 +4,7 @@
 
 ## Set up
 
-Install the AWS CLI, `jq`, `curl` and `ssh-keygen` on the launcher, then put the script on `PATH`:
+Install bash 5 (stock macOS has 3.2), the AWS CLI, `jq`, `curl` and `ssh-keygen` on the launcher, then put the script on `PATH`:
 
 ```sh
 install -m 755 scripts/sortie-provider-ec2.sh ~/.local/bin/sortie-provider-ec2

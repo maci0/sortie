@@ -13,7 +13,7 @@ sortie run -d --name worker-b shell
 scripts/relay-join.sh relay worker-a worker-b
 ```
 
-The script waits until the relay is ready, connects up to eight workers at a time and prints each address:
+The script needs bash 5 on the launcher (stock macOS has 3.2). It waits until the relay is ready, connects up to eight workers at a time and prints each address:
 
 ```text
 worker-a	10.77.0.2
