@@ -206,13 +206,14 @@ func (a *App) ssh(ctx context.Context, args []string, requireCommand bool) error
 		name = "exec"
 	}
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	var tty bool
+	var tty, gitLogin bool
 	if requireCommand {
 		// docker exec's -i and -t: a terminal already gets a TTY and stdin is always forwarded.
 		fs.Bool("interactive", false, "")
 		fs.Bool("i", false, "")
 		fs.BoolVar(&tty, "tty", false, "")
 		fs.BoolVar(&tty, "t", false, "")
+		fs.BoolVar(&gitLogin, "git-login", false, "")
 	}
 	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
 		return err
@@ -250,6 +251,11 @@ func (a *App) ssh(ctx context.Context, args []string, requireCommand bool) error
 	if s == nil {
 		s, err = a.resolve(ctx, "")
 		if err != nil {
+			return err
+		}
+	}
+	if gitLogin {
+		if _, err := a.ensureGitLogin(ctx, s); err != nil {
 			return err
 		}
 	}

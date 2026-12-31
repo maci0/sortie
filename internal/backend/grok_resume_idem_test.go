@@ -3,6 +3,7 @@ package backend
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -60,5 +61,40 @@ func TestGrokResumeConcurrentSendsOnce(t *testing.T) {
 	}
 	if got := followups.Load(); got != 1 {
 		t.Errorf("follow-ups after sequential rerun = %d, want 1", got)
+	}
+}
+
+// Only the start of a turn makes Grok renew the login, so a running turn, which may be somebody's work, is
+// refused. An agent that declined to hold its VM can still renew the login.
+func TestGrokRenewGitLogin(t *testing.T) {
+	for _, tc := range []struct{ status, err string }{
+		{"FINISHED", ""},
+		{"RUNNING", "agent bc-1 is running: Grok renews the login only at the start of a turn"},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			t.Setenv("XDG_CACHE_HOME", t.TempDir())
+			var followups atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "AddAsyncFollowupBackgroundComposer") {
+					followups.Add(1)
+					body, _ := io.ReadAll(r.Body)
+					if !strings.Contains(string(body), gitLoginFollowup) || strings.Contains(string(body), HoldingFile) {
+						t.Errorf("follow-up = %s, want one that ends the turn", body)
+					}
+					fmt.Fprint(w, `{}`)
+					return
+				}
+				fmt.Fprintf(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_%s"}},"conversation":[{"type":"MESSAGE_TYPE_AI","text":"DECLINED"}]}`, tc.status)
+			}))
+			defer srv.Close()
+			stubRPC(t, srv)
+			err := (grok{}).RenewGitLogin(t.Context(), &session.Session{ID: "20261231-120000", Agent: "bc-1"})
+			if tc.err == "" && (err != nil || followups.Load() != 1) || tc.err != "" && (err == nil || !strings.Contains(err.Error(), tc.err) || followups.Load() != 0) {
+				t.Errorf("RenewGitLogin = %v after %d follow-ups, want %q", err, followups.Load(), tc.err)
+			}
+		})
+	}
+	if err := (grok{}).RenewGitLogin(t.Context(), &session.Session{Backend: "grok"}); err == nil {
+		t.Error("a session without an agent: no error")
 	}
 }

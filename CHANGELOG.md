@@ -5,11 +5,9 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 ## Unreleased
 
 ### Added
-
 - `sortie libvirt` shows guest CPU topology, boot time, NIC details and RunPod hardware and rates in virt-manager. `virsh` gains fleet and per-CPU statistics, session metadata, richer memory and disk counters, and guest clock, load and time zone readings. Interface statistics now distinguish Tailscale traffic and `domstats` honors group filters.
-
 - `sortie timeline` draws when sessions launched, ran and ended, how long each launch took, and how many were ready at once. It covers the last 24 hours, `--since DUR`, or one session. Redirected output is a table of start times and durations.
-
+- `sortie git-login [ID...]` renews the GitHub login of Grok VMs, which expires after an hour on a VM kept awake without agent turns. `sortie exec --git-login` does it before the command. Git on the VM is asked first, so a login that still works costs nothing. Grok replaces an expired login only when an agent turn starts, so Sortie starts one and ends it once GitHub accepts the new login. Nothing is renewed unless one of the two is used.
 - On the project page, pointing at, focusing or tapping one of the four flight commands flies the craft to that part of its loop. Copying the last install command sends a craft off the runway.
 
 ## 0.49.0

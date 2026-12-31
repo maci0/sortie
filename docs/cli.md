@@ -190,6 +190,7 @@ Run one command on the machine and exit with its status.
 
 - `-i, --interactive` (boolean) accepted for docker exec compatibility; stdin is always forwarded
 - `-t, --tty` (boolean) fail without a terminal
+- `--git-login` (boolean) first renew an expired GitHub login of a Grok VM, which can start an agent turn
 - `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session; without an ID, put -- before COMMAND
 - `COMMAND` (string[], required) command to run
 
@@ -201,6 +202,14 @@ Copy the script's artifacts/ directory to a new local directory.
 - `DEST` (path, required) new local directory
 
 JSON fields · `id`
+
+## sortie git-login
+
+Renew the GitHub login that Grok puts on its VMs, if GitHub no longer accepts it. The login lasts an hour, and Grok replaces an expired one only at the start of an agent turn. A VM whose login still works costs nothing. Any other costs a short turn, which Sortie ends as soon as GitHub accepts the new login. In two measurements sortie usage was unchanged afterwards; whether Grok bills the cut-off model request is unknown. An agent that is in a turn is left alone: end the turn with sortie pause first.
+
+- `ID` (string[]) session IDs or names; without one, the newest session for this repo, or the only session
+
+JSON fields · `id`, `login`
 
 ## sortie gpus
 

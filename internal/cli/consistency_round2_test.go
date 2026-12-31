@@ -23,7 +23,7 @@ func TestEmptyIDIsAUsageError(t *testing.T) {
 	}
 	for _, line := range []string{
 		"history", "events", "journal", "logs --saved", "logs", "snapshot", "health", "diagnose", "stop", "start",
-		"restart", "resume", "inspect", "top", "diff", "artifacts ls", "stats", "stats --no-stream", "rm", "rm --dry-run",
+		"restart", "resume", "git-login", "inspect", "top", "diff", "artifacts ls", "stats", "stats --no-stream", "rm", "rm --dry-run",
 		"status", "attach", "pull", "wait", "keepalive",
 	} {
 		for _, args := range [][]string{append(strings.Fields(line), ""), append(strings.Fields(line), "--", "")} {

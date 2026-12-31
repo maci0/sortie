@@ -53,7 +53,8 @@ RUN AND FOLLOW
   sortie attach [ID]                   reattach to the run (detach: Ctrl-b d)
   sortie logs [OPTIONS] [ID]           show or follow the run log
   sortie wait [OPTIONS] [ID]           block until the profile exits; exit with its status
-  sortie exec [-it] ID|-- COMMAND...   run one command on the machine, exit with its status
+  sortie exec [OPTIONS] ID|-- COMMAND...
+                                       run one command on the machine, exit with its status
   sortie ssh [ID|--] [COMMAND...]      shell, or one command, on the machine
   sortie start|stop|restart [ID...]    control workloads on their existing machines
   sortie rm [-f] [--dry-run] [ID... | AGENT... | --all]
@@ -96,6 +97,7 @@ MACHINES
   sortie resume [ID...]                resume cloud agents or start stopped RunPod pods
   sortie pause [ID...]                 pause Grok agent turns or stop RunPod pods
   sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
+  sortie git-login [ID...]             renew the GitHub login of Grok VMs if it has expired
   sortie prune [--dry-run | --yes]     preview or forget archived, cancelled or expired Grok
                                        sessions and delete their deploy keys
   sortie recover --scan | ID           find untracked Grok agents, finish an interrupted launch or
@@ -373,7 +375,7 @@ var cmdUsage = map[string]string{
 	"pull":     "Usage: sortie pull [ID]\n\nFetch a gauntlet run's commits and uncommitted work (sortie-ID/wip).\n\n" + wrapText(idDefaultHelp, 0) + "\n\n  -h, --help           show this help\n\nExample: sortie pull 20261207-150000\n",
 	"ssh":      "Usage: sortie ssh [ID|--] [COMMAND...]\n\nShell, or one command, on the machine (in the checkout for the gauntlet profile).\nA shell needs a terminal; COMMAND exits with the remote command's status.\n\n" + firstWordHelp + "\n\n  -h, --help           show this help\n\nExamples:\n  sortie ssh 20261207-150000\n  sortie ssh -- uname -a\n",
 	"ls":       "Usage: sortie ls" + listUsageBody,
-	"exec":     "Usage: sortie exec [-it] ID|-- COMMAND...\n\nRun one command on the machine (in the checkout for the gauntlet profile) and exit with its status,\nlike docker exec. Same as sortie ssh with a COMMAND; a missing COMMAND is a usage error, never a\nshell.\n\n" + firstWordHelp + "\n\n  -i, --interactive    accepted for docker exec compatibility; stdin is always forwarded\n  -t, --tty            fail without a terminal (a terminal gets a TTY by default)\n  -h, --help           show this help\n\nExamples:\n  sortie exec 20261207-150000 uname -a\n  sortie exec -- uname -a\n",
+	"exec":     "Usage: sortie exec [-it] [--git-login] ID|-- COMMAND...\n\nRun one command on the machine (in the checkout for the gauntlet profile) and exit with its status,\nlike docker exec. Same as sortie ssh with a COMMAND; a missing COMMAND is a usage error, never a\nshell.\n\n" + firstWordHelp + "\n\n  -i, --interactive    accepted for docker exec compatibility; stdin is always forwarded\n  -t, --tty            fail without a terminal (a terminal gets a TTY by default)\n  --git-login          first renew an expired GitHub login, see sortie git-login --help\n  -h, --help           show this help\n\nExamples:\n  sortie exec 20261207-150000 uname -a\n  sortie exec -- uname -a\n",
 	"list":     "Usage: sortie list" + listUsageBody,
 	"prune":    "Usage: sortie prune [--dry-run | --yes]\n\nPreview or forget archived, cancelled or expired Grok sessions and delete their deploy keys. Saved\nlogs are preserved. Previews unless --yes is given.\n\n  --dry-run            " + previewArg.Description + "\n  -y, --yes            " + applyArg.Description + "\n  -h, --help           show this help\n\nExample: sortie prune --yes\n",
 	"doctor":   "Usage: sortie doctor [OPTIONS]\n\nCheck local prerequisites for a backend and profile without starting anything.\n\n  --backend=NAME       %s (default: $SORTIE_BACKEND, else the\n                       config.yaml context, else %s); agy is experimental and needs\n                       SORTIE_EXPERIMENTAL_AGY=1\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n                       (default: $SORTIE_HOST, else the config.yaml context)\n  --provider=NAME      external provider for the provider backend\n                       (default: $SORTIE_PROVIDER, else the config.yaml context)\n  --profile=NAME       %s\n  -a, --all            also check other backends, rendezvous, workers and local services\n  -h, --help           show this help\n\nExample: sortie doctor --profile=bench\n",

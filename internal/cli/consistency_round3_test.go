@@ -347,7 +347,7 @@ func TestEmptyOperandRefused(t *testing.T) {
 		"node drain @", "node stats @", "port @ 1:2", "port web @", "drain @", "job run @", "job wait @", "job stop @", "nomad @",
 		"rename @ x", "rename web @", "lock @", "run --dry-run @", "schema @", "help @", "help profile @", "completion @", "supervisor @", "cache @", "system @",
 		"attach @", "status @", "pull @", "logs @", "wait @", "rm @", "ssh @", "exec @ true", "ls @", "inspect @", "stats @", "top @", "diff @",
-		"start @", "stop @", "restart @", "resume @", "keepalive @", "health @", "snapshot @", "diagnose @", "history @", "events @", "journal @", "recover @",
+		"start @", "stop @", "restart @", "resume @", "git-login @", "keepalive @", "health @", "snapshot @", "diagnose @", "history @", "events @", "journal @", "recover @",
 	} {
 		args := strings.Fields(line)
 		for i := range args {
