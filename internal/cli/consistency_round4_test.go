@@ -159,6 +159,7 @@ func TestRound4Completions(t *testing.T) {
 		{"mux status", "-", nil},
 		{"mux stop", "-", nil},
 		{"service install", "-", []string{"--interval"}},
+		{"service run", "-", []string{"--interval", "--log"}},
 		{"service run web", "w", []string{"worker"}},
 		{"service status", "-", nil},
 		{"service status", "w", nil},

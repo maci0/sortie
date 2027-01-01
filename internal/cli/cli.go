@@ -98,7 +98,7 @@ MACHINES
   sortie pause [ID...]                 pause Grok agent turns or stop RunPod pods
   sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
   sortie service install|uninstall|status|run
-                                       keep --no-hold Grok VMs awake with a systemd user service
+                                       keep --no-hold Grok VMs awake in the background
   sortie git-login [ID...]             renew the GitHub login of Grok VMs if it has expired
   sortie prune [--dry-run | --yes]     preview or forget archived, cancelled or expired Grok
                                        sessions and delete their deploy keys

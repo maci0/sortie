@@ -48,22 +48,27 @@ Direct follow-up: `POST https://api2.cursor.sh/aiserver.v1.BackgroundComposerSer
 
 ### Keepalive service
 
-On Linux with systemd, a user service replaces a hand-started `keepalive --no-turn`:
+A background service of your account replaces a hand-started `keepalive --no-turn`:
 
 ```sh
 sortie service install                     # every saved --no-hold session
 sortie service install --interval 3m web   # only these IDs or names
 sortie service status
-journalctl --user -u sortie-keepalive.service
 sortie service uninstall
 ```
 
-- `install` writes, enables and starts `sortie-keepalive.service`. Run it again to change the sessions or the interval (default 5m; omitted values return to their defaults), or after `sortie update`: the running service keeps the old version until then.
+| System | Service | Runs | Log |
+|---|---|---|---|
+| Linux | systemd user unit `sortie-keepalive.service` | from login to logout; from boot on with `loginctl enable-linger "$USER"` | `journalctl --user -u sortie-keepalive.service` |
+| macOS | launchd agent `com.maci0.sortie.keepalive` | while you are logged in to the desktop | `~/Library/Logs/sortie-keepalive.log` |
+| Windows | scheduled task `sortie-keepalive`, no administrator needed | while you are logged on | `keepalive.log` in the state directory |
+
+- `install` registers and starts the service. Run it again to change the sessions or the interval (default 5m; omitted values return to their defaults), or after an update: the running service keeps the old version until then. Windows locks the running executable, so run `uninstall` before you replace it.
 - Without IDs, it reads the session store at every poll, so it picks up new `--no-hold` launches and drops removed sessions. It also covers paused sessions, since `pause` sets `no_hold`, and wakes VMs that Grok had already suspended. To let a VM suspend, name the sessions to cover, or `rm` it.
 - With IDs or names, it covers exactly those, also hold sessions. A name follows a replacement that reuses it.
-- It starts at login; starting at boot and staying after logout needs `loginctl enable-linger "$USER"`. The host must stay online. A failed poll is logged once and retried at the next one.
-- The unit records the executable and state directory. It does not see variables exported only in a shell, such as `HTTPS_PROXY`.
-- `sortie service run` polls in the foreground, also on macOS and Windows.
+- The host must stay online. A service that ends by itself is restarted within about a minute. A failed poll is logged once and retried at the next one.
+- It does not see variables exported only in a shell, such as `HTTPS_PROXY`. On Linux and macOS it records `XDG_STATE_HOME`; on Windows `install` refuses while that is set.
+- `sortie service run` polls in the foreground.
 
 ## GitHub login
 

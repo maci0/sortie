@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -176,130 +178,216 @@ func TestServiceUsage(t *testing.T) {
 }
 
 func TestServiceConfig(t *testing.T) {
-	unit := serviceConfig(`/path with spaces/sortie%"$\<&`, serviceStateLine(`/state/"%$`), 3*time.Minute, []string{"web", "20270101-100000"})
-	for _, want := range []string{
-		`ExecStart=:/bin/sh -c "exec \"$@\"" sortie-keepalive "/path with spaces/sortie%%\"$\\<&" "service" "run" "--interval=3m0s" "web" "20270101-100000"` + "\n",
-		`Environment="XDG_STATE_HOME=/state/\"%%$"` + "\n",
-		"Restart=on-failure\n", "SuccessExitStatus=130\n", "RestartPreventExitStatus=2\n", "WantedBy=default.target\n",
+	const exe, stateHome = `/path with spaces/sortie%"$\<&`, `/state/"%$`
+	args := []string{"service", "run", "--interval=3m0s", "web"}
+	for _, tc := range []struct {
+		manager serviceManager
+		want    []string
+	}{
+		{systemdService{}, []string{
+			`ExecStart=:/bin/sh -c "exec \"$@\"" sortie-keepalive "/path with spaces/sortie%%\"$\\<&" "service" "run" "--interval=3m0s" "web"` + "\n",
+			`Environment="XDG_STATE_HOME=/state/\"%%$"` + "\n",
+			"Restart=on-failure\n", "SuccessExitStatus=130\n", "RestartPreventExitStatus=2\n", "WantedBy=default.target\n",
+		}},
+		{launchdService{logFile: "/log"}, []string{
+			`<array><string>/path with spaces/sortie%&#34;$\&lt;&amp;</string><string>service</string><string>run</string><string>--interval=3m0s</string><string>web</string></array>`,
+			`<key>XDG_STATE_HOME</key><string>/state/&#34;%$</string>`, `<key>StandardErrorPath</key><string>/log</string>`, `<key>KeepAlive</key><true/>`,
+		}},
+		{taskService{logFile: `C:\a & b\keepalive.log`}, []string{
+			`<Arguments>--headless &#34;/path with spaces/sortie%&#34;$\&lt;&amp;&#34; service run &#34;--log=C:\a &amp; b\keepalive.log&#34; --interval=3m0s web</Arguments>`,
+			`<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>`, `<Interval>PT1M</Interval>`, `<LogonType>InteractiveToken</LogonType>`,
+		}},
 	} {
-		if !strings.Contains(unit, want) {
-			t.Errorf("unit lacks %q:\n%s", want, unit)
+		config, state := tc.manager.config(exe, stateHome, args)
+		for _, want := range append(tc.want, state, serviceMarker) {
+			if !strings.Contains(config, want) {
+				t.Errorf("%T lacks %q:\n%s", tc.manager, want, config)
+			}
+		}
+		if _, ok := tc.manager.(systemdService); !ok {
+			for d := xml.NewDecoder(strings.NewReader(config)); ; {
+				if _, err := d.Token(); errors.Is(err, io.EOF) {
+					break
+				} else if err != nil {
+					t.Fatalf("%T: %v", tc.manager, err)
+				}
+			}
 		}
 	}
 }
 
+func TestServiceRunLog(t *testing.T) {
+	recordWakes(t)
+	stop := errors.New("stop")
+	log := filepath.Join(t.TempDir(), "log")
+	for range 2 {
+		a := &App{Store: session.Store{Dir: t.TempDir()}, Sleep: func(context.Context, time.Duration) error { return stop }}
+		if err := a.dispatch(t.Context(), []string{"service", "run", "--log", log}); !errors.Is(err, stop) {
+			t.Fatal(err)
+		}
+	}
+	if b, err := os.ReadFile(log); err != nil || strings.Count(string(b), "keeping 0 Grok VMs awake") != 2 {
+		t.Fatalf("log = %q, %v", b, err)
+	}
+}
+
+// TestServiceInstall runs every service manager with fake commands, which append their arguments to a file.
 func TestServiceInstall(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		a := &App{Store: session.Store{Dir: t.TempDir()}}
-		if err := a.dispatch(t.Context(), []string{"service", "install"}); err == nil || !strings.Contains(err.Error(), "requires Linux with systemd") {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake commands are shell scripts; scripts/e2e covers the scheduled task")
+	}
+	const record = "printf '%s\\n' \"$*\" >> \"$HOME/calls\"\n"
+	for _, tc := range []struct {
+		goos, fail string            // fail is the argument for which the commands fail
+		commands   map[string]string // without the recording of calls
+		install    []string          // what the first install runs, in order
+		foreign    string            // where to put a configuration of somebody else
+	}{
+		{"linux", "restart", map[string]string{
+			"systemctl": "case \"$2\" in show) echo active;; esac\n",
+			"loginctl":  "echo no\n",
+		}, []string{"daemon-reload", "enable", "restart", "show"}, ".config/systemd/user/" + systemdUnit},
+		{"darwin", "bootstrap", map[string]string{
+			"launchctl": "case \"$1\" in bootstrap) : > \"$HOME/loaded\";; bootout) rm \"$HOME/loaded\";; print) [ -e \"$HOME/loaded\" ] && echo '	state = running';; esac\n",
+		}, []string{"print", "enable", "bootstrap", "print"}, "Library/LaunchAgents/" + launchdLabel + ".plist"},
+		{"windows", "Start-ScheduledTask", map[string]string{
+			"powershell.exe": "case \"$*\" in *Register-*) printf '%s' \"$SORTIE_TASK_XML\" > \"$HOME/task\";; *Unregister-*) rm \"$HOME/task\";; *Export-*) [ ! -e \"$HOME/task\" ] || cat \"$HOME/task\";; *State*) echo Running;; esac\n",
+		}, []string{"Export-", "Register-ScheduledTask", "Start-ScheduledTask", ".State"}, "task"},
+	} {
+		t.Run(tc.goos, func(t *testing.T) {
+			old := serviceOS
+			serviceOS = tc.goos
+			t.Cleanup(func() { serviceOS = old })
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_CONFIG_HOME", "")
+			t.Setenv("XDG_STATE_HOME", "")
+			t.Setenv("PATH", home+string(os.PathListSeparator)+os.Getenv("PATH"))
+			for name, body := range tc.commands {
+				body = "#!/bin/sh\n" + record + body + "case \"$*\" in *\"${SORTIE_TEST_FAIL:-none}\"*) echo 'no manager' >&2; exit 1;; esac\n"
+				if tc.goos == "darwin" { // print tells by its exit status whether the agent is loaded
+					body = strings.Replace(body, "[ -e \"$HOME/loaded\" ] &&", "[ -e \"$HOME/loaded\" ] || exit 113;", 1)
+				}
+				if err := os.WriteFile(filepath.Join(home, name), []byte(body), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			calls := func() string {
+				b, _ := os.ReadFile(filepath.Join(home, "calls"))
+				_ = os.Remove(filepath.Join(home, "calls"))
+				return string(b)
+			}
+			recordWakes(t)
+			store := session.Store{Dir: filepath.Join(home, "state", "sortie")}
+			saveGrok(t, store, "20270101-100000", "web", false)
+			var out, errb bytes.Buffer
+			a := &App{Store: store, Out: &out, Err: &errb}
+			run := func(args ...string) error {
+				out.Reset()
+				errb.Reset()
+				return a.dispatch(t.Context(), append([]string{"service"}, args...))
+			}
+			installed := func() string {
+				m, err := a.serviceManager()
+				if err != nil {
+					t.Fatal(err)
+				}
+				config, err := m.installed(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				return config
+			}
+
+			if err := run("status"); err != nil || out.String() != "service not installed\n" {
+				t.Fatalf("status before install: %q, %v", &out, err)
+			}
+			t.Setenv("SORTIE_TEST_FAIL", tc.fail)
+			if err := run("install"); err == nil || !strings.Contains(err.Error(), "no manager") {
+				t.Fatalf("failed install = %v", err)
+			}
+			t.Setenv("SORTIE_TEST_FAIL", "")
+			if got := installed(); got != "" {
+				t.Fatalf("a failed install left %s", got)
+			}
+			if tc.goos != "windows" { // a manager that answers nothing at all
+				t.Setenv("SORTIE_TEST_FAIL", " ")
+				if err := run("install"); err == nil || installed() != "" {
+					t.Fatalf("install without a manager = %v, left %q", err, installed())
+				}
+				t.Setenv("SORTIE_TEST_FAIL", "")
+			}
+
+			calls()
+			if err := run("install"); err != nil || out.String() != "service active\n" || !strings.Contains(errb.String(), "log: ") {
+				t.Fatalf("install: %q, %q, %v", &out, &errb, err)
+			}
+			if got := strings.Contains(errb.String(), "enable-linger"); got != (tc.goos == "linux") {
+				t.Errorf("linger hint shown: %v", got)
+			}
+			rest := calls()
+			for _, want := range tc.install {
+				_, after, ok := strings.Cut(rest, want)
+				if !ok {
+					t.Fatalf("install did not run %q in order, rest %q", want, rest)
+				}
+				rest = after
+			}
+			if err := run("install", "missing"); !errors.As(err, new(session.NotFoundError)) {
+				t.Fatalf("install of a missing session = %v", err)
+			}
+			// Installing again replaces the sessions and the interval.
+			if err := run("install", "--interval=3m", "web"); err != nil {
+				t.Fatalf("second install: %v", err)
+			}
+			if got := installed(); !strings.Contains(got, "--interval=3m0s") || !strings.Contains(got, "web") {
+				t.Fatalf("after the second install: %s", got)
+			}
+			if tc.goos != "windows" {
+				other := &App{Store: session.Store{Dir: filepath.Join(home, "other", "sortie")}}
+				if err := other.serviceInstall(t.Context(), time.Minute, nil); err == nil || !strings.Contains(err.Error(), "different state directory") {
+					t.Fatalf("install for another state directory = %v", err)
+				}
+			}
+
+			a.json = true
+			if err := run("status"); err != nil {
+				t.Fatal(err)
+			}
+			a.json = false
+			var doc map[string]json.RawMessage
+			if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := keys(doc), fieldNames(schemaFor(t, "service").OutputFields); !slices.Equal(got, want) || string(doc["state"]) != `"active"` {
+				t.Errorf("status = %s, schema declares %v", &out, want)
+			}
+
+			for range 2 {
+				if err := run("uninstall"); err != nil || out.String() != "service not installed\n" {
+					t.Fatalf("uninstall: %q, %v", &out, err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(home, tc.foreign), []byte("somebody else's"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for _, action := range []string{"install", "uninstall", "status"} {
+				if err := run(action); err == nil || !strings.Contains(err.Error(), "did not write it") {
+					t.Errorf("%s with a foreign service = %v", action, err)
+				}
+			}
+			if b, err := os.ReadFile(filepath.Join(home, tc.foreign)); err != nil || string(b) != "somebody else's" {
+				t.Errorf("foreign service changed: %q, %v", b, err)
+			}
+		})
+	}
+	t.Run("state_home_on_windows", func(t *testing.T) {
+		old := serviceOS
+		serviceOS = "windows"
+		t.Cleanup(func() { serviceOS = old })
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		if err := (&App{}).dispatch(t.Context(), []string{"service", "install"}); err == nil || !strings.Contains(err.Error(), "XDG_STATE_HOME") {
 			t.Fatalf("install = %v", err)
 		}
-		return
-	}
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", "")
-	t.Setenv("PATH", home+string(os.PathListSeparator)+os.Getenv("PATH"))
-	calls := filepath.Join(home, "calls")
-	t.Setenv("SORTIE_TEST_CALLS", calls)
-	for name, body := range map[string]string{
-		"systemctl": "printf '%s\\n' \"$*\" >> \"$SORTIE_TEST_CALLS\"\ncase \"$2\" in\nshow) echo active;;\n\"$SORTIE_TEST_FAIL\") echo 'no bus' >&2; exit 1;;\nesac\n",
-		"loginctl":  "echo no\n",
-	} {
-		if err := os.WriteFile(filepath.Join(home, name), []byte("#!/bin/sh\n"+body), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	takeCalls := func() string {
-		b, err := os.ReadFile(calls)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Fatal(err)
-		}
-		_ = os.Remove(calls)
-		return strings.ReplaceAll(strings.ReplaceAll(string(b), "--user ", ""), " "+serviceUnit, "")
-	}
-	recordWakes(t)
-	store := session.Store{Dir: filepath.Join(home, "state", "sortie")}
-	saveGrok(t, store, "20270101-100000", "web", false)
-	var out, errb bytes.Buffer
-	a := &App{Store: store, Out: &out, Err: &errb}
-	path := filepath.Join(home, ".config", "systemd", "user", serviceUnit)
-	run := func(args ...string) error {
-		out.Reset()
-		errb.Reset()
-		return a.dispatch(t.Context(), append([]string{"service"}, args...))
-	}
-
-	if err := run("status"); err != nil || out.String() != "service not installed\n" || takeCalls() != "" {
-		t.Fatalf("status before install: %q, %v", &out, err)
-	}
-	// A failed first install leaves nothing behind.
-	t.Setenv("SORTIE_TEST_FAIL", "restart")
-	if err := run("install"); err == nil || !strings.Contains(err.Error(), "no bus") {
-		t.Fatalf("install without a bus = %v", err)
-	}
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("unit left after a failed install: %v", err)
-	}
-	if got, want := takeCalls(), "daemon-reload\nenable\nrestart\ndisable --now\ndaemon-reload\n"; got != want {
-		t.Fatalf("failed install ran %q, want %q", got, want)
-	}
-	t.Setenv("SORTIE_TEST_FAIL", "")
-
-	const installed = "daemon-reload\nenable\nrestart\nshow --property=ActiveState --value\n"
-	if err := run("install"); err != nil || out.String() != "service active\n" || !strings.Contains(errb.String(), "loginctl enable-linger") {
-		t.Fatalf("install: %q, %q, %v", &out, &errb, err)
-	}
-	if got := takeCalls(); got != installed {
-		t.Fatalf("install ran %q, want %q", got, installed)
-	}
-	if err := run("install", "missing"); !errors.As(err, new(session.NotFoundError)) || takeCalls() != "" {
-		t.Fatalf("install of a missing session = %v", err)
-	}
-	// Installing again replaces the sessions and the interval.
-	if err := run("install", "--interval=3m", "web"); err != nil || takeCalls() != installed {
-		t.Fatalf("second install: %v", err)
-	}
-	if unit, err := os.ReadFile(path); err != nil || !strings.Contains(string(unit), ` "--interval=3m0s" "web"`+"\n") {
-		t.Fatalf("unit after the second install: %s, %v", unit, err)
-	}
-	other := &App{Store: session.Store{Dir: filepath.Join(home, "other", "sortie")}}
-	if err := other.serviceInstall(t.Context(), time.Minute, nil); err == nil || !strings.Contains(err.Error(), "different state directory") {
-		t.Fatalf("install for another state directory = %v", err)
-	}
-
-	a.json = true
-	if err := run("status"); err != nil {
-		t.Fatal(err)
-	}
-	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := keys(doc), fieldNames(schemaFor(t, "service").OutputFields); !slices.Equal(got, want) || string(doc["linger"]) != "false" || string(doc["state"]) != `"active"` {
-		t.Errorf("status = %s, schema declares %v", &out, want)
-	}
-	a.json = false
-	takeCalls()
-
-	if err := run("uninstall"); err != nil || out.String() != "service not installed\n" {
-		t.Fatalf("uninstall: %q, %v", &out, err)
-	}
-	if got, want := takeCalls(), "disable --now\ndaemon-reload\n"; got != want {
-		t.Fatalf("uninstall ran %q, want %q", got, want)
-	}
-	if err := run("uninstall"); err != nil || takeCalls() != "" {
-		t.Fatalf("second uninstall: %v", err)
-	}
-	if err := os.WriteFile(path, []byte("[Service]\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, action := range []string{"install", "uninstall", "status"} {
-		if err := run(action); err == nil || !strings.Contains(err.Error(), "did not write it") {
-			t.Errorf("%s with a foreign unit = %v", action, err)
-		}
-	}
-	if got := takeCalls(); got != "" {
-		t.Errorf("changed a foreign unit: %q", got)
-	}
+	})
 }

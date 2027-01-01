@@ -23,7 +23,7 @@ sortie rm --dry-run ID                # preview cleanup of a specific session
 
 ### Install
 
-Hosts: Linux/macOS (amd64/arm64). Workers: Linux x86_64. Windows: CI cross-compile/vet only; `update` refused (upgrade via `go install`). Finish/`rm` pre-rename launcher sessions with that launcher (separate store).
+Hosts: Linux/macOS (amd64/arm64). Workers: Linux x86_64. Windows: CI cross-compile/vet, plus a run of `sortie service`; `update` refused (upgrade via `go install`). Finish/`rm` pre-rename launcher sessions with that launcher (separate store).
 
 Install from `main` (Go bin dir on `PATH`):
 
@@ -142,7 +142,7 @@ sortie resume [ID...]                resume cloud agent turns or start stopped R
 sortie pause [ID...]                 end Grok turns (zero-token keepalive) or stop RunPod pods
 sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
 sortie service install|uninstall|status|run
-                                     keep --no-hold Grok VMs awake with a systemd user service
+                                     keep --no-hold Grok VMs awake in the background
 sortie git-login [ID...]             renew the GitHub login of Grok VMs if it has expired
 sortie prune [--dry-run | --yes]     preview or forget archived, cancelled or expired Grok sessions, delete their deploy keys
 sortie recover --scan | ID           find untracked Grok agents, finish an interrupted launch or save a run log

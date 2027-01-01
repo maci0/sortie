@@ -119,14 +119,20 @@ func (a *App) startupPaths() (exe, stateHome string, err error) {
 
 // userSystemctl runs systemctl --user and returns its standard output.
 func userSystemctl(ctx context.Context, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	return hostTool(ctx, nil, "systemctl", append([]string{"--user"}, args...)...)
+}
+
+// hostTool runs a service manager's command with env added and returns its standard output.
+func hostTool(ctx context.Context, env []string, name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var out, diagnostic bytes.Buffer
-	cmd := execctx.Command(ctx, "systemctl", append([]string{"--user"}, args...)...)
-	cmd.Stdout = textbound.NewBoundedWriter(&out, 4096)
+	cmd := execctx.Command(ctx, name, args...)
+	cmd.Env = append(os.Environ(), env...)
+	cmd.Stdout = textbound.NewBoundedWriter(&out, 1<<16)
 	cmd.Stderr = textbound.NewBoundedWriter(&diagnostic, 4096)
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("systemctl --user %s: %w (%s)", strings.Join(args, " "), err, textbound.SingleLine(textbound.RedactHome(diagnostic.String())))
+		return "", fmt.Errorf("%s %s: %w (%s)", name, strings.Join(args, " "), err, textbound.SingleLine(textbound.RedactHome(diagnostic.String())))
 	}
 	return strings.TrimSpace(out.String()), nil
 }

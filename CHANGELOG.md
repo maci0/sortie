@@ -1,13 +1,15 @@
 # Changelog
 
-Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased
+Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
+
+## Unreleased
 
 ### New Features
 
 - The `relay` profile connects machines that cannot reach each other directly, through a WireGuard hub or a Tailscale peer relay. `scripts/relay-join.sh` connects running sessions to it ([relay](docs/profiles/relay.md)). by @maci0
 - Compose manifests take a top-level `relay` block, which starts a relay first and connects every service to it. Services accept `provider_opts` ([relay](docs/profiles/relay.md#compose)). by @maci0
 - `scripts/sortie-provider-ec2.sh` is an external provider that starts one tagged EC2 instance per session, limits its lifetime and deletes it with the session ([EC2](docs/backend/ec2.md)). by @maci0
-- `sortie service install` keeps `--no-hold` Grok VMs awake with a systemd user service, so no `sortie keepalive` has to be left running. It picks up new sessions by itself, or covers only the ones you name ([keepalive service](docs/backend/grok.md#keepalive-service)). by @maci0
+- `sortie service install` keeps `--no-hold` Grok VMs awake in the background, so no `sortie keepalive` has to be left running: as a systemd user service on Linux, a launchd agent on macOS and a scheduled task on Windows. It picks up new sessions by itself, or covers only the ones you name ([keepalive service](docs/backend/grok.md#keepalive-service)). by @maci0
 
 ## 0.51.0
 

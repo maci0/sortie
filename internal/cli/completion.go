@@ -317,7 +317,7 @@ func takesOption(command, action, option string) bool {
 	case "mux":
 		return action == "start"
 	case "service":
-		return action == "install" || action == "run"
+		return action == "run" || action == "install" && option != "--log"
 	case "skill":
 		return action == "install"
 	case "agent":

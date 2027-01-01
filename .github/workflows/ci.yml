@@ -107,6 +107,12 @@ jobs:
       - name: Install GNU mv for the loopback worker
         if: runner.os == 'macOS'
         run: command -v gmv >/dev/null || brew install coreutils
+      # Installs the launchd agent for the runner's account and removes it again.
+      - name: Keepalive service (macos)
+        if: runner.os == 'macOS'
+        env:
+          SORTIE_SERVICE_E2E: "1"
+        run: go test -count=1 -v -run '^TestService$' ./scripts/e2e
       - run: make check
       # Per-OS name: both matrix legs upload, and a fixed name collides.
       - if: always()
@@ -118,6 +124,24 @@ jobs:
           # file means the gate broke before testing, not "no output".
           if-no-files-found: error
           retention-days: 7
+  windows:
+    # The only test that runs on Windows: registers the scheduled task for the runner's account and removes it.
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Keepalive service
+        shell: bash
+        env:
+          SORTIE_SERVICE_E2E: "1"
+        run: go test -count=1 -v -run '^TestService$' ./scripts/e2e
   cross:
     # Release ships linux+darwin amd64/arm64; vet the exact matrix (and windows compile) without running foreign binaries.
     runs-on: ubuntu-24.04

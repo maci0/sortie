@@ -526,13 +526,14 @@ JSON fields · `id`, `path`, `width`, `height`
 
 ## sortie service
 
-Keep Grok VMs awake with a systemd user service, at no token cost. install writes, enables and starts sortie-keepalive.service; run it again to change the sessions or the interval, or after an update. Without IDs the service covers every saved --no-hold session, including paused ones, and follows launches and removals. run does the same in the foreground on any system. install, uninstall and status require Linux with systemd.
+Keep Grok VMs awake with a background service of your account, at no token cost: a systemd user service on Linux, a launchd agent on macOS, a scheduled task on Windows. install registers and starts it; run it again to change the sessions or the interval, or after an update. Without IDs the service covers every saved --no-hold session, including paused ones, and follows launches and removals. run does the same in the foreground.
 
 - `ACTION` (string, required) install or remove the service, show its state, or poll in the foreground · `install`, `uninstall`, `status`, `run`
 - `--interval` (duration) with install or run: time between polls; Grok suspends an idle VM after about 10m · default `5m`
+- `--log` (path) with run: append messages to this file instead of standard error
 - `ID` (string[]) with install or run: cover only these session IDs or names, also if they are not --no-hold
 
-JSON fields · `installed`, `state`, `linger`
+JSON fields · `installed`, `state`, `log`, `linger`
 
 ## sortie session
 
