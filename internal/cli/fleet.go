@@ -227,7 +227,8 @@ type service struct {
 	Labels                                  map[string]string
 	Replicas                                *int
 	Timeout                                 manifestDuration
-	EnvFile                                 string `yaml:"env_file"`
+	EnvFile                                 string            `yaml:"env_file"`
+	ProviderOpts                            map[string]string `yaml:"provider_opts"`
 	Reconcile                               bool
 }
 
@@ -247,7 +248,12 @@ func (cfg composeSpec) plan(state fleetState, launch bool) ([]job, error) {
 	var jobs []job
 	total := 0
 	seen := map[string]bool{}
-	for _, name := range slices.Sorted(maps.Keys(cfg.Services)) {
+	names := slices.Sorted(maps.Keys(cfg.Services))
+	if cfg.Relay != nil { // first, so no launch limit starts workers without it
+		names = slices.DeleteFunc(names, func(name string) bool { return name == relayService })
+		names = append([]string{relayService}, names...)
+	}
+	for _, name := range names {
 		s := cfg.Services[name]
 		total += cfg.count(state, name)
 		count := max(1, cfg.count(state, name), state.High[name])
@@ -297,6 +303,9 @@ func (cfg composeSpec) plan(state fleetState, launch bool) ([]job, error) {
 		for _, v := range s.RunPodOpt {
 			args = append(args, "--runpod-opt="+v)
 		}
+		for _, k := range slices.Sorted(maps.Keys(s.ProviderOpts)) {
+			args = append(args, "--provider-opt", k+"="+s.ProviderOpts[k])
+		}
 		for _, k := range slices.Sorted(maps.Keys(s.Labels)) {
 			if slices.Contains([]string{"compose", "compose-slot", "compose-replaces"}, k) {
 				return nil, usageErrf("%s label is reserved", k)
@@ -328,8 +337,16 @@ func (cfg composeSpec) plan(state fleetState, launch bool) ([]job, error) {
 		if s.Reconcile && (f.profile == "" || f.profile == remote.ProfileShell) {
 			return nil, usageErrf("%s: reconcile requires a script profile", name)
 		}
+		if launch && cfg.Relay != nil && name == relayService {
+			if err := checkRelayMode(s.EnvFile); err != nil {
+				return nil, err
+			}
+		}
 		for i := 1; i <= count; i++ {
 			j := job{run: f, reconcile: s.Reconcile, service: name, index: i}
+			if cfg.Relay != nil && name != relayService {
+				j.run.relay = cfg.project
+			}
 			if s.replicas() > 1 || i > 1 {
 				j.run.name = fmt.Sprintf("%s-%d", name, i)
 			}
@@ -383,7 +400,10 @@ func (a *App) prepareFleet(ctx context.Context, jobs []job, dry bool) ([]*launch
 	if err := checkFleetArgs(jobs); err != nil {
 		return nil, err
 	}
-	if err := a.preflightFleet(ctx, jobs, dry); err != nil || dry {
+	if err := a.preflightFleet(ctx, jobs, dry); err != nil {
+		return nil, err
+	}
+	if err := a.checkRelay(ctx, jobs, dry); err != nil || dry {
 		return nil, err
 	}
 	launches := make([]*launch, len(jobs))

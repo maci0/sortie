@@ -44,6 +44,8 @@ jq -cn --arg handle "$handle" --arg addr "$addr" --rawfile public "$tmp/host.pub
 
 `user` = image default login. User data holds private host key (keep out of logs) and is often readable by all VM procs (no other secrets). Pass custom user data by path (`--provider-opt=user-data=./cloud.yaml`), not contents. Non-boot setup: `sortie run --setup=FILE`.
 
+Sortie ships one provider: [EC2](ec2.md).
+
 ## Before release
 
 Trusted provider only; keep installed while sessions exist. `--provider-opt=KEY=VALUE` pre-profile (e.g. `region=west`) is in argv; keep creds in provider config. No cloud rendezvous.

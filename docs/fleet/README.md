@@ -55,11 +55,11 @@ Compose flags work before/after action (`init`/`watch` flags: after only, [watch
 
 ### Manifest fields
 
-`services` keys name services. Optional top-level [`pools`/`provisioning`](reconcile.md) bound scale/provisioning.
+`services` keys name services. Optional top-level [`pools`/`provisioning`](reconcile.md) bound scale/provisioning; [`relay`](../profiles/relay.md#compose) connects the services through one machine.
 
 | Setting | YAML keys |
 | --- | --- |
-| [Machine/connection](../backend/README.md) | `backend`, `host`, `provider`, `connect_attempts` |
+| [Machine/connection](../backend/README.md) | `backend`, `host`, `provider`, `provider_opts` (mapping of `--provider-opt` keys to values), `connect_attempts` |
 | [Workload](../profiles/README.md) | `profile`, [`profile_name`](../profiles/custom.md#name-a-script) (required for scripts), `args`, `image`, `env_file`, `workdir` |
 | Identity/scale | `labels`, `replicas` |
 | [Transfers](#transfers-and-cleanup) | `upload`, `download` (path-mapping lists like `run`; multi-replica downloads → separate subdirs) |

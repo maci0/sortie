@@ -23,6 +23,12 @@ var launch []byte
 //go:embed toolchains.sh
 var toolchains []byte
 
+//go:embed relay_hub.sh
+var relayHub string
+
+//go:embed relay_worker.sh
+var relayWorker string
+
 // profiles holds the built-in script profiles, profile_NAME.EXT, each run through its shebang.
 //
 //go:embed profile_*.sh profile_*.py
@@ -42,6 +48,11 @@ func Launch() []byte { return bytes.Clone(launch) }
 // repo environment's install command, so the repository's pinned toolchains need no agent.
 func Toolchains() []byte { return bytes.Clone(toolchains) }
 
+// RelayHub is relay_hub.sh, which gives a worker an address on a running relay. RelayWorker is
+// relay_worker.sh, which connects the worker.
+func RelayHub() string    { return relayHub }
+func RelayWorker() string { return relayWorker }
+
 // Profile names. gauntlet runs setup.sh and run.sh, shell runs nothing, custom runs the user's own
 // file, and geekbench runs bench's script (ProfileScript) with --geekbench-only.
 const (
@@ -56,6 +67,7 @@ const (
 	ProfileK0s      = "k0s"
 	ProfileNomad    = "nomad"
 	ProfileGHRunner = "ghrunner"
+	ProfileRelay    = "relay"
 )
 
 // ProfileScript returns the built-in script for a script profile, false for any other name.

@@ -49,7 +49,8 @@ func (s *Server) Commands() []string {
 }
 
 // Start serves until the test ends. The client key it accepts is written to clientHome/.ssh/id_ed25519
-// and the server's host key to clientHome/.ssh/known_hosts.
+// and the server's host key to clientHome/.ssh/known_hosts. A second server for the same clientHome
+// accepts the same key.
 func Start(t *testing.T, clientHome, serverHome string) *Server {
 	t.Helper()
 	_, hostPriv, err := ed25519.GenerateKey(rand.Reader)
@@ -57,14 +58,6 @@ func Start(t *testing.T, clientHome, serverHome string) *Server {
 		t.Fatal(err)
 	}
 	hostKey, err := ssh.NewSignerFromKey(hostPriv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	clientPub, clientPriv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	authorized, err := ssh.NewPublicKey(clientPub)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,16 +71,17 @@ func Start(t *testing.T, clientHome, serverHome string) *Server {
 	if err := os.MkdirAll(sshDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	block, err := ssh.MarshalPrivateKey(clientPriv, "test")
+	authorized := clientKey(t, filepath.Join(sshDir, "id_ed25519"))
+	host, port, _ := net.SplitHostPort(s.Addr)
+	line := "[" + host + "]:" + port + " " + string(ssh.MarshalAuthorizedKey(hostKey.PublicKey()))
+	known, err := os.OpenFile(filepath.Join(sshDir, "known_hosts"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(sshDir, "id_ed25519"), pem.EncodeToMemory(block), 0o600); err != nil {
+	if _, err := known.WriteString(line); err != nil {
 		t.Fatal(err)
 	}
-	host, port, _ := net.SplitHostPort(s.Addr)
-	line := "[" + host + "]:" + port + " " + string(ssh.MarshalAuthorizedKey(hostKey.PublicKey()))
-	if err := os.WriteFile(filepath.Join(sshDir, "known_hosts"), []byte(line), 0o600); err != nil {
+	if err := known.Close(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -113,6 +107,32 @@ func Start(t *testing.T, clientHome, serverHome string) *Server {
 		}
 	})
 	return s
+}
+
+// clientKey returns the public half of the private key at path, which it creates if missing.
+func clientKey(t *testing.T, path string) ssh.PublicKey {
+	t.Helper()
+	if b, err := os.ReadFile(path); err == nil {
+		if signer, err := ssh.ParsePrivateKey(b); err == nil {
+			return signer.PublicKey()
+		}
+	}
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := ssh.MarshalPrivateKey(private, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, pem.EncodeToMemory(block), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signer.PublicKey()
 }
 
 func (s *Server) serve(conn net.Conn, cfg *ssh.ServerConfig) {

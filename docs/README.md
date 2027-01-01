@@ -30,7 +30,7 @@ sortie run [OPTIONS] PROFILE [ARGS...]
 
 ## Backends · where it runs
 
-[Grok](backend/grok.md) · [Antigravity](backend/agy.md) · [SSH](backend/ssh.md) · [Provider](backend/provider.md) · [RunPod](backend/runpod.md)
+[Grok](backend/grok.md) · [Antigravity](backend/agy.md) · [SSH](backend/ssh.md) · [Provider](backend/provider.md) · [EC2](backend/ec2.md) · [RunPod](backend/runpod.md)
 
 ## Profiles · what it runs
 

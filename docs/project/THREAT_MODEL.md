@@ -6,7 +6,7 @@ Trusted single-user host. Go CLI (`cmd/sortie/main.go→cli/`) checks prereqs fo
 
 ## 1. Risk-ranked summary
 
-Stable IDs cited by code & `SECURITY.md`. T1–T12 rank-ordered; T13–T16 by Impact.
+Stable IDs cited by code & `SECURITY.md`. T1–T12 rank-ordered; T13–T17 by Impact.
 
 |#|Threat|B|Impact/Exploit|Evidence|
 |---|---|---|---|---|
@@ -26,6 +26,7 @@ Stable IDs cited by code & `SECURITY.md`. T1–T12 rank-ordered; T13–T16 by Im
 |T14|Unlicensed `geekbench`/`bench` (`GEEKBENCH=6`) uploads results+sys details publicly→`browser.geekbench.com`; licensed exposes `GEEKBENCH_KEY`+email on `geekbench6 --unlock` argv.|B9|Low: opt-in|`remote/profile_bench.py:run_geekbench`|
 |T15|`provider` runs `sortie-provider-<NAME>` (`PATH`; `--provider`/`SORTIE_PROVIDER`, folded, no paths/flags) w/ caller env; stdin=session ID+pubkey+`--provider-opt`; trusts addr/user/opt `host_key`. `PATH` winner picks target receiving secrets. `--provider-opt` (vendor tokens) on sortie argv+stdin, never session/host. Removing binary strands `release`.|B13,B5,B7|Med-high; shadowed `PATH`/hostile provider|`backend/provider.go:lookPath,Provision,Release,parseProviderAddr,validProviderHandle`; `cli.go:parseRunFlags`; `vm.go:pinnedHostKey,UsablePubKey`; `session.go:ValidProviderName,ValidHostKey`|
 |T16|`runpod` auths `api.runpod.io/v2` w/ `RUNPOD_API_KEY` (paid GPU/exec/delete), pins SSH host key via `POST /v2/pods/{id}/exec` over TLS (`pinnedHostKey`, replacing `known_hosts`). Compromised API/leaked key→billing, `/exec`, attacker endpoint+host key receiving secrets. `--runpod-opt` on argv (never session/pod).|B14,B5,B7|Med-high; API/key compromise|`runpod.go:Provision,fetchRunPodHostKey,Resume,Release,runpodDoJSON,redactRunPodErr,ParseRunPodOpts`; `runpod_gpus.go:newRunPodHTTPClient`; `vm.go:pinnedHostKey`|
+|T17|`relay` hub decrypts what it forwards: its root or a stolen hub key reads/alters worker traffic (`RELAY_MODE=peer-relay` forwards ciphertext). Joined workers reach every port of each other; a removed worker's key works until the relay is removed. nftables keeps workers from hub services and its other nets. EC2 provider opens 1 UDP port to all, SSH to the launcher's address; user data (readable by any instance process) holds the SSH host key.|B7,B9,B13|Med: relay is the operator's machine; a hostile worker reaches its peers|`remote/profile_relay.sh`; `scripts/relay-join.sh`; `scripts/sortie-provider-ec2.sh`|
 
 ## 2. Attack surface inventory
 

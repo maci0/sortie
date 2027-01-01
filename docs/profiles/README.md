@@ -33,6 +33,7 @@ sortie run --backend=ssh --host=render-a -d --name shot blender /shared/shot.ble
 |Job|[Custom script](custom.md)|Local path w/ `/`, shebang, remote interpreter|`sortie wait ID`, `sortie artifacts ls ID`|
 |Cluster|[nomad](nomad.md)|Root/passwordless sudo, private RPC to managed/external server|`nomad node status`|
 |Cluster|[k0s](k0s.md)|Root/passwordless sudo, `K0S_TOKEN`, controller route, cluster net|`kubectl get nodes`|
+|Cluster|[relay](relay.md)|Root/passwordless sudo, public UDP port, workers Sortie reaches over SSH|`scripts/relay-join.sh RELAY WORKER...` prints each address|
 |Bench|[bench](bench.md)|Python 3.9+, `curl`, opt `BENCH_SCALE=small`|Final JSON in log|
 |Bench|[geekbench](geekbench.md)|Python 3.9+; unlicensed=public|Report & upload policy|
 
