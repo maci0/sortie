@@ -607,7 +607,7 @@ func (a *App) finishRun(ctx context.Context, s *session.Session, f runFlags) err
 		}
 	}
 	if f.autoRemove {
-		b := &App{Out: io.Discard, Err: a.errWriter(), Store: a.Store, Now: a.Now} // rm prints the ID, run's output does not include it
+		b := &App{Out: io.Discard, Err: a.errWriter(), Store: a.Store, Now: a.Now, audit: a.audit} // rm prints the ID, run's output does not include it
 		if err = b.remove(ctx, []string{s.ID}); err != nil {
 			return err
 		}

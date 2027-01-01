@@ -2,6 +2,16 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### New Features
+
+- `sortie audit --by actor|command|session|day` turns the audit log into statistics: commands, failures, launched and removed sessions, and time spent ([audit log](docs/sessions/audit.md#statistics)). by @maci0
+
+### Bug Fixes
+
+- Fixed the audit log leaving out what `compose`, `batch`, `reconcile`, `run --replicas` and `run --rm` did to each session. by @maci0
+
 ## 0.53.0
 
 ### New Features
