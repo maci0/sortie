@@ -35,6 +35,9 @@ func mainProcess(t *testing.T, args ...string) *exec.Cmd {
 	}
 	cmd := exec.CommandContext(t.Context(), exe, append([]string{"-test.run=^TestMainProcess$", "--"}, args...)...)
 	cmd.Env = append(os.Environ(), "SORTIE_TEST_MAIN=1")
+	if os.Getenv("XDG_STATE_HOME") == "" { // the audit log must not go to the account's own
+		cmd.Env = append(cmd.Env, "XDG_STATE_HOME="+t.TempDir())
+	}
 	return cmd
 }
 

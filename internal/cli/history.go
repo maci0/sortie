@@ -65,6 +65,7 @@ func init() {
 }
 
 func (a *App) record(s *session.Session, action string, code *int) {
+	a.auditAction(s, action, code)
 	a.writeEvent(event{ID: s.ID, Action: action, Backend: s.Backend, Profile: s.ProfileName(), Code: code})
 }
 

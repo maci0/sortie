@@ -22,7 +22,7 @@ func TestEmptyIDIsAUsageError(t *testing.T) {
 		t.Fatalf("default session = %v, %v", s, err)
 	}
 	for _, line := range []string{
-		"history", "events", "journal", "logs --saved", "logs", "snapshot", "health", "diagnose", "stop", "start",
+		"history", "events", "audit", "journal", "logs --saved", "logs", "snapshot", "health", "diagnose", "stop", "start",
 		"restart", "resume", "git-login", "inspect", "top", "diff", "artifacts ls", "stats", "stats --no-stream", "rm", "rm --dry-run",
 		"status", "attach", "pull", "wait", "keepalive",
 	} {

@@ -73,6 +73,7 @@ INSPECT
   sortie history [--since DUR] [ID]    list recorded lifecycle events
   sortie timeline [--since DUR] [ID]   draw when sessions launched, ran and ended
   sortie events [--follow=false] [ID]  follow local lifecycle events
+  sortie audit [OPTIONS] [ID]          list the sortie commands run here, by whom and their result
   sortie journal [ID]                  inspect local operation records
   sortie diagnose [ID]                 write a private support bundle
 
@@ -192,6 +193,8 @@ ENVIRONMENT
                        for the remote OS/arch, or an absolute binary path; 0/false/off disables
   SORTIE_AGENT_DAEMON  with SORTIE_AGENT enabled, set 1/true to run the resident sortie-agent daemon
                        (offline supervision, metric/event ring buffers); disabled by default
+  SORTIE_ACTOR         name that sortie audit shows for who ran a command (default: the Paseo agent
+                       in PASEO_AGENT_ID, else the OS user)
   SSH_AUTH_SOCK        ssh-agent socket for the ssh and provider backends; ignored for cloud
                        backends (a relative value is an error: absolute path only)
   MICROAGENT_CONFIG    microagent config to copy to the machine (default ~/.microagent/config.toml)
@@ -437,7 +440,9 @@ type App struct {
 	// declined holds the agents resumeAgent has reported as declined.
 	declined sync.Map
 	// keys is what the parallel removals of one runFleet share; nil gives each rm its own.
-	keys  *keySweep
+	keys *keySweep
+	// audit is the command being logged; nil logs nothing.
+	audit *auditRun
 	Store session.Store
 	// storeFromEnv marks Store as session.DefaultStore() (production Main): only
 	// then does a relative XDG_STATE_HOME fail commands. An injected Store (tests,
@@ -568,7 +573,10 @@ func Main(version string, args []string) int {
 	}
 	outW := textbound.NewOnceWriter(os.Stdout)
 	a := &App{Version: version, Out: outW, Err: os.Stderr, Store: session.DefaultStore(), storeFromEnv: true, realOut: true}
-	return a.exit(ctx, a.dispatch(ctx, args), outW.Err())
+	end := a.auditCommand(args)
+	code := a.exit(ctx, a.dispatch(ctx, args), outW.Err())
+	end(code)
+	return code
 }
 
 // exit reports err, or a failed stdout write (werr), and returns the process exit status.
@@ -625,6 +633,7 @@ func (a *App) exit(ctx context.Context, err, werr error) int {
 // a terminal keeps its line breaks and indents the lines after the first, so that remote output
 // cannot pass for a message of sortie. Under -o json they are one JSON error envelope.
 func (a *App) report(kind string, exit int, msgs ...string) int {
+	a.audit.failed(kind)
 	for i, msg := range msgs {
 		msg = textbound.Snippet(textbound.RedactHome(msg))
 		msgs[i] = textbound.SingleLine(msg)
@@ -1214,6 +1223,14 @@ func (a *App) withSession(ctx context.Context, args []string, fn func(*session.S
 var resolveCtxTop = gitrepo.TopCtx
 
 func (a *App) resolve(ctx context.Context, id string) (*session.Session, error) {
+	s, err := a.findSession(ctx, id)
+	if err == nil {
+		a.audit.touch(s.ID)
+	}
+	return s, err
+}
+
+func (a *App) findSession(ctx context.Context, id string) (*session.Session, error) {
 	// An explicit id skips the git lookup, so a broken/hung git (or cancelled
 	// ctx) cannot block a command that named its session.
 	if id != "" {
