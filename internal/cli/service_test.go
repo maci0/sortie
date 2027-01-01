@@ -248,7 +248,7 @@ func TestServiceInstall(t *testing.T) {
 			"loginctl":  "echo no\n",
 		}, []string{"daemon-reload", "enable", "restart", "show"}, ".config/systemd/user/" + systemdUnit},
 		{"darwin", "bootstrap", map[string]string{
-			"launchctl": "case \"$1\" in bootstrap) : > \"$HOME/loaded\";; bootout) rm \"$HOME/loaded\";; print) [ -e \"$HOME/loaded\" ] && echo '	state = running';; esac\n",
+			"launchctl": "case \"$1\" in bootstrap) : > \"$HOME/loaded\";; bootout) rm \"$HOME/loaded\";; print) [ -e \"$HOME/loaded\" ] && echo '	state = '"${SORTIE_TEST_STATE:-running}";; esac\n",
 		}, []string{"print", "enable", "bootstrap", "print"}, "Library/LaunchAgents/" + launchdLabel + ".plist"},
 		{"windows", "Start-ScheduledTask", map[string]string{
 			"powershell.exe": "case \"$*\" in *Register-*) printf '%s' \"$SORTIE_TASK_XML\" > \"$HOME/task\";; *Unregister-*) rm \"$HOME/task\";; *Export-*) [ ! -e \"$HOME/task\" ] || cat \"$HOME/task\";; *State*) echo Running;; esac\n",
@@ -350,6 +350,15 @@ func TestServiceInstall(t *testing.T) {
 				}
 			}
 
+			if tc.goos == "darwin" {
+				for state, want := range map[string]string{"xpcproxy": "active", "spawn scheduled": "spawn scheduled"} {
+					t.Setenv("SORTIE_TEST_STATE", state)
+					if err := run("status"); err != nil || out.String() != "service "+want+"\n" {
+						t.Errorf("status while %s: %q, %v", state, &out, err)
+					}
+				}
+				t.Setenv("SORTIE_TEST_STATE", "")
+			}
 			a.json = true
 			if err := run("status"); err != nil {
 				t.Fatal(err)

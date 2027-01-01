@@ -183,7 +183,7 @@ func TestDaemonSupervisionRestartAndTimeout(t *testing.T) {
 		ID:          "ttl-1",
 		Dir:         tdir,
 		TimeoutAt:   time.Now().Add(1 * time.Second).Unix(),
-		ReleaseAt:   time.Now().Add(2 * time.Second).Unix(),
+		ReleaseAt:   time.Now().Add(5 * time.Second).Unix(), // a daemon delayed past it would skip the timeout
 		Cloud:       true,
 		ReleaseFile: rel,
 	}, &sup); err != nil {

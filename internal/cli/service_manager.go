@@ -247,7 +247,7 @@ func (s launchdService) state(ctx context.Context) (string, error) {
 	}
 	for line := range strings.Lines(out) {
 		if state, ok := strings.CutPrefix(strings.TrimSpace(line), "state = "); ok {
-			if state == "running" {
+			if state == "running" || state == "xpcproxy" { // xpcproxy is launchd's own step just before the exec
 				return "active", nil
 			}
 			return state, nil
