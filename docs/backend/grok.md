@@ -46,6 +46,25 @@ Auth: 60-day `cursor::session` JWT in `~/.grok/auth.json` read per RPC (no refre
 
 Direct follow-up: `POST https://api2.cursor.sh/aiserver.v1.BackgroundComposerService/AddAsyncFollowupBackgroundComposer`, `Authorization: Bearer <token>`, `{"bcId":AGENT,"followup":"Keepalive. Reply ok and end your turn."}` (5-10m keeps SSH up; 30m hibernated). VM proc-line tokens (`--trace-auth-token` OIDC JWT `aud: https://cursor.com`, `--auth-token`/`--pty-auth-token` local daemon) cannot call composer API, though any VM proc can read them ([lab](../labs/grok-token-usage.md)).
 
+### Keepalive service
+
+On Linux with systemd, a user service replaces a hand-started `keepalive --no-turn`:
+
+```sh
+sortie service install                     # every saved --no-hold session
+sortie service install --interval 3m web   # only these IDs or names
+sortie service status
+journalctl --user -u sortie-keepalive.service
+sortie service uninstall
+```
+
+- `install` writes, enables and starts `sortie-keepalive.service`. Run it again to change the sessions or the interval (default 5m; omitted values return to their defaults), or after `sortie update`: the running service keeps the old version until then.
+- Without IDs, it reads the session store at every poll, so it picks up new `--no-hold` launches and drops removed sessions. It also covers paused sessions, since `pause` sets `no_hold`, and wakes VMs that Grok had already suspended. To let a VM suspend, name the sessions to cover, or `rm` it.
+- With IDs or names, it covers exactly those, also hold sessions. A name follows a replacement that reuses it.
+- It starts at login; starting at boot and staying after logout needs `loginctl enable-linger "$USER"`. The host must stay online. A failed poll is logged once and retried at the next one.
+- The unit records the executable and state directory. It does not see variables exported only in a shell, such as `HTTPS_PROXY`.
+- `sortie service run` polls in the foreground, also on macOS and Windows.
+
 ## GitHub login
 
 Grok writes a GitHub App token for the repo to the VM's `~/.gitconfig` (`insteadOf`) and `~/.config/gh/hosts.yml`. GitHub refuses it after about an hour, and Grok replaces an expired one only when an agent turn starts. A VM kept awake without turns (`--no-hold`, `pause`, `keepalive --no-turn`) therefore loses HTTPS `git`/`gh` access. Profiles with a deploy key push without this login.

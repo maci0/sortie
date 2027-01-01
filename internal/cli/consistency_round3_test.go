@@ -205,7 +205,7 @@ func TestSchemaRequiredArgs(t *testing.T) {
 		"archive": {"ACTION"}, "artifacts": {"ACTION"}, "agent": {"ACTION"}, "batch": {"--label", "ACTION"}, "cache": {"ACTION"}, "cache-save": {"ID"},
 		"completion": {"SHELL_OR_SOURCE"}, "compose": {"ACTION"}, "context": {"ACTION"}, "cp": {"SOURCE", "DEST"}, "drain": {"ID"},
 		"exec": {"COMMAND"}, "export": {"ID", "DEST"}, "job": {"ACTION"}, "keepalive": {"ID"}, "lock": {"PROFILE"}, "node": {"ACTION"},
-		"nomad": {"ACTION"}, "mux": {"ACTION"}, "port": {"LOCAL:REMOTE"}, "rename": {"ID", "NAME"}, "screenshot": {"FILE"}, "run": {"PROFILE"}, "session": {"ACTION", "ID_OR_FILE"},
+		"nomad": {"ACTION"}, "mux": {"ACTION"}, "port": {"LOCAL:REMOTE"}, "rename": {"ID", "NAME"}, "screenshot": {"FILE"}, "run": {"PROFILE"}, "service": {"ACTION"}, "session": {"ACTION", "ID_OR_FILE"},
 		"skill": {"ACTION"}, "supervisor": {"ACTION"}, "sync": {"ID", "LOCAL", "REMOTE"}, "system": {"ACTION"},
 	}
 	for _, c := range schemaCommands {
@@ -345,7 +345,7 @@ func TestEmptyOperandRefused(t *testing.T) {
 		"compose template save @", "compose template @", "compose restart @ --dry-run", "compose scale @ --dry-run", "compose rolling-update @",
 		"compose watch @ . sub", "compose watch web @ sub", "compose watch web . @", "compose @", "config @", "reconcile @",
 		"node drain @", "node stats @", "port @ 1:2", "port web @", "drain @", "job run @", "job wait @", "job stop @", "nomad @",
-		"rename @ x", "rename web @", "lock @", "run --dry-run @", "schema @", "help @", "help profile @", "completion @", "supervisor @", "cache @", "system @",
+		"rename @ x", "rename web @", "lock @", "run --dry-run @", "schema @", "help @", "help profile @", "completion @", "supervisor @", "service @", "service install @", "service run @", "cache @", "system @",
 		"attach @", "status @", "pull @", "logs @", "wait @", "rm @", "ssh @", "exec @ true", "ls @", "inspect @", "stats @", "top @", "diff @",
 		"start @", "stop @", "restart @", "resume @", "git-login @", "keepalive @", "health @", "snapshot @", "diagnose @", "history @", "events @", "journal @", "recover @",
 	} {

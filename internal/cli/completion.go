@@ -316,6 +316,8 @@ func takesOption(command, action, option string) bool {
 		return action == "logs"
 	case "mux":
 		return action == "start"
+	case "service":
+		return action == "install" || action == "run"
 	case "skill":
 		return action == "install"
 	case "agent":
@@ -366,6 +368,13 @@ func completionPosition(command string, positional []string, args []schemaArg) (
 	switch command {
 	case "keepalive", "rm", "start", "stop", "restart", "resume", "pause", "git-login": // any number of IDs
 		return "sessions", nil
+	case "service":
+		if len(positional) > 0 {
+			if positional[0] == "install" || positional[0] == "run" {
+				return "sessions", nil
+			}
+			return "", nil
+		}
 	case "archive", "session":
 		if len(positional) == 1 {
 			if positional[0] == "save" || positional[0] == "export" {

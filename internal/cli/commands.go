@@ -384,7 +384,7 @@ func (a *App) topicHelp(kind, name string) error {
 		}
 		about := map[string]string{
 			"agy":      "Experimental backend. Antigravity enforces strict agent-environment quotas and declines SSH setup. Opt in with SORTIE_EXPERIMENTAL_AGY=1.",
-			"grok":     "Default cloud VM backend (boot rendezvous starts SSH before the agent acts). Use --keep to retain a VM after a script exits, --no-hold for zero hold tokens (keep alive with keepalive --no-turn or auto-wake on SSH), and pause/resume to switch modes.",
+			"grok":     "Default cloud VM backend (boot rendezvous starts SSH before the agent acts). Use --keep to retain a VM after a script exits, --no-hold for zero hold tokens (keep alive with sortie service, keepalive --no-turn or auto-wake on SSH), and pause/resume to switch modes.",
 			"ssh":      "Direct TCP SSH to a server you own (requires host key in ~/.ssh/known_hosts; uses SORTIE_SSH_KEY or ssh-agent). Removal cleans session work and leaves the server running.",
 			"provider": "External provider executable sortie-provider-<NAME> on PATH; pass --provider-opt=KEY=VALUE for provider-specific options.",
 			"runpod":   "GPU cloud pods via RunPod API (requires RUNPOD_API_KEY and an SSH key). Select GPUs with --gpu (or auto for best value), --gpu-count, --runpod-cloud, --runpod-image, and --runpod-opt. Use pause and resume to stop and restart the pod.",

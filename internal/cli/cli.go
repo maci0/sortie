@@ -97,6 +97,8 @@ MACHINES
   sortie resume [ID...]                resume cloud agents or start stopped RunPod pods
   sortie pause [ID...]                 pause Grok agent turns or stop RunPod pods
   sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
+  sortie service install|uninstall|status|run
+                                       keep --no-hold Grok VMs awake with a systemd user service
   sortie git-login [ID...]             renew the GitHub login of Grok VMs if it has expired
   sortie prune [--dry-run | --yes]     preview or forget archived, cancelled or expired Grok
                                        sessions and delete their deploy keys
@@ -303,8 +305,8 @@ readiness and do not limit the workload or attached session.
                        --download and --restart=on-failure do the same, unless --ttl or --rm removes
                        the session
   --no-hold            Grok only: end the agent turn once SSH is up (zero hold tokens; default from
-                       $SORTIE_NO_HOLD or config.yaml no_hold; needs running keepalive --no-turn or
-                       auto-wake)
+                       $SORTIE_NO_HOLD or config.yaml no_hold; needs sortie service, a running
+                       keepalive --no-turn or auto-wake)
   --hold               Grok only: keep the agent hold turn even when $SORTIE_NO_HOLD or config.yaml
                        sets no_hold (conflicts with --no-hold)
   --message=TEXT       extra instructions for a cloud agent, carried out after it installs the
