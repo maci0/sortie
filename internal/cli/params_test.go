@@ -136,6 +136,7 @@ func TestParameterMessages(t *testing.T) {
 		"cache":      "expected cache ls or prune",
 		"system x":   "expected system df, orphans, prune or prune-boot",
 		"supervisor": "expected supervisor status, start, enable or disable",
+		"service x":  "expected service install, uninstall, status or run",
 		"node x":     "expected node ls, drain or stats",
 		"job x":      "expected job run, ls, logs, wait or stop",
 		"archive x":  "expected archive save, ls or prune",

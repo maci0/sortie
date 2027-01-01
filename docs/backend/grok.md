@@ -46,6 +46,30 @@ Auth: 60-day `cursor::session` JWT in `~/.grok/auth.json` read per RPC (no refre
 
 Direct follow-up: `POST https://api2.cursor.sh/aiserver.v1.BackgroundComposerService/AddAsyncFollowupBackgroundComposer`, `Authorization: Bearer <token>`, `{"bcId":AGENT,"followup":"Keepalive. Reply ok and end your turn."}` (5-10m keeps SSH up; 30m hibernated). VM proc-line tokens (`--trace-auth-token` OIDC JWT `aud: https://cursor.com`, `--auth-token`/`--pty-auth-token` local daemon) cannot call composer API, though any VM proc can read them ([lab](../labs/grok-token-usage.md)).
 
+### Keepalive service
+
+A background service of your account replaces a hand-started `keepalive --no-turn`:
+
+```sh
+sortie service install                     # every saved --no-hold session
+sortie service install --interval 3m web   # only these IDs or names
+sortie service status
+sortie service uninstall
+```
+
+| System | Service | Runs | Log |
+|---|---|---|---|
+| Linux | systemd user unit `sortie-keepalive.service` | from login to logout; from boot on with `loginctl enable-linger "$USER"` | `journalctl --user -u sortie-keepalive.service` |
+| macOS | launchd agent `com.maci0.sortie.keepalive` | while you are logged in to the desktop | `~/Library/Logs/sortie-keepalive.log` |
+| Windows | scheduled task `sortie-keepalive`, no administrator needed | while you are logged on | `keepalive.log` in the state directory |
+
+- `install` registers and starts the service. Run it again to change the sessions or the interval (default 5m; omitted values return to their defaults), or after an update: the running service keeps the old version until then. Windows locks the running executable, so run `uninstall` before you replace it.
+- Without IDs, it reads the session store at every poll, so it picks up new `--no-hold` launches and drops removed sessions. It also covers paused sessions, since `pause` sets `no_hold`, and wakes VMs that Grok had already suspended. To let a VM suspend, name the sessions to cover, or `rm` it.
+- With IDs or names, it covers exactly those, also hold sessions. A name follows a replacement that reuses it.
+- The host must stay online. A service that ends by itself is restarted within about a minute. A failed poll is logged once and retried at the next one.
+- It does not see variables exported only in a shell, such as `HTTPS_PROXY`. On Linux and macOS it records `XDG_STATE_HOME`; on Windows `install` refuses while that is set.
+- `sortie service run` polls in the foreground.
+
 ## GitHub login
 
 Grok writes a GitHub App token for the repo to the VM's `~/.gitconfig` (`insteadOf`) and `~/.config/gh/hosts.yml`. GitHub refuses it after about an hour, and Grok replaces an expired one only when an agent turn starts. A VM kept awake without turns (`--no-hold`, `pause`, `keepalive --no-turn`) therefore loses HTTPS `git`/`gh` access. Profiles with a deploy key push without this login.

@@ -31,6 +31,8 @@ sortie supervisor start
 - Pins abs exe path + current `PATH` (`gh`/providers); disable/re-enable if moving Sortie, changing state dir, or updating `PATH`. Restored monitors lack shell-only exports (`SORTIE_SSH_KEY`, `GH_TOKEN`, provider env) & interactive SSH agents; startup account must reach workers w/ its SSH key. Failed cleanup leaves pending plan for inspection/manual retry.
 - `sortie supervisor disable`: unregisters startup; keeps running monitors + saved plans.
 
+Monitors do not keep Grok VMs awake: see [Keepalive service](../backend/grok.md#keepalive-service).
+
 ## Retry a failed workload
 
 ```sh

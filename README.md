@@ -23,7 +23,7 @@ sortie rm --dry-run ID                # preview cleanup of a specific session
 
 ### Install
 
-Hosts: Linux/macOS (amd64/arm64). Workers: Linux x86_64. Windows: CI cross-compile/vet only; `update` refused (upgrade via `go install`). Finish/`rm` pre-rename launcher sessions with that launcher (separate store).
+Hosts: Linux/macOS (amd64/arm64). Workers: Linux x86_64. Windows: CI cross-compile/vet, plus a run of `sortie service`; `update` refused (upgrade via `go install`). Finish/`rm` pre-rename launcher sessions with that launcher (separate store).
 
 Install from `main` (Go bin dir on `PATH`):
 
@@ -141,6 +141,8 @@ sortie rename ID NAME                change a local session name
 sortie resume [ID...]                resume cloud agent turns or start stopped RunPod pods
 sortie pause [ID...]                 end Grok turns (zero-token keepalive) or stop RunPod pods
 sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
+sortie service install|uninstall|status|run
+                                     keep --no-hold Grok VMs awake in the background
 sortie git-login [ID...]             renew the GitHub login of Grok VMs if it has expired
 sortie prune [--dry-run | --yes]     preview or forget archived, cancelled or expired Grok sessions, delete their deploy keys
 sortie recover --scan | ID           find untracked Grok agents, finish an interrupted launch or save a run log
@@ -242,7 +244,8 @@ PROFILE              see sortie profiles for built-ins and required environment 
 --keep               keep a cloud VM alive after the profile exits; --timeout, --publish, --download and
                      --restart=on-failure do the same, unless --ttl or --rm removes the session
 --no-hold            Grok only: end the agent turn once SSH is up (zero hold tokens; default from
-                     $SORTIE_NO_HOLD or config.yaml no_hold; needs running keepalive --no-turn or auto-wake)
+                     $SORTIE_NO_HOLD or config.yaml no_hold; needs sortie service, a running
+                     keepalive --no-turn or auto-wake)
 --hold               Grok only: keep the agent hold turn even when $SORTIE_NO_HOLD or config.yaml sets no_hold
 --message=TEXT       extra instructions for a cloud agent (no secrets: it is part of the prompt)
 --rendezvous=NAME    how a cloud VM reports its address: boot (default on Grok), tailcat (default on Antigravity), ntfy, gitref or tailnet (Grok only); see docs/rendezvous/README.md
