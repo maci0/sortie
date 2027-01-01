@@ -264,3 +264,63 @@ func TestAuditParallelWrites(t *testing.T) {
 		t.Errorf("%d lines, want 640", len(got))
 	}
 }
+
+func TestAuditGroups(t *testing.T) {
+	a, run, out, stderr, now := auditApp(t)
+	const other = "20270101-000002"
+	s := func(id string) *session.Session { return &session.Session{ID: id, Backend: "ssh", Profile: "bench"} }
+	command := func(actor, name string, code int, took time.Duration, actions ...string) {
+		t.Setenv("SORTIE_ACTOR", actor)
+		end := a.startAudit(name, nil, false)
+		for i, id := range []string{auditID, other}[:min(2, len(actions))] {
+			a.record(s(id), actions[i], nil)
+		}
+		*now = now.Add(took)
+		if code >= 0 {
+			end(code)
+		}
+		a.audit = nil
+	}
+	command("ann", "compose", 0, time.Minute, "started", "started")
+	command("bob", "stop", 1, time.Second)
+	*now = now.Add(24 * time.Hour)
+	command("bob", "batch", 0, time.Second, "removed", "removed")
+	command("bob", "stop", -1, 0, "stop")
+	group := func(args ...string) []auditGroup {
+		t.Helper()
+		if code := run(append([]string{"-o", "json", "audit", "--since", "3d", "--by"}, args...)...); code != 0 {
+			t.Fatalf("audit --by %v = %d, %s", args, code, stderr)
+		}
+		var doc struct {
+			Items  []auditItem
+			Groups []auditGroup
+		}
+		if err := json.Unmarshal([]byte(out.String()), &doc); err != nil || len(doc.Items) != 0 {
+			t.Fatalf("%s: %v", out, err)
+		}
+		return doc.Groups
+	}
+	for _, tt := range []struct {
+		args []string
+		want []auditGroup
+	}{
+		{[]string{"actor"}, []auditGroup{{"bob", 3, 1, 1, 0, 2, 2000}, {"ann", 1, 0, 0, 2, 0, 60000}}},
+		{[]string{"command"}, []auditGroup{{"stop", 2, 1, 1, 0, 0, 1000}, {"batch", 1, 0, 0, 0, 2, 1000}, {"compose", 1, 0, 0, 2, 0, 60000}}},
+		{[]string{"day"}, []auditGroup{{"2027-01-01", 2, 1, 0, 2, 0, 61000}, {"2027-01-02", 2, 0, 1, 0, 2, 1000}}},
+		{[]string{"session"}, []auditGroup{{auditID, 3, 0, 1, 1, 1, 61000}, {other, 2, 0, 0, 1, 1, 61000}}},
+		{[]string{"session", other}, []auditGroup{{other, 2, 0, 0, 1, 1, 61000}}},
+		{[]string{"actor", "--failed"}, []auditGroup{{"bob", 1, 1, 0, 0, 0, 1000}}},
+	} {
+		if got := group(tt.args...); !slices.Equal(got, tt.want) {
+			t.Errorf("audit --by %v = %+v, want %+v", tt.args, got, tt.want)
+		}
+	}
+	if run("audit", "--since", "3d", "--by", "actor"); !strings.Contains(out.String(), "NO END") || !strings.Contains(out.String(), "ann") {
+		t.Errorf("audit --by actor:\n%s", out)
+	}
+	for _, key := range []string{"", "sesion"} {
+		if code := run("audit", "--by", key); code != 2 || !strings.Contains(stderr.String(), "--by expects actor, command, session or day") {
+			t.Errorf("audit --by %q = %d, %s", key, code, stderr)
+		}
+	}
+}

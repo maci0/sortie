@@ -41,14 +41,15 @@ Reattach the terminal to the run (detach: Ctrl-b d).
 
 ## sortie audit
 
-List the sortie commands run on this computer, who ran them and how they ended, from the local audit log. With ID, list the commands that used that session and what they did to it. Commands that only read are left out unless --all is set. Times are UTC.
+List the sortie commands run on this computer, who ran them and how they ended, from the local audit log. With ID, list the commands that used that session and what they did to it. Commands that only read are left out unless --all is set. With --by, count commands, failures, launched and removed sessions and time instead. Times are UTC.
 
 - `--since` (duration) show commands active in the last DUR · default `24h`
 - `-a, --all` (boolean) include commands that only read, such as ls and logs
 - `--failed` (boolean) only commands with a nonzero exit code
+- `--by` (string) count per actor, command, session or day · `actor`, `command`, `session`, `day`
 - `ID` (string) optional session ID or name; after removal, only the numeric ID
 
-JSON fields · `items`
+JSON fields · `items`, `groups`
 
 ## sortie batch
 

@@ -140,7 +140,7 @@ func TestAgyLaunchedSessionIsFound(t *testing.T) {
 	if err := (agy{}).Release(ctx, s); err != nil {
 		t.Fatalf("Release: %v", err)
 	}
-	if out, err := exec.Command("tmux", "list-sessions", "-F", "#{session_name}").CombinedOutput(); err == nil {
+	if out, err := exec.Command("tmux", "list-sessions", "-F", "#{session_name}").CombinedOutput(); err == nil && len(out) > 0 { // a server about to exit lists none
 		t.Errorf("Release left tmux sessions: %s", out)
 	}
 }

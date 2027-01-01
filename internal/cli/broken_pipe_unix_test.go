@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -144,6 +145,10 @@ func TestRunRemovesWithoutReader(t *testing.T) {
 	}
 	if journal, err := os.ReadDir(filepath.Join(state, "sortie", "events")); err != nil || len(journal) == 0 {
 		t.Errorf("the run was never launched: %v", err)
+	}
+	logged := auditLines(t, &App{Store: session.DefaultStore()})
+	if !slices.ContainsFunc(logged, func(e auditEntry) bool { return e.Command == "run" && e.Action == "removed" }) {
+		t.Errorf("the audit log lacks the removal: %+v", logged)
 	}
 	if left, err := filepath.Glob(filepath.Join(filepath.Dir(f.remoteD), "*")); err != nil || len(left) != 1 || left[0] != f.remoteD {
 		t.Errorf("sessions on the machine: %v, %v, want only the fixture's", left, err)

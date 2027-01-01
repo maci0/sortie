@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -238,7 +239,7 @@ var auditValues = map[string]string{
 	"LOCAL": "plain", "LOCAL:REMOTE": "plain", "NAME": "plain", "PROFILE": "plain", "REMOTE": "plain", "SOURCE": "plain", "UUID": "plain",
 	"ARGS": "hidden", "ARGUMENT": "plain", "COMMAND": "command", "QUERY": "hidden", "SHELL_OR_SOURCE": "plain",
 
-	"--alloc": "plain", "--backend": "plain", "--cloud": "plain", "--download": "plain", "--env-file": "plain", "--file": "plain",
+	"--alloc": "plain", "--backend": "plain", "--by": "plain", "--cloud": "plain", "--download": "plain", "--env-file": "plain", "--file": "plain",
 	"--filter": "plain", "--format": "plain", "--gpu": "plain", "--host": "plain", "--image": "plain", "--label": "plain", "--log": "plain",
 	"--name": "plain", "--profile": "plain", "--provider": "plain", "--publish": "plain", "--pull": "plain", "--rendezvous": "plain",
 	"--restart": "plain", "--runpod-cloud": "plain", "--runpod-image": "plain", "--service": "plain", "--sort": "plain", "--tail": "plain",
@@ -398,16 +399,19 @@ func init() {
 		integer("pid"), boolean("terminal"), str("directory"), str("version"), code, optStr("error_kind"), nullable(integer("duration_ms")), stringsField("sessions"),
 		{Name: "actions", Type: "array", Items: &schemaItems{Type: "object", Fields: []schemaField{
 			str("time"), str("session"), str("action"), str("backend"), str("profile"), code}}}}
+	groups := []schemaField{str("key"), integer("commands"), integer("failed"), integer("no_end"), integer("launched"), integer("removed"), integer("duration_ms")}
 	addCommand((*App).auditLog, "audit [OPTIONS] [ID]",
-		"List the sortie commands run on this computer, who ran them and how they ended, from the local audit log. With ID, list the commands that used that session and what they did to it. Commands that only read are left out unless --all is set. Times are UTC.",
+		"List the sortie commands run on this computer, who ran them and how they ended, from the local audit log. With ID, list the commands that used that session and what they did to it. Commands that only read are left out unless --all is set. With --by, count commands, failures, launched and removed sessions and time instead. Times are UTC.",
 		"audit --since 7d worker", "read_only",
 		[]schemaArg{
 			{Name: "--since", Type: "duration", Default: "24h", Description: "show commands active in the last DUR"},
 			{Name: "--all", Short: "-a", Type: "boolean", Description: "include commands that only read, such as ls and logs"},
 			{Name: "--failed", Type: "boolean", Description: "only commands with a nonzero exit code"},
+			{Name: "--by", Type: "string", Value: "KEY", Enum: auditKeys, Description: "count per actor, command, session or day"},
 			{Name: "ID", Type: "string", Description: "optional session ID or name; after removal, only the numeric ID"},
 		},
-		schemaField{Name: "items", Type: "array", Items: &schemaItems{Type: "object", Fields: fields}})
+		schemaField{Name: "items", Type: "array", Items: &schemaItems{Type: "object", Fields: fields}},
+		schemaField{Name: "groups", Type: "array", Items: &schemaItems{Type: "object", Fields: groups}})
 }
 
 func (a *App) auditLog(ctx context.Context, args []string) error {
@@ -416,12 +420,16 @@ func (a *App) auditLog(ctx context.Context, args []string) error {
 	all := fs.Bool("all", false, "include commands that only read")
 	fs.BoolVar(all, "a", false, "short for --all")
 	failed := fs.Bool("failed", false, "only failed commands")
+	by := fs.String("by", "", "count per key")
 	ids, help, err := a.parseMixed(fs, args)
 	if help || err != nil {
 		return err
 	}
 	if *since <= 0 {
 		return usageErrf("--since expects a positive duration")
+	}
+	if flagWasSet(fs, "by") && !slices.Contains(auditKeys, *by) {
+		return usageErrf("--by expects %s%s", orList(auditKeys), didYouMean(*by, auditKeys))
 	}
 	if len(ids) > 1 {
 		return usageErrf("audit takes at most one ID or name")
@@ -445,15 +453,22 @@ func (a *App) auditLog(ctx context.Context, args []string) error {
 			it.Actions = slices.DeleteFunc(it.Actions, func(e auditEvent) bool { return e.Session != id })
 		}
 	}
+	groups := []*auditGroup{}
+	if *by != "" {
+		groups = groupAudit(items, *by, id)
+	}
 	if a.json {
-		if items == nil {
+		if items == nil || *by != "" {
 			items = []*auditItem{}
 		}
-		return a.emit(map[string]any{"items": items})
+		return a.emit(map[string]any{"items": items, "groups": groups})
 	}
 	if len(items) == 0 {
 		a.note("no matching commands in the last " + shortDuration(*since) + " (see sortie audit --help)")
 		return nil
+	}
+	if *by != "" {
+		return a.printAuditGroups(groups, *by)
 	}
 	t := table{head: []string{"STARTED", "ACTOR", "TOOK", "RESULT", "COMMAND"}, right: []int{2}, spare: []int{2, 1}}
 	for _, it := range items {
@@ -481,6 +496,95 @@ func (a *App) auditLog(ctx context.Context, args []string) error {
 			}
 			t.add(auditTime(e.Time), "", "", "", "  "+textbound.SingleLine(action))
 		}
+	}
+	return a.printTable(&t)
+}
+
+var auditKeys = []string{"actor", "command", "session", "day"}
+
+// auditGroup counts the commands that share one key.
+type auditGroup struct {
+	Key        string `json:"key"`
+	Commands   int    `json:"commands"`
+	Failed     int    `json:"failed"`
+	NoEnd      int    `json:"no_end"` // still running or killed
+	Launched   int    `json:"launched"`
+	Removed    int    `json:"removed"`
+	DurationMS int64  `json:"duration_ms"`
+}
+
+// groupAudit counts items by key, most commands first, days in order. By session, a command counts once
+// for each session it used, or only for id when set.
+func groupAudit(items []*auditItem, by, id string) []*auditGroup {
+	groups := []*auditGroup{}
+	index := map[string]*auditGroup{}
+	for _, it := range items {
+		var keys []string
+		switch by {
+		case "actor":
+			keys = []string{it.Actor}
+		case "command":
+			keys = []string{it.Command}
+		case "day":
+			day, _, _ := strings.Cut(auditTime(it.Started), "T")
+			keys = []string{day}
+		case "session":
+			if keys = it.Sessions; id != "" {
+				keys = []string{id}
+			}
+		}
+		for _, key := range keys {
+			g := index[key]
+			if g == nil {
+				g = &auditGroup{Key: key}
+				index[key] = g
+				groups = append(groups, g)
+			}
+			g.Commands++
+			if it.ExitCode == nil {
+				g.NoEnd++
+			} else if *it.ExitCode != 0 {
+				g.Failed++
+			}
+			if it.DurationMS != nil {
+				g.DurationMS += *it.DurationMS
+			}
+			for _, e := range it.Actions {
+				if by == "session" && e.Session != key {
+					continue
+				}
+				switch e.Action {
+				case "started":
+					g.Launched++
+				case "removed":
+					g.Removed++
+				}
+			}
+		}
+	}
+	slices.SortFunc(groups, func(x, y *auditGroup) int {
+		if by == "day" {
+			return cmp.Compare(x.Key, y.Key)
+		}
+		return cmp.Or(cmp.Compare(y.Commands, x.Commands), cmp.Compare(x.Key, y.Key))
+	})
+	return groups
+}
+
+func (a *App) printAuditGroups(groups []*auditGroup, by string) error {
+	if len(groups) == 0 {
+		a.note("none of the matching commands used a session")
+		return nil
+	}
+	count := func(n int) string {
+		if n == 0 {
+			return ""
+		}
+		return groupDigits(uint64(n))
+	}
+	t := table{head: []string{strings.ToUpper(by), "COMMANDS", "FAILED", "NO END", "LAUNCHED", "REMOVED", "TIME"}, right: []int{1, 2, 3, 4, 5, 6}, optional: []int{3}}
+	for _, g := range groups {
+		t.add(textbound.SingleLine(g.Key), count(g.Commands), count(g.Failed), count(g.NoEnd), count(g.Launched), count(g.Removed), shortDuration(time.Duration(g.DurationMS)*time.Millisecond))
 	}
 	return a.printTable(&t)
 }

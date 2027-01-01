@@ -11,6 +11,22 @@ sortie -o json audit --all --since 30d
 
 `--all` adds commands that only read, such as `ls`, `status` and `logs`. After a session is removed, use its numeric ID.
 
+## Statistics
+
+```sh
+sortie audit --by actor              # who ran how much, and who launched or removed sessions
+sortie audit --by command --since 7d
+sortie audit --by session            # which sessions took the most work
+sortie audit --by day --since 30d
+```
+
+The other options and `ID` select what is counted.
+
+- `NO END` counts commands that still run or were killed. Their time is not counted.
+- `LAUNCHED` and `REMOVED` count sessions, so one `compose up` can launch many.
+- `TIME` adds up how long the commands ran, including waits such as `exec` of a long job. Commands that ran side by side each count in full.
+- By session, a command on several sessions counts for each of them, and commands that used none are left out.
+
 ## What is logged
 
 `<state>/audit/YYYY-MM-DD.jsonl` holds one JSON object per line, one file per UTC day. `<state>` is `$XDG_STATE_HOME/sortie`, by default `~/.local/state/sortie`.
@@ -25,7 +41,7 @@ Every line also has `time`, `run` (the same for all lines of one command), `star
 
 `actor` is `SORTIE_ACTOR` if set, else `paseo:ID` inside a Paseo agent, else the OS user. Scripts and services can set `SORTIE_ACTOR` to name themselves.
 
-The background process of a supervised run logs as `monitor`. Regular wakes by `sortie keepalive` and `sortie service` are not logged one by one. Help, `version`, `schema` and shell completion are not logged, nor are commands before the version that added the log; [`sortie history`](journal.md) has older lifecycle events.
+The background process of a supervised run logs as `monitor`. Regular wakes by `sortie keepalive` and `sortie service` are not logged one by one. Help, `version`, `schema` and shell completion are not logged, nor are commands before version 0.53.0, which added the log. Version 0.53.0 itself left out the sessions and actions of `compose`, `batch`, `reconcile`, `run --replicas` and the removal by `run --rm`; [`sortie history`](journal.md) has older lifecycle events.
 
 ## What is left out
 
