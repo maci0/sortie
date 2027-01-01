@@ -106,7 +106,7 @@ func startMonitor(path string, start bool) (bool, error) {
 	return false, errors.New("monitor plan kept changing during start")
 }
 
-func monitorMain(ctx context.Context, args []string) int {
+func monitorMain(ctx context.Context, args []string) (code int) {
 	if len(args) != 1 || !session.ValidID(args[0]) {
 		return 1
 	}
@@ -128,6 +128,8 @@ func monitorMain(ctx context.Context, args []string) int {
 		return 1
 	}
 	syscall.CloseOnExec(3)
+	end := a.startAudit("monitor", []string{id}, false) // the background process of a supervised run
+	defer func() { end(code) }()
 	return runMonitor(ctx, a, id, path, p, matches)
 }
 

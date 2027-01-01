@@ -167,7 +167,7 @@ func (r *systemResult) pruneReleases(ctx context.Context, cache string, confirme
 
 func (r *systemResult) inventory(ctx context.Context, state, cache string) error {
 	const releases = "release_cache"
-	categories := []string{"sessions", "logs", "events", "supervisor", "nomad", "agy_cache", releases}
+	categories := []string{"sessions", "logs", "events", "audit", "supervisor", "nomad", "agy_cache", releases}
 	usage := make(map[string]systemUsage, len(categories))
 	tracked := map[string]bool{}
 	type artifact struct{ path, id string }
@@ -220,7 +220,7 @@ func (r *systemResult) inventory(ctx context.Context, state, cache string) error
 		}
 		dirs := []string{"logs", "supervisor"}
 		if r.Action == "df" {
-			dirs = append(dirs, "events", "nomad")
+			dirs = append(dirs, "events", "audit", "nomad")
 		}
 		for _, category := range dirs {
 			err := scanSystemDir(ctx, root, category, r.Action == "df", func(filename string, info fs.FileInfo) {

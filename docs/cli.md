@@ -39,6 +39,17 @@ Reattach the terminal to the run (detach: Ctrl-b d).
 
 - `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
 
+## sortie audit
+
+List the sortie commands run on this computer, who ran them and how they ended, from the local audit log. With ID, list the commands that used that session and what they did to it. Commands that only read are left out unless --all is set. Times are UTC.
+
+- `--since` (duration) show commands active in the last DUR · default `24h`
+- `-a, --all` (boolean) include commands that only read, such as ls and logs
+- `--failed` (boolean) only commands with a nonzero exit code
+- `ID` (string) optional session ID or name; after removal, only the numeric ID
+
+JSON fields · `items`
+
 ## sortie batch
 
 Run exec, stats, wait, logs, stop, start, restart or rm on matching sessions. Logs and stats are snapshots. Put options before exec: everything after it is the command. Removal requires --yes.

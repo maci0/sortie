@@ -84,6 +84,7 @@ func (a *App) withWake(ctx context.Context, s *session.Session, raw bool) contex
 		if err := w.Wake(pctx, s); err != nil {
 			return err
 		}
+		a.auditAction(s, "wake", nil)
 		a.writeErrLocked(fmt.Sprintf("%s==> woke Grok VM %s without starting an agent turn; retrying SSH%s", lead, s.ID, nl))
 		return nil
 	})
@@ -126,10 +127,13 @@ func (a *App) control(ctx context.Context, s *session.Session, op string) error 
 					a.writeErrLocked(fmt.Sprintf("warning: could not reopen budget for session %s: %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(berr.Error()))))
 				}
 				a.record(s, "resume", nil)
-			} else if s.NoHold {
-				if cur, lerr := a.Store.Load(s.ID); lerr == nil && cur.NoHold {
-					cur.NoHold = false
-					_ = a.Store.Save(cur)
+			} else {
+				a.auditAction(s, "resume", nil)
+				if s.NoHold {
+					if cur, lerr := a.Store.Load(s.ID); lerr == nil && cur.NoHold {
+						cur.NoHold = false
+						_ = a.Store.Save(cur)
+					}
 				}
 			}
 		}

@@ -2,6 +2,16 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### New Features
+
+- Sortie keeps an audit log of every command: who ran it, when, from where, how long it took, how it ended, which sessions it used and what it did to them. `sortie audit` lists it, and `sortie audit ID` shows everything that happened to one session. Values that can hold secrets, such as environment values and the arguments of remote commands, are left out ([audit log](docs/sessions/audit.md)). by @maci0
+
+### Improvements
+
+- `sortie system df` counts the audit log. by @maci0
+
 ## 0.52.0
 
 ### New Features

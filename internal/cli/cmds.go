@@ -240,6 +240,7 @@ func (a *App) ssh(ctx context.Context, args []string, requireCommand bool) error
 			// The word is not echoed: it may be part of a command.
 			return session.NotFoundError{Msg: "no such session; for the default session use sortie " + name + " -- COMMAND"}
 		}
+		a.audit.touch(s.ID)
 		args = stripDoubleDash(args[1:])
 	}
 	if requireCommand && strings.TrimSpace(strings.Join(args, " ")) == "" {
@@ -2578,6 +2579,7 @@ func (a *App) resumeWith(ctx context.Context, r resumer, s *session.Session, raw
 	case err != nil && ctx.Err() == nil:
 		a.writeErrLocked(fmt.Sprintf("%s==> warning: %s%s", lead, textbound.SingleLine(textbound.RedactHome(err.Error())), nl))
 	case resumed:
+		a.auditAction(s, "resume", nil)
 		a.writeErrLocked(fmt.Sprintf("%s==> agent %s had ended its turn while the run goes on; asked it to hold the VM again%s", lead, s.Agent, nl))
 	}
 	return resumed

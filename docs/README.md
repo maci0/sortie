@@ -42,7 +42,7 @@ sortie run [OPTIONS] PROFILE [ARGS...]
 |---|---|
 | Configure | [Contexts/defaults](setup/README.md) · [Validate/view](setup/README.md#local-configuration-commands) · [Completion](setup/completion.md) · [Doctor/cache](setup/diagnostics.md) |
 | Sessions | [Inspect](sessions/README.md) · [Supervision](sessions/supervision.md) · [Archives](sessions/archive.md) · [Local state](sessions/local-state.md) · [Recovery](recovery.md) |
-| Troubleshoot | [SSH](setup/troubleshooting.md) · [Diagnose](sessions/diagnose.md) · [Journal](sessions/journal.md) |
+| Troubleshoot | [SSH](setup/troubleshooting.md) · [Diagnose](sessions/diagnose.md) · [Journal](sessions/journal.md) · [Audit log](sessions/audit.md) |
 | Monitor/copy | [Stats](sessions/stats.md) · [Timeline](sessions/README.md#timeline) · [libvirt](sessions/libvirt.md) · [Copy](sessions/copy.md) |
 | Services | [Watch](fleet/watch.md) · [Rolling](fleet/rolling.md) · [Locks](fleet/locks.md) · [Budget](fleet/budget.md) |
 | Fleets | [Compose/telemetry](fleet/README.md) · [Envs](fleet/environments.md) · [Sync/cache](fleet/sync.md) · [Reconcile](fleet/reconcile.md) · [Examples](../examples/README.md) |

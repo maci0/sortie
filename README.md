@@ -117,6 +117,7 @@ sortie snapshot [ID]                 show recorded environment versions
 sortie history [--since DUR] [ID]    list recorded lifecycle events
 sortie timeline [--since DUR] [ID]   draw when sessions launched, ran and ended
 sortie events [--follow=false] [ID]  follow local lifecycle events
+sortie audit [OPTIONS] [ID]          list the sortie commands run here, by whom and their result
 sortie journal [ID]                  inspect local operation records
 sortie journal --no-resource ID      state that an interrupted launch left no machine
 sortie diagnose [ID]                 write a private support bundle
@@ -343,7 +344,7 @@ Cloud VMs report tailcat addresses via [rendezvous](docs/rendezvous/README.md): 
 ## Docs
 
 - [Watch manifests](docs/fleet/watch.md) · [Lock scripts](docs/fleet/locks.md) · [Rolling updates](docs/fleet/rolling.md) · [Budgets](docs/fleet/budget.md)
-- [Resource stats](docs/sessions/stats.md) · [Session timeline](docs/sessions/README.md#timeline) · [libvirt/screenshots](docs/sessions/libvirt.md) · [Resumable copy](docs/sessions/copy.md) · [Journal recovery](docs/sessions/journal.md)
+- [Resource stats](docs/sessions/stats.md) · [Session timeline](docs/sessions/README.md#timeline) · [Audit log](docs/sessions/audit.md) · [libvirt/screenshots](docs/sessions/libvirt.md) · [Resumable copy](docs/sessions/copy.md) · [Journal recovery](docs/sessions/journal.md)
 - [SSH troubleshooting](docs/setup/troubleshooting.md) · [Support bundle](docs/sessions/diagnose.md) · [Docs index](docs/README.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
 
 Inspect untrusted checkouts with [sortie-git-safe.sh](scripts/sortie-git-safe.sh).

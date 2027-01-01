@@ -81,7 +81,7 @@ func addCommand(fn handler, usage, summary, example, effects string, args []sche
 		c.OutputKind = "opaque"
 		c.Cardinality = ""
 		c.MediaType = "text/plain"
-	} else if slices.Contains([]string{"history", "timeline", "journal", "archive", "gpus"}, name) {
+	} else if slices.Contains([]string{"history", "timeline", "audit", "journal", "archive", "gpus"}, name) {
 		c.Cardinality = "bounded"
 	}
 	if effects == "non_idempotent" {
@@ -179,6 +179,7 @@ func (a *App) localID(ctx context.Context, id string) (string, error) {
 		return "", errEmptyID
 	}
 	if session.ValidID(id) {
+		a.audit.touch(id)
 		return id, nil
 	}
 	s, err := a.resolve(ctx, id)

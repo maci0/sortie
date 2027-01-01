@@ -9,7 +9,7 @@ sortie system prune --yes
 
 Local-only (`system prune-boot` modifies [Grok environment](../rendezvous/boot.md#remove-it)).
 
-- `df`: skips links; counts + logical bytes (≠ disk alloc) for sessions, saved logs, lifecycle events (incl. Grok usage), supervisor plans, managed Nomad state, Antigravity logs, recognized release binaries (only release binaries reclaimable).
+- `df`: skips links; counts + logical bytes (≠ disk alloc) for sessions, saved logs, lifecycle events (incl. Grok usage), the [audit log](audit.md), supervisor plans, managed Nomad state, Antigravity logs, recognized release binaries (only release binaries reclaimable).
 - `orphans`: saved logs, dropped-work records, supervisor plans, Antigravity logs without matching session file (corrupt = present; artifacts ≠ live machine). Untracked Grok agents: `sortie recover --scan`.
 - `prune`: previews cached releases for current platform; `--yes` rescans + deletes (pause launches/updates). Keeps sessions, orphans, partial downloads, locks, managed service data; missing releases redownload on demand.
 
