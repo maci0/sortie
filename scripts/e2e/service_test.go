@@ -67,13 +67,31 @@ func TestService(t *testing.T) {
 			}
 		}
 	}
-	running := func() bool {
-		if runtime.GOOS == "windows" {
-			out, _ := run("tasklist", "/FI", "IMAGENAME eq "+image)
-			return strings.Contains(out, image)
+	// processes waits until want copies of the service run: a replaced or removed one ends shortly after.
+	processes := func(want int) {
+		t.Helper()
+		for end := time.Now().Add(15 * time.Second); ; time.Sleep(time.Second) {
+			var got int
+			if runtime.GOOS == "windows" {
+				out, err := run("tasklist", "/FO", "CSV", "/FI", "IMAGENAME eq "+image)
+				if err != nil {
+					t.Fatalf("tasklist: %v %s", err, out)
+				}
+				got = strings.Count(out, `"`+image+`"`)
+			} else {
+				out, err := run("ps", "-axww", "-o", "command")
+				if err != nil {
+					t.Fatalf("ps: %v %s", err, out)
+				}
+				got = strings.Count(out, image+" service run")
+			}
+			if got == want {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatalf("%d copies of the service run, want %d", got, want)
+			}
 		}
-		out, _ := run("ps", "-axo", "command")
-		return strings.Contains(out, image+" service run")
 	}
 
 	if out := service("status"); !strings.Contains(out, "not installed") {
@@ -86,6 +104,7 @@ func TestService(t *testing.T) {
 	logged("polled every 5m0s", 1, 30*time.Second)
 	service("install", "--interval=3m")
 	logged("polled every 3m0s", 1, 30*time.Second)
+	processes(1)
 
 	if runtime.GOOS == "windows" {
 		if out, err := run("taskkill", "/F", "/IM", image); err != nil {
@@ -106,9 +125,5 @@ func TestService(t *testing.T) {
 	if out := service("uninstall"); !strings.Contains(out, "not installed") {
 		t.Error("still installed")
 	}
-	for end := time.Now().Add(15 * time.Second); running(); time.Sleep(time.Second) {
-		if time.Now().After(end) {
-			t.Fatal("the service still runs after uninstall")
-		}
-	}
+	processes(0)
 }

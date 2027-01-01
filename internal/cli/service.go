@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -20,7 +21,7 @@ func init() {
 		"service install", "idempotent", []schemaArg{
 			{Name: "ACTION", Type: "string", Required: true, Enum: []string{"install", "uninstall", "status", "run"}, Description: "install or remove the service, show its state, or poll in the foreground"},
 			{Name: "--interval", Type: "duration", Default: "5m", Description: "with install or run: time between polls; Grok suspends an idle VM after about 10m"},
-			{Name: "--log", Type: "path", Description: "with run: append messages to this file instead of standard error"},
+			{Name: "--log", Type: "path", Description: "with run: append messages to this file instead of standard error; on Windows, also end with the parent process"},
 			{Name: "ID", Type: "string[]", Description: "with install or run: cover only these session IDs or names, also if they are not --no-hold"},
 		}, boolean("installed"), str("state"), optStr("log"), schemaField{Name: "linger", Type: "boolean", Nullable: true})
 }
@@ -58,6 +59,20 @@ func (a *App) service(ctx context.Context, args []string) error {
 				}
 				defer f.Close()
 				a.Err = f
+				if runtime.GOOS == "windows" {
+					// Stopping the task ends only its conhost, the parent. Wait works there for any process.
+					parent, err := os.FindProcess(os.Getppid())
+					if err != nil {
+						return err
+					}
+					var stop context.CancelFunc
+					ctx, stop = context.WithCancel(ctx)
+					defer stop()
+					go func() {
+						_, _ = parent.Wait()
+						stop()
+					}()
+				}
 			}
 			return a.serviceRun(ctx, *every, names)
 		}

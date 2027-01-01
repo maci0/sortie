@@ -530,7 +530,7 @@ Keep Grok VMs awake with a background service of your account, at no token cost:
 
 - `ACTION` (string, required) install or remove the service, show its state, or poll in the foreground · `install`, `uninstall`, `status`, `run`
 - `--interval` (duration) with install or run: time between polls; Grok suspends an idle VM after about 10m · default `5m`
-- `--log` (path) with run: append messages to this file instead of standard error
+- `--log` (path) with run: append messages to this file instead of standard error; on Windows, also end with the parent process
 - `ID` (string[]) with install or run: cover only these session IDs or names, also if they are not --no-hold
 
 JSON fields · `installed`, `state`, `log`, `linger`
