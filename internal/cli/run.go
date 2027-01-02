@@ -188,6 +188,9 @@ func (a *App) runOne(ctx context.Context, f runFlags) error {
 // prepare checks every local precondition and downloads the releases before a machine is started, so a
 // mistake costs nothing.
 func (a *App) prepare(ctx context.Context, f runFlags) (prepared *launch, err error) {
+	if f.gauntletAgent == "agy" && (a.json || !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
+		return nil, withKind(kindTTYRequired, errors.New("agy login requires an interactive terminal and text output, even with --detach"))
+	}
 	ctx, cancel := context.WithTimeout(ctx, f.launchLimit())
 	defer cancel()
 	defer func() {
@@ -227,16 +230,22 @@ func (a *App) prepare(ctx context.Context, f runFlags) (prepared *launch, err er
 	if err != nil {
 		return nil, err
 	}
-	a.step("fetching gauntlet and microagent releases")
+	if f.gauntletAgent == "agy" {
+		a.step("fetching gauntlet release")
+	} else {
+		a.step("fetching gauntlet and microagent releases")
+	}
 	// Independent downloads run concurrently.
 	var wg sync.WaitGroup
 	var gErr, mErr error
 	wg.Go(func() {
 		l.gauntlet, l.gauntletTag, l.gauntletSum, gErr = l.gh.FetchVersion(ctx, github.Gauntlet, cache, f.versions["gauntlet"])
 	})
-	wg.Go(func() {
-		l.micro, l.mTag, l.mSum, mErr = l.gh.FetchVersion(ctx, github.Microagent, cache, f.versions["microagent"])
-	})
+	if f.gauntletAgent != "agy" {
+		wg.Go(func() {
+			l.micro, l.mTag, l.mSum, mErr = l.gh.FetchVersion(ctx, github.Microagent, cache, f.versions["microagent"])
+		})
+	}
 	wg.Wait()
 	if err := errors.Join(gErr, mErr); err != nil {
 		return nil, err
@@ -318,11 +327,13 @@ func (l *launch) checkLocal(ctx context.Context) (err error) {
 	if err := l.readEnvFile(); err != nil {
 		return err
 	}
-	if l.microagentConfig, err = microagentConfig(); err != nil {
-		return err
-	}
-	if err := checkMicroagentConfig(l.microagentConfig); err != nil {
-		return err
+	if f.gauntletAgent != "agy" {
+		if l.microagentConfig, err = microagentConfig(); err != nil {
+			return err
+		}
+		if err := checkMicroagentConfig(l.microagentConfig); err != nil {
+			return err
+		}
 	}
 	// One git process reads both identity values; missing keys are named
 	// individually below. -z frames entries as key\nvalue\0: without it a value
@@ -584,6 +595,13 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	if err := a.install(ctx, v, s, l, keyPEM); err != nil {
 		return s, err
 	}
+	if l.flags.gauntletAgent == "agy" {
+		phase = "Antigravity worker login"
+		if err := a.loginAgy(ctx, v, s); err != nil {
+			return s, err
+		}
+		phase = "machine setup"
+	}
 	a.step("preparing the checkout at %s", s.Workdir)
 	if err := runLaunchCommand(ctx, v, "bash "+remote.Path(sessionDirPath(s)+"/setup.sh"), nil); err != nil {
 		return s, fmt.Errorf("setup on the machine failed: %w", err)
@@ -646,6 +664,8 @@ func (a *App) connect(ctx context.Context, op *operationJournal, s *session.Sess
 
 	if !s.Gauntlet() {
 		a.step("connecting to the machine")
+	} else if l.flags.gauntletAgent == "agy" {
+		a.step("connecting and installing gauntlet %s and agy", l.gauntletTag)
 	} else {
 		a.step("connecting and installing gauntlet %s, microagent %s", l.gauntletTag, l.mTag)
 	}
@@ -756,7 +776,7 @@ func (a *App) install(ctx context.Context, v *vm.VM, s *session.Session, l *laun
 	vars := remote.Vars{
 		ID: s.ID, Dir: d, Repo: s.Repo, Branch: s.Branch, Workdir: s.Workdir,
 		GitName: l.gitName, GitEmail: l.gitEmail, HaveKey: keyPEM != nil, Keep: s.Keep,
-		Cloud: l.backend.Cloud(), Release: backend.ReleaseFile, Args: s.Args,
+		Cloud: l.backend.Cloud(), Release: backend.ReleaseFile, Args: s.Args, Agy: l.flags.gauntletAgent == "agy",
 	}
 	files := []upload{
 		{d + "/vars", 0o600, vars.Render()},
@@ -770,6 +790,10 @@ func (a *App) install(ctx context.Context, v *vm.VM, s *session.Session, l *laun
 	}
 	if l.envFile != nil {
 		files = append(files, upload{d + "/env", 0o600, l.envFile})
+	}
+	uploadGauntlet := func() error { return v.UploadVerifiedCtx(ctx, l.gauntlet, d+"/bin/gauntlet", 0o755, l.gauntletSum) }
+	if l.flags.gauntletAgent == "agy" {
+		return uploadAll(ctx, v, files, uploadGauntlet)
 	}
 	// Open (not ReadFile) so the config streams within UploadCtx's byte budget, never
 	// buffered whole.
@@ -785,7 +809,7 @@ func (a *App) install(ctx context.Context, v *vm.VM, s *session.Session, l *laun
 		return v.UploadCtx(ctx, d+"/microagent.toml", 0o600, cf)
 	}
 	return uploadAll(ctx, v, files,
-		func() error { return v.UploadVerifiedCtx(ctx, l.gauntlet, d+"/bin/gauntlet", 0o755, l.gauntletSum) },
+		uploadGauntlet,
 		func() error { return v.UploadVerifiedCtx(ctx, l.micro, d+"/bin/microagent", 0o755, l.mSum) },
 		uploadCfg,
 	)
@@ -798,8 +822,15 @@ func checkHostname(ctx context.Context, addr string) error {
 	if err != nil {
 		return nil // dialing reports a malformed address
 	}
-	_, err = net.DefaultResolver.LookupHost(ctx, host)
-	if dns, ok := errors.AsType[*net.DNSError](err); ok && dns.IsNotFound {
+	// RFC 6761 reserves .invalid even behind wildcard DNS proxies.
+	name := strings.TrimSuffix(strings.ToLower(host), ".")
+	missing := name == "invalid" || strings.HasSuffix(name, ".invalid")
+	if !missing {
+		_, err = net.DefaultResolver.LookupHost(ctx, host)
+		dns, ok := errors.AsType[*net.DNSError](err)
+		missing = ok && dns.IsNotFound
+	}
+	if missing {
 		return fmt.Errorf("no such host %s: check --host (sortie does not read ~/.ssh/config)", host)
 	}
 	return nil

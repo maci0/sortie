@@ -503,6 +503,7 @@ Start a machine, run a launch profile on it, and attach; with --detach, print th
 - `--runpod-cloud` (string) RunPod cloud tier (default: $SORTIE_RUNPOD_CLOUD, else the config.yaml context, else secure) · `secure`, `community`
 - `--runpod-image` (string) container image for the RunPod pod (default: $SORTIE_RUNPOD_IMAGE, else the config.yaml context, else RunPod PyTorch image)
 - `--runpod-opt` (string[]) KEY=VALUE option for the runpod backend (repeatable: disk, volume, datacenter, min-vram, min-vcpu, min-ram, max-price, workload, sort, cuda, template, network-volume)
+- `--gauntlet-agent` (string) Gauntlet worker CLI. agy requires terminal login and runs one quota-guarded Gemini Neon review loop · default `microagent` · `microagent`, `agy`
 - `--env-file` (path) NAME=VALUE lines exported to gauntlet or a script profile, uploaded over SSH; required keys are checked before the machine starts
 - `-e, --env` (string[]) NAME whose value, from sortie's environment, joins the env file (repeatable; wins over --env-file); NAME=VALUE is a usage error
 - `--image` (string) container image to run the script profile in (docker on the machine, privileged, host network)

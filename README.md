@@ -235,6 +235,7 @@ PROFILE              see sortie profiles for built-ins and required environment 
 --runpod-opt=KEY=VALUE
                      RunPod pod option (repeatable: disk, volume, datacenter, min-vram, min-vcpu,
                      min-ram, max-price, workload, sort, cuda, template, network-volume)
+--gauntlet-agent=NAME  microagent (default) or agy (Gemini Neon, worker login, one loop)
 --env-file=PATH      NAME=VALUE lines exported to gauntlet or a script profile; uploaded over SSH (mode 600)
 -e, --env=NAME       add NAME with its value from sortie's environment to the env file
                      (repeatable; wins over an --env-file line); NAME=VALUE is refused

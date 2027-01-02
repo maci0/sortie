@@ -151,3 +151,57 @@ func TestGauntletEnvFile(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestGauntletAgyInstall(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux worker")
+	}
+	f := newFixture(t)
+	be, err := backend.New("ssh", map[string]string{"host": "tester@" + f.s.Addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rf, err := parseRunFlags([]string{"--gauntlet-agent=agy", "gauntlet", "review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := *f.s
+	s.ID, s.Workdir, s.Args = "1207-130000", "~", rf.gauntlet
+	stub := []byte("#!/bin/sh\necho --quota-stop-pct fail closed >&2\n")
+	sum := sha256.Sum256(stub)
+	l := &launch{flags: rf, backend: be, gauntlet: filepath.Join(t.TempDir(), "gauntlet"), gauntletSum: hex.EncodeToString(sum[:])}
+	if err := os.WriteFile(l.gauntlet, stub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	v, err := vm.Dial(t.Context(), connOf(&s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	if err := f.app.install(t.Context(), v, &s, l, nil); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(f.srv.Home, ".sortie", s.ID)
+	for _, name := range []string{"microagent.toml", "bin/microagent", "env"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatalf("unexpected %s: %v", name, err)
+		}
+	}
+	// A signed-in worker needs no interactive exchange. Probe output must stay private.
+	if err := os.WriteFile(filepath.Join(dir, "bin", "agy"), []byte(`#!/bin/sh
+case "$*" in
+  "login --help") echo --status --no-browser >&2 ;;
+  "usage --help") echo --json >&2 ;;
+  "login --status") echo private-status >&2 ;;
+  *) exit 1 ;;
+esac
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.app.loginAgy(t.Context(), v, &s); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(f.err.String()+f.out.String(), "private-status") {
+		t.Fatal("login status reached launch output")
+	}
+}

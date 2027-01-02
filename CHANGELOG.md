@@ -2,6 +2,12 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### New Features
+
+- Gauntlet reviews support `--gauntlet-agent=agy` and Compose `gauntlet_agent: agy` with manual worker sign-in and one Gemini Neon review loop that stops dispatch at 85% used or unknown quota. Microagent remains the default.
+
 ## 0.53.1
 
 ### New Features

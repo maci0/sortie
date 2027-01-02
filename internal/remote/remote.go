@@ -115,7 +115,7 @@ const SessionDir = "~/.sortie/{id}"
 type Vars struct {
 	ID, Dir, Repo, Branch, Workdir string
 	GitName, GitEmail              string
-	HaveKey, Keep, Cloud           bool
+	HaveKey, Keep, Cloud, Agy      bool
 	Release                        string // release file a cloud VM's agent watches
 	Pull                           string
 	Image                          string // container image launch.sh runs the profile in; empty: on the machine
@@ -140,6 +140,7 @@ func (v Vars) Render() []byte {
 	line("RELEASE", Path(v.Release))
 	line("IMAGE", Quote(v.Image))
 	line("PULL", Quote(v.Pull))
+	line("SORTIE_AGY", flag(v.Agy))
 	q := make([]string, len(v.Args))
 	for i, a := range v.Args {
 		q[i] = Quote(a)

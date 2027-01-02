@@ -115,6 +115,11 @@ func TestComposeLifecycleSetupHealthRestartAndIdle(t *testing.T) {
 	if err := f.run("compose", "events"); err != nil || !strings.Contains(f.out.String(), "restart") || !strings.Contains(f.out.String(), "removed") {
 		t.Fatalf("events: %v %q", err, f.out.String())
 	}
+	// Ensure the next event changes directory mtime even on coarse clocks.
+	old := now.Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(f.app.Store.Dir, "events"), old, old); err != nil {
+		t.Fatal(err)
+	}
 	polls := 0
 	f.app.Sleep = func(context.Context, time.Duration) error {
 		polls++

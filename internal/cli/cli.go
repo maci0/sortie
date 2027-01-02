@@ -289,6 +289,8 @@ readiness and do not limit the workload or attached session.
   --runpod-opt=KEY=VALUE
                        RunPod option (repeatable: disk, volume, datacenter, min-vram, min-vcpu,
                        min-ram, max-price, workload, sort, cuda, template, network-volume)
+  --gauntlet-agent=NAME
+                       microagent (default) or agy (Gemini Neon, worker login, one loop)
   --env-file=PATH      NAME=VALUE lines exported to gauntlet or a script profile; uploaded over SSH
                        (mode 600), so join tokens never reach the agent prompt or argv;
                        required keys are checked before the machine starts (k0s: K0S_TOKEN,
@@ -1288,6 +1290,7 @@ func first(args []string) string {
 
 // runFlags are run's options, PROFILE and the arguments after it.
 type runFlags struct {
+	gauntletAgent                         string
 	connectAttempts                       int
 	relay                                 string // project label of the Compose relay to join
 	versions                              map[string]string
@@ -1660,6 +1663,8 @@ func parseRunOptions(args []string) (runFlags, error) {
 			}
 		case "detach":
 			err = boolean(&f.detach)
+		case "gauntlet-agent":
+			f.gauntletAgent, err = value()
 		case "env-file":
 			f.envFile, err = value()
 		case "setup":
@@ -1726,6 +1731,9 @@ func parseRunOptions(args []string) (runFlags, error) {
 		return f, usageErrf("unknown profile; use one of %s, or a path to your own script (containing /)", strings.Join(launchProfiles(), ", "))
 	default:
 		f.profile = profile
+	}
+	if err := f.configureGauntlet(); err != nil {
+		return f, err
 	}
 	script := f.profile != "" && f.profile != remote.ProfileShell
 	if f.parallel > 0 && f.replicas == 0 {

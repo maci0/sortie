@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
 	"runtime"
 	"slices"
 	"strings"
@@ -446,6 +447,11 @@ func TestLibvirtFollowsTheStore(t *testing.T) {
 	addr := s.Addr
 	s.Addr = "127.0.0.1:1"
 	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	// Ensure the address update changes directory mtime even on coarse clocks.
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(a.Store.Dir, old, old); err != nil {
 		t.Fatal(err)
 	}
 	start := time.Now()
