@@ -1,5 +1,7 @@
 # Grok VM location and userspace networking
 
+[Iroh P2P on Grok VMs](iroh-p2p.md) covers QUIC path selection, throughput, and reconnects.
+
 ## Placement and relay options
 
 4/4 tested workers preferred Ashburn (`netcheck`) and returned Cloudflare `IAD`. Cursor egress `3.41.214.64/26` = `anyrun-aws-use1-prod-96n7` (AWS `us-east-1`; egress/relay region only, no VM AZ/placement guarantee). [Cursor egress](https://cursor.com/docs/ips.json) · [AWS IP ranges](https://docs.aws.amazon.com/vpc/latest/userguide/aws-ip-ranges.html)
@@ -139,6 +141,10 @@ Userspace TCP/UDP w/o host TUN (loopback iperf3 same pair, fixed DERP, 3×4s TCP
 |New York|16.77 ms|22.19 Mbps|22.02 Mbps|
 
 4 MiB HTTP NY: 21.7 Mbps both ways. Single services; [kernel Tailscale CNI](grok-cni-performance.md) ~23 Mbps full pod CIDRs on public DERP. [Tailcat](https://github.com/tailscale/tailcat)
+
+## iroh userspace QUIC
+
+See [iroh P2P QUIC experiments](iroh-p2p.md) for live 2027-01-02 `iroh 1.7.0` and `iroh-relay 1.7.0` measurements across Host <-> Grok VM (1.7 s direct UDP hole punch, up to 440.5 Mbps with a 16 MiB QUIC window, ~0.05 MiB/multiplexed tunnel, 0 TUN FDs) and Grok VM <-> Grok VM (forced relayed by Grok APDM NAT; 0.38 to 0.39 Mbps on n0 public `use1-1` relay vs 869 to 881 Mbps on an unthrottled self-hosted `iroh-relay 1.7.0` in 4.7 MiB RSS).
 
 ## ZeroTier userspace sockets
 

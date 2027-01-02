@@ -240,7 +240,7 @@ var auditValues = map[string]string{
 	"ARGS": "hidden", "ARGUMENT": "plain", "COMMAND": "command", "QUERY": "hidden", "SHELL_OR_SOURCE": "plain",
 
 	"--alloc": "plain", "--backend": "plain", "--by": "plain", "--cloud": "plain", "--download": "plain", "--env-file": "plain", "--file": "plain",
-	"--filter": "plain", "--format": "plain", "--gpu": "plain", "--host": "plain", "--image": "plain", "--label": "plain", "--log": "plain",
+	"--filter": "plain", "--format": "plain", "--gauntlet-agent": "plain", "--gpu": "plain", "--host": "plain", "--image": "plain", "--label": "plain", "--log": "plain",
 	"--name": "plain", "--profile": "plain", "--provider": "plain", "--publish": "plain", "--pull": "plain", "--rendezvous": "plain",
 	"--restart": "plain", "--runpod-cloud": "plain", "--runpod-image": "plain", "--service": "plain", "--sort": "plain", "--tail": "plain",
 	"--task": "plain", "--template": "plain", "--upload": "plain", "--workdir": "plain", "--workload": "plain",

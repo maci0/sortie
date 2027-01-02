@@ -3,7 +3,12 @@
 # VM release it unless the session keeps it. Stays open in a shell so the output can be read after.
 # shellcheck source=/dev/null # vars is rendered per session by sortie
 . "$(dirname "$0")/vars"
-export PATH="$D/bin:$PATH" MICROAGENT_CONFIG="$D/microagent.toml"
+export PATH="$D/bin:$PATH"
+if [ -n "${SORTIE_AGY:-}" ]; then
+  unset MICROAGENT_CONFIG
+else
+  export MICROAGENT_CONFIG="$D/microagent.toml"
+fi
 # Ctrl-C in the attached pane reaches every process there. This shell outlives them to record the run's
 # status and release the VM. Commands get the default action.
 interrupted=''

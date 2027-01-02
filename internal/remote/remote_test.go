@@ -158,3 +158,16 @@ func TestRunScriptUTF8Locale(t *testing.T) {
 		}
 	}
 }
+
+func TestRunScriptAgy(t *testing.T) {
+	v := Vars{ID: "id1", Dir: "~/.sortie/id1", Workdir: "~/work", Agy: true, Args: []string{"review", "--agents", "agy:gemini-4-neon", "--once", "--quota-stop-pct", "85"}}
+	home, d := sessionHome(t, v, `#!/bin/bash
+test -z "${MICROAGENT_CONFIG+x}" && test "$(command -v agy)" = "$HOME/.sortie/id1/bin/agy" && test "$3" = agy:gemini-4-neon && test "$6" = 85
+`, map[string][]byte{".sortie/id1/bin/agy": []byte("#!/bin/sh\nexit 0\n")})
+	if out, err := runRunScript(t, home, d, "MICROAGENT_CONFIG=unused"); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if code, err := os.ReadFile(filepath.Join(d, "exit-code")); err != nil || string(code) != "0\n" {
+		t.Fatalf("exit %q: %v", code, err)
+	}
+}

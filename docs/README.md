@@ -30,7 +30,7 @@ sortie run [OPTIONS] PROFILE [ARGS...]
 
 ## Backends · where it runs
 
-[Grok](backend/grok.md) · [Antigravity](backend/agy.md) · [SSH](backend/ssh.md) · [Provider](backend/provider.md) · [EC2](backend/ec2.md) · [RunPod](backend/runpod.md)
+[Grok](backend/grok.md) · [Antigravity](backend/agy.md) · [SSH](backend/ssh.md) · [Provider](backend/provider.md) · [EC2](backend/ec2.md) · [Tart (macOS)](backend/tart.md) · [RunPod](backend/runpod.md)
 
 ## Profiles · what it runs
 
@@ -59,7 +59,7 @@ sortie run [OPTIONS] PROFILE [ARGS...]
 - [VM limits/benchmarks](labs/vm-benchmarks.md) · [k0s/Tailscale](labs/grok-tailscale-kubernetes.md) · [Grok CNI](labs/grok-cni-performance.md) · [Grok relay/userspace](labs/grok-relay-and-userspace.md) · [Agy k8s](labs/antigravity-kubernetes.md)
 - [Grok dashboard API](labs/grok-dashboard-api.md) (CLI-reachable routes) · [Sidebar/machine API](labs/grok-sidebar-api.md) (status/files sans SSH) · [Protobuf API](labs/grok-protobuf-api.md) ([`.proto`](labs/grok-protobuf/README.md))
 - [Launch determinism](labs/grok-launch-determinism.md) · [Hold prompts](labs/grok-hold-prompt.md) · [Token/cache use](labs/grok-token-usage.md)
-- [virt-manager latency](labs/virt-manager-latency.md) · [Rendezvous/profile E2E](labs/address-discovery-and-profile-e2e.md)
+- [virt-manager latency](labs/virt-manager-latency.md) · [Rendezvous/profile E2E](labs/address-discovery-and-profile-e2e.md) · [User-Mode XNU & Darling](labs/user-mode-xnu.md)
 
 ## Project records
 

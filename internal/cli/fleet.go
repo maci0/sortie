@@ -216,6 +216,7 @@ func (a *App) batch(ctx context.Context, args []string) error {
 }
 
 type service struct {
+	GauntletAgent                           string `yaml:"gauntlet_agent"`
 	ServiceExtras                           `yaml:",inline"`
 	Backend, Host, Provider, Profile, Image string
 	GPU                                     string   `yaml:"gpu"`
@@ -291,7 +292,7 @@ func (cfg composeSpec) plan(state fleetState, launch bool) ([]job, error) {
 		for _, kv := range []struct{ k, v string }{
 			{"backend", s.Backend}, {"host", s.Host}, {"provider", s.Provider},
 			{"gpu", s.GPU}, {"runpod-cloud", s.RunPodCloud}, {"runpod-image", s.RunPodImage},
-			{"image", s.Image}, {"env-file", s.EnvFile},
+			{"gauntlet-agent", s.GauntletAgent}, {"image", s.Image}, {"env-file", s.EnvFile},
 		} {
 			if kv.v != "" {
 				args = append(args, "--"+kv.k+"="+kv.v)
@@ -319,6 +320,9 @@ func (cfg composeSpec) plan(state fleetState, launch bool) ([]job, error) {
 		f, err := parseRunOptions(append(append(args, "--", s.Profile), s.Args...))
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		if launch && f.gauntletAgent == "agy" && (count > 1 || s.Versions["microagent"] != "") {
+			return nil, usageErrf("%s: agy needs one replica and no microagent version", name)
 		}
 		if err = s.prepareEnvironment(&f, launch); err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
@@ -396,6 +400,11 @@ func (a *App) fleetOutcomes(ctx context.Context, jobs []job, op string, argv []s
 func (a *App) prepareFleet(ctx context.Context, jobs []job, dry bool) ([]*launch, error) {
 	if len(jobs) == 0 {
 		return nil, ctx.Err()
+	}
+	for _, j := range jobs {
+		if j.run.gauntletAgent == "agy" && len(jobs) > 1 {
+			return nil, usageErrf("launch an interactive agy review separately")
+		}
 	}
 	if err := checkFleetArgs(jobs); err != nil {
 		return nil, err

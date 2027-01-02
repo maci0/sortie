@@ -7,6 +7,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 ### New Features
 
 - `sortie service install --git-login` and `sortie keepalive --no-turn --git-login` renew the GitHub login of Grok VMs by themselves whenever it has expired. Each renewal starts a short agent turn, so it is off by default ([GitHub login](docs/backend/grok.md#github-login)). by @ywy50
+- Gauntlet reviews support `--gauntlet-agent=agy` and Compose `gauntlet_agent: agy` with manual worker sign-in and one Gemini Neon review loop that stops dispatch at 85% used or unknown quota. Microagent remains the default.
 
 ## 0.53.1
 

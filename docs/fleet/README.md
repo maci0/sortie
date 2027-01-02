@@ -60,7 +60,7 @@ Compose flags work before/after action (`init`/`watch` flags: after only, [watch
 | Setting | YAML keys |
 | --- | --- |
 | [Machine/connection](../backend/README.md) | `backend`, `host`, `provider`, `provider_opts` (mapping of `--provider-opt` keys to values), `connect_attempts` |
-| [Workload](../profiles/README.md) | `profile`, [`profile_name`](../profiles/custom.md#name-a-script) (required for scripts), `args`, `image`, `env_file`, `workdir` |
+| [Workload](../profiles/README.md) | `profile`, [`gauntlet_agent`](../profiles/gauntlet.md#review-with-antigravity), [`profile_name`](../profiles/custom.md#name-a-script) (required for scripts), `args`, `image`, `env_file`, `workdir` |
 | Identity/scale | `labels`, `replicas` |
 | [Transfers](#transfers-and-cleanup) | `upload`, `download` (path-mapping lists like `run`; multi-replica downloads → separate subdirs) |
 | [Env/readiness](environments.md) | `setup`, `cache`, `versions`, `lock`, `healthcheck` |
