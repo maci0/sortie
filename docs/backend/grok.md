@@ -53,6 +53,7 @@ A background service of your account replaces a hand-started `keepalive --no-tur
 ```sh
 sortie service install                     # every saved --no-hold session
 sortie service install --interval 3m web   # only these IDs or names
+sortie service install --git-login         # also renew expired GitHub logins
 sortie service status
 sortie service uninstall
 ```
@@ -63,7 +64,7 @@ sortie service uninstall
 | macOS | launchd agent `com.maci0.sortie.keepalive` | while you are logged in to the desktop | `~/Library/Logs/sortie-keepalive.log` |
 | Windows | scheduled task `sortie-keepalive`, no administrator needed | while you are logged on | `keepalive.log` in the state directory |
 
-- `install` registers and starts the service. Run it again to change the sessions or the interval (default 5m; omitted values return to their defaults), or after an update: the running service keeps the old version until then. Windows locks the running executable, so run `uninstall` before you replace it.
+- `install` registers and starts the service. Run it again to change the sessions, the interval (default 5m) or `--git-login` (omitted values return to their defaults), or after an update: the running service keeps the old version until then. Windows locks the running executable, so run `uninstall` before you replace it.
 - Without IDs, it reads the session store at every poll, so it picks up new `--no-hold` launches and drops removed sessions. It also covers paused sessions, since `pause` sets `no_hold`, and wakes VMs that Grok had already suspended. To let a VM suspend, name the sessions to cover, or `rm` it.
 - With IDs or names, it covers exactly those, also hold sessions. A name follows a replacement that reuses it.
 - The host must stay online. A service that ends by itself is restarted within about a minute. A failed poll is logged once and retried at the next one.
@@ -80,7 +81,16 @@ sortie exec --git-login desk -- git ls-remote https://github.com/OWNER/REPO HEAD
 sortie git-login $(sortie ps -q -f backend=grok)
 ```
 
-`git-login` runs `git ls-remote` and a `git push --dry-run` on the VM. The push changes nothing and is there because git reads a public repo without the login. `valid`: GitHub accepted the login (one that may only read counts), no turn. If GitHub refuses it, Sortie starts a short turn, repeats the check every second for up to a minute, ends the turn, and prints `renewed` or fails. The token goes from Grok to the VM; Sortie neither reads nor prints it. `exec --git-login` does the same before the command and does not run the command without a working login. Nothing renews by itself otherwise. An agent in a turn is refused, since ending the turn could stop its work: `sortie pause` first, or `pause` then `resume` for a VM that holds. While another `git-login` renews the same VM, try again in a minute instead: a pause would cut off its turn. If the turn ends by itself and `keepalive` or `resume` starts another, `git-login` leaves that one running.
+`git-login` runs `git ls-remote` and a `git push --dry-run` on the VM. The push changes nothing and is there because git reads a public repo without the login. `valid`: GitHub accepted the login (one that may only read counts), no turn. If GitHub refuses it, Sortie starts a short turn, repeats the check every second for up to a minute, ends the turn, and prints `renewed` or fails. The token goes from Grok to the VM; Sortie neither reads nor prints it. `exec --git-login` does the same before the command and does not run the command without a working login. An agent in a turn is refused, since ending the turn could stop its work: `sortie pause` first, or `pause` then `resume` for a VM that holds. While another `git-login` renews the same VM, try again in a minute instead: a pause would cut off its turn. If the turn ends by itself and `keepalive` or `resume` starts another, `git-login` leaves that one running.
+
+To renew without asking each time, add `--git-login` to the process that keeps the VMs awake:
+
+```sh
+sortie service install --git-login
+sortie keepalive --no-turn --git-login desk
+```
+
+After each wake it checks the login as `git-login` does and renews an expired one. Grok does not replace a login before it expires, so access can be missing until the next poll; a shorter `--interval` shortens that. Waking goes first: a poll spends at most half its interval on logins and leaves the rest to the next. After a turn for the login, whether it helped or not, the VM gets no other for 50 minutes, so a login that stays refused does not cost a turn per poll. That is remembered only while the process runs. Off by default, because it starts about one turn per VM and hour.
 
 Cost: [measurements](../labs/grok-sidebar-api.md#github-login).
 

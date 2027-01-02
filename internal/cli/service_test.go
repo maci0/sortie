@@ -337,15 +337,15 @@ func TestServiceInstall(t *testing.T) {
 				t.Fatalf("install of a missing session = %v", err)
 			}
 			// Installing again replaces the sessions and the interval.
-			if err := run("install", "--interval=3m", "web"); err != nil {
+			if err := run("install", "--interval=3m", "--git-login", "web"); err != nil {
 				t.Fatalf("second install: %v", err)
 			}
-			if got := installed(); !strings.Contains(got, "--interval=3m0s") || !strings.Contains(got, "web") {
+			if got := installed(); !strings.Contains(got, "--interval=3m0s") || !strings.Contains(got, "--git-login") || !strings.Contains(got, "web") {
 				t.Fatalf("after the second install: %s", got)
 			}
 			if tc.goos != "windows" {
 				other := &App{Store: session.Store{Dir: filepath.Join(home, "other", "sortie")}}
-				if err := other.serviceInstall(t.Context(), time.Minute, nil); err == nil || !strings.Contains(err.Error(), "different state directory") {
+				if err := other.serviceInstall(t.Context(), time.Minute, false, nil); err == nil || !strings.Contains(err.Error(), "different state directory") {
 					t.Fatalf("install for another state directory = %v", err)
 				}
 			}

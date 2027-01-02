@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/maci0/sortie/internal/remote"
@@ -16,6 +17,9 @@ const (
 	// gitLoginWait is how long git-login waits for the provider to replace a refused login.
 	gitLoginWait = time.Minute
 	gitLoginPoll = time.Second // the turn goes on until the new login is seen
+	// gitLoginRest is how long keepalive leaves a VM alone after a turn for its login, whether the turn helped or
+	// not. A login lasts an hour, so this delays no renewal, and a login that stays refused costs one turn per rest.
+	gitLoginRest = 50 * time.Minute
 )
 
 // What git-login found: GitHub accepted the login as it was, or accepts it since the renewal.
@@ -55,7 +59,7 @@ func (a *App) gitLogin(ctx context.Context, args []string) error {
 	}
 	if len(args) < 2 {
 		return a.withSession(ctx, args, func(s *session.Session) error {
-			login, err := a.ensureGitLogin(ctx, s)
+			login, _, err := a.ensureGitLogin(ctx, s)
 			if err != nil {
 				return err
 			}
@@ -68,7 +72,7 @@ func (a *App) gitLogin(ctx context.Context, args []string) error {
 	}
 	logins, errs := make([]string, len(targets)), make([]error, len(targets))
 	runBoundedCtx(ctx, len(targets), listProbes, func(i int) {
-		logins[i], errs[i] = a.ensureGitLogin(ctx, targets[i])
+		logins[i], _, errs[i] = a.ensureGitLogin(ctx, targets[i])
 	})
 	if err := ctx.Err(); err != nil {
 		return err
@@ -93,31 +97,32 @@ func (a *App) gitLogin(ctx context.Context, args []string) error {
 
 // ensureGitLogin renews the GitHub login on the machine of s if GitHub refuses it, and returns loginValid or
 // loginRenewed. Both mean that git on the machine has just read the repository and that GitHub accepts the login.
-func (a *App) ensureGitLogin(ctx context.Context, s *session.Session) (string, error) {
+// turn reports whether it started an agent turn, also if that did not help.
+func (a *App) ensureGitLogin(ctx context.Context, s *session.Session) (login string, turn bool, err error) {
 	b, err := wakeBackendFor(s)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	r, ok := b.(gitLoginRenewer)
 	if !ok {
-		return "", fmt.Errorf("the %s backend puts no GitHub login on its machines", s.Backend)
+		return "", false, fmt.Errorf("the %s backend puts no GitHub login on its machines", s.Backend)
 	}
 	if s.Repo == "" {
-		return "", errors.New("the session has no GitHub repository to try the login on")
+		return "", false, errors.New("the session has no GitHub repository to try the login on")
 	}
 	v, err := a.dialVM(ctx, s)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer v.Close()
 	if err := checkGitLogin(ctx, v, s.Repo); err == nil {
-		return loginValid, nil
+		return loginValid, false, nil
 	} else if !errors.Is(err, errLoginRefused) {
-		return "", err
+		return "", false, err
 	}
 	end, err := r.RenewGitLogin(ctx, s)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer func() {
 		// An interrupt must not leave the turn running either.
@@ -129,20 +134,54 @@ func (a *App) ensureGitLogin(ctx context.Context, s *session.Session) (string, e
 	}()
 	for deadline := a.now().Add(gitLoginWait); ; {
 		if err := a.sleep(ctx, gitLoginPoll); err != nil {
-			return "", err
+			return "", true, err
 		}
 		err := checkGitLogin(ctx, v, s.Repo)
 		if err == nil {
 			a.record(s, "git-login", nil)
-			return loginRenewed, nil
+			return loginRenewed, true, nil
 		}
 		if !errors.Is(err, errLoginRefused) {
-			return "", err
+			return "", true, err
 		}
 		if !a.now().Before(deadline) {
-			return "", fmt.Errorf("not renewed: %w, %s after the request for a new one", err, gitLoginWait)
+			return "", true, fmt.Errorf("not renewed: %w, %s after the request for a new one", err, gitLoginWait)
 		}
 	}
+}
+
+// renewGitLogins renews the logins of targets that have expired, for a poll of keepalive or the service. turns holds
+// when each session last got a turn for it. Waking comes first: a poll spends at most half of every on logins, and
+// the next one takes the sessions this one did not reach.
+func (a *App) renewGitLogins(ctx context.Context, every time.Duration, targets []*session.Session, turns map[string]time.Time) []error {
+	ctx, cancel := context.WithTimeout(ctx, every/2)
+	defer cancel()
+	var mu sync.Mutex
+	errs := make([]error, len(targets))
+	runBoundedCtx(ctx, len(targets), listProbes, func(i int) {
+		s, err := a.Store.Load(targets[i].ID) // its address may have changed since
+		if err != nil {
+			return // the next poll reports it
+		}
+		mu.Lock()
+		last, rests := turns[s.ID]
+		mu.Unlock()
+		if s.Repo == "" || rests && a.now().Before(last.Add(gitLoginRest)) {
+			return
+		}
+		login, turn, err := a.ensureGitLogin(ctx, s)
+		if turn {
+			mu.Lock()
+			turns[s.ID] = a.now()
+			mu.Unlock()
+		}
+		if err != nil {
+			errs[i] = fmt.Errorf("GitHub login: %w", err)
+		} else if login == loginRenewed {
+			a.step("%s: renewed the GitHub login", s.ID)
+		}
+	})
+	return errs
 }
 
 // checkGitLogin has git on the machine read repo and try a push to it. Git reads a public repository without the

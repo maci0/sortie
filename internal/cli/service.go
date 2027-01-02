@@ -16,11 +16,12 @@ import (
 )
 
 func init() {
-	addCommand((*App).service, "service install|uninstall|status|run [--interval DUR] [ID...]",
-		"Keep Grok VMs awake with a background service of your account, at no token cost: a systemd user service on Linux, a launchd agent on macOS, a scheduled task on Windows. install registers and starts it; run it again to change the sessions or the interval, or after an update. Without IDs the service covers every saved --no-hold session, including paused ones, and follows launches and removals. run does the same in the foreground.",
+	addCommand((*App).service, "service install|uninstall|status|run [--interval DUR] [--git-login] [ID...]",
+		"Keep Grok VMs awake with a background service of your account, at no token cost: a systemd user service on Linux, a launchd agent on macOS, a scheduled task on Windows. install registers and starts it; run it again to change the sessions or the interval, or after an update. Without IDs the service covers every saved --no-hold session, including paused ones, and follows launches and removals. With --git-login it also renews the GitHub login of a VM whenever it has expired, which starts a short agent turn. run does the same in the foreground.",
 		"service install", "idempotent", []schemaArg{
 			{Name: "ACTION", Type: "string", Required: true, Enum: []string{"install", "uninstall", "status", "run"}, Description: "install or remove the service, show its state, or poll in the foreground"},
 			{Name: "--interval", Type: "duration", Default: "5m", Description: "with install or run: time between polls; Grok suspends an idle VM after about 10m"},
+			{Name: "--git-login", Type: "boolean", Description: "with install or run: renew a GitHub login that has expired, which starts a short agent turn, see git-login"},
 			{Name: "--log", Type: "path", Description: "with run: append messages to this file instead of standard error; on Windows, also end with the parent process"},
 			{Name: "ID", Type: "string[]", Description: "with install or run: cover only these session IDs or names, also if they are not --no-hold"},
 		}, boolean("installed"), str("state"), optStr("log"), schemaField{Name: "linger", Type: "boolean", Nullable: true})
@@ -32,6 +33,7 @@ func (a *App) service(ctx context.Context, args []string) error {
 	case "install", "run":
 		fs := flag.NewFlagSet("service", flag.ContinueOnError)
 		every := durationFlag(fs, "interval", 5*time.Minute, "time between polls")
+		gitLogin := fs.Bool("git-login", false, "renew a GitHub login that has expired")
 		logFile := ""
 		if action == "run" {
 			fs.StringVar(&logFile, "log", "", "append messages to this file")
@@ -74,9 +76,9 @@ func (a *App) service(ctx context.Context, args []string) error {
 					}()
 				}
 			}
-			return a.serviceRun(ctx, *every, names)
+			return a.serviceRun(ctx, *every, *gitLogin, names)
 		}
-		return a.serviceInstall(ctx, *every, names)
+		return a.serviceInstall(ctx, *every, *gitLogin, names)
 	case "uninstall", "status":
 		operands, help, err := a.noFlags("service", args[1:])
 		if help || err != nil {
@@ -93,9 +95,11 @@ func (a *App) service(ctx context.Context, args []string) error {
 	return a.badAction("service", "install, uninstall, status or run", args)
 }
 
-// serviceRun wakes the covered sessions at every poll until ctx ends. It reads the store again each time.
-func (a *App) serviceRun(ctx context.Context, every time.Duration, names []string) error {
+// serviceRun wakes the covered sessions at every poll until ctx ends, and with gitLogin renews their GitHub logins.
+// It reads the store again each time.
+func (a *App) serviceRun(ctx context.Context, every time.Duration, gitLogin bool, names []string) error {
 	covered := -1
+	loginTurns := map[string]time.Time{}
 	reported := map[string]string{} // the last warning per session, so a lasting failure is logged once
 	warn := func(key, text string) {
 		if reported[key] != text {
@@ -130,15 +134,30 @@ func (a *App) serviceRun(ctx context.Context, every time.Duration, names []strin
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			var awake []*session.Session
 			for i, s := range targets {
 				key := "wake " + s.ID
 				if errs[i] == nil {
+					awake = append(awake, s)
 					if reported[key] != "" {
 						delete(reported, key)
 						a.step("%s: awake again", s.ID)
 					}
 				} else if !errors.As(errs[i], new(session.NotFoundError)) { // removed since the listing
 					warn(key, s.ID+": keepalive failed: "+textbound.SingleLine(textbound.RedactHome(errs[i].Error())))
+				}
+			}
+			if gitLogin {
+				errs := a.renewGitLogins(ctx, every, awake, loginTurns)
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				for i, s := range awake {
+					if key := "login " + s.ID; errs[i] == nil {
+						delete(reported, key)
+					} else {
+						warn(key, s.ID+": "+textbound.SingleLine(textbound.RedactHome(errs[i].Error())))
+					}
 				}
 			}
 		}
@@ -163,7 +182,7 @@ func serviceTargets(all []*session.Session, names []string) []*session.Session {
 	return targets
 }
 
-func (a *App) serviceInstall(ctx context.Context, every time.Duration, names []string) error {
+func (a *App) serviceInstall(ctx context.Context, every time.Duration, gitLogin bool, names []string) error {
 	m, err := a.serviceManager()
 	if err != nil {
 		return err
@@ -185,7 +204,11 @@ func (a *App) serviceInstall(ctx context.Context, every time.Duration, names []s
 	if err != nil {
 		return err
 	}
-	config, state := m.config(exe, stateHome, append([]string{"service", "run", "--interval=" + every.String()}, names...))
+	args := []string{"service", "run", "--interval=" + every.String()}
+	if gitLogin {
+		args = append(args, "--git-login")
+	}
+	config, state := m.config(exe, stateHome, append(args, names...))
 	if old != "" && !strings.Contains(old, state) {
 		return errors.New("the installed service uses a different state directory; run sortie service uninstall first")
 	}

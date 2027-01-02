@@ -35,7 +35,7 @@ Commands below omit the `sortie` prefix where unambiguous.
   - Default hold keeps agent turn open so VM stays awake without local process.
   - `--no-hold` (`SORTIE_NO_HOLD=1` / `config.yaml` `no_hold: true`) ends turn once SSH is up (0 hold tokens). Idle VMs suspend after ~10-15m unless `sortie service install` (background service for all no-hold sessions, or `service install ID...`) or `sortie keepalive --no-turn ID...` runs on an online host; `ssh`/`exec`/`cp`/`sync` auto-wake suspended Grok VMs once.
   - `pause ID...` switches hold→`--no-hold` (VM stays up); `resume ID...` reopens hold turn.
-  - The VM's GitHub login expires after ~1 h without a new turn. Before HTTPS `git`/`gh` on it: `sortie git-login ID...`, or `sortie exec --git-login ID -- CMD`. Free while the login works, else one short agent turn; refused while the agent is in a turn.
+  - The VM's GitHub login expires after ~1 h without a new turn. Before HTTPS `git`/`gh` on it: `sortie git-login ID...`, or `sortie exec --git-login ID -- CMD`. To renew by itself: `sortie service install --git-login` or `keepalive --no-turn --git-login`. Free while the login works, else one short agent turn; refused while the agent is in a turn.
 - State: `machine: running` = active/available (incl. idle-turn Grok); `machine: stopped` = archived/cancelled/expired/stopped. `run` = `running`, `exited N`, or `disabled` (`shell`).
 
 ## Cost, files, fleets, and cleanup
