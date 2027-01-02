@@ -302,11 +302,12 @@ JSON fields · `items`
 
 ## sortie keepalive
 
-Resume ended turns of cloud agents until interrupted: Grok agents within seconds, others at each poll. Falls back to zero-token machine reads if an agent declines or stops holding. With --no-turn, poke Grok VMs via machine reads without starting agent turns (only works while this sortie process stays running on an online host); add --pause to end active turns first.
+Resume ended turns of cloud agents until interrupted: Grok agents within seconds, others at each poll. Falls back to zero-token machine reads if an agent declines or stops holding. With --no-turn, poke Grok VMs via machine reads without starting agent turns (only works while this sortie process stays running on an online host); add --pause to end active turns first, and --git-login to renew the GitHub login of a VM whenever it has expired.
 
 - `--interval` (duration) time between polls of every session; 5m with --no-turn · default `10m`
 - `--no-turn` (boolean) poke Grok VMs via machine reads without starting agent turns (only works while this sortie process stays running)
 - `--pause` (boolean) with --no-turn: pause active Grok agent turns and mark sessions no-hold first
+- `--git-login` (boolean) with --no-turn: renew a GitHub login that has expired, which starts a short agent turn, see git-login
 - `ID` (string[], required) session IDs or names
 
 ## sortie libvirt
@@ -538,10 +539,11 @@ JSON fields · `id`, `path`, `width`, `height`
 
 ## sortie service
 
-Keep Grok VMs awake with a background service of your account, at no token cost: a systemd user service on Linux, a launchd agent on macOS, a scheduled task on Windows. install registers and starts it; run it again to change the sessions or the interval, or after an update. Without IDs the service covers every saved --no-hold session, including paused ones, and follows launches and removals. run does the same in the foreground.
+Keep Grok VMs awake with a background service of your account, at no token cost: a systemd user service on Linux, a launchd agent on macOS, a scheduled task on Windows. install registers and starts it; run it again to change the sessions or the interval, or after an update. Without IDs the service covers every saved --no-hold session, including paused ones, and follows launches and removals. With --git-login it also renews the GitHub login of a VM whenever it has expired, which starts a short agent turn. run does the same in the foreground.
 
 - `ACTION` (string, required) install or remove the service, show its state, or poll in the foreground · `install`, `uninstall`, `status`, `run`
 - `--interval` (duration) with install or run: time between polls; Grok suspends an idle VM after about 10m · default `5m`
+- `--git-login` (boolean) with install or run: renew a GitHub login that has expired, which starts a short agent turn, see git-login
 - `--log` (path) with run: append messages to this file instead of standard error; on Windows, also end with the parent process
 - `ID` (string[]) with install or run: cover only these session IDs or names, also if they are not --no-hold
 

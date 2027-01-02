@@ -2,6 +2,12 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### New Features
+
+- `sortie service install --git-login` and `sortie keepalive --no-turn --git-login` renew the GitHub login of Grok VMs by themselves whenever it has expired. Each renewal starts a short agent turn, so it is off by default ([GitHub login](docs/backend/grok.md#github-login)). by @ywy50
+
 ## 0.53.1
 
 ### New Features

@@ -256,7 +256,7 @@ func (a *App) ssh(ctx context.Context, args []string, requireCommand bool) error
 		}
 	}
 	if gitLogin {
-		if _, err := a.ensureGitLogin(ctx, s); err != nil {
+		if _, _, err := a.ensureGitLogin(ctx, s); err != nil {
 			return err
 		}
 	}

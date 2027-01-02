@@ -171,7 +171,7 @@ In `internal/backend` (stream commands in `internal/cli/{cmds,workload}.go`):
 |Setup ran?|Turn ends w/o addr → check `/tmp/sortie-tailcat-TOPIC.lock` (bootstrap opens 1st); missing = [declined](../backend/grok.md#if-ssh-setup-stops)|Reply wording|`setupNeverRan`|
 |All agents|`listGrokAgents` follows `nextPageToken` ≤50×1,000|`ls` partial; `doctor`/`recover --scan` refuse|`grok_agents.go`|
 |Keep/wake VM|`keepalive --no-turn` reads `/proc/uptime` /5m; `ssh`/`exec`/explicit SSH read once on 1st conn fail|`keepalive` follow-ups|`Wake` (`grok_machine.go`)|
-|[GitHub login](#github-login)|`git-login`, `exec --git-login`: follow-up if GitHub refuses the VM's login, then `PauseBackgroundComposer`|None: error|`RenewGitLogin` (`grok.go`), `git_login.go`|
+|[GitHub login](#github-login)|`git-login`, `exec`/`keepalive`/`service --git-login`: follow-up if GitHub refuses the VM's login, then `PauseBackgroundComposer`|None: error|`RenewGitLogin` (`grok.go`), `git_login.go`|
 |Announce `boot`|Write listener addr to `/tmp/TOPIC.listener` for [boot terminal](../rendezvous/boot.md#bootstrap)|Agent starts SSH|`grok_boot.go`|
 
 ### Trials

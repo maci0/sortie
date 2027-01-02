@@ -269,12 +269,16 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 	every := durationFlag(fs, "interval", 10*time.Minute, "poll interval (default 5m with --no-turn)")
 	noTurn := fs.Bool("no-turn", false, "keep Grok VMs awake via machine reads without starting agent turns (only while this sortie process stays running)")
 	pause := fs.Bool("pause", false, "with --no-turn: pause active Grok agent turns and mark sessions no-hold first")
+	gitLogin := fs.Bool("git-login", false, "with --no-turn: renew a GitHub login that has expired, which starts a short agent turn")
 	ids, help, err := a.parseMixed(fs, args)
 	if help || err != nil {
 		return err
 	}
 	if *pause && !*noTurn {
 		return usageErrf("--pause requires --no-turn")
+	}
+	if *gitLogin && !*noTurn {
+		return usageErrf("--git-login requires --no-turn")
 	}
 	intervalSet := flagWasSet(fs, "interval")
 	if *noTurn && !intervalSet {
@@ -357,6 +361,7 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 	}
 	due := slices.Clone(targets)
 	next := time.Time{}
+	loginTurns := map[string]time.Time{}
 	for {
 		errs := a.pollKeepalive(ctx, due, func(ctx context.Context, s *session.Session, _ string) error {
 			op := "resume"
@@ -368,9 +373,12 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		var awake []*session.Session
 		for i, target := range due {
 			err := errs[i]
-			if _, removed := errors.AsType[session.NotFoundError](err); removed {
+			if err == nil {
+				awake = append(awake, target)
+			} else if _, removed := errors.AsType[session.NotFoundError](err); removed {
 				a.writeErrLocked(fmt.Sprintf("warning: %s: session removed, stopping its keepalive\n", target.ID))
 				targets = slices.DeleteFunc(targets, func(s *session.Session) bool { return s.ID == target.ID })
 				delete(wakeOnly, target.ID)
@@ -386,6 +394,13 @@ func (a *App) keepalive(ctx context.Context, args []string) error {
 		allWake = !slices.ContainsFunc(targets, func(s *session.Session) bool { return !wakeOnly[s.ID] })
 		if next.IsZero() {
 			next = a.now().Add(*every)
+		}
+		if *gitLogin {
+			for i, err := range a.renewGitLogins(ctx, *every, awake, loginTurns) {
+				if err != nil && ctx.Err() == nil {
+					a.writeErrLocked(fmt.Sprintf("warning: %s: %s\n", awake[i].ID, textbound.SingleLine(textbound.RedactHome(err.Error()))))
+				}
+			}
 		}
 		if allWake {
 			if err := a.sleep(ctx, next.Sub(a.now())); err != nil {
